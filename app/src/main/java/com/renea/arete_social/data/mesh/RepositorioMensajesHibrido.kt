@@ -59,7 +59,8 @@ class RepositorioMensajesHibrido(
 
     private fun coincidenIds(id1: String?, id2: String?): Boolean {
         if (id1 == null || id2 == null) return false
-        return id1.trim().equals(id2.trim(), ignoreCase = true)
+        if (id1.trim().equals(id2.trim(), ignoreCase = true)) return true
+        return resolverIdentidad?.mismoUsuario(id1, id2) == true
     }
 
     init {
@@ -113,6 +114,13 @@ class RepositorioMensajesHibrido(
             if (partes.size == 2) {
                 val firmaPub = partes[0]
                 val e2eePub = partes[1]
+
+                // Garantizar coherencia criptográfica: la clave de firma anunciada debe coincidir
+                // con la clave pública que firmó el paquete mesh.
+                if (p.clavePublicaRemitente != null && firmaPub != p.clavePublicaRemitente) {
+                    Log.w("RepositorioHibrido", "IDENT:v2 rechazado de ${p.remitenteId}: firmaPub no coincide con clavePublicaRemitente")
+                    return
+                }
 
                 // 1. Clave de firma en pines
                 if (firmaPub.isNotBlank()) {
@@ -225,10 +233,10 @@ class RepositorioMensajesHibrido(
 
     // ── helpers ──────────────────────────────────────────────────────────────
 
-    /** Deriva el chatId Mesh determinístico y único a partir de dos IDs de usuario. */
+    /** Deriva el chatId Mesh determinístico y único a partir de dos IDs de usuario normalizados. */
     private fun localChatId(uid1: String, uid2: String): String {
-        val u1 = uid1.trim().lowercase()
-        val u2 = uid2.trim().lowercase()
+        val u1 = (resolverIdentidad?.usuarioDe(uid1) ?: uid1).removePrefix("invitado-local-").trim().lowercase()
+        val u2 = (resolverIdentidad?.usuarioDe(uid2) ?: uid2).removePrefix("invitado-local-").trim().lowercase()
         val primero = if (u1 < u2) u1 else u2
         val segundo = if (u1 < u2) u2 else u1
         val hash = java.security.MessageDigest.getInstance("SHA-256")
@@ -442,7 +450,6 @@ class RepositorioMensajesHibrido(
         val outbox = gestorOutboxLocal
         if (outbox != null) {
             launch {
-                outbox.purgarAntiguos(48)
                 // StateFlow: emite el valor actual al suscribirse (= carga inicial) y luego cada cambio.
                 outbox.outboxCambios.collect {
                     for (c in chatsABuscar) outbox.obtenerMensajesPorChat(c)

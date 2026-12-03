@@ -140,6 +140,7 @@ fun MiauSnakeEnMichi(
 
     // Fase 6 (partida cercana): solo existe con el flag encendido y con la malla de Aréte disponible.
     // Se arma aquí, pero no escucha nada hasta que se abre la pantalla (MatchHub.start/stop).
+    val cercaniaScopeJob = remember(resolver) { SupervisorJob() }
     val cercania = remember(resolver) {
         val c = (contexto.applicationContext as? AreteApp)?.contenedor
         if (!FeatureFlags.MIAUSNAKE_CERCANIA || c == null) {
@@ -153,11 +154,14 @@ fun MiauSnakeEnMichi(
                     nameProvider = { nombreMascota },
                     resolver = resolver,
                     store = socialStore,
-                    scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+                    scope = CoroutineScope(cercaniaScopeJob + Dispatchers.Default)
                 ),
                 AreteNearby(c.detectorProximidad, yo)
             )
         }
+    }
+    DisposableEffect(cercaniaScopeJob) {
+        onDispose { cercaniaScopeJob.cancel() }
     }
 
     val palette = if (ajustes.highContrast) GamePalette.HighContrast else GamePalette.Olive

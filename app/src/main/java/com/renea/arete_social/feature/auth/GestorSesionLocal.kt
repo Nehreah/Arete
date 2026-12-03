@@ -18,6 +18,7 @@ object GestorSesionLocal {
     private const val KEY_MODO_TEMA = "modo_tema_comunidad"
     private const val KEY_ONBOARDING_COMPLETADO = "onboarding_completado_v1"
     private const val KEY_NOMBRE_MICHI = "nombre_michi_mascota"
+    private const val KEY_BATERIA_SOLICITADA = "optimizacion_bateria_solicitada_v1"
 
     private var prefs: SharedPreferences? = null
 
@@ -122,6 +123,13 @@ object GestorSesionLocal {
 
     fun obtenerNombreMichi(): String =
         prefs?.getString(KEY_NOMBRE_MICHI, null) ?: "Michi"
+
+    fun yaSolicitoOptimizacionBateria(): Boolean =
+        prefs?.getBoolean(KEY_BATERIA_SOLICITADA, false) ?: false
+
+    fun marcarOptimizacionBateriaSolicitada() {
+        prefs?.edit()?.putBoolean(KEY_BATERIA_SOLICITADA, true)?.apply()
+    }
 
     /** Se llama al cerrar sesión explícitamente desde Perfil: si no se
      * borrara, la próxima vez que se abra la app (incluso sin wifi) se

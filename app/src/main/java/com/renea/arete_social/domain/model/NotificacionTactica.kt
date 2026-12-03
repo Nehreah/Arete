@@ -8,7 +8,8 @@ enum class TipoNotificacionTactica {
     AMIGO_AGREGADO,
     SOLICITUD_AMISTAD,
     AMISTAD_ACEPTADA,
-    REGALO_MASCOTA
+    REGALO_MASCOTA,
+    AVISO_ACTUALIZACION
 }
 
 data class NotificacionTactica(

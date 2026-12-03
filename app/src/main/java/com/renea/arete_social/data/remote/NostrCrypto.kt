@@ -180,18 +180,21 @@ object NostrCrypto {
         return bytesAHex(sig)
     }
 
+    private val HEX_64_REGEX = Regex("^[0-9a-fA-F]{64}$")
+    private val HEX_128_REGEX = Regex("^[0-9a-fA-F]{128}$")
+
     /**
      * Valida una firma BIP-340 Schnorr.
      */
     fun verificarBip340(msgHash32: ByteArray, pubKeyHex: String, sigHex: String): Boolean {
-        if (msgHash32.size != 32 || pubKeyHex.length != 64 || sigHex.length != 128) return false
+        if (msgHash32.size != 32 || !HEX_64_REGEX.matches(pubKeyHex) || !HEX_128_REGEX.matches(sigHex)) return false
         return runCatching {
             val px = BigInteger(pubKeyHex, 16)
-            if (px >= P) return false
+            if (px <= BigInteger.ZERO || px >= P) return false
 
             val rx = BigInteger(sigHex.substring(0, 64), 16)
             val s = BigInteger(sigHex.substring(64, 128), 16)
-            if (rx >= P || s >= N) return false
+            if (rx <= BigInteger.ZERO || rx >= P || s <= BigInteger.ZERO || s >= N) return false
 
             // Calcular y de P a partir de y^2 = x^3 + 7 mod P
             val yCuadrado = px.modPow(THREE, P).add(BigInteger.valueOf(7)).mod(P)

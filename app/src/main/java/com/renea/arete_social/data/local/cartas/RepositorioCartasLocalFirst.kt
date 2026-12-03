@@ -30,7 +30,9 @@ class RepositorioCartasLocalFirst(
     context: Context,
     private val messageRouter: MessageRouter,
     private val remoteRepo: RepositorioCartas? = null,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val miIdProveedor: (() -> String?)? = null,
+    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
 ) : RepositorioCartas {
 
     private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(
@@ -76,6 +78,23 @@ class RepositorioCartasLocalFirst(
         if (!paquete.contenido.startsWith(PREFIJO_CARTA) || !paquete.contenido.endsWith("]")) return
         val crudo = paquete.contenido.removePrefix(PREFIJO_CARTA).removeSuffix("]")
         val payload = runCatching { json.decodeFromString<CartaPayload>(crudo) }.getOrNull() ?: return
+
+        val remitenteValido = payload.remitenteId == paquete.remitenteId ||
+            resolverIdentidad?.mismoUsuario(payload.remitenteId, paquete.remitenteId) == true
+        if (!remitenteValido) return
+
+        val destPaquete = paquete.destinatarioId
+        if (!destPaquete.isNullOrBlank()) {
+            val destCoincide = destPaquete == payload.destinatarioId ||
+                resolverIdentidad?.mismoUsuario(destPaquete, payload.destinatarioId) == true
+            if (!destCoincide) return
+        }
+        val miId = miIdProveedor?.invoke()
+        if (!miId.isNullOrBlank()) {
+            val esParaMi = payload.destinatarioId == miId ||
+                resolverIdentidad?.mismoUsuario(payload.destinatarioId, miId) == true
+            if (!esParaMi) return
+        }
 
         val carta = Carta(
             id = payload.id,

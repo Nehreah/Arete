@@ -303,4 +303,45 @@ class GestorPerfilBleTest {
             com.renea.arete_social.domain.model.FeatureFlags.SYNC_V2 = false
         }
     }
+
+    @Test fun `v2 descarta seccion con total excesivo o indice invalido y detener limpia buffers`() = runTest {
+        com.renea.arete_social.domain.model.FeatureFlags.SYNC_V2 = true
+        try {
+            val g = gestor()
+            cache.guardarRecibido(SnapshotPerfil(usuarioId = "amigo", nombre = "Amigo", privado = false))
+
+            val paqueteTotalGigante = com.renea.arete_social.domain.model.ProtocoloPerfilV2.codificarSeccion(
+                duenoId = "amigo",
+                seccion = com.renea.arete_social.domain.model.TipoSeccionPerfil.BASE,
+                indice = 0,
+                total = 500,
+                payloadJson = "{\"descripcion\":\"No debe asignarse\"}"
+            )
+            router.entrantes.emit(paquete("amigo", "yo", paqueteTotalGigante, chatId = com.renea.arete_social.domain.model.ProtocoloPerfilV2.CHAT_ID_SECCIONES))
+            assertEquals("", cache.recibido("amigo")?.descripcion ?: "")
+
+            // Chunk parcial antes de detener() no se reensambla tras reiniciar
+            val p1 = com.renea.arete_social.domain.model.ProtocoloPerfilV2.codificarSeccion(
+                duenoId = "amigo",
+                seccion = com.renea.arete_social.domain.model.TipoSeccionPerfil.BASE,
+                indice = 0,
+                total = 2,
+                payloadJson = "{\"descripcion\":\"Parcial "
+            )
+            val p2 = com.renea.arete_social.domain.model.ProtocoloPerfilV2.codificarSeccion(
+                duenoId = "amigo",
+                seccion = com.renea.arete_social.domain.model.TipoSeccionPerfil.BASE,
+                indice = 1,
+                total = 2,
+                payloadJson = "Completado\"}"
+            )
+            router.entrantes.emit(paquete("amigo", "yo", p1, chatId = com.renea.arete_social.domain.model.ProtocoloPerfilV2.CHAT_ID_SECCIONES))
+            g.detener()
+            g.iniciar()
+            router.entrantes.emit(paquete("amigo", "yo", p2, chatId = com.renea.arete_social.domain.model.ProtocoloPerfilV2.CHAT_ID_SECCIONES))
+            assertEquals("", cache.recibido("amigo")?.descripcion ?: "")
+        } finally {
+            com.renea.arete_social.domain.model.FeatureFlags.SYNC_V2 = false
+        }
+    }
 }

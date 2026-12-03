@@ -1,5 +1,9 @@
 package com.renea.arete_social.data.remote
 
+import com.renea.arete_social.data.community.EpochKeyManager
+import com.renea.arete_social.data.crypto.CifradorE2eeAndroid
+import com.renea.arete_social.testutils.FakeSharedPreferences
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -60,5 +64,76 @@ class BuzonCiegoCriptoTest {
 
         val recuperado = BuzonCiegoCripto.removerPadding(padded)
         assertEquals(String(mensajeOriginal, Charsets.UTF_8), String(recuperado, Charsets.UTF_8))
+    }
+
+    @Test
+    fun sobreV2Dm_ecdhAnonimoCifraYDescifraCorrectamente() {
+        val cifradorAlice = CifradorE2eeAndroid(prefsOverride = FakeSharedPreferences())
+        val cifradorBob = CifradorE2eeAndroid(prefsOverride = FakeSharedPreferences())
+        val bobPub = cifradorBob.obtenerClavePublicaPropia("bob-1")
+        cifradorAlice.guardarClavePublicaConocida("bob-1", bobPub, "verificado")
+
+        val tag = BuzonCiegoCripto.derivarTagBuzonUsuario("bob-1")
+        val secreto = """{"id":"m1","remitenteId":"alice-1","contenido":"hola secreto"}""".toByteArray()
+        val sobre = BuzonCiegoCripto.envolverSobreV2Dm(secreto, "bob-1", tag, cifradorAlice)
+        val padded = BuzonCiegoCripto.aplicarPadding(sobre)
+        val sinPad = BuzonCiegoCripto.removerPadding(padded)
+
+        val res = BuzonCiegoCripto.desenvolverSobreV2(
+            payloadSinPadding = sinPad,
+            tagHex = tag,
+            misUsuarioIds = listOf("bob-1"),
+            cifradorE2ee = cifradorBob
+        )
+        assertTrue(res is BuzonCiegoCripto.ResultadoDesenvolverSobre.Ok)
+        assertArrayEquals(secreto, (res as BuzonCiegoCripto.ResultadoDesenvolverSobre.Ok).payloadBytes)
+
+        // Otro tag u otro usuario no debe poder abrirlo
+        val resEve = BuzonCiegoCripto.desenvolverSobreV2(
+            payloadSinPadding = sinPad,
+            tagHex = tag,
+            misUsuarioIds = listOf("eve-1"),
+            cifradorE2ee = cifradorAlice
+        )
+        assertTrue(resEve is BuzonCiegoCripto.ResultadoDesenvolverSobre.FalloDescifradoContacto)
+    }
+
+    @Test
+    fun sobreV2Comunidad_keYFallbackFuncionan() {
+        val commId = "0123456789abcdef0123456789abcdef"
+        val epochId = byteArrayOf(0x00, 0x01, 0x02, 0x03)
+        val ekm = EpochKeyManager()
+        val ke = ekm.generateEpochKey()
+        ekm.storeEpochKey(commId.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), epochId, ke)
+
+        val tag = BuzonCiegoCripto.derivarTagComunidad(commId)
+        val datos = """{"id":"c1","contenido":"post comunidad"}""".toByteArray()
+        val sobre = BuzonCiegoCripto.envolverSobreV2Comunidad(datos, commId, tag, ekm)
+
+        val res = BuzonCiegoCripto.desenvolverSobreV2(
+            payloadSinPadding = sobre,
+            tagHex = tag,
+            misUsuarioIds = listOf("bob-1"),
+            comunidadesActivas = listOf(commId),
+            epochKeyManager = ekm
+        )
+        assertTrue(res is BuzonCiegoCripto.ResultadoDesenvolverSobre.Ok)
+        assertArrayEquals(datos, (res as BuzonCiegoCripto.ResultadoDesenvolverSobre.Ok).payloadBytes)
+    }
+
+    @Test
+    fun corteLimpio_detectaVersionAntiguaYFutura() {
+        val tag = BuzonCiegoCripto.derivarTagBuzonUsuario("bob-1")
+        val legacyV1 = """{"id":"legacy","contenido":"texto plano"}""".toByteArray()
+        assertEquals(
+            BuzonCiegoCripto.ResultadoDesenvolverSobre.VersionAntiguaSinCifrar,
+            BuzonCiegoCripto.desenvolverSobreV2(legacyV1, tag, listOf("bob-1"))
+        )
+
+        val futura = "ARE3\u0001datos".toByteArray()
+        assertEquals(
+            BuzonCiegoCripto.ResultadoDesenvolverSobre.AppPropiaDesactualizada,
+            BuzonCiegoCripto.desenvolverSobreV2(futura, tag, listOf("bob-1"))
+        )
     }
 }

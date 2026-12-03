@@ -95,6 +95,15 @@ class GestorVisitasMesh(
         // 2. Resultado de Visita (soy el visitante recibiendo la casa del anfitrión)
         ProtocoloVisita.parsearResultado(p.contenido)?.let { res ->
             if (p.destinatarioId == miId && res.anfitrionOwnerId == p.remitenteId) {
+                val firma = res.firmaAnfitrion
+                if (gestorIdentidad != null) {
+                    if (firma.isNullOrBlank()) return
+                    val pub = p.clavePublicaRemitente
+                    if (!pub.isNullOrBlank() && !gestorIdentidad.verificarFirma(res.casaSnapshot.datosFirmados(), firma, pub)) {
+                        Log.w(TAG, "VisitaResultado rechazado: firmaAnfitrion inválida")
+                        return
+                    }
+                }
                 _resultadosEntrantes.emit(res)
             }
             return
@@ -102,7 +111,16 @@ class GestorVisitasMesh(
 
         // 3. Recibo de Visita (soy el anfitrión recibiendo el recibo firmado por el visitante)
         ProtocoloVisita.parsearRecibo(p.contenido)?.let { recibo ->
-            if (p.destinatarioId == miId && recibo.anfitrionOwnerId == miId) {
+            if (p.destinatarioId == miId && recibo.anfitrionOwnerId == miId && recibo.visitanteOwnerId == p.remitenteId) {
+                val firma = recibo.firmaVisitante
+                if (gestorIdentidad != null) {
+                    if (firma.isNullOrBlank()) return
+                    val pub = p.clavePublicaRemitente
+                    if (!pub.isNullOrBlank() && !gestorIdentidad.verificarFirma(recibo.datosFirmados(), firma, pub)) {
+                        Log.w(TAG, "ReciboVisita rechazado: firmaVisitante inválida")
+                        return
+                    }
+                }
                 procesarReciboEntrante(recibo, p.remitenteId)
             }
             return

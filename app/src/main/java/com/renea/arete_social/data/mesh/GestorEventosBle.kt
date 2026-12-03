@@ -9,6 +9,7 @@ import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.model.FeatureFlags
 import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
 import com.renea.arete_social.domain.util.SyncLogger
+import com.renea.arete_social.domain.util.hexToByteArray
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -191,6 +192,12 @@ class GestorEventosBle(
         val miId = miIdProveedor() ?: return
         val esOrganizador = resolverIdentidad?.esMio(evento.organizerIkHex) == true ||
             evento.organizerIkHex.equals(miId, ignoreCase = true)
+        val remitenteEsAsistente = asistenteId == paquete.remitenteId ||
+            resolverIdentidad?.mismoUsuario(asistenteId, paquete.remitenteId) == true
+        if (!remitenteEsAsistente) {
+            SyncLogger.w(TAG, "RSVP rechazado: asistente '$asistenteId' no coincide con remitente '${paquete.remitenteId}'")
+            return
+        }
         if (esOrganizador) {
             // Persistir al asistente de forma idempotente
             val participante = com.renea.arete_social.data.local.room.entity.EventParticipantEntity(
@@ -365,6 +372,28 @@ class GestorEventosBle(
         // DEBE ser idéntico al registrado originalmente. Nadie más puede actualizar o cancelar un evento ajeno.
         if (local != null && !local.organizerIkHex.equals(payload.organizerIkHex, ignoreCase = true)) {
             SyncLogger.w(TAG, "Rechazada actualización de evento ${payload.id}: organizador no coincide (${payload.organizerIkHex} != ${local.organizerIkHex})")
+            return
+        }
+
+        // Verificar autenticidad de origen: firma criptográfica del organizador cuando está presente,
+        // o coincidencia directa del remitente con el organizador si el payload no está firmado.
+        val remitenteEsOrganizador = payload.organizerIkHex.equals(paquete.remitenteId, ignoreCase = true) ||
+            resolverIdentidad?.mismoUsuario(payload.organizerIkHex, paquete.remitenteId) == true
+        val firmaValida = !payload.firmaOrganizador.isNullOrBlank() && runCatching {
+            val ikBytes = payload.organizerIkHex.hexToByteArray()
+            val pubKey = com.renea.arete_social.data.protocol.OperationValidator.reconstructPublicKey(ikBytes)
+                ?: com.renea.arete_social.data.protocol.OperationValidator.decodePublicKeyX509(ikBytes)
+                ?: return@runCatching false
+            val firmaBytes = payload.firmaOrganizador.hexToByteArray()
+            val payloadCanonical = "${payload.id}|${payload.organizerIkHex}|${payload.version}|${payload.isCancelled}|${payload.dateTimeMs}|${payload.title}"
+            val verifier = java.security.Signature.getInstance("SHA256withECDSA")
+            verifier.initVerify(pubKey)
+            verifier.update(payloadCanonical.toByteArray(Charsets.UTF_8))
+            verifier.verify(firmaBytes)
+        }.getOrDefault(false)
+
+        if (!firmaValida && !remitenteEsOrganizador) {
+            SyncLogger.w(TAG, "Rechazado evento ${payload.id}: ni firmaOrganizador ni remitente coinciden con el organizador")
             return
         }
 

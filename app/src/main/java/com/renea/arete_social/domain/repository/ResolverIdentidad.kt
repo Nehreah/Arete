@@ -23,4 +23,25 @@ interface ResolverIdentidad {
 
     /** Registra la asociación entre un ID de sesión y su clave IK hex. */
     fun registrarVinculo(usuarioId: String, ikHex: String)
+
+    /** Comprueba si dos identificadores (UUID, invitado-local- o IK hex) corresponden al mismo usuario. */
+    fun mismoUsuario(a: String?, b: String?): Boolean {
+        if (a.isNullOrBlank() || b.isNullOrBlank()) return false
+        val trimA = a.trim()
+        val trimB = b.trim()
+        if (trimA.equals(trimB, ignoreCase = true)) return true
+        if (esMio(trimA) && esMio(trimB)) return true
+        val sinPrefA = trimA.removePrefix("invitado-local-")
+        val sinPrefB = trimB.removePrefix("invitado-local-")
+        if (sinPrefA.equals(sinPrefB, ignoreCase = true)) return true
+        val ikA = ikDe(trimA) ?: ikDe(sinPrefA)
+        val ikB = ikDe(trimB) ?: ikDe(sinPrefB)
+        if (ikA != null && (ikA.equals(trimB, ignoreCase = true) || (ikB != null && ikA.equals(ikB, ignoreCase = true)))) return true
+        if (ikB != null && ikB.equals(trimA, ignoreCase = true)) return true
+        val usrA = usuarioDe(trimA)
+        val usrB = usuarioDe(trimB)
+        if (usrA != null && (usrA.equals(trimB, ignoreCase = true) || (usrB != null && usrA.equals(usrB, ignoreCase = true)))) return true
+        if (usrB != null && usrB.equals(trimA, ignoreCase = true)) return true
+        return false
+    }
 }

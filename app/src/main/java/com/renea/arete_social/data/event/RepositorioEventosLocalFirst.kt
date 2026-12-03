@@ -175,6 +175,9 @@ class RepositorioEventosLocalFirst(
     ) {
         val entity = eventDao.getEvent(id)
         if (entity != null) {
+            if (resolverIdentidad != null && !resolverIdentidad.esMio(entity.organizerIkHex)) {
+                return
+            }
             val updated = entity.copy(
                 title = nombre,
                 description = descripcion,
@@ -197,6 +200,9 @@ class RepositorioEventosLocalFirst(
     override suspend fun eliminar(eventoId: String) {
         val entity = eventDao.getEvent(eventoId)
         if (entity != null) {
+            if (resolverIdentidad != null && !resolverIdentidad.esMio(entity.organizerIkHex)) {
+                return
+            }
             eventDao.cancelEvent(eventoId, updatedAtMs = System.currentTimeMillis())
             runCatching { gestorEventosBleProveedor?.invoke()?.emitirResumenEventos() }
             notificarActualizado()

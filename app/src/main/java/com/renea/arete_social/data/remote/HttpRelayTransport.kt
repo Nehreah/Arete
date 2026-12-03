@@ -32,14 +32,14 @@ private data class DepositRequest(
 
 /** DTO de sobre recibido del servidor relay. */
 @Serializable
-private data class FetchResponse(val envelopes: List<EnvelopeDto>)
+private data class FetchResponse(val envelopes: List<EnvelopeDto>, val ackToken: String = "")
 
 @Serializable
 private data class EnvelopeDto(val id: String, val tag: String, val payloadHex: String, val timestampMs: Long)
 
 /** DTO de confirmación de recepción enviado al servidor. */
 @Serializable
-private data class AckRequest(val tag: String, val ids: List<String>)
+private data class AckRequest(val tag: String, val ids: List<String>, val ackToken: String = "")
 
 private val json = Json { ignoreUnknownKeys = true }
 
@@ -66,6 +66,7 @@ class HttpRelayTransport(
 
     /** Índice actual del relay activo para distribución round-robin simple. */
     private val indiceActivo = AtomicInteger(0)
+    private val ackTokensPorTag = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     override suspend fun deposit(
         mailboxTagHex: String,
@@ -108,6 +109,10 @@ class HttpRelayTransport(
             if (respuesta != null) {
                 runCatching {
                     val dto = json.decodeFromString<FetchResponse>(respuesta)
+                    if (dto.ackToken.isNotBlank()) {
+                        if (ackTokensPorTag.size >= 256) ackTokensPorTag.clear()
+                        ackTokensPorTag[mailboxTagHex] = dto.ackToken
+                    }
                     dto.envelopes.forEach { e ->
                         resultados.add(
                             RelayEnvelope(
@@ -132,7 +137,8 @@ class HttpRelayTransport(
         envelopeIds: List<String>
     ): Boolean = withContext(Dispatchers.IO) {
         if (envelopeIds.isEmpty()) return@withContext true
-        val body = json.encodeToString(AckRequest(tag = mailboxTagHex, ids = envelopeIds))
+        val token = ackTokensPorTag[mailboxTagHex] ?: ""
+        val body = json.encodeToString(AckRequest(tag = mailboxTagHex, ids = envelopeIds, ackToken = token))
         ejecutarConFailover(descripcion = "ack ${envelopeIds.size} sobres") { baseUrl ->
             post("$baseUrl/api/v1/relay/ack", body) == 200
         }

@@ -55,7 +55,13 @@ class NostrRelayTransport(
 ) : RelayTransport {
 
     private val indiceActivo = AtomicInteger(0)
-    private val keyPairCache = ConcurrentHashMap<String, NostrCrypto.KeyPairSecp256k1>()
+    private val keyPairCache = object : LinkedHashMap<String, NostrCrypto.KeyPairSecp256k1>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, NostrCrypto.KeyPairSecp256k1>?): Boolean =
+            size > 256
+    }
+    private fun obtenerOGenerarKeyPair(tag: String): NostrCrypto.KeyPairSecp256k1 = synchronized(keyPairCache) {
+        keyPairCache[tag] ?: NostrCrypto.derivarClavesDesdeSemilla(tag).also { keyPairCache[tag] = it }
+    }
     // Limitar conexiones simultáneas a relays para no saturar el stack de red del dispositivo
     private val semaforoConexiones = Semaphore(3)
 
@@ -71,10 +77,8 @@ class NostrRelayTransport(
         val eventIdUuid = java.util.UUID.randomUUID().toString()
         val timestamp = System.currentTimeMillis() / 1000
 
-        // Claves secp256k1 deterministas derivadas del tag del buzón ciego (cacheadas por tag)
-        val keyPair = keyPairCache.getOrPut(mailboxTagHex) {
-            NostrCrypto.derivarClavesDesdeSemilla(mailboxTagHex)
-        }
+        // Claves secp256k1 deterministas derivadas del tag del buzón ciego (cacheadas con límite LRU)
+        val keyPair = obtenerOGenerarKeyPair(mailboxTagHex)
         val tagsList = listOf(
             listOf("t", mailboxTagHex),              // tag de buzón ciego para búsqueda por #t
             listOf("p", keyPair.pubKeyHex),          // pubkey del buzón para indexado NIP-59 por #p
@@ -311,57 +315,94 @@ class NostrRelayTransport(
     private fun abrirWebSocket(uri: URI): Socket {
         val esSsl = uri.scheme.equals("wss", ignoreCase = true)
         val port = if (uri.port != -1) uri.port else if (esSsl) 443 else 80
-        val host = uri.host
+        val host = uri.host?.takeIf { it.isNotBlank() }
+            ?: throw IllegalArgumentException("URI de relay sin host válido: $uri")
 
         val socket = if (esSsl) {
             val baseSocket = Socket()
-            baseSocket.connect(java.net.InetSocketAddress(host, port), 4000)
-            val sslFactory = SSLSocketFactory.getDefault() as SSLSocketFactory
-            val sslSocket = (sslFactory.createSocket(baseSocket, host, port, true) as SSLSocket).apply {
-                runCatching {
+            try {
+                baseSocket.connect(java.net.InetSocketAddress(host, port), 4000)
+                val sslFactory = SSLSocketFactory.getDefault() as SSLSocketFactory
+                val sslSocket = (sslFactory.createSocket(baseSocket, host, port, true) as SSLSocket).apply {
                     val params = sslParameters
-                    params.serverNames = listOf(SNIHostName(host))
+                    params.endpointIdentificationAlgorithm = "HTTPS"
+                    runCatching { params.serverNames = listOf(SNIHostName(host)) }
                     sslParameters = params
                 }
+                sslSocket.startHandshake()
+                val verifier = javax.net.ssl.HttpsURLConnection.getDefaultHostnameVerifier()
+                if (!verifier.verify(host, sslSocket.session)) {
+                    runCatching { sslSocket.close() }
+                    throw javax.net.ssl.SSLPeerUnverifiedException("Fallo en verificación de hostname TLS para $host")
+                }
+                sslSocket
+            } catch (e: Exception) {
+                runCatching { baseSocket.close() }
+                throw e
             }
-            sslSocket.startHandshake()
-            sslSocket
         } else {
             val s = Socket()
-            s.connect(java.net.InetSocketAddress(host, port), 4000)
-            s
+            try {
+                s.connect(java.net.InetSocketAddress(host, port), 4000)
+                s
+            } catch (e: Exception) {
+                runCatching { s.close() }
+                throw e
+            }
         }
-        socket.soTimeout = 4000
+        try {
+            socket.soTimeout = 4000
 
-        val keyBytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        val secKey = base64Encode(keyBytes)
-        val path = if (uri.rawPath.isNullOrEmpty()) "/" else uri.rawPath
+            val keyBytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
+            val secKey = base64Encode(keyBytes)
+            val path = if (uri.rawPath.isNullOrEmpty()) "/" else uri.rawPath
 
-        val handshake = "GET $path HTTP/1.1\r\n" +
-                "Host: $host\r\n" +
-                "Upgrade: websocket\r\n" +
-                "Connection: Upgrade\r\n" +
-                "Sec-WebSocket-Key: $secKey\r\n" +
-                "Sec-WebSocket-Version: 13\r\n" +
-                "Origin: https://$host\r\n" +
-                "User-Agent: Arete-NostrRelay/1.0\r\n\r\n"
+            val handshake = "GET $path HTTP/1.1\r\n" +
+                    "Host: $host\r\n" +
+                    "Upgrade: websocket\r\n" +
+                    "Connection: Upgrade\r\n" +
+                    "Sec-WebSocket-Key: $secKey\r\n" +
+                    "Sec-WebSocket-Version: 13\r\n" +
+                    "Origin: https://$host\r\n" +
+                    "User-Agent: Arete-NostrRelay/1.0\r\n\r\n"
 
-        socket.getOutputStream().write(handshake.toByteArray(StandardCharsets.US_ASCII))
-        socket.getOutputStream().flush()
+            socket.getOutputStream().write(handshake.toByteArray(StandardCharsets.US_ASCII))
+            socket.getOutputStream().flush()
 
-        // Leer encabezados HTTP de respuesta hasta "\r\n\r\n"
-        val isStream = socket.getInputStream()
-        val headerBuf = StringBuilder()
-        var c: Int
-        while (isStream.read().also { c = it } != -1) {
-            headerBuf.append(c.toChar())
-            if (headerBuf.endsWith("\r\n\r\n")) break
+            // Leer encabezados HTTP de respuesta hasta "\r\n\r\n" con cota máxima (16 KB)
+            val isStream = socket.getInputStream()
+            val headerBuf = StringBuilder()
+            var c: Int
+            while (isStream.read().also { c = it } != -1) {
+                headerBuf.append(c.toChar())
+                if (headerBuf.length > 16_384) {
+                    throw IllegalStateException("Cabecera HTTP de handshake WS demasiado grande")
+                }
+                if (headerBuf.endsWith("\r\n\r\n")) break
+            }
+            val headersText = headerBuf.toString()
+            val lines = headersText.split("\r\n")
+            val statusLine = lines.firstOrNull().orEmpty()
+            if (!statusLine.startsWith("HTTP/1.1 101", ignoreCase = true) &&
+                !statusLine.startsWith("HTTP/1.0 101", ignoreCase = true)
+            ) {
+                throw IllegalStateException("Handshake WS falló: $statusLine")
+            }
+            val expectedAccept = base64Encode(
+                MessageDigest.getInstance("SHA-1")
+                    .digest("${secKey}258EAFA5-E914-47DA-95CA-C5AB0DC85B11".toByteArray(StandardCharsets.US_ASCII))
+            )
+            val acceptHeader = lines.firstOrNull {
+                it.startsWith("sec-websocket-accept:", ignoreCase = true)
+            }?.substringAfter(':')?.trim()
+            if (acceptHeader != expectedAccept) {
+                throw IllegalStateException("Sec-WebSocket-Accept inválido del servidor relay")
+            }
+            return socket
+        } catch (e: Exception) {
+            runCatching { socket.close() }
+            throw e
         }
-        if (!headerBuf.contains("101")) {
-            socket.close()
-            throw IllegalStateException("Handshake WS falló: $headerBuf")
-        }
-        return socket
     }
 
     private fun escribirFrameTextoWs(os: OutputStream, texto: String) {
@@ -397,56 +438,86 @@ class NostrRelayTransport(
     }
 
     private fun leerFrameWs(isStream: InputStream): String? {
-        val b1 = isStream.read()
-        if (b1 == -1) return null
-        val b2 = isStream.read()
-        if (b2 == -1) return null
+        val acumulado = java.io.ByteArrayOutputStream()
+        val maxFrameBytes = 256 * 1024L
+        var esperandoContinuacion = false
 
-        val isMasked = (b2 and 0x80) != 0
-        var payloadLen = (b2 and 0x7F).toLong()
+        while (true) {
+            val b1 = isStream.read()
+            if (b1 == -1) return null
+            val b2 = isStream.read()
+            if (b2 == -1) return null
 
-        if (payloadLen == 126L) {
-            val h = isStream.read()
-            val l = isStream.read()
-            if (h == -1 || l == -1) return null
-            payloadLen = ((h shl 8) or l).toLong()
-        } else if (payloadLen == 127L) {
-            var len = 0L
-            for (i in 0 until 8) {
-                val b = isStream.read()
-                if (b == -1) return null
-                len = (len shl 8) or (b.toLong() and 0xFF)
+            val fin = (b1 and 0x80) != 0
+            val opcode = b1 and 0x0F
+            val isMasked = (b2 and 0x80) != 0
+            var payloadLen = (b2 and 0x7F).toLong()
+
+            if (payloadLen == 126L) {
+                val h = isStream.read()
+                val l = isStream.read()
+                if (h == -1 || l == -1) return null
+                payloadLen = ((h shl 8) or l).toLong()
+            } else if (payloadLen == 127L) {
+                var len = 0L
+                for (i in 0 until 8) {
+                    val b = isStream.read()
+                    if (b == -1) return null
+                    len = (len shl 8) or (b.toLong() and 0xFF)
+                }
+                payloadLen = len
             }
-            payloadLen = len
-        }
 
-        if (payloadLen > 256 * 1024) return null // Máximo 256KB por frame
+            if (payloadLen < 0L || payloadLen > maxFrameBytes) return null
+            val lenInt = payloadLen.toInt()
+            if (acumulado.size() + lenInt > maxFrameBytes) return null
 
-        val maskKey = if (isMasked) {
-            val key = ByteArray(4)
-            var read = 0
-            while (read < 4) {
-                val r = isStream.read(key, read, 4 - read)
-                if (r == -1) return null
-                read += r
+            val maskKey = if (isMasked) {
+                val key = ByteArray(4)
+                var read = 0
+                while (read < 4) {
+                    val r = isStream.read(key, read, 4 - read)
+                    if (r == -1) return null
+                    read += r
+                }
+                key
+            } else null
+
+            val data = ByteArray(lenInt)
+            var totalLeido = 0
+            while (totalLeido < data.size) {
+                val r = isStream.read(data, totalLeido, data.size - totalLeido)
+                if (r == -1) return null // EOF prematuro: nunca devolver datos truncados
+                totalLeido += r
             }
-            key
-        } else null
 
-        val data = ByteArray(payloadLen.toInt())
-        var totalLeido = 0
-        while (totalLeido < data.size) {
-            val r = isStream.read(data, totalLeido, data.size - totalLeido)
-            if (r == -1) break
-            totalLeido += r
-        }
+            if (maskKey != null) {
+                for (i in data.indices) {
+                    data[i] = (data[i].toInt() xor maskKey[i % 4].toInt()).toByte()
+                }
+            }
 
-        if (maskKey != null) {
-            for (i in data.indices) {
-                data[i] = (data[i].toInt() xor maskKey[i % 4].toInt()).toByte()
+            when (opcode) {
+                0x8 -> return null // CLOSE frame
+                0x9, 0xA -> continue // Control frames (PING / PONG) entre fragmentos o antes de datos
+                0x1, 0x2 -> {
+                    acumulado.reset()
+                    acumulado.write(data)
+                    if (fin) {
+                        return String(acumulado.toByteArray(), StandardCharsets.UTF_8)
+                    }
+                    esperandoContinuacion = true
+                }
+                0x0 -> {
+                    if (!esperandoContinuacion) return null
+                    acumulado.write(data)
+                    if (fin) {
+                        return String(acumulado.toByteArray(), StandardCharsets.UTF_8)
+                    }
+                }
+                else -> return null
             }
         }
-        return String(data, StandardCharsets.UTF_8)
     }
 
     private fun sha256Hex(input: String): String {

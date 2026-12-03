@@ -89,7 +89,8 @@ class GattMensajeriaManager(
     private val esPeerAutorizadoParaUbicacion: (mac: String) -> Boolean = { false },
     private val onEstadoPeerRecibido: (mac: String, usuarioId: String?, estado: String?, vence: Long?) -> Unit = { _, _, _, _ -> },
     private val usuarioIdProveedor: () -> String? = { null },
-    private val dispositivoBtProveedor: ((mac: String) -> BluetoothDevice?)? = null
+    private val dispositivoBtProveedor: ((mac: String) -> BluetoothDevice?)? = null,
+    private val onPeerConectado: ((usuarioId: String?, mac: String) -> Unit)? = null
 ) {
     private val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
     private var managerJob = SupervisorJob()
@@ -282,6 +283,14 @@ class GattMensajeriaManager(
                     gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, respuesta)
                 }
             } else if (characteristic.uuid == ANTIRED_GATT_ESTADO_UUID) {
+                val mac = device.address
+                if (!esPeerAutorizadoParaUbicacion(mac) || ubicacionPropiaProveedor() == null) {
+                    Log.w(TAG, "Lectura de estado Parche GATT rechazada para dispositivo no autorizado/invisible: $mac")
+                    runCatching {
+                        gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_FAILURE, offset, null)
+                    }
+                    return
+                }
                 val estadoActual = com.renea.arete_social.data.local.ajustes.AjustesParche.estado(context)
                 val vence = com.renea.arete_social.data.local.ajustes.AjustesParche.venceEstado(context)
                 val bytes = if (estadoActual != null && vence > System.currentTimeMillis()) {
@@ -434,6 +443,7 @@ class GattMensajeriaManager(
         if (servidoresPeers.putIfAbsent(claveServidor, peerServidor) == null) {
             messageRouter.registrarPeer(peerServidor)
             Log.d(TAG, "GattServer: Peer registrado como receptor de notificaciones: $claveServidor ($remitenteId)")
+            onPeerConectado?.invoke(remitenteId, device.address)
         }
     }
 
@@ -487,10 +497,43 @@ class GattMensajeriaManager(
     // ── Clientes GATT ────────────────────────────────────────────────────────
 
     private val clientes = ConcurrentHashMap<String, ClienteGatt>()
+    private val ultimosDispositivos = ConcurrentHashMap<String, Dispositivo>()
 
     private fun cerrarClientes() {
         clientes.values.forEach { it.cerrar() }
         clientes.clear()
+    }
+
+    /** Fuerza conexión prioritaria con un peer por usuarioId o mac address si está visible en BLE */
+    fun forzarConexionConPeer(destinatarioId: String) {
+        val targetNorm = destinatarioId.trim().lowercase().replace("-", "")
+        scope.launch {
+            val yaConectado = clientes.values.any { cli ->
+                cli.estaListo() && cli.dispositivo.usuarioId?.trim()?.lowercase()?.replace("-", "") == targetNorm
+            } || servidoresPeers.values.any { srv ->
+                srv.estaConectado() && srv.dispositivo.usuarioId?.trim()?.lowercase()?.replace("-", "") == targetNorm
+            }
+            if (yaConectado) return@launch
+
+            val disp = ultimosDispositivos.values.firstOrNull { d ->
+                val uidNorm = d.usuarioId?.trim()?.lowercase()?.replace("-", "")
+                val idNorm = d.id.trim().lowercase().replace("-", "")
+                uidNorm == targetNorm || idNorm == targetNorm || d.macAddress.equals(destinatarioId, ignoreCase = true)
+            } ?: return@launch
+
+            val mac = disp.macAddress ?: return@launch
+            val cliExistente = clientes[mac]
+            if (cliExistente != null) {
+                if (!cliExistente.estaListo()) {
+                    Log.d(TAG, "[$mac] Forzando reconexión prioritaria con peer $destinatarioId")
+                    cliExistente.conectar()
+                }
+            } else if (clientes.size < MAX_CLIENTES) {
+                Log.d(TAG, "[$mac] Forzando conexión cliente prioritaria con peer $destinatarioId")
+                val cliente = ClienteGatt(mac, disp)
+                if (clientes.putIfAbsent(mac, cliente) == null) cliente.conectar()
+            }
+        }
     }
 
     private fun iniciarConector() {
@@ -498,6 +541,8 @@ class GattMensajeriaManager(
             detectorProximidad.descubrir().collect { dispositivos ->
                 if (gattServer == null) iniciarServidor()
                 dispositivos.forEach { dispositivo ->
+                    ultimosDispositivos[dispositivo.id] = dispositivo
+                    dispositivo.macAddress?.let { ultimosDispositivos[it] = dispositivo }
                     val mac = dispositivo.macAddress ?: return@forEach
                     val uid = dispositivo.usuarioId
 
@@ -531,9 +576,9 @@ class GattMensajeriaManager(
                     }
 
                     val miId = usuarioIdProveedor()
-                    // B-04 Desempate determinista: si el par tiene un ID mayor que el nuestro,
+                    // B-04 Desempate determinista con fallback rápido (1.5s): si el par tiene un ID mayor que el nuestro,
                     // nosotros somos el iniciador prioritario. Si el par tiene un ID menor,
-                    // esperamos un tiempo de gracia (6s) para permitir que el par inicie la conexión
+                    // esperamos un tiempo de gracia corto (1.5s) para permitir que el par inicie la conexión
                     // entrante a nuestro servidor GATT y así evitar colisiones status=133.
                     val esIniciador = when {
                         miId == null || uid == null -> true
@@ -545,9 +590,9 @@ class GattMensajeriaManager(
                         if (servidoresPeers.containsKey("srv-$mac")) {
                             return@forEach
                         }
-                        // Lanzar conexión diferida como fallback
+                        // Lanzar conexión diferida como fallback rápido (1.5s en lugar de 6s)
                         scope.launch {
-                            delay(6_000L)
+                            delay(1_500L)
                             if (!servidoresPeers.containsKey("srv-$mac") && !clientes.containsKey(mac)) {
                                 if (clientes.size < MAX_CLIENTES) {
                                     val cliente = ClienteGatt(mac, dispositivo)
@@ -575,6 +620,7 @@ class GattMensajeriaManager(
         @Volatile private var cccdAck: CompletableDeferred<Boolean>? = null
         @Volatile private var ultimoIntentoConexion = 0L
         private val listo = AtomicBoolean(false)
+        private val conectando = AtomicBoolean(false)
         private val cola = ArrayDeque<PaqueteMesh>()           // protegido con synchronized(cola)
         private val senal = Channel<Unit>(Channel.CONFLATED)
         private var jobEnvio: Job? = null
@@ -607,14 +653,18 @@ class GattMensajeriaManager(
         fun estaListo() = listo.get() && !cerrado
 
         fun debeReintentar(): Boolean =
-            !cerrado && !listo.get() && (System.currentTimeMillis() - ultimoIntentoConexion > 4_000L)
+            !cerrado && !listo.get() && !conectando.get() && (System.currentTimeMillis() - ultimoIntentoConexion > 4_000L)
 
         fun conectar() {
             if (cerrado || !tienePermisoConnect() || !bluetoothAdapter.isEnabled) return
+            if (!conectando.compareAndSet(false, true)) return
             ultimoIntentoConexion = System.currentTimeMillis()
             val device = dispositivoBtProveedor?.invoke(mac)
                 ?: runCatching { bluetoothAdapter.getRemoteDevice(mac) }.getOrNull()
-                ?: return
+            if (device == null) {
+                conectando.set(false)
+                return
+            }
             listo.set(false)
             Log.d(TAG, "[$mac] Iniciando conexión GATT (fallos=$fallosSeguidos)")
 
@@ -645,6 +695,7 @@ class GattMensajeriaManager(
                         return
                     }
                     fallosSeguidos = 0
+                    conectando.set(false)
                     listo.set(true)
                     val self = this@ClienteGatt
                     val idPeerCli = "cli-$mac"
@@ -685,6 +736,7 @@ class GattMensajeriaManager(
                             val pingFirmado = messageRouter.firmarPaquete(ping)
                             self.encolar(pingFirmado)
                         }
+                        onPeerConectado?.invoke(peerUid, mac)
 
                         // 4. Iniciar keepalive y lectura de ubicación/estado
                         val charLoc = srv.getCharacteristic(ANTIRED_GATT_LOC_UUID)
@@ -773,9 +825,12 @@ class GattMensajeriaManager(
                 }
             }
 
-            runCatching {
-                device.connectGatt(context, false, cb, BluetoothDevice.TRANSPORT_LE)
-            }.onFailure { Log.e(TAG, "[$mac] Error en connectGatt: ${it.message}") }
+            val iniciado = runCatching {
+                device.connectGatt(context, false, cb, BluetoothDevice.TRANSPORT_LE) != null
+            }.onFailure { Log.e(TAG, "[$mac] Error en connectGatt: ${it.message}") }.getOrDefault(false)
+            if (!iniciado) {
+                conectando.set(false)
+            }
         }
 
         private fun procesarNotificacionEntrante(origenMac: String, value: ByteArray?) {
@@ -793,6 +848,7 @@ class GattMensajeriaManager(
 
         private fun alDesconectar(g: BluetoothGatt, status: Int) {
             Log.d(TAG, "[$mac] Desconectado (status=$status)")
+            conectando.set(false)
             listo.set(false)
             jobEnvio?.cancel()
             jobLecturaUbicacion?.cancel()
@@ -822,6 +878,7 @@ class GattMensajeriaManager(
 
         fun cerrar() {
             cerrado = true
+            conectando.set(false)
             listo.set(false)
             jobEnvio?.cancel()
             jobLecturaUbicacion?.cancel()

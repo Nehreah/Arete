@@ -507,4 +507,9 @@ class CachePerfilLocal(
         prefs.edit().also { ed -> sobrantes.forEach { ed.remove(PREFIJO_RECIBIDO + it) } }.apply()
         recibidos.update { it - sobrantes }
     }
+
+    fun limpiarTodo() = synchronized(this) {
+        prefs.edit().clear().commit()
+        recibidos.value = emptyMap()
+    }
 }

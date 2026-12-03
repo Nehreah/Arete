@@ -163,4 +163,40 @@ class CommunityOwnershipTest {
 
         assertTrue("El reclamo con contrafirma válida del líder debe ser aceptado", isValid)
     }
+
+    @Test
+    fun testHeirClaimRejectedWithFutureTimestamp() {
+        val currentMs = 1_760_000_000_000L
+        val lastOwnerOp = currentMs - (5L * 24 * 60 * 60 * 1000L) // Solo 5 días de inactividad real
+        val futureClaimTs = currentMs + (100L * 24 * 60 * 60 * 1000L) // Reloj futuro falsificado
+
+        val body = ownership.serializeHeirClaimBody(
+            heirIkHex = heirIk.joinToString("") { "%02x".format(it) },
+            claimTimestampMs = futureClaimTs
+        )
+        val claimEnvelope = OperationEnvelope(
+            version = 1,
+            operationType = OperationEnvelope.TYPE_HEIR_CLAIM,
+            communityId = ByteArray(32),
+            authorIk = heirIk,
+            deviceId = UUID.randomUUID(),
+            deviceEpoch = 1,
+            deviceSeq = 1L,
+            prevOpHash = ByteArray(32),
+            ownerHeadSeq = 10L,
+            ownerHeadHash = ByteArray(32),
+            epochId = ByteArray(32),
+            timestamp = futureClaimTs,
+            bodyBytes = body,
+            signatureBytes = ByteArray(0)
+        )
+
+        val isValid = ownership.evaluateHeirClaim(
+            claimEnvelope = claimEnvelope,
+            designatedHeirIk = heirIk,
+            lastOwnerOpTimestampMs = lastOwnerOp,
+            currentTimeMs = currentMs
+        )
+        assertFalse("Debe rechazar reclamos con timestamp futuro respecto al reloj actual", isValid)
+    }
 }

@@ -152,6 +152,9 @@ fun OsmMapa(
 
     if (mostrarDialogoDescarga) {
         val gestor = remember(mapView) { GestorDescargaMapaOffline(contexto, mapView) }
+        DisposableEffect(gestor) {
+            onDispose { gestor.cancelarDescarga() }
+        }
         DialogoDescargaMapaOffline(
             gestor = gestor,
             centroActual = GeoPoint(estadoCamara.centro.latitud, estadoCamara.centro.longitud),

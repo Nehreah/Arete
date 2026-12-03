@@ -1,6 +1,7 @@
 package com.renea.arete_social.data.remote
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -47,5 +48,14 @@ class NostrCryptoTest {
 
         val esValida = NostrCrypto.verificarBip340(msgHash, pubkey, sig)
         assertTrue("La firma del vector oficial BIP-340 #0 debe ser verificada como válida", esValida)
+    }
+
+    @Test
+    fun testVerificarBip340RechazaSignosYValoresCero() {
+        val pubkey = "f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9"
+        val msgHash = ByteArray(32)
+        val sigConSigno = "-000000000000000000000000000000000000000000000000000000000000001" + "0".repeat(64)
+        assertFalse(NostrCrypto.verificarBip340(msgHash, pubkey, sigConSigno))
+        assertFalse(NostrCrypto.verificarBip340(msgHash, pubkey, "0".repeat(128)))
     }
 }

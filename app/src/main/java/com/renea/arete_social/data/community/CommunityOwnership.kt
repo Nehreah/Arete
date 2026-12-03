@@ -64,7 +64,9 @@ class CommunityOwnership(
         designatedHeirIk: ByteArray?,
         lastOwnerOpTimestampMs: Long,
         leaderIkPublicKey: PublicKey? = null,
-        verifyLeaderSignature: ((payload: ByteArray, sigHex: String, key: PublicKey) -> Boolean)? = null
+        verifyLeaderSignature: ((payload: ByteArray, sigHex: String, key: PublicKey) -> Boolean)? = null,
+        currentTimeMs: Long = System.currentTimeMillis(),
+        clockSkewToleranceMs: Long = 10L * 60 * 1000L
     ): Boolean {
         if (claimEnvelope.operationType != OperationEnvelope.TYPE_HEIR_CLAIM) return false
         if (designatedHeirIk == null) return false
@@ -74,14 +76,20 @@ class CommunityOwnership(
             return false
         }
 
+        // Blindaje contra relojes futuros manipulados en sobres de sucesión
+        if (claimEnvelope.timestamp > currentTimeMs + clockSkewToleranceMs) {
+            return false
+        }
+
         val body = runCatching {
             val jsonString = String(claimEnvelope.bodyBytes, Charsets.UTF_8)
             json.decodeFromString(HeirClaimBody.serializer(), jsonString)
         }.getOrNull() ?: return false
 
-        // Condición A: Período de inactividad del dueño superado
-        val elapsedSinceOwnerActivity = claimEnvelope.timestamp - lastOwnerOpTimestampMs
-        if (elapsedSinceOwnerActivity >= INACTIVITY_THRESHOLD_MS) {
+        // Condición A: Período de inactividad del dueño superado (verificado también frente al reloj local actual)
+        val elapsedAtClaim = claimEnvelope.timestamp - lastOwnerOpTimestampMs
+        val elapsedActual = currentTimeMs - lastOwnerOpTimestampMs
+        if (elapsedAtClaim >= INACTIVITY_THRESHOLD_MS && elapsedActual >= INACTIVITY_THRESHOLD_MS) {
             return true
         }
 

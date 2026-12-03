@@ -76,6 +76,25 @@ interface CifradorE2ee {
      * Elimina la clave pública E2EE conocida y su etiqueta de origen para [usuarioId].
      */
     fun borrarClavePublicaConocida(usuarioId: String) = Unit
+
+    /**
+     * Cifra bytes arbitrarios para [clavePublicaDestinatarioBase64] utilizando ECDH efímero
+     * (sealed-box anónimo: oculta remitente e IDs).
+     */
+    fun cifrarAnonimo(
+        datos: ByteArray,
+        clavePublicaDestinatarioBase64: String,
+        aad: ByteArray = ByteArray(0)
+    ): ByteArray = throw UnsupportedOperationException("cifrarAnonimo no soportado en esta implementación")
+
+    /**
+     * Descifra bytes generados con [cifrarAnonimo] probando las identidades locales en [misUsuariosIds].
+     */
+    fun descifrarAnonimo(
+        sobreBytes: ByteArray,
+        misUsuariosIds: List<String>,
+        aad: ByteArray = ByteArray(0)
+    ): ByteArray? = null
 }
 
 class CifradoE2eeException(mensaje: String, causa: Throwable? = null) : Exception(mensaje, causa)

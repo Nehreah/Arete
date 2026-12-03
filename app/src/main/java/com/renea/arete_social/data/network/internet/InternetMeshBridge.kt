@@ -63,8 +63,27 @@ class InternetMeshBridge(
     private val maxRadioCercanosMetros: Double = RADIO_CERCANOS_METROS,
     private val firmarHandshake: ((ByteArray) -> String)? = null,
     private val verificarFirma: ((datos: ByteArray, firmaBase64: String, clavePublicaBase64: String) -> Boolean)? = null,
-    private val aliasesProveedor: (() -> List<String>)? = null
+    private val aliasesProveedor: (() -> List<String>)? = null,
+    private val cifradorE2ee: com.renea.arete_social.domain.crypto.CifradorE2ee? = null,
+    private val epochKeyManager: com.renea.arete_social.data.community.EpochKeyManager? = null,
+    private val comunidadesActivasProveedor: (() -> List<String>)? = null,
+    private val onCompatibilidadAlerta: ((titulo: String, subtitulo: String) -> Unit)? = null
 ) : AutoCloseable {
+
+    private val ultimasAlertasCompatibilidadMs = ConcurrentHashMap<String, Long>()
+    private val sobresIncompatiblesVistos = java.util.Collections.synchronizedSet(
+        object : LinkedHashMap<String, Boolean>(128, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > 500
+        }.let { java.util.Collections.newSetFromMap(it) }
+    )
+
+    private fun emitirAlertaCompatibilidad(clave: String, titulo: String, subtitulo: String) {
+        val ahora = System.currentTimeMillis()
+        val previa = ultimasAlertasCompatibilidadMs[clave] ?: 0L
+        if (ahora - previa < 5 * 60 * 1000L) return
+        ultimasAlertasCompatibilidadMs[clave] = ahora
+        onCompatibilidadAlerta?.invoke(titulo, subtitulo)
+    }
 
     private val appContext = context.applicationContext ?: context
     private val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -120,6 +139,8 @@ class InternetMeshBridge(
     private val prefsRelay by lazy {
         appContext.getSharedPreferences("arete_relay_fetch_state", Context.MODE_PRIVATE)
     }
+    @Volatile
+    private var ultimaLimpiezaPrefsMs: Long = 0L
     /** Job del bucle periódico de consulta de buzones. */
     private var jobBucleRelay: Job? = null
 
@@ -319,28 +340,53 @@ class InternetMeshBridge(
     }
 
     /**
-     * Serializa el paquete, le aplica padding anti-análisis y lo deposita en el relay ciego.
-     * El servidor solo ve la etiqueta de buzón y un blob cifrado opaco.
+     * Serializa el paquete, lo envuelve con cifrado autenticado v2, le aplica padding anti-análisis
+     * y lo deposita en el relay ciego. El servidor solo ve la etiqueta de buzón y un blob opaco.
      */
     private suspend fun depositarEnRelay(paquete: PaqueteMesh, destinatarioId: String?): Boolean {
+        var comunidadId: String? = null
         val tagHex = when {
             destinatarioId != null -> BuzonCiegoCripto.derivarTagBuzonUsuario(destinatarioId)
-            paquete.chatId.startsWith("comunidad_") ->
-                BuzonCiegoCripto.derivarTagComunidad(paquete.chatId.removePrefix("comunidad_"))
-            paquete.chatId.startsWith("community:sync:") ->
-                BuzonCiegoCripto.derivarTagComunidad(paquete.chatId.removePrefix("community:sync:"))
+            paquete.chatId.startsWith("comunidad_") -> {
+                comunidadId = paquete.chatId.removePrefix("comunidad_")
+                BuzonCiegoCripto.derivarTagComunidad(comunidadId)
+            }
+            paquete.chatId.startsWith("community:sync:") -> {
+                comunidadId = paquete.chatId.removePrefix("community:sync:")
+                BuzonCiegoCripto.derivarTagComunidad(comunidadId)
+            }
             else -> return false // Canal no admitido para relay remoto
         }
-        // El paquete ya viene cifrado E2EE; serializamos y aplicamos padding de longitud uniforme
         val jsonBytes = kotlinx.serialization.json.Json.encodeToString(
             kotlinx.serialization.serializer<PaqueteMesh>(), paquete
         ).toByteArray(Charsets.UTF_8)
-        val padded = BuzonCiegoCripto.aplicarPadding(jsonBytes)
+        val sobreCifrado = if (destinatarioId != null) {
+            BuzonCiegoCripto.envolverSobreV2Dm(
+                plaintext = jsonBytes,
+                destinatarioId = destinatarioId,
+                tagHex = tagHex,
+                cifradorE2ee = cifradorE2ee
+            )
+        } else {
+            BuzonCiegoCripto.envolverSobreV2Comunidad(
+                plaintext = jsonBytes,
+                comunidadId = comunidadId.orEmpty(),
+                tagHex = tagHex,
+                epochKeyManager = epochKeyManager
+            )
+        }
+        val padded = BuzonCiegoCripto.aplicarPadding(sobreCifrado)
         val ttl = if (_esDatosMoviles.value) 24 * 3600L else 72 * 3600L // 24h en datos, 72h en Wi-Fi
         val exito = relayTransport.deposit(tagHex, padded, ttl)
         if (exito) {
-            Log.d(TAG, "Sobre ${paquete.id.take(8)} depositado en relay (tag=${tagHex.take(12)}...)")
+            Log.d(TAG, "Sobre v2 ${paquete.id.take(8)} depositado en relay (tag=${tagHex.take(12)}...)")
             forzarFetchInmediato()
+        } else if (destinatarioId != null && _conectadoAInternet.value) {
+            emitirAlertaCompatibilidad(
+                clave = "fallo_envio_$destinatarioId",
+                titulo = "Error al entregar por relay",
+                subtitulo = "No se pudo entregar el mensaje por relay. Verifica tu red o pide a tu amigo que actualice Aréte para recibir mensajes."
+            )
         }
         return exito
     }
@@ -350,8 +396,8 @@ class InternetMeshBridge(
     }
 
     /**
-     * Bucle periódico de consulta de buzones propios en el relay.
-     * Se activa cuando hay conexión a Internet y se detiene al perderla.
+     * Bucle periódico de consulta de buzones propios y de comunidades activas en el relay.
+     * Exige sobres cifrados v2 (corte limpio) y notifica incompatibilidades de versión.
      */
     private fun iniciarBucleRelay(usuarioId: String) {
         if (jobBucleRelay?.isActive == true) return
@@ -359,7 +405,10 @@ class InternetMeshBridge(
             while (isActive) {
                 try {
                     val todosMisIds = (aliasesProveedor?.invoke() ?: emptyList()).plus(usuarioId).filter { it.isNotBlank() }.distinct()
-                    val tagsAConsultar = todosMisIds.flatMap { BuzonCiegoCripto.tagsActivosParaUsuario(it) }.distinct()
+                    val comunidadesActivas = (comunidadesActivasProveedor?.invoke() ?: emptyList()).filter { it.isNotBlank() }.distinct()
+                    val tagsUsuario = todosMisIds.flatMap { BuzonCiegoCripto.tagsActivosParaUsuario(it) }
+                    val tagsComunidad = comunidadesActivas.flatMap { BuzonCiegoCripto.tagsActivosParaComunidad(it) }
+                    val tagsAConsultar = (tagsUsuario + tagsComunidad).distinct()
                     for (tag in tagsAConsultar) {
                         val ahora = System.currentTimeMillis()
                         val ultimoTagMs = ultimoFetchPorTag.getOrPut(tag) {
@@ -371,14 +420,61 @@ class InternetMeshBridge(
                         if (sobres.isNotEmpty()) {
                             val ids = mutableListOf<String>()
                             for (sobre in sobres) {
-                                try {
-                                    val sinPadding = BuzonCiegoCripto.removerPadding(sobre.payloadBytes)
-                                    val jsonStr = String(sinPadding, Charsets.UTF_8)
-                                    val paquete = json.decodeFromString<PaqueteMesh>(jsonStr)
-                                    inyectarPaqueteDesdeInternet(paquete)
-                                    ids.add(sobre.id)
-                                } catch (e: Exception) {
-                                    Log.w(TAG, "Error deserializando sobre relay ${sobre.id.take(8)}: ${e.message}")
+                                val sinPadding = BuzonCiegoCripto.removerPadding(sobre.payloadBytes)
+                                when (
+                                    val res = BuzonCiegoCripto.desenvolverSobreV2(
+                                        payloadSinPadding = sinPadding,
+                                        tagHex = tag,
+                                        misUsuarioIds = todosMisIds,
+                                        comunidadesActivas = comunidadesActivas,
+                                        cifradorE2ee = cifradorE2ee,
+                                        epochKeyManager = epochKeyManager
+                                    )
+                                ) {
+                                    is BuzonCiegoCripto.ResultadoDesenvolverSobre.Ok -> {
+                                        try {
+                                            val jsonStr = String(res.payloadBytes, Charsets.UTF_8)
+                                            val paquete = json.decodeFromString<PaqueteMesh>(jsonStr)
+                                            inyectarPaqueteDesdeInternet(paquete)
+                                            ids.add(sobre.id)
+                                        } catch (e: Exception) {
+                                            Log.w(TAG, "Error deserializando paquete v2 ${sobre.id.take(8)}: ${e.message}")
+                                        }
+                                    }
+                                    is BuzonCiegoCripto.ResultadoDesenvolverSobre.VersionAntiguaSinCifrar -> {
+                                        ids.add(sobre.id)
+                                        if (sobresIncompatiblesVistos.add(sobre.id)) {
+                                            Log.w(TAG, "Sobre v1 sin cifrar rechazado por corte limpio: ${sobre.id.take(8)}")
+                                            emitirAlertaCompatibilidad(
+                                                clave = "v1_contacto",
+                                                titulo = "Tu amigo debe actualizar Aréte",
+                                                subtitulo = "Recibimos un mensaje de una versión anterior incompatible. Pídele a tu amigo que actualice la app para poder recibir sus mensajes."
+                                            )
+                                        }
+                                    }
+                                    is BuzonCiegoCripto.ResultadoDesenvolverSobre.AppPropiaDesactualizada -> {
+                                        if (sobresIncompatiblesVistos.add(sobre.id)) {
+                                            Log.w(TAG, "Sobre de versión más reciente detectado: ${sobre.id.take(8)}")
+                                            emitirAlertaCompatibilidad(
+                                                clave = "app_propia",
+                                                titulo = "Actualiza Aréte para recibir mensajes",
+                                                subtitulo = "Tienes un mensaje de una versión más nueva de Aréte. Debes actualizar la app para poder recibir mensajes."
+                                            )
+                                        }
+                                    }
+                                    is BuzonCiegoCripto.ResultadoDesenvolverSobre.FalloDescifradoContacto -> {
+                                        if (sobresIncompatiblesVistos.add(sobre.id)) {
+                                            Log.w(TAG, "No se pudo descifrar sobre v2 ${sobre.id.take(8)} en buzón ${tag.take(12)}")
+                                            emitirAlertaCompatibilidad(
+                                                clave = "fallo_contacto",
+                                                titulo = "No se pudo abrir un mensaje del relay",
+                                                subtitulo = "Un mensaje entrante no pudo descifrarse. Tu amigo debe actualizar la app o resincronizar su clave contigo para recibir mensajes."
+                                            )
+                                        }
+                                    }
+                                    is BuzonCiegoCripto.ResultadoDesenvolverSobre.Invalido -> {
+                                        Log.d(TAG, "Sobre inválido ignorado: ${sobre.id.take(8)}")
+                                    }
                                 }
                             }
                             ultimoFetchPorTag[tag] = ahora
@@ -386,6 +482,7 @@ class InternetMeshBridge(
                             if (ids.isNotEmpty()) relayTransport.ack(tag, ids)
                         }
                     }
+                    podarPrefsRelayObsoletas(System.currentTimeMillis())
                 } catch (e: Exception) {
                     Log.d(TAG, "Error en bucle relay: ${e.message}")
                 }
@@ -411,6 +508,22 @@ class InternetMeshBridge(
         scope.launch {
             router.enrutar(paquete, "internet:relay")
         }
+    }
+
+    private fun podarPrefsRelayObsoletas(ahoraMs: Long) {
+        if (ahoraMs - ultimaLimpiezaPrefsMs < 3_600_000L) return
+        ultimaLimpiezaPrefsMs = ahoraMs
+        val limiteMs = ahoraMs - (48L * 3_600_000L)
+        val editor = prefsRelay.edit()
+        var huboCambios = false
+        for ((k, v) in prefsRelay.all) {
+            if (k.startsWith("fetch_tag_") && (v as? Long ?: Long.MAX_VALUE) < limiteMs) {
+                editor.remove(k)
+                ultimoFetchPorTag.remove(k.removePrefix("fetch_tag_"))
+                huboCambios = true
+            }
+        }
+        if (huboCambios) editor.apply()
     }
 
     override fun close() {

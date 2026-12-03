@@ -37,6 +37,13 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
+private data class EstadoAmistadCuadrupla(
+    val esAmigo: Boolean,
+    val tieneSol: Boolean,
+    val enviada: Boolean,
+    val entregada: Boolean
+)
+
 
 
 /**
@@ -183,6 +190,7 @@ class PerfilPublicoViewModel(
                     abriendoChat = false,
                     esAmigo = GestorAmistades.esAmigo(usuarioId),
                     solicitudEnviada = GestorAmistades.tieneSolicitudEnviada(usuarioId),
+                    solicitudEntregada = GestorAmistades.estaSolicitudEntregada(usuarioId),
                     solicitudRecibida = GestorAmistades.tieneSolicitud(usuarioId)
                 )
                 aplicarCopiaBluetooth()
@@ -202,6 +210,7 @@ class PerfilPublicoViewModel(
                     abriendoChat = false,
                     esAmigo = GestorAmistades.esAmigo(usuarioId),
                     solicitudEnviada = GestorAmistades.tieneSolicitudEnviada(usuarioId),
+                    solicitudEntregada = GestorAmistades.estaSolicitudEntregada(usuarioId),
                     solicitudRecibida = GestorAmistades.tieneSolicitud(usuarioId)
                 )
                 aplicarCopiaBluetooth()
@@ -212,17 +221,24 @@ class PerfilPublicoViewModel(
             kotlinx.coroutines.flow.combine(
                 GestorAmistades.amigosIds,
                 GestorAmistades.solicitudes,
-                GestorAmistades.solicitudesEnviadasIds
-            ) { amigos, solicitudes, enviadas ->
-                Triple(amigos.contains(usuarioId), solicitudes.any { it.remitenteId == usuarioId }, enviadas.contains(usuarioId))
-            }.collect { (esAmigo, tieneSol, enviada) ->
+                GestorAmistades.solicitudesEnviadasIds,
+                GestorAmistades.solicitudesEntregadasIds
+            ) { amigos, solicitudes, enviadas, entregadas ->
+                EstadoAmistadCuadrupla(
+                    esAmigo = amigos.contains(usuarioId),
+                    tieneSol = solicitudes.any { it.remitenteId == usuarioId },
+                    enviada = enviadas.contains(usuarioId),
+                    entregada = entregadas.contains(usuarioId)
+                )
+            }.collect { (esAmigo, tieneSol, enviada, entregada) ->
                 val actual = _estado.value
                 if (actual is PerfilPublicoUiState.Listo) {
                     val cambioAmistad = actual.esAmigo != esAmigo
                     _estado.value = actual.copy(
                         esAmigo = esAmigo,
                         solicitudRecibida = tieneSol,
-                        solicitudEnviada = enviada
+                        solicitudEnviada = enviada,
+                        solicitudEntregada = entregada
                     )
                     // Al volverse amistades (o dejar de serlo) cambia lo que el servidor deja ver.
                     if (cambioAmistad) cargarContenido()
@@ -358,6 +374,9 @@ class PerfilPublicoViewModel(
         viewModelScope.launch {
             if (amistadesEnServidor) quitarEnServidor()
             GestorAmistades.cancelarSolicitudEnviada(usuarioId)
+            runCatching {
+                gestorLlamadas?.cancelarSolicitudAmistad(usuarioId)
+            }
         }
     }
 

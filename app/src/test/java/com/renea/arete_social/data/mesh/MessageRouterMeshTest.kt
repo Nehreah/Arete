@@ -485,4 +485,45 @@ class MessageRouterMeshTest {
             com.renea.arete_social.domain.model.FeatureFlags.SYNC_ENVIO_DIRIGIDO = false
         }
     }
+
+    @Test
+    fun `reiniciar limpia peers conectados y claves sospechosas`() = runTest {
+        val gestorPropio = GestorIdentidadEcdsa(prefsOverride = FakeSharedPreferences())
+        val gestorAmigo = GestorIdentidadEcdsa(prefsOverride = FakeSharedPreferences())
+        val gestorAtacante = GestorIdentidadEcdsa(prefsOverride = FakeSharedPreferences())
+        val pines = PinesIdentidad(prefsOverride = FakeSharedPreferences())
+        pines.fijar("amigo-rotacion", gestorAmigo.obtenerClavePublicaBase64()!!, EstadoVerificacionIdentidad.VERIFICADO)
+
+        val router = MessageRouterMesh(
+            usuarioIdProveedor = { miUsuarioId },
+            gestorIdentidad = gestorPropio,
+            pinesIdentidad = pines,
+            resolverClaveRemota = null
+        )
+        router.registrarPeer(crearPeerFake("peer-1") {})
+        assertEquals(1, router.peersConectados.value)
+
+        // Provocar clave sospechosa
+        val pBase = crearPaquete(remitenteId = "amigo-rotacion")
+        val pAtacante = pBase.copy(
+            firma = gestorAtacante.firmar(pBase.datosFirmados()),
+            clavePublicaRemitente = gestorAtacante.obtenerClavePublicaBase64()
+        )
+        router.enrutar(pAtacante, origenMac = "AA:BB:CC:02")
+        assertTrue(router.tieneAlertaTofu("amigo-rotacion"))
+
+        router.reiniciar()
+        assertEquals(0, router.peersConectados.value)
+        assertFalse(router.tieneAlertaTofu("amigo-rotacion"))
+    }
+
+    @Test
+    fun `gestorIdentidadEcdsa cambiarUsuario null descarga las claves de memoria`() {
+        val gestor = GestorIdentidadEcdsa(prefsOverride = FakeSharedPreferences())
+        gestor.cambiarUsuario("usuario-sesion-1")
+        assertTrue(gestor.estaDisponible())
+
+        gestor.cambiarUsuario(null)
+        assertFalse(gestor.estaDisponible())
+    }
 }

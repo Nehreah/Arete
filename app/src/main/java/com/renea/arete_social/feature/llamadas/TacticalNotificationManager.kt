@@ -126,6 +126,7 @@ class TacticalNotificationManager(
                 TipoNotificacionTactica.AMISTAD_ACEPTADA -> "¡Solicitud aceptada!"
                 TipoNotificacionTactica.REGALO_MASCOTA -> "Regalo para tu mascota"
                 TipoNotificacionTactica.LLAMADA -> "Llamada entrante"
+                TipoNotificacionTactica.AVISO_ACTUALIZACION -> notif.titulo
             }
 
             val builder = NotificationCompat.Builder(ctx, channelId)

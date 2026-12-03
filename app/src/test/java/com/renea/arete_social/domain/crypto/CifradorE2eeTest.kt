@@ -356,4 +356,30 @@ class CifradorE2eeTest {
         assertNotEquals("No debe fugar el payload corrupto como texto plano", payloadCorruptoV4, resultadoV4)
         assertEquals("[🔒 Mensaje cifrado - Formato inválido]", resultadoV4)
     }
+
+    @Test
+    fun `chatId con dos puntos funciona correctamente en ENC v4`() {
+        val pubBob = cifradorBob.obtenerClavePublicaPropia(idBob)
+        val pubAlice = cifradorAlice.obtenerClavePublicaPropia(idAlice)
+        val chatIdConColon = "dm:usuario_a:usuario_b"
+        val mensaje = "Hola con dos puntos en chatId"
+
+        val cifrado = cifradorAlice.cifrar(
+            textoPlano = mensaje,
+            clavePublicaDestinatarioBase64 = pubBob,
+            miUsuarioId = idAlice,
+            destinatarioId = idBob,
+            chatId = chatIdConColon
+        )
+        assertTrue(cifradorBob.esCifrado(cifrado))
+        val descifrado = cifradorBob.descifrar(
+            textoCifrado = cifrado,
+            clavePublicaContraparteBase64 = pubAlice,
+            miUsuarioId = idBob,
+            remitenteOriginalId = idAlice,
+            destinatarioOriginalId = idBob,
+            chatId = chatIdConColon
+        )
+        assertEquals(mensaje, descifrado)
+    }
 }

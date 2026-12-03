@@ -518,8 +518,12 @@ class MessageRouterMesh(
     override fun reiniciar() {
         paquetesVistos.clear()
         mensajesPendientes.clear()
+        peers.clear()
+        _peersConectados.value = 0
         macParaUsuario.clear()
         buckets.clear()
+        ecoMulaVentana.clear()
+        clavesSospechosasRecientes.clear()
     }
 
     override fun removerPeer(dispositivoId: String) {

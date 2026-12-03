@@ -273,6 +273,11 @@ class ChatViewModel(
                 } else {
                     "[🔒 Mensaje cifrado E2EE]"
                 }
+            } else if (destinatarioIdDirecto != null &&
+                mensaje.remitenteId != usuarioId &&
+                !TextoMensaje.esProtocolo(mensaje.contenido)
+            ) {
+                "⚠️ [Sin cifrado E2EE] ${mensaje.contenido}"
             } else {
                 mensaje.contenido
             }

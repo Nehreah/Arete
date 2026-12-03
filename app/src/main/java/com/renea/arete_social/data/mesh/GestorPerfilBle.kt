@@ -25,6 +25,10 @@ private const val TAG = "GestorPerfilBle"
 private const val ESPERA_RESPUESTA_MS = 8_000L
 private const val INTERVALO_MIN_RESPUESTA_MS = 15_000L
 private const val TAMANO_CHUNK_SECCION = 10_000
+private const val MAX_SECCIONES_CHUNKS = 64
+private const val MAX_OBRAS_CHUNKS = 256
+private const val MAX_BUFFER_CHUNKS = 64
+private const val TTL_BUFFER_CHUNKS_MS = 120_000L
 
 sealed interface ResultadoPerfilBle {
     data class Recibido(val perfil: SnapshotPerfil) : ResultadoPerfilBle
@@ -58,10 +62,15 @@ class GestorPerfilBle(
     private val onPerfilRecibido: ((SnapshotPerfil) -> Unit)? = null,
     private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
 ) {
+    private class EntradaChunks(
+        val chunks: Array<String?>,
+        val creadoMs: Long = System.currentTimeMillis()
+    )
+
     private var job: Job? = null
     private val ultimaRespuestaA = ConcurrentHashMap<String, Long>()
-    private val bufferSecciones = ConcurrentHashMap<String, Array<String?>>()
-    private val bufferObras = ConcurrentHashMap<String, Array<String?>>()
+    private val bufferSecciones = ConcurrentHashMap<String, EntradaChunks>()
+    private val bufferObras = ConcurrentHashMap<String, EntradaChunks>()
 
     fun iniciar() {
         if (job?.isActive == true) return
@@ -77,6 +86,14 @@ class GestorPerfilBle(
                         .onFailure { avisar("Paquete de perfil ignorado: ${it.message}") }
                 }
         }
+    }
+
+    fun detener() {
+        job?.cancel()
+        job = null
+        bufferSecciones.clear()
+        bufferObras.clear()
+        ultimaRespuestaA.clear()
     }
 
     /**
@@ -319,21 +336,53 @@ class GestorPerfilBle(
         }
     }
 
-    private fun reensamblarSeccion(seccion: ProtocoloPerfilV2.PaqueteSeccion): String? {
-        if (seccion.total == 1) return seccion.payloadJson
-
-        val clave = "${seccion.duenoId}:${seccion.tipoSeccion.name}:${seccion.total}"
-        val chunks = bufferSecciones.computeIfAbsent(clave) { arrayOfNulls(seccion.total) }
-        if (chunks.size != seccion.total) {
-            bufferSecciones[clave] = arrayOfNulls(seccion.total)
-            return null
+    private fun podarBuffer(buffer: ConcurrentHashMap<String, EntradaChunks>) {
+        val ahora = System.currentTimeMillis()
+        buffer.entries.removeIf { ahora - it.value.creadoMs > TTL_BUFFER_CHUNKS_MS }
+        while (buffer.size >= MAX_BUFFER_CHUNKS) {
+            val masAntigua = buffer.entries.minByOrNull { it.value.creadoMs }?.key ?: break
+            buffer.remove(masAntigua)
         }
-        chunks[seccion.indice] = seccion.payloadJson
-        if (chunks.all { it != null }) {
-            bufferSecciones.remove(clave)
-            return chunks.joinToString(separator = "") { it.orEmpty() }
+    }
+
+    private fun registrarChunkEnBuffer(
+        buffer: ConcurrentHashMap<String, EntradaChunks>,
+        clave: String,
+        indice: Int,
+        total: Int,
+        maxChunksPermitidos: Int,
+        contenido: String
+    ): String? {
+        if (total !in 1..maxChunksPermitidos || indice !in 0 until total) return null
+        if (total == 1) return contenido
+
+        var entrada = buffer[clave]
+        if (entrada == null || entrada.chunks.size != total) {
+            podarBuffer(buffer)
+            entrada = EntradaChunks(arrayOfNulls(total))
+            buffer[clave] = entrada
+        }
+        synchronized(entrada) {
+            if (indice !in entrada.chunks.indices) return null
+            entrada.chunks[indice] = contenido
+            if (entrada.chunks.all { it != null }) {
+                buffer.remove(clave, entrada)
+                return entrada.chunks.joinToString(separator = "") { it.orEmpty() }
+            }
         }
         return null
+    }
+
+    private fun reensamblarSeccion(seccion: ProtocoloPerfilV2.PaqueteSeccion): String? {
+        val clave = "${seccion.duenoId}:${seccion.tipoSeccion.name}:${seccion.total}"
+        return registrarChunkEnBuffer(
+            buffer = bufferSecciones,
+            clave = clave,
+            indice = seccion.indice,
+            total = seccion.total,
+            maxChunksPermitidos = MAX_SECCIONES_CHUNKS,
+            contenido = seccion.payloadJson
+        )
     }
 
     private suspend fun responderObraV2(miId: String, obraId: String, remitente: String) {
@@ -373,15 +422,15 @@ class GestorPerfilBle(
 
     private fun procesarObraChunkEntrante(chunk: ProtocoloPerfilV2.PaqueteObra) {
         val clave = "${chunk.duenoId}:${chunk.obraId}"
-        val buffer = bufferObras.computeIfAbsent(clave) { arrayOfNulls(chunk.total) }
-        if (buffer.size != chunk.total) {
-            bufferObras[clave] = arrayOfNulls(chunk.total)
-            return
-        }
-        buffer[chunk.indice] = chunk.chunkTexto
-        if (buffer.all { it != null }) {
-            bufferObras.remove(clave)
-            val textoCompleto = buffer.joinToString(separator = "") { it.orEmpty() }
+        val textoCompleto = registrarChunkEnBuffer(
+            buffer = bufferObras,
+            clave = clave,
+            indice = chunk.indice,
+            total = chunk.total,
+            maxChunksPermitidos = MAX_OBRAS_CHUNKS,
+            contenido = chunk.chunkTexto
+        )
+        if (textoCompleto != null) {
             cache.actualizarContenidoObraRecibida(chunk.duenoId, chunk.obraId, textoCompleto)
             com.renea.arete_social.domain.util.SyncLogger.i(TAG, "Obra ${chunk.obraId} recibida completa (${textoCompleto.length} caracteres)")
         }

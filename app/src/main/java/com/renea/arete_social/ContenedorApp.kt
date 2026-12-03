@@ -1,10 +1,14 @@
 package com.renea.arete_social
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.bluetooth.BluetoothManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
+import androidx.core.content.ContextCompat
 import com.renea.arete_social.data.crypto.CifradorE2eeAndroid
 import com.renea.arete_social.data.mesh.MessageRouterMesh
 import com.renea.arete_social.data.mesh.RepositorioMensajesHibrido
@@ -194,7 +198,9 @@ class ContenedorApp(private val context: Context) {
             database                 = localDatabase,
             messageRouter            = messageRouter,
             miUsuarioIdProveedor     = usuarioIdConFallback,
-            communityRepositoryLocal = communityRepositoryLocal
+            communityRepositoryLocal = communityRepositoryLocal,
+            resolverIdentidad        = resolverIdentidad,
+            signatureManager         = signatureManager
         )
     }
 
@@ -239,6 +245,8 @@ class ContenedorApp(private val context: Context) {
         )
     }
 
+    private val scopeApp = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
     val gestorPerfilMediaBle = com.renea.arete_social.data.mesh.GestorPerfilMediaBle(
         router = messageRouter,
         resolverPerfiles = resolverPerfiles,
@@ -257,7 +265,7 @@ class ContenedorApp(private val context: Context) {
         esAmigo = { id -> com.renea.arete_social.feature.auth.GestorAmistades.esAmigo(id) },
         resolverIdentidad = resolverIdentidad,
         onPerfilRecibido = { snapshot ->
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            scopeApp.launch {
                 resolverPerfiles.registrarPerfilRecibido(snapshot)
                 snapshot.fotoHash?.let { hash ->
                     gestorPerfilMediaBle.solicitarMedia(snapshot.usuarioId, hash)
@@ -298,15 +306,26 @@ class ContenedorApp(private val context: Context) {
     val gestorArchivosLan = com.renea.arete_social.data.network.wifi.GestorArchivosLan(
         context = context.applicationContext,
         router = messageRouter,
-        miIdProveedor = usuarioIdConFallback
-    ).also { it.iniciar() }
+        miIdProveedor = usuarioIdConFallback,
+        esMiembroComunidad = { comunidadId, usuarioId ->
+            val comm = localDatabase.communityDao().getCommunity(comunidadId) ?: return@GestorArchivosLan false
+            if (resolverIdentidad.mismoUsuario(comm.ownerIkHex, usuarioId)) return@GestorArchivosLan true
+            localDatabase.communityDao().getActiveMembers(comunidadId)
+                .any { it.status == "ACTIVE" && resolverIdentidad.mismoUsuario(it.authorIkHex, usuarioId) }
+        }
+    ).also {
+        com.renea.arete_social.feature.auth.GestorAmistades.configurarResolver(resolverIdentidad)
+        it.iniciar()
+    }
 
 
     val cartas: com.renea.arete_social.domain.repository.RepositorioCartas by lazy {
         com.renea.arete_social.data.local.cartas.RepositorioCartasLocalFirst(
             context = context,
             messageRouter = messageRouter,
-            remoteRepo = null
+            remoteRepo = null,
+            miIdProveedor = usuarioIdConFallback,
+            resolverIdentidad = resolverIdentidad
         )
     }
 
@@ -335,8 +354,6 @@ class ContenedorApp(private val context: Context) {
     )
 
     val mensajes: RepositorioMensajes = mensajesHibrido
-
-    private val scopeApp = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     /**
      * Al recuperar conectividad (o al arrancar con ella) se republica la Outbox pendiente por la red.
@@ -409,6 +426,22 @@ class ContenedorApp(private val context: Context) {
                 resolverIdentidad.miIkHex(),
                 com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimoUsuario()
             ).distinct()
+        },
+        cifradorE2ee = cifradorE2ee,
+        epochKeyManager = epochKeyManager,
+        comunidadesActivasProveedor = {
+            communityLedgers.keys.toList()
+        },
+        onCompatibilidadAlerta = { titulo, subtitulo ->
+            gestorLlamadas.mostrarNotificacion(
+                com.renea.arete_social.domain.model.NotificacionTactica(
+                    tipo = com.renea.arete_social.domain.model.TipoNotificacionTactica.AVISO_ACTUALIZACION,
+                    titulo = titulo,
+                    subtitulo = subtitulo,
+                    remitenteId = "sistema-relay",
+                    remitenteNombre = "Aréte Relay"
+                )
+            )
         }
     )
 
@@ -426,7 +459,7 @@ class ContenedorApp(private val context: Context) {
             if (dispararSync) {
                 ultimoDescubrimientoPorPar[id] = ahora
             }
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            scopeApp.launch {
                 resolverPerfiles.registrarParDescubierto(id, nombre)
                 if (dispararSync) {
                     sincronizadorCercanos.onParDetectado(id)
@@ -510,8 +543,21 @@ class ContenedorApp(private val context: Context) {
                     detectorBle.actualizarEstadoDispositivo(usuarioId ?: mac, estado, vence)
                 },
                 usuarioIdProveedor = usuarioIdConFallback,
-                dispositivoBtProveedor = { mac -> detectorBle.obtenerBluetoothDevice(mac) }
-            ).also { it.iniciar() }
+                dispositivoBtProveedor = { mac -> detectorBle.obtenerBluetoothDevice(mac) },
+                onPeerConectado = { targetUid, _ ->
+                    if (targetUid != null && targetUid.isNotBlank()) {
+                        // Si hay una solicitud de amistad enviada hacia este par que aún no tenga ACK (no entregada),
+                        // reintentar el envío inmediatamente ahora que hay conexión física GATT establecida.
+                        if (com.renea.arete_social.feature.auth.GestorAmistades.tieneSolicitudEnviada(targetUid) &&
+                            !com.renea.arete_social.feature.auth.GestorAmistades.estaSolicitudEntregada(targetUid)) {
+                            val miPerfil = cachePerfil.miSnapshot(usuarioIdConFallback() ?: "")
+                            val miNombre = miPerfil?.nombre ?: com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimoNombre() ?: "Usuario"
+                            val miFoto = miPerfil?.foto ?: ""
+                            gestorLlamadas.enviarSolicitudAmistad(targetUid, miNombre, miFoto)
+                        }
+                    }
+                }
+            )
         }
     // ─────────────────────────────────────────────────────────────────────────
 
@@ -523,28 +569,66 @@ class ContenedorApp(private val context: Context) {
      */
     private var jobBleApp: kotlinx.coroutines.Job? = null
 
+    private fun tienePermisoDispositivoConectado(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val btOk = ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED
+        val wifiOk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
+        return btOk || wifiOk
+    }
+
+    private fun tienePermisoBleMinimo(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        }
+        return ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun tienePermisoWifiLocal(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
+
     /** Arranca/reanuda los transportes disponibles. Cada transporte falla de forma aislada. */
     fun iniciarMesh() {
         // S-01: Cargar la identidad criptográfica del usuario actual antes de anunciar nada en mesh.
         val actualUid = usuarioIdConFallback()
         gestorIdentidad.cambiarUsuario(actualUid)
         com.renea.arete_social.feature.auth.GestorAmistades.inicializar(context.applicationContext, actualUid)
-        com.renea.arete_social.data.mesh.MeshForegroundService.iniciar(context.applicationContext)
         gestorAutoPausaUbicacion.iniciar()
-        gattMensajeria?.iniciar()
-        runCatching { wifiLanMesh.start() }
-            .onFailure { android.util.Log.w("AntiRedNetwork", "No se pudo iniciar Wi-Fi LAN", it) }
-        runCatching { internetMesh.start() }
-            .onFailure { android.util.Log.w("AntiRedInternet", "No se pudo iniciar Internet Mesh", it) }
-        // Mantener el BLE activo a nivel de app: una suscripción persistente al flujo compartido
-        // garantiza que el scan+advertise no se detenga cuando el MapaViewModel se destruye.
-        if (jobBleApp?.isActive != true) {
-            jobBleApp = scopeApp.launch {
-                detectorProximidad.descubrir()
-                    .catch { android.util.Log.w("AntiRedBle", "Error en suscripción BLE de app: ${it.message}") }
-                    .collect { /* solo mantener la suscripción viva */ }
+        gestorPerfilBle.iniciar()
+        gestorPerfilMediaBle.iniciar()
+        sincronizadorCercanos.iniciar()
+        gestorEventosBle.iniciar()
+        gestorArchivosLan.iniciar()
+
+        // Android 14+ exige al menos un permiso de dispositivo conectado antes de iniciar un FGS
+        // con foregroundServiceType="connectedDevice". Si se llama antes de los permisos, se pospone
+        // hasta que MapaScreen vuelva a invocar iniciarMesh() tras concederlos.
+        if (tienePermisoDispositivoConectado()) {
+            com.renea.arete_social.data.mesh.MeshForegroundService.iniciar(context.applicationContext)
+        }
+        if (tienePermisoBleMinimo()) {
+            gattMensajeria?.iniciar()
+            // Mantener el BLE activo a nivel de app: una suscripción persistente al flujo compartido
+            // garantiza que el scan+advertise no se detenga cuando el MapaViewModel se destruye.
+            if (jobBleApp?.isActive != true) {
+                jobBleApp = scopeApp.launch {
+                    detectorProximidad.descubrir()
+                        .catch { android.util.Log.w("AntiRedBle", "Error en suscripción BLE de app: ${it.message}") }
+                        .collect { /* solo mantener la suscripción viva */ }
+                }
             }
         }
+        if (tienePermisoWifiLocal()) {
+            runCatching { wifiLanMesh.start() }
+                .onFailure { android.util.Log.w("AntiRedNetwork", "No se pudo iniciar Wi-Fi LAN", it) }
+        }
+        runCatching { internetMesh.start() }
+            .onFailure { android.util.Log.w("AntiRedInternet", "No se pudo iniciar Internet Mesh", it) }
     }
 
     /**
@@ -557,6 +641,11 @@ class ContenedorApp(private val context: Context) {
         jobBleApp?.cancel()
         jobBleApp = null
         gestorAutoPausaUbicacion.detener()
+        gestorPerfilBle.detener()
+        gestorPerfilMediaBle.detener()
+        sincronizadorCercanos.detener()
+        gestorEventosBle.detener()
+        gestorArchivosLan.detener()
         // Lo descubierto y los súper poderes son de la persona que cierra sesión.
         servicioVisionRegional.detener()
         servicioModoSuper.detener()
@@ -576,6 +665,35 @@ class ContenedorApp(private val context: Context) {
         com.renea.arete_social.data.mesh.MeshForegroundService.detener(context.applicationContext)
     }
 
+    /**
+     * Eliminación irreversible de cuenta: detiene el mesh y borra Room, SQLite, archivos locales,
+     * claves en AndroidKeyStore y memoria criptográfica.
+     */
+    suspend fun eliminarTodosLosDatosLocales() {
+        detenerMesh()
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val appCtx = context.applicationContext
+            val devId = runCatching { identityManager.getOrLoadDeviceId(appCtx).toString() }.getOrNull()
+
+            runCatching { gestorOutboxLocal.purgarTodo() }
+            runCatching { localDatabase.clearAllTables() }
+            communityLedgers.clear()
+            runCatching { gestorDescubrimientosLocal.limpiar(null) }
+            runCatching { cachePerfil.limpiarTodo() }
+            runCatching { cacheUsuarios.limpiar() }
+            runCatching { com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades.limpiarTodo() }
+
+            runCatching { java.io.File(appCtx.filesDir, "media").deleteRecursively() }
+            runCatching { java.io.File(appCtx.filesDir, "libreria_pdfs").deleteRecursively() }
+            runCatching { java.io.File(appCtx.filesDir, "crypto").deleteRecursively() }
+            runCatching { appCtx.cacheDir.deleteRecursively() }
+
+            identityManager.wipePersisted(appCtx)
+            devId?.let { runCatching { deviceKeyManager.deleteDeviceKeys(it) } }
+            runCatching { com.renea.arete_social.data.community.EpochKeyStorageProtector().deleteMasterKey() }
+        }
+    }
+
     val gestorLlamadas: com.renea.arete_social.feature.llamadas.GestorLlamadasYAudio =
         com.renea.arete_social.feature.llamadas.GestorLlamadasYAudio(
             context = context.applicationContext,
@@ -592,6 +710,9 @@ class ContenedorApp(private val context: Context) {
                 pinesIdentidad = pinesIdentidad,
                 resolverIdentidad = resolverIdentidad
             )
+            gestor.onForzarConexionBle = { targetId ->
+                gattMensajeria?.forzarConexionConPeer(targetId)
+            }
             gestor.onEstadoMascotaRecibido = { id, est, ven ->
                 detectorBle.actualizarEstadoDispositivo(id, est, ven)
             }

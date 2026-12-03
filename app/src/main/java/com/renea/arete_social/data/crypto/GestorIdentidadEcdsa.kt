@@ -197,7 +197,7 @@ class GestorIdentidadEcdsa(
     @Synchronized
     fun cambiarUsuario(usuarioId: String?) {
         if (usuarioId == null) {
-            cargarOGenerarClaves()
+            limpiarIdentidad()
             return
         }
         miClavePrivada = null

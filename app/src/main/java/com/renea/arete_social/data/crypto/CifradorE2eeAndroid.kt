@@ -67,28 +67,8 @@ class CifradorE2eeAndroid(
                 EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             )
         }.getOrElse { error ->
-            Log.e(TAG, "Android Keystore corrupto o no disponible para E2EE: ${error.message}. Intentando auto-recuperación.", error)
-            // En Samsung/Xiaomi, tras actualización de OS o cambio de PIN, la clave maestra puede quedar inaccesible.
-            // Si el archivo existente no puede descifrarse, se recrea para no bloquear el inicio ni crashear la app.
-            runCatching {
-                val prefsFile = java.io.File(ctx.filesDir.parent, "shared_prefs/$PREFS_NAME_CIFRADO.xml")
-                if (prefsFile.exists()) {
-                    prefsFile.delete()
-                }
-                val masterKey = MasterKey.Builder(ctx)
-                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                    .build()
-                EncryptedSharedPreferences.create(
-                    ctx,
-                    PREFS_NAME_CIFRADO,
-                    masterKey,
-                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-                )
-            }.getOrElse { recoverError ->
-                Log.e(TAG, "Recuperación de Keystore falló cerrado por seguridad: ${recoverError.message}", recoverError)
-                throw CifradoE2eeException("Almacén seguro de claves Keystore no disponible: ${recoverError.message}", recoverError)
-            }
+            Log.e(TAG, "Android Keystore no disponible para E2EE; fallando cerrado sin borrar claves: ${error.message}", error)
+            throw CifradoE2eeException("Almacén seguro de claves Keystore no disponible temporalmente: ${error.message}", error)
         }
     }
 
@@ -321,6 +301,17 @@ class CifradorE2eeAndroid(
         }
     }
 
+    private fun parsearV4DesdeDerecha(textoSinPrefijo: String): Triple<String, String, String>? {
+        val ultimoSep = textoSinPrefijo.lastIndexOf(':')
+        if (ultimoSep <= 0 || ultimoSep == textoSinPrefijo.lastIndex) return null
+        val penultimoSep = textoSinPrefijo.lastIndexOf(':', ultimoSep - 1)
+        if (penultimoSep < 0) return null
+        val aadChatId = textoSinPrefijo.substring(0, penultimoSep)
+        val ivB64 = textoSinPrefijo.substring(penultimoSep + 1, ultimoSep)
+        val cipherB64 = textoSinPrefijo.substring(ultimoSep + 1)
+        return Triple(aadChatId, ivB64, cipherB64)
+    }
+
     override fun descifrar(
         textoCifrado: String,
         clavePublicaContraparteBase64: String,
@@ -351,23 +342,31 @@ class CifradorE2eeAndroid(
                 esV4 = esV4
             )
 
-            val partes = if (esV4) {
-                textoCifrado.removePrefix(PREFIX_E2EE_V4).split(":")
+            val aadChatId: String
+            val ivB64: String
+            val cipherB64: String
+            if (esV4) {
+                val parsed = parsearV4DesdeDerecha(textoCifrado.removePrefix(PREFIX_E2EE_V4))
+                    ?: return "[🔒 Mensaje cifrado - Formato inválido]"
+                aadChatId = parsed.first
+                ivB64 = parsed.second
+                cipherB64 = parsed.third
             } else {
-                textoCifrado.removePrefix(PREFIX_E2EE_V3).split(":")
-            }
-            if ((esV4 && partes.size != 3) || (!esV4 && partes.size != 2)) {
-                return "[🔒 Mensaje cifrado - Formato inválido]"
+                val partes = textoCifrado.removePrefix(PREFIX_E2EE_V3).split(":")
+                if (partes.size != 2) return "[🔒 Mensaje cifrado - Formato inválido]"
+                aadChatId = ""
+                ivB64 = partes[0]
+                cipherB64 = partes[1]
             }
 
             // H-09: En formato v4, validar que el chatId del payload coincida con el chatId de la conversación actual
-            if (esV4 && chatId.isNotBlank() && partes[0] != chatId) {
-                Log.w(TAG, "Rechazado descifrado E2EE v4: chatId de AAD '${partes[0]}' no coincide con el chatId esperado '$chatId'")
+            if (esV4 && chatId.isNotBlank() && aadChatId != chatId) {
+                Log.w(TAG, "Rechazado descifrado E2EE v4: chatId de AAD '$aadChatId' no coincide con el chatId esperado '$chatId'")
                 return "[🔒 Mensaje cifrado para otra conversación]"
             }
 
-            val iv = Base64.getDecoder().decode(if (esV4) partes[1] else partes[0])
-            val cipherBytes = Base64.getDecoder().decode(if (esV4) partes[2] else partes[1])
+            val iv = Base64.getDecoder().decode(ivB64)
+            val cipherBytes = Base64.getDecoder().decode(cipherB64)
 
             val cipher = Cipher.getInstance(ALGORITMO_AES_GCM)
             val gcmSpec = GCMParameterSpec(GCM_TAG_LENGTH, iv)
@@ -375,7 +374,6 @@ class CifradorE2eeAndroid(
 
             val destinoAAD = destinatarioOriginalId.ifBlank { miUsuarioId }
             val aadString = if (esV4) {
-                val aadChatId = partes[0]
                 "$remitenteOriginalId|$destinoAAD|$aadChatId"
             } else {
                 "$remitenteOriginalId|$destinoAAD"
@@ -390,21 +388,99 @@ class CifradorE2eeAndroid(
     }
 
     override fun esCifrado(contenido: String): Boolean {
-        val base64Regex = Regex("^[A-Za-z0-9+/=]+$")
         if (contenido.startsWith(PREFIX_E2EE_V4)) {
-            val payload = contenido.removePrefix(PREFIX_E2EE_V4)
-            val partes = payload.split(":")
-            if (partes.size != 3) return false
-            return partes[1].isNotEmpty() && partes[2].isNotEmpty() &&
-                    base64Regex.matches(partes[1]) && base64Regex.matches(partes[2])
+            val parsed = parsearV4DesdeDerecha(contenido.removePrefix(PREFIX_E2EE_V4)) ?: return false
+            return parsed.second.isNotEmpty() && parsed.third.isNotEmpty() &&
+                    BASE64_REGEX.matches(parsed.second) && BASE64_REGEX.matches(parsed.third)
         }
         if (contenido.startsWith(PREFIX_E2EE_V3)) {
             val payload = contenido.removePrefix(PREFIX_E2EE_V3)
             val partes = payload.split(":")
             if (partes.size != 2) return false
             return partes[0].isNotEmpty() && partes[1].isNotEmpty() &&
-                    base64Regex.matches(partes[0]) && base64Regex.matches(partes[1])
+                    BASE64_REGEX.matches(partes[0]) && BASE64_REGEX.matches(partes[1])
         }
         return false
+    }
+
+    override fun cifrarAnonimo(
+        datos: ByteArray,
+        clavePublicaDestinatarioBase64: String,
+        aad: ByteArray
+    ): ByteArray {
+        val kpg = KeyPairGenerator.getInstance(ALGORITMO_EC)
+        try {
+            kpg.initialize(ECGenParameterSpec(CURVA_EC), secureRandom)
+        } catch (_: Exception) {
+            kpg.initialize(256, secureRandom)
+        }
+        val efimera = kpg.generateKeyPair()
+        val epkBytes = efimera.public.encoded
+        val pubDestino = decodificarClavePublica(clavePublicaDestinatarioBase64)
+
+        val ka = KeyAgreement.getInstance(ALGORITMO_ACUERDO)
+        ka.init(efimera.private)
+        ka.doPhase(pubDestino, true)
+        val sharedSecret = ka.generateSecret()
+
+        val salt = MessageDigest.getInstance("SHA-256").digest(epkBytes)
+        val info = "arete-relay-anon-v2".toByteArray(Charsets.UTF_8)
+        val aesKeyBytes = hkdfSha256(sharedSecret, salt, info, len = 32)
+        val secretKey = SecretKeySpec(aesKeyBytes, "AES")
+
+        val iv = ByteArray(GCM_IV_LENGTH).also { secureRandom.nextBytes(it) }
+        val cipher = Cipher.getInstance(ALGORITMO_AES_GCM)
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_LENGTH, iv))
+        cipher.updateAAD(epkBytes + aad)
+        val ct = cipher.doFinal(datos)
+
+        return java.nio.ByteBuffer.allocate(2 + epkBytes.size + iv.size + ct.size)
+            .putShort(epkBytes.size.toShort())
+            .put(epkBytes)
+            .put(iv)
+            .put(ct)
+            .array()
+    }
+
+    override fun descifrarAnonimo(
+        sobreBytes: ByteArray,
+        misUsuariosIds: List<String>,
+        aad: ByteArray
+    ): ByteArray? {
+        if (sobreBytes.size < 2 + GCM_IV_LENGTH + 16) return null
+        val buf = java.nio.ByteBuffer.wrap(sobreBytes)
+        val epkLen = buf.short.toInt() and 0xFFFF
+        if (epkLen <= 0 || epkLen > 512 || sobreBytes.size < 2 + epkLen + GCM_IV_LENGTH + 16) return null
+        val epkBytes = ByteArray(epkLen)
+        buf.get(epkBytes)
+        val iv = ByteArray(GCM_IV_LENGTH)
+        buf.get(iv)
+        val ct = ByteArray(buf.remaining())
+        buf.get(ct)
+
+        val epk = runCatching {
+            KeyFactory.getInstance(ALGORITMO_EC).generatePublic(X509EncodedKeySpec(epkBytes))
+        }.getOrNull() ?: return null
+
+        val salt = MessageDigest.getInstance("SHA-256").digest(epkBytes)
+        val info = "arete-relay-anon-v2".toByteArray(Charsets.UTF_8)
+
+        for (uid in misUsuariosIds.distinct()) {
+            if (uid.isBlank()) continue
+            val miPrivada = runCatching { obtenerClavePrivadaPropia(uid) }.getOrNull() ?: continue
+            val descifrado = runCatching {
+                val ka = KeyAgreement.getInstance(ALGORITMO_ACUERDO)
+                ka.init(miPrivada)
+                ka.doPhase(epk, true)
+                val sharedSecret = ka.generateSecret()
+                val aesKeyBytes = hkdfSha256(sharedSecret, salt, info, len = 32)
+                val cipher = Cipher.getInstance(ALGORITMO_AES_GCM)
+                cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(aesKeyBytes, "AES"), GCMParameterSpec(GCM_TAG_LENGTH, iv))
+                cipher.updateAAD(epkBytes + aad)
+                cipher.doFinal(ct)
+            }.getOrNull()
+            if (descifrado != null) return descifrado
+        }
+        return null
     }
 }

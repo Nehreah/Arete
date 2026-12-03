@@ -47,7 +47,7 @@ private const val CHAT_ID_ENCUENTROS_MESH = "encuentros-mesh"
  */
 object GestorEncuentros {
 
-    private const val INTERVALO_SONDEO_MS = 5_000L
+    private const val INTERVALO_SONDEO_MS = 2_500L
     private const val DESVIO_RECALCULO_M = 25.0
     private const val PAUSA_RECALCULO_MS = 15_000L
     private const val PAUSA_REINTENTO_RESPALDO_MS = 30_000L
@@ -60,7 +60,8 @@ object GestorEncuentros {
         val miId: String,
         val nombreDe: suspend (String) -> String?,
         val router: MessageRouter? = null,
-        val miNombreProveedor: (() -> String)? = null
+        val miNombreProveedor: (() -> String)? = null,
+        val transmisorUdp: ((String) -> Unit)? = null
     )
 
     private class UltimoCalculo(
@@ -117,10 +118,11 @@ object GestorEncuentros {
         miId: String,
         nombreDe: suspend (String) -> String?,
         router: MessageRouter? = null,
-        miNombreProveedor: (() -> String)? = null
+        miNombreProveedor: (() -> String)? = null,
+        transmisorUdp: ((String) -> Unit)? = null
     ) {
         if (dependencias?.miId != miId) limpiarEstado()
-        dependencias = Dependencias(repositorio, calculador, miId, nombreDe, router, miNombreProveedor)
+        dependencias = Dependencias(repositorio, calculador, miId, nombreDe, router, miNombreProveedor, transmisorUdp)
 
         val alcance = scope?.takeIf { it.isActive }
             ?: CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scope = it }
@@ -200,26 +202,16 @@ object GestorEncuentros {
             soySolicitante = true
         )
 
-        // Enviar por Bluetooth Mesh / red mallada local
-        d.router?.let { router ->
-            alcance.launch {
-                val miNombre = d.miNombreProveedor?.invoke() ?: "Tu amistad"
-                val json = JSONObject().apply {
-                    put("type", "ENCUENTRO_SOLICITUD")
-                    put("encuentroId", encuentroId)
-                    put("remitenteId", d.miId)
-                    put("remitenteNombre", miNombre)
-                    put("targetId", amigoId)
-                    put("timestamp", System.currentTimeMillis())
-                }.toString()
-                val paquete = PaqueteMesh(
-                    id = UUID.randomUUID().toString(),
-                    chatId = CHAT_ID_ENCUENTROS_MESH,
-                    remitenteId = d.miId,
-                    destinatarioId = amigoId,
-                    contenido = json
-                )
-                router.reenviar(paquete)
+        // Enviar por Bluetooth Mesh / red mallada local y WiFi UDP
+        alcance.launch {
+            val miNombre = d.miNombreProveedor?.invoke() ?: "Tu amistad"
+            emitirPaqueteLocal(d, amigoId) {
+                put("type", "ENCUENTRO_SOLICITUD")
+                put("encuentroId", encuentroId)
+                put("remitenteId", d.miId)
+                put("remitenteNombre", miNombre)
+                put("targetId", amigoId)
+                put("timestamp", System.currentTimeMillis())
             }
         }
 
@@ -261,31 +253,21 @@ object GestorEncuentros {
             ultimoCalculo = null
         }
 
-        // Notificar respuesta por Mesh / Bluetooth
-        d.router?.let { router ->
-            alcance.launch {
-                val miNombre = d.miNombreProveedor?.invoke() ?: "Tu amistad"
-                val json = JSONObject().apply {
-                    put("type", "ENCUENTRO_RESPUESTA")
-                    put("encuentroId", solicitud.id)
-                    put("remitenteId", d.miId)
-                    put("remitenteNombre", miNombre)
-                    put("targetId", solicitud.remitenteId)
-                    put("acepta", acepta)
-                }.toString()
-                val paquete = PaqueteMesh(
-                    id = UUID.randomUUID().toString(),
-                    chatId = CHAT_ID_ENCUENTROS_MESH,
-                    remitenteId = d.miId,
-                    destinatarioId = solicitud.remitenteId,
-                    contenido = json
-                )
-                router.reenviar(paquete)
+        // Notificar respuesta por Mesh / Bluetooth y WiFi UDP
+        alcance.launch {
+            val miNombre = d.miNombreProveedor?.invoke() ?: "Tu amistad"
+            emitirPaqueteLocal(d, solicitud.remitenteId) {
+                put("type", "ENCUENTRO_RESPUESTA")
+                put("encuentroId", solicitud.id)
+                put("remitenteId", d.miId)
+                put("remitenteNombre", miNombre)
+                put("targetId", solicitud.remitenteId)
+                put("acepta", acepta)
+            }
 
-                if (acepta) {
-                    miUbicacion?.let { ubi ->
-                        transmitirUbicacionMesh(d, solicitud.id, solicitud.remitenteId, ubi)
-                    }
+            if (acepta) {
+                miUbicacion?.let { ubi ->
+                    transmitirUbicacionMesh(d, solicitud.id, solicitud.remitenteId, ubi)
                 }
             }
         }
@@ -309,23 +291,15 @@ object GestorEncuentros {
         _sesionActiva.value = null
         ultimoCalculo = null
 
-        // Notificar terminación por Mesh / Bluetooth
-        d?.router?.let { router ->
+        // Notificar terminación por Mesh / Bluetooth y WiFi UDP
+        d?.let { dep ->
             scope?.launch {
-                val json = JSONObject().apply {
+                emitirPaqueteLocal(dep, sesion.amigoId) {
                     put("type", "ENCUENTRO_TERMINAR")
                     put("encuentroId", sesion.id)
-                    put("remitenteId", d.miId)
+                    put("remitenteId", dep.miId)
                     put("targetId", sesion.amigoId)
-                }.toString()
-                val paquete = PaqueteMesh(
-                    id = UUID.randomUUID().toString(),
-                    chatId = CHAT_ID_ENCUENTROS_MESH,
-                    remitenteId = d.miId,
-                    destinatarioId = sesion.amigoId,
-                    contenido = json
-                )
-                router.reenviar(paquete)
+                }
             }
         }
 
@@ -355,26 +329,44 @@ object GestorEncuentros {
 
     // ─── Comunicación Mesh / Bluetooth ───────────────────────────────────────
 
+    private suspend fun emitirPaqueteLocal(
+        d: Dependencias,
+        destinatarioId: String,
+        payloadBuilder: JSONObject.() -> Unit
+    ) {
+        if (d.transmisorUdp == null && d.router == null) return
+        val jsonStr = runCatching {
+            val obj = JSONObject().apply(payloadBuilder)
+            @Suppress("USELESS_CAST")
+            (obj.toString() as String?).takeUnless { it.isNullOrBlank() }
+        }.getOrNull() ?: return
+        runCatching { d.transmisorUdp?.invoke(jsonStr) }
+        d.router?.let { router ->
+            val paquete = PaqueteMesh(
+                id = UUID.randomUUID().toString(),
+                chatId = CHAT_ID_ENCUENTROS_MESH,
+                remitenteId = d.miId,
+                destinatarioId = destinatarioId,
+                contenido = jsonStr
+            )
+            runCatching {
+                val entregado = router.enviarADestino(destinatarioId, paquete)
+                if (!entregado) router.reenviar(paquete)
+            }
+        }
+    }
+
     private fun transmitirUbicacionMesh(d: Dependencias, encuentroId: String, amigoId: String, ubi: Ubicacion) {
-        val router = d.router ?: return
         val alcance = scope ?: return
         alcance.launch {
-            val json = JSONObject().apply {
+            emitirPaqueteLocal(d, amigoId) {
                 put("type", "ENCUENTRO_UBICACION")
                 put("encuentroId", encuentroId)
                 put("remitenteId", d.miId)
                 put("targetId", amigoId)
                 put("lat", ubi.latitud)
                 put("lon", ubi.longitud)
-            }.toString()
-            val paquete = PaqueteMesh(
-                id = UUID.randomUUID().toString(),
-                chatId = CHAT_ID_ENCUENTROS_MESH,
-                remitenteId = d.miId,
-                destinatarioId = amigoId,
-                contenido = json
-            )
-            router.reenviar(paquete)
+            }
         }
     }
 
@@ -456,6 +448,33 @@ object GestorEncuentros {
                 }
             }
         }.onFailure { Log.w("GestorEncuentros", "Error al procesar paquete mesh de encuentro", it) }
+    }
+
+    /**
+     * Punto de entrada para paquetes ENCUENTRO_* que llegan por canal WiFi UDP
+     * (llamado desde GestorLlamadasYAudio.procesarPaqueteJsonWifi).
+     * Aplica la misma lógica que [procesarPaqueteMesh] pero sin verificar chatId.
+     */
+    fun procesarPaqueteJson(json: JSONObject) {
+        val d = dependencias ?: return
+        scope?.launch {
+            runCatching {
+                // Ignorar si el remitente somos nosotros mismos
+                val remitenteId = json.optString("remitenteId")
+                if (remitenteId.mismoId(d.miId)) return@runCatching
+                val targetId = json.optString("targetId")
+                if (targetId.isNotBlank() && !targetId.mismoId(d.miId)) return@runCatching
+
+                val paquete = PaqueteMesh(
+                    id = UUID.randomUUID().toString(),
+                    chatId = CHAT_ID_ENCUENTROS_MESH,
+                    remitenteId = remitenteId,
+                    destinatarioId = targetId.ifBlank { null },
+                    contenido = json.toString()
+                )
+                procesarPaqueteMesh(paquete)
+            }.onFailure { Log.w("GestorEncuentros", "Error al procesar paquete JSON WiFi", it) }
+        }
     }
 
     // ─── Sondeo ──────────────────────────────────────────────────────────────
@@ -543,12 +562,16 @@ object GestorEncuentros {
             val anterior = local?.takeIf { it.id == propia.id }
             if (anterior == null) ultimoCalculo = null
             _sesionActiva.update { actual ->
-                (actual?.takeIf { it.id == propia.id } ?: SesionEncuentro(
+                val base = actual?.takeIf { it.id == propia.id } ?: SesionEncuentro(
                     id = propia.id,
                     amigoId = otroId,
                     amigoNombre = nombre,
                     soySolicitante = propia.solicitanteId.mismoId(d.miId)
-                )).copy(estado = propia.estado, amigoNombre = nombre)
+                )
+                // No retrogradar ACTIVO→PENDIENTE cuando el repo local aún no sabe que fue aceptado
+                val estadoEfectivo = if (base.estado == EstadoEncuentro.ACTIVO && propia.estado == EstadoEncuentro.PENDIENTE)
+                    EstadoEncuentro.ACTIVO else propia.estado
+                base.copy(estado = estadoEfectivo, amigoNombre = nombre)
             }
             if (anterior?.estado == EstadoEncuentro.PENDIENTE && propia.estado == EstadoEncuentro.ACTIVO) {
                 _aviso.value = "$nombre aceptó. Ya se comparten las ubicaciones."

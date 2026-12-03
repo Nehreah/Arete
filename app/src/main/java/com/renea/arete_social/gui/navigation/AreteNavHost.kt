@@ -68,7 +68,9 @@ fun AreteNavHost(contenedor: ContenedorApp) {
     val inicio: Any = if (!onboardingCompletado) Bienvenida else Mapa
 
     LaunchedEffect(estadoSesion) {
-        if (estadoSesion is SesionUiState.Autenticado) {
+        if (estadoSesion is SesionUiState.Autenticado &&
+            com.renea.arete_social.feature.auth.GestorSesionLocal.estaOnboardingCompletado()
+        ) {
             contenedor.iniciarMesh()
         }
     }
@@ -250,13 +252,20 @@ fun AreteNavHost(contenedor: ContenedorApp) {
                     usuarioIdActual = usuarioId,
                     onCerrarSesion = {
                         contenedor.detenerMesh()
-                        com.renea.arete_social.feature.auth.GestorSesionLocal.limpiar()
+                        sesionViewModel.cerrarSesion(cacheUsuariosLocal = contenedor.cacheUsuarios)
                         navController.navigate(Bienvenida) { popUpTo(Mapa) { inclusive = true } }
                     },
                     onEliminarCuenta = {
                         contenedor.detenerMesh()
-                        com.renea.arete_social.feature.auth.GestorSesionLocal.limpiar()
-                        navController.navigate(Bienvenida) { popUpTo(Mapa) { inclusive = true } }
+                        sesionViewModel.eliminarCuenta(
+                            contexto = contextoActual,
+                            gestorOutboxLocal = contenedor.gestorOutboxLocal,
+                            cacheUsuariosLocal = contenedor.cacheUsuarios,
+                            onLimpiarDatosApp = { contenedor.eliminarTodosLosDatosLocales() },
+                            onCompletado = {
+                                navController.navigate(Bienvenida) { popUpTo(Mapa) { inclusive = true } }
+                            }
+                        )
                     }
                 )
 
@@ -289,8 +298,9 @@ fun AreteNavHost(contenedor: ContenedorApp) {
                     TipoNotificacionTactica.LLAMADA -> {
                         // Las llamadas entrantes se gestionan con su propio diálogo
                     }
-                    TipoNotificacionTactica.REGALO_MASCOTA -> {
-                        // Es solo un aviso: el regalo ya se aplicó a la mascota.
+                    TipoNotificacionTactica.REGALO_MASCOTA,
+                    TipoNotificacionTactica.AVISO_ACTUALIZACION -> {
+                        // Aviso informativo táctico.
                     }
                 }
             },

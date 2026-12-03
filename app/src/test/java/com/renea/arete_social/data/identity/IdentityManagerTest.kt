@@ -1,5 +1,9 @@
 package com.renea.arete_social.data.identity
 
+import android.content.Context
+import com.renea.arete_social.testutils.FakeSharedPreferences
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -83,5 +87,30 @@ class IdentityManagerTest {
         val hash2 = identityManager.hashPhrase(testWords)
         assertEquals(hash1, hash2)
         assertEquals(64, hash1.length) // SHA-256 en hex
+    }
+
+    @Test
+    fun testEnsureLoadedPreservaIdentidadCuandoFallbackEsMismaPrefs() {
+        val prefs = FakeSharedPreferences()
+        val mockCtx = mockk<Context>(relaxed = true)
+        every { mockCtx.applicationContext } returns mockCtx
+        every { mockCtx.getSharedPreferences(any(), any()) } returns prefs
+
+        val primerGestor = IdentityManager()
+        primerGestor.ensureLoaded(mockCtx)
+        assertTrue(primerGestor.isLoaded)
+        val pub1 = primerGestor.ikPublicBytes
+        val dev1 = primerGestor.getOrLoadDeviceId(mockCtx)
+
+        // Segunda instancia debe recargar exactamente la misma IK y deviceId (no autoborrarse)
+        val segundoGestor = IdentityManager()
+        segundoGestor.ensureLoaded(mockCtx)
+        assertTrue(segundoGestor.isLoaded)
+        assertEquals("La frase debe seguir guardada en prefs: ${prefs.all.keys}", true, prefs.contains("ik_mnemonic_words"))
+        assertTrue(
+            "IK debe persistir entre reinicios (prefs=${prefs.all.keys})",
+            pub1.contentEquals(segundoGestor.ikPublicBytes)
+        )
+        assertEquals("deviceId debe persistir entre reinicios", dev1, segundoGestor.getOrLoadDeviceId(mockCtx))
     }
 }

@@ -71,8 +71,8 @@ class IdentityManager {
         // 1. Intentar cargar desde preferencias cifradas
         var savedWords = securePrefs.getString("ik_mnemonic_words", null)
 
-        // 2. Migración transparente de texto plano a cifrado
-        if (savedWords.isNullOrBlank()) {
+        // 2. Migración transparente de texto plano a cifrado (solo si son almacenes distintos)
+        if (savedWords.isNullOrBlank() && securePrefs !== legacyPrefs) {
             val legacyWords = legacyPrefs.getString("ik_mnemonic_words", null)
             if (!legacyWords.isNullOrBlank()) {
                 savedWords = legacyWords
@@ -107,11 +107,28 @@ class IdentityManager {
             .putString("local_device_id", devId.toString())
             .commit()
 
-        // Eliminar cualquier residuo en texto claro
-        legacyPrefs.edit()
-            .remove("ik_mnemonic_words")
-            .putString("local_device_id", devId.toString())
-            .commit()
+        // Eliminar cualquier residuo en texto claro (nunca borrar si securePrefs === legacyPrefs en fallback JVM)
+        if (securePrefs !== legacyPrefs) {
+            legacyPrefs.edit()
+                .remove("ik_mnemonic_words")
+                .putString("local_device_id", devId.toString())
+                .commit()
+        }
+    }
+
+    /**
+     * Limpia la identidad y el deviceId tanto en memoria como en las preferencias locales
+     * (utilizado exclusivamente al eliminar permanentemente la cuenta).
+     */
+    fun wipePersisted(context: android.content.Context) {
+        wipeMemory()
+        _deviceId = null
+        val appContext = context.applicationContext
+        runCatching { obtenerPrefsSeguras(appContext).edit().clear().commit() }
+        runCatching {
+            appContext.getSharedPreferences(PREFS_NAME_LEGACY, android.content.Context.MODE_PRIVATE)
+                .edit().clear().commit()
+        }
     }
 
     fun getOrLoadDeviceId(context: android.content.Context? = null): java.util.UUID {
@@ -443,6 +460,7 @@ class IdentityManager {
 
         fun obtenerPrefsSeguras(context: android.content.Context): android.content.SharedPreferences {
             return runCatching {
+                java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
                 val masterKey = androidx.security.crypto.MasterKey.Builder(context)
                     .setKeyScheme(androidx.security.crypto.MasterKey.KeyScheme.AES256_GCM)
                     .build()

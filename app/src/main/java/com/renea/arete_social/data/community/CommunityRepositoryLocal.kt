@@ -119,7 +119,11 @@ class CommunityRepositoryLocal(
      * Obtiene o rehidrata el `CommunityLedger` en memoria desde Room.
      */
     suspend fun getLedger(communityIdHex: String): CommunityLedger = mutex.withLock {
-        activeLedgers.getOrPut(communityIdHex) {
+        getOrCreateLedgerLocked(communityIdHex)
+    }
+
+    private suspend fun getOrCreateLedgerLocked(communityIdHex: String): CommunityLedger {
+        return activeLedgers.getOrPut(communityIdHex) {
             val community = communityDao.getCommunity(communityIdHex)
                 ?: error("Comunidad no encontrada: $communityIdHex")
 
@@ -309,16 +313,7 @@ class CommunityRepositoryLocal(
         certificate: DeviceCertificate? = null,
         authorIkPublicKey: PublicKey? = null
     ): OwnerSpine.EvaluationStatus = mutex.withLock {
-        val ledger = activeLedgers.getOrPut(communityIdHex) {
-            val community = communityDao.getCommunity(communityIdHex)
-                ?: error("Comunidad desconocida para aplicar operación: $communityIdHex")
-            CommunityLedger(
-                communityId = hexToBytes(communityIdHex),
-                ownerIk = hexToBytes(community.ownerIkHex),
-                initialName = community.name,
-                initialDescription = community.description
-            )
-        }
+        val ledger = getOrCreateLedgerLocked(communityIdHex)
 
         if (certificate != null) {
             val ikPub = authorIkPublicKey ?: reconstructPublicKey(certificate.authorIk)

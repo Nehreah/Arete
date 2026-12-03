@@ -23,7 +23,7 @@ interface EventDao {
     @Query("SELECT * FROM local_event WHERE community_id_hex = :communityIdHex AND is_cancelled = 0 ORDER BY date_time_ms ASC")
     suspend fun getEventsForCommunity(communityIdHex: String): List<EventEntity>
 
-    @Query("UPDATE local_event SET is_cancelled = 1, updated_at_ms = :updatedAtMs WHERE id = :id")
+    @Query("UPDATE local_event SET is_cancelled = 1, version = version + 1, updated_at_ms = :updatedAtMs WHERE id = :id")
     suspend fun cancelEvent(id: String, updatedAtMs: Long = System.currentTimeMillis())
 
     @Query("SELECT * FROM local_event WHERE is_cancelled = 0 ORDER BY date_time_ms ASC")

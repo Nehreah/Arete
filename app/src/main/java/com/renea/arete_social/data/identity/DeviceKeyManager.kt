@@ -131,7 +131,7 @@ class DeviceKeyManager(
                     prefs.edit()
                         .remove("${dkaAlias}_priv")
                         .remove("${dkaAlias}_pub")
-                        .apply()
+                        .commit()
                 } catch (e: Exception) {
                     Log.w(TAG, "Error eliminando claves legacy protegidas", e)
                 }
@@ -199,7 +199,7 @@ class DeviceKeyManager(
             prefs.edit()
                 .putString("${alias}_priv", Base64.getEncoder().encodeToString(kp.private.encoded))
                 .putString("${alias}_pub", Base64.getEncoder().encodeToString(kp.public.encoded))
-                .apply()
+                .commit()
             memoryKeyPairs[alias] = kp
             return kp
         }

@@ -39,38 +39,37 @@ class EpochKeyStorageProtector(
         SecretKeySpec(keyBytes, "AES")
     }
 
-    private val isAndroidKeyStore: Boolean = try {
-        keyStoreProvider == ANDROID_KEYSTORE_PROVIDER &&
-                KeyStore.getInstance(ANDROID_KEYSTORE_PROVIDER) != null
-    } catch (_: Exception) {
-        false
-    }
+    private val isAndroidKeyStore: Boolean = keyStoreProvider == ANDROID_KEYSTORE_PROVIDER
 
     private fun getOrCreateMasterKey(): SecretKey {
         if (!isAndroidKeyStore) return fallbackKey
 
-        val ks = KeyStore.getInstance(ANDROID_KEYSTORE_PROVIDER).apply { load(null) }
-        if (ks.containsAlias(KEY_ALIAS)) {
-            val entry = ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry
-            if (entry != null) {
-                return entry.secretKey
+        return try {
+            val ks = KeyStore.getInstance(ANDROID_KEYSTORE_PROVIDER).apply { load(null) }
+            if (ks.containsAlias(KEY_ALIAS)) {
+                val entry = ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry
+                if (entry != null) {
+                    return entry.secretKey
+                }
             }
-        }
 
-        val keyGenerator = KeyGenerator.getInstance(
-            KeyProperties.KEY_ALGORITHM_AES,
-            ANDROID_KEYSTORE_PROVIDER
-        )
-        val spec = KeyGenParameterSpec.Builder(
-            KEY_ALIAS,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-        )
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-            .build()
-        keyGenerator.init(spec)
-        return keyGenerator.generateKey()
+            val keyGenerator = KeyGenerator.getInstance(
+                KeyProperties.KEY_ALGORITHM_AES,
+                ANDROID_KEYSTORE_PROVIDER
+            )
+            val spec = KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+            keyGenerator.init(spec)
+            keyGenerator.generateKey()
+        } catch (e: Exception) {
+            throw SecurityException("AndroidKeyStore no disponible para cifrar claves de época: ${e.message}", e)
+        }
     }
 
     /**
@@ -112,6 +111,16 @@ class EpochKeyStorageProtector(
     }
 
     fun isEncrypted(storedValue: String): Boolean = storedValue.startsWith(PREFIX_V1)
+
+    fun deleteMasterKey() {
+        if (!isAndroidKeyStore) return
+        runCatching {
+            val ks = KeyStore.getInstance(ANDROID_KEYSTORE_PROVIDER).apply { load(null) }
+            if (ks.containsAlias(KEY_ALIAS)) {
+                ks.deleteEntry(KEY_ALIAS)
+            }
+        }
+    }
 
     private fun hexToBytes(hex: String): ByteArray {
         val clean = hex.trim()

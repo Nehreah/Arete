@@ -13,6 +13,7 @@ sealed interface PerfilPublicoUiState {
         val abriendoChat: Boolean = false,
         val esAmigo: Boolean = false,
         val solicitudEnviada: Boolean = false,
+        val solicitudEntregada: Boolean = false,
         val solicitudRecibida: Boolean = false,
         val estaBloqueado: Boolean = false,
         /** Aviso breve cuando falla una acción (solicitud, aceptar, abrir PDF…). */

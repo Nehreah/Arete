@@ -29,6 +29,8 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
 
     private val _outboxCambios = MutableStateFlow(System.currentTimeMillis())
     val outboxCambios: Flow<Long> = _outboxCambios.asStateFlow()
+    @Volatile
+    private var ultimaPurgaVistosMs: Long = 0L
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -256,7 +258,10 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
                 }
 
                 val cv = ContentValues().apply {
-                    put("chat_id", chatId); put("mi_id", miId); put("otro_id", otroId)
+                    put("chat_id", chatId)
+                    put("mi_id", miId)
+                    put("otro_id", otroId)
+                    put("creado_en", System.currentTimeMillis())
                 }
                 db.insertWithOnConflict(
                     TABLA_DIRECTOS, null, cv,
@@ -421,7 +426,10 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
                 SQLiteDatabase.CONFLICT_IGNORE
             )
             // Purgar periódicamente paquetes más viejos de 24 horas y limitar el tamaño a 5000 registros
-            purgarPaquetesVistosExpirados(limiteMs = vistoEn - (24 * 3600 * 1000L))
+            if (vistoEn - ultimaPurgaVistosMs >= 300_000L) {
+                ultimaPurgaVistosMs = vistoEn
+                purgarPaquetesVistosExpirados(limiteMs = vistoEn - (24 * 3600 * 1000L))
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Error marcando paquete visto en SQLite: ${e.message}", e)
         }

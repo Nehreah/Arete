@@ -206,14 +206,23 @@ class WifiLanTransport(
             resolviendoNsd.set(false)
             return
         }
+        var timeoutResolve: java.util.concurrent.ScheduledFuture<*>? = null
         try {
+            timeoutResolve = watchdog?.schedule({
+                if (resolviendoNsd.compareAndSet(true, false)) {
+                    Log.w(TAG, "Timeout resolviendo NSD para ${siguiente.serviceName}; continuando cola")
+                    procesarColaResolucionNsd()
+                }
+            }, 5, java.util.concurrent.TimeUnit.SECONDS)
             nsd.resolveService(siguiente, object : NsdManager.ResolveListener {
                 override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
+                    timeoutResolve?.cancel(false)
                     Log.d(TAG, "NSD resolve falló: $errorCode")
                     resolviendoNsd.set(false)
                     procesarColaResolucionNsd()
                 }
                 override fun onServiceResolved(info: NsdServiceInfo) {
+                    timeoutResolve?.cancel(false)
                     val id = info.attributes["peer"]?.toString(Charsets.UTF_8) ?: info.serviceName
                     val host = info.host
                     if (host != null && id != peerId && info.port in 1..65535) {
@@ -227,6 +236,7 @@ class WifiLanTransport(
                 }
             })
         } catch (e: Exception) {
+            timeoutResolve?.cancel(false)
             Log.d(TAG, "No se pudo resolver NSD: ${e.message}")
             resolviendoNsd.set(false)
             procesarColaResolucionNsd()
@@ -240,13 +250,20 @@ class WifiLanTransport(
                 Log.w(TAG, "Rechazada conexión LAN desde dirección no local: ${s.inetAddress}")
                 return
             }
-            // M-01: Watchdog de plazo total por conexión (15s) para evitar retención de hilos por Slowloris
-            val watchdogKill = watchdog?.schedule({ runCatching { s.close() } }, 15, java.util.concurrent.TimeUnit.SECONDS)
+            // M-01: Watchdog por inactividad entre frames (15s) para permitir transferencias largas activas
+            val watchdogRef = java.util.concurrent.atomic.AtomicReference<java.util.concurrent.ScheduledFuture<*>?>(null)
+            fun reprogramarWatchdogInactividad() {
+                watchdogRef.getAndSet(
+                    watchdog?.schedule({ runCatching { s.close() } }, 15, java.util.concurrent.TimeUnit.SECONDS)
+                )?.cancel(false)
+            }
+            reprogramarWatchdogInactividad()
             try {
                 s.soTimeout = IO_TIMEOUT_MS
                 val input = DataInputStream(BufferedInputStream(s.getInputStream()))
                 val output = DataOutputStream(BufferedOutputStream(s.getOutputStream()))
                 while (running.get() && !s.isClosed) {
+                    reprogramarWatchdogInactividad()
                     val remoteId = try {
                         input.readUTF()
                     } catch (e: java.io.EOFException) {
@@ -310,7 +327,7 @@ class WifiLanTransport(
                     output.flush()
                 }
             } catch (e: Exception) { Log.d(TAG, "Frame LAN rechazado/cortado: ${e.message}") }
-            finally { watchdogKill?.cancel(false) }
+            finally { watchdogRef.getAndSet(null)?.cancel(false) }
         }
     }
 

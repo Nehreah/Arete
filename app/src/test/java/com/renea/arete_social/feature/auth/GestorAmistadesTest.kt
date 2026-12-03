@@ -107,4 +107,37 @@ class GestorAmistadesTest {
             GestorAmistades.esAmigo("desconocido-1")
         )
     }
+
+    @Test
+    fun `solicitud de amistad enviada rastrea estado de entrega mediante ACK`() {
+        GestorAmistades.inicializar(usuarioId = "usuario-1", prefsOverride = fakePrefs)
+
+        GestorAmistades.marcarSolicitudEnviada("usuario-2")
+        assertTrue(GestorAmistades.tieneSolicitudEnviada("usuario-2"))
+        assertFalse("Al enviar inicialmente no debe figurar como entregada hasta recibir ACK",
+            GestorAmistades.estaSolicitudEntregada("usuario-2")
+        )
+
+        // Se recibe el ACK de llegada física del otro nodo
+        GestorAmistades.marcarSolicitudEntregada("usuario-2")
+        assertTrue("Al recibir ACK debe marcarse como entregada",
+            GestorAmistades.estaSolicitudEntregada("usuario-2")
+        )
+
+        // Si se cancela la solicitud enviada
+        GestorAmistades.cancelarSolicitudEnviada("usuario-2")
+        assertFalse(GestorAmistades.tieneSolicitudEnviada("usuario-2"))
+        assertFalse(GestorAmistades.estaSolicitudEntregada("usuario-2"))
+    }
+
+    @Test
+    fun `normalizacion de alias invitado-local y UUID coincide en esAmigo`() {
+        GestorAmistades.inicializar(usuarioId = "invitado", prefsOverride = fakePrefs)
+        GestorAmistades.marcarSolicitudEnviada("invitado-local-abcd-1234")
+        GestorAmistades.recibirAvisoRespuesta(otroId = "ABCD-1234", aceptada = true)
+
+        assertTrue(GestorAmistades.esAmigo("invitado-local-abcd-1234"))
+        assertTrue(GestorAmistades.esAmigo("abcd-1234"))
+        assertTrue(GestorAmistades.esAmigo("ABCD-1234"))
+    }
 }

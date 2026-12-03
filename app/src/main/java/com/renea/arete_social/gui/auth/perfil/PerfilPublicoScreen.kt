@@ -543,12 +543,31 @@ private fun AccionesPerfil(
                 BotonPildora("Rechazar", onClick = onRechazar, destacado = false, modifier = Modifier.weight(1f))
             }
 
-            actual.solicitudEnviada -> BotonPildora(
-                texto = "⏳  Solicitud enviada · Cancelar",
-                onClick = onCancelarSolicitud,
-                destacado = false,
-                modifier = Modifier.fillMaxWidth()
-            )
+            actual.solicitudEnviada -> {
+                if (actual.solicitudEntregada) {
+                    BotonPildora(
+                        texto = "✓  Solicitud entregada · Cancelar",
+                        onClick = onCancelarSolicitud,
+                        destacado = false,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BotonPildora(
+                            texto = "⏳  Enviando… (Reintentar)",
+                            onClick = onAgregar,
+                            destacado = true,
+                            modifier = Modifier.weight(1.3f)
+                        )
+                        BotonPildora(
+                            texto = "Cancelar",
+                            onClick = onCancelarSolicitud,
+                            destacado = false,
+                            modifier = Modifier.weight(0.7f)
+                        )
+                    }
+                }
+            }
 
             else -> BotonPildora(
                 texto = "＋  Enviar solicitud de amistad",

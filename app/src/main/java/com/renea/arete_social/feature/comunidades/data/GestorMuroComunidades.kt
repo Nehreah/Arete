@@ -14,6 +14,8 @@ object GestorMuroComunidades {
 
     private const val PREFS_NAME = "antired_muro_comunidades_prefs"
     private const val KEY_PUBLICACIONES_PREFIX = "muro_comunidad_"
+    private const val KEY_LIKERS_PREFIX = "likers_pub_"
+    private const val MAX_LIKERS_POR_POST = 500
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private var prefs: SharedPreferences? = null
@@ -74,6 +76,13 @@ object GestorMuroComunidades {
         val actual = actuales[index]
         val yaDioLike = actual.likedPorMi
         val nuevoLikes = if (yaDioLike) (actual.likes - 1).coerceAtLeast(0) else actual.likes + 1
+        val likers = obtenerLikers(comunidadId, publicacionId).toMutableList()
+        if (yaDioLike) {
+            likers.remove(miUsuarioId)
+        } else if (miUsuarioId.isNotBlank() && !likers.contains(miUsuarioId)) {
+            likers.add(miUsuarioId)
+        }
+        guardarLikers(comunidadId, publicacionId, likers)
         val actualizada = actual.copy(
             likes = nuevoLikes,
             likedPorMi = !yaDioLike
@@ -84,20 +93,46 @@ object GestorMuroComunidades {
     }
 
     /**
-     * Registra el like emitido por un peer remoto sin alterar el estado `likedPorMi` del usuario local.
+     * Registra el like emitido por un peer remoto de forma idempotente (máx. 1 like por usuario remoto)
+     * sin alterar el estado `likedPorMi` del usuario local.
      */
     @Synchronized
     fun registrarLikeRemoto(comunidadId: String, publicacionId: String, usuarioRemotoId: String): PublicacionMuro? {
+        if (usuarioRemotoId.isBlank()) return null
         val actuales = obtenerPublicaciones(comunidadId).toMutableList()
         val index = actuales.indexOfFirst { it.id == publicacionId }
         if (index < 0) return null
 
+        val likers = obtenerLikers(comunidadId, publicacionId).toMutableList()
+        if (likers.contains(usuarioRemotoId)) {
+            return null // Idempotente: ya contamos el like de este usuario
+        }
+        likers.add(usuarioRemotoId)
+        guardarLikers(comunidadId, publicacionId, likers)
+
         val actual = actuales[index]
-        // Se incrementa el contador de likes recibido de la malla; likedPorMi permanece inalterado para el usuario local
         val actualizada = actual.copy(likes = actual.likes + 1)
         actuales[index] = actualizada
         guardarLista(comunidadId, actuales)
         return actualizada
+    }
+
+    private fun obtenerLikers(comunidadId: String, publicacionId: String): List<String> {
+        val sp = prefs ?: return emptyList()
+        val raw = sp.getString("${KEY_LIKERS_PREFIX}${comunidadId}_$publicacionId", null) ?: return emptyList()
+        return runCatching {
+            json.decodeFromString<List<String>>(raw)
+        }.getOrDefault(emptyList())
+    }
+
+    private fun guardarLikers(comunidadId: String, publicacionId: String, likers: List<String>) {
+        val sp = prefs ?: return
+        val acotados = if (likers.size > MAX_LIKERS_POR_POST) likers.takeLast(MAX_LIKERS_POR_POST) else likers
+        runCatching {
+            sp.edit()
+                .putString("${KEY_LIKERS_PREFIX}${comunidadId}_$publicacionId", json.encodeToString(acotados))
+                .apply()
+        }
     }
 
     private const val KEY_ARCHIVOS_PREFIX = "archivos_comunidad_"
@@ -126,5 +161,10 @@ object GestorMuroComunidades {
             val raw = json.encodeToString(limitados)
             sp.edit().putString("$KEY_ARCHIVOS_PREFIX$comunidadId", raw).apply()
         }
+    }
+
+    @Synchronized
+    fun limpiarTodo() {
+        prefs?.edit()?.clear()?.commit()
     }
 }

@@ -194,6 +194,7 @@ class SesionViewModel(
     }
 
     fun cerrarSesion(
+        @Suppress("UNUSED_PARAMETER")
         gestorOutboxLocal: com.renea.arete_social.data.local.outbox.GestorOutboxLocal? = null,
         cacheUsuariosLocal: com.renea.arete_social.data.local.perfil.CacheUsuariosLocal? = null
     ) {
@@ -204,7 +205,6 @@ class SesionViewModel(
             GestorPerfilEfemero.limpiar()
             GestorPerfilDatosTemporales.limpiar()
             cacheUsuariosLocal?.limpiar()
-            gestorOutboxLocal?.purgarTodo()
             _estado.value = SesionUiState.Inactivo
         }
     }
@@ -215,11 +215,14 @@ class SesionViewModel(
     fun eliminarCuenta(
         contexto: android.content.Context? = null,
         gestorOutboxLocal: com.renea.arete_social.data.local.outbox.GestorOutboxLocal? = null,
-        cacheUsuariosLocal: com.renea.arete_social.data.local.perfil.CacheUsuariosLocal? = null
+        cacheUsuariosLocal: com.renea.arete_social.data.local.perfil.CacheUsuariosLocal? = null,
+        onLimpiarDatosApp: (suspend () -> Unit)? = null,
+        onCompletado: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
             _estado.value = SesionUiState.Cargando
             repositorioAutenticacion?.let { runCatching { it.eliminarCuenta() } }
+            onLimpiarDatosApp?.let { runCatching { it() } }
 
             GestorSesionLocal.limpiar()
             GestorAmistades.limpiar()
@@ -228,17 +231,23 @@ class SesionViewModel(
             cacheUsuariosLocal?.limpiar()
             gestorOutboxLocal?.purgarTodo()
             contexto?.let { ctx ->
-                runCatching {
-                    val sharedPrefsDir = java.io.File(ctx.applicationInfo.dataDir, "shared_prefs")
-                    if (sharedPrefsDir.exists() && sharedPrefsDir.isDirectory) {
-                        sharedPrefsDir.listFiles()?.forEach { archivo ->
-                            archivo.delete()
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        val sharedPrefsDir = java.io.File(ctx.applicationInfo.dataDir, "shared_prefs")
+                        if (sharedPrefsDir.exists() && sharedPrefsDir.isDirectory) {
+                            sharedPrefsDir.listFiles()?.forEach { archivo ->
+                                archivo.delete()
+                            }
                         }
+                        java.io.File(ctx.filesDir, "media").deleteRecursively()
+                        java.io.File(ctx.filesDir, "libreria_pdfs").deleteRecursively()
+                        java.io.File(ctx.filesDir, "crypto").deleteRecursively()
+                        ctx.cacheDir.deleteRecursively()
                     }
-                    ctx.cacheDir.deleteRecursively()
                 }
             }
             _estado.value = SesionUiState.Inactivo
+            onCompletado?.invoke()
         }
     }
 }

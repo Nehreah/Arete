@@ -55,4 +55,10 @@ class EpochKeyStorageProtectorTest {
 
         assertArrayEquals(rawBytes, decrypted)
     }
+
+    @Test(expected = SecurityException::class)
+    fun testDefaultAndroidKeyStoreFallaCerradoSinFallbackInseguro() {
+        val defaultProtector = EpochKeyStorageProtector()
+        defaultProtector.encryptKe(ByteArray(32))
+    }
 }

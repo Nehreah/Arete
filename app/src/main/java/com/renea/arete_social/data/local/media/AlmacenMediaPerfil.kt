@@ -66,7 +66,8 @@ object AlmacenMediaPerfil {
         val hashCorto = hashOriginal.take(12)
         val prefijo = if (esAvatar) "avatar" else "portada"
 
-        val extLimpia = if (extension.isBlank() || extension.contains("/")) "jpg" else extension.removePrefix(".")
+        val cleanExt = extension.removePrefix(".").lowercase()
+        val extLimpia = if (cleanExt.matches(Regex("^[a-z0-9]{1,8}$"))) cleanExt else "jpg"
         val archivoOriginal = File(dir, "${prefijo}_${hashCorto}.$extLimpia")
 
         // Escritura atómica del archivo original
@@ -192,11 +193,18 @@ object AlmacenMediaPerfil {
         if (destino.exists() && destino.length() == bytes.size.toLong()) {
             return // Ya existe exactamente con el mismo tamaño
         }
-        val temp = File(destino.parentFile, "${destino.name}.tmp")
-        FileOutputStream(temp).use { it.write(bytes) }
-        if (!temp.renameTo(destino)) {
-            temp.copyTo(destino, overwrite = true)
-            temp.delete()
+        val parent = destino.parentFile
+        parent?.mkdirs()
+        val temp = File.createTempFile("${destino.name}.", ".tmp", parent)
+        try {
+            FileOutputStream(temp).use { it.write(bytes) }
+            if (!temp.renameTo(destino)) {
+                temp.copyTo(destino, overwrite = true)
+            }
+        } finally {
+            if (temp.exists()) {
+                temp.delete()
+            }
         }
     }
 
@@ -215,7 +223,7 @@ object AlmacenMediaPerfil {
             if (ancho <= 0 || alto <= 0) return@runCatching bytesOriginales
 
             var inSampleSize = 1
-            while (ancho / 2 >= maxAncho && alto / 2 >= maxAlto) {
+            while (ancho / 2 >= maxAncho || alto / 2 >= maxAlto) {
                 ancho /= 2
                 alto /= 2
                 inSampleSize *= 2

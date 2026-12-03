@@ -23,6 +23,23 @@ import org.json.JSONObject
 object GestorAmistades {
     private var prefs: SharedPreferences? = null
     private var usuarioActualId: String? = null
+    @Volatile
+    private var resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
+
+    fun configurarResolver(resolver: com.renea.arete_social.domain.repository.ResolverIdentidad?) {
+        resolverIdentidad = resolver
+    }
+
+    private fun coincidenIds(a: String?, b: String?): Boolean {
+        if (a.isNullOrBlank() || b.isNullOrBlank()) return false
+        val ta = a.trim()
+        val tb = b.trim()
+        if (ta.equals(tb, ignoreCase = true)) return true
+        val sa = ta.removePrefix("invitado-local-")
+        val sb = tb.removePrefix("invitado-local-")
+        if (sa.equals(sb, ignoreCase = true)) return true
+        return resolverIdentidad?.mismoUsuario(ta, tb) == true
+    }
 
     private val _amigosIds = MutableStateFlow<Set<String>>(emptySet())
     val amigosIds: StateFlow<Set<String>> = _amigosIds.asStateFlow()
@@ -32,6 +49,10 @@ object GestorAmistades {
 
     private val _solicitudesEnviadasIds = MutableStateFlow<Set<String>>(emptySet())
     val solicitudesEnviadasIds: StateFlow<Set<String>> = _solicitudesEnviadasIds.asStateFlow()
+
+    // Conjunto de solicitudes enviadas que han recibido acuse de recibo (ACK) por Bluetooth/red
+    private val _solicitudesEntregadasIds = MutableStateFlow<Set<String>>(emptySet())
+    val solicitudesEntregadasIds: StateFlow<Set<String>> = _solicitudesEntregadasIds.asStateFlow()
 
     // Se incrementa con cada cambio local. Si cambia mientras se descarga del servidor, esa
     // descarga ya está vieja y se descarta (la siguiente sincronización la corrige).
@@ -60,7 +81,7 @@ object GestorAmistades {
 
     /** Llegó el aviso de que una solicitud mía fue respondida (o de una amistad nueva). */
     fun recibirAvisoRespuesta(otroId: String, aceptada: Boolean) {
-        val teniaSolicitudEnviada = _solicitudesEnviadasIds.value.contains(otroId)
+        val teniaSolicitudEnviada = tieneSolicitudEnviada(otroId)
         quitarSolicitudEnviada(otroId)
         if (aceptada && teniaSolicitudEnviada) {
             agregarAmigo(otroId)
@@ -108,8 +129,9 @@ object GestorAmistades {
         if (prefs != null && usuarioActualId == targetUid) return
         usuarioActualId = targetUid
         if (context != null) {
-            migrarLegadoSiExiste(context)
-            prefs = context.applicationContext.getSharedPreferences("antired_amistades_v2_$targetUid", Context.MODE_PRIVATE)
+            val destinoPrefs = context.applicationContext.getSharedPreferences("antired_amistades_v2_$targetUid", Context.MODE_PRIVATE)
+            migrarLegadoSiExiste(context, destinoPrefs)
+            prefs = destinoPrefs
         } else if (prefsOverride != null) {
             prefs = prefsOverride
         }
@@ -120,15 +142,25 @@ object GestorAmistades {
         _amigosIds.value = emptySet()
         _solicitudes.value = emptyList()
         _solicitudesEnviadasIds.value = emptySet()
+        _solicitudesEntregadasIds.value = emptySet()
         prefs = null
         usuarioActualId = null
     }
 
-    private fun migrarLegadoSiExiste(context: Context) {
+    private fun migrarLegadoSiExiste(context: Context, destinoPrefs: SharedPreferences) {
         runCatching {
             val legado = context.getSharedPreferences("antired_amistades_v2", Context.MODE_PRIVATE)
             if (legado.contains("amigos_ids") || legado.contains("solicitudes_json")) {
-                legado.edit().clear().apply()
+                val destVacio = !destinoPrefs.contains("amigos_ids") && !destinoPrefs.contains("solicitudes_json")
+                if (destVacio) {
+                    val ed = destinoPrefs.edit()
+                    legado.getStringSet("amigos_ids", null)?.let { ed.putStringSet("amigos_ids", it.toSet()) }
+                    legado.getStringSet("solicitudes_enviadas_ids", null)?.let { ed.putStringSet("solicitudes_enviadas_ids", it.toSet()) }
+                    legado.getStringSet("solicitudes_entregadas_ids", null)?.let { ed.putStringSet("solicitudes_entregadas_ids", it.toSet()) }
+                    legado.getString("solicitudes_json", null)?.let { ed.putString("solicitudes_json", it) }
+                    ed.commit()
+                }
+                legado.edit().clear().commit()
             }
         }
     }
@@ -140,6 +172,9 @@ object GestorAmistades {
 
         val enviadasSet = p.getStringSet("solicitudes_enviadas_ids", emptySet()) ?: emptySet()
         _solicitudesEnviadasIds.value = enviadasSet.toSet()
+
+        val entregadasSet = p.getStringSet("solicitudes_entregadas_ids", emptySet()) ?: emptySet()
+        _solicitudesEntregadasIds.value = (entregadasSet.toSet()).intersect(_solicitudesEnviadasIds.value)
 
         val jsonStr = p.getString("solicitudes_json", "[]") ?: "[]"
         val lista = mutableListOf<SolicitudAmistad>()
@@ -167,6 +202,7 @@ object GestorAmistades {
         p.edit()
             .putStringSet("amigos_ids", _amigosIds.value)
             .putStringSet("solicitudes_enviadas_ids", _solicitudesEnviadasIds.value)
+            .putStringSet("solicitudes_entregadas_ids", _solicitudesEntregadasIds.value)
             .apply()
 
         val arr = JSONArray()
@@ -184,15 +220,19 @@ object GestorAmistades {
     }
 
     fun esAmigo(usuarioId: String): Boolean {
-        return _amigosIds.value.contains(usuarioId)
+        return _amigosIds.value.any { coincidenIds(it, usuarioId) }
     }
 
     fun tieneSolicitud(usuarioId: String): Boolean {
-        return _solicitudes.value.any { it.remitenteId == usuarioId }
+        return _solicitudes.value.any { coincidenIds(it.remitenteId, usuarioId) }
     }
 
     fun tieneSolicitudEnviada(usuarioId: String): Boolean {
-        return _solicitudesEnviadasIds.value.contains(usuarioId)
+        return _solicitudesEnviadasIds.value.any { coincidenIds(it, usuarioId) }
+    }
+
+    fun estaSolicitudEntregada(usuarioId: String): Boolean {
+        return _solicitudesEntregadasIds.value.any { coincidenIds(it, usuarioId) }
     }
 
     fun marcarSolicitudEnviada(usuarioId: String) {
@@ -202,10 +242,22 @@ object GestorAmistades {
         guardarEnPrefs()
     }
 
+    fun marcarSolicitudEntregada(usuarioId: String) {
+        if (!tieneSolicitudEnviada(usuarioId)) return
+        val nuevo = _solicitudesEntregadasIds.value.toMutableSet()
+        if (nuevo.add(usuarioId)) {
+            _solicitudesEntregadasIds.value = nuevo
+            guardarEnPrefs()
+        }
+    }
+
     fun cancelarSolicitudEnviada(usuarioId: String) {
-        val nuevo = _solicitudesEnviadasIds.value.toMutableSet()
-        nuevo.remove(usuarioId)
+        val nuevo = _solicitudesEnviadasIds.value.filterNot { coincidenIds(it, usuarioId) }.toSet()
         _solicitudesEnviadasIds.value = nuevo
+
+        val entregadas = _solicitudesEntregadasIds.value.filterNot { coincidenIds(it, usuarioId) }.toSet()
+        _solicitudesEntregadasIds.value = entregadas
+
         guardarEnPrefs()
     }
 
@@ -215,40 +267,34 @@ object GestorAmistades {
 
     fun agregarAmigo(usuarioId: String) {
         val nuevo = _amigosIds.value.toMutableSet()
-        nuevo.add(usuarioId)
+        if (nuevo.none { coincidenIds(it, usuarioId) }) {
+            nuevo.add(usuarioId)
+        }
         _amigosIds.value = nuevo
 
-        val enviadas = _solicitudesEnviadasIds.value.toMutableSet()
-        enviadas.remove(usuarioId)
-        _solicitudesEnviadasIds.value = enviadas
-
-        val nuevasSolicitudes = _solicitudes.value.filter { it.remitenteId != usuarioId }
-        _solicitudes.value = nuevasSolicitudes
+        _solicitudesEnviadasIds.value = _solicitudesEnviadasIds.value.filterNot { coincidenIds(it, usuarioId) }.toSet()
+        _solicitudesEntregadasIds.value = _solicitudesEntregadasIds.value.filterNot { coincidenIds(it, usuarioId) }.toSet()
+        _solicitudes.value = _solicitudes.value.filterNot { coincidenIds(it.remitenteId, usuarioId) }
         guardarEnPrefs()
     }
 
     fun eliminarAmigo(usuarioId: String) {
-        val nuevo = _amigosIds.value.toMutableSet()
-        nuevo.remove(usuarioId)
-        _amigosIds.value = nuevo
-
-        val enviadas = _solicitudesEnviadasIds.value.toMutableSet()
-        enviadas.remove(usuarioId)
-        _solicitudesEnviadasIds.value = enviadas
-
+        _amigosIds.value = _amigosIds.value.filterNot { coincidenIds(it, usuarioId) }.toSet()
+        _solicitudesEnviadasIds.value = _solicitudesEnviadasIds.value.filterNot { coincidenIds(it, usuarioId) }.toSet()
+        _solicitudesEntregadasIds.value = _solicitudesEntregadasIds.value.filterNot { coincidenIds(it, usuarioId) }.toSet()
         guardarEnPrefs()
     }
 
     fun agregarSolicitud(solicitud: SolicitudAmistad) {
         if (esAmigo(solicitud.remitenteId)) return
-        val lista = _solicitudes.value.filter { it.remitenteId != solicitud.remitenteId }.toMutableList()
+        val lista = _solicitudes.value.filterNot { coincidenIds(it.remitenteId, solicitud.remitenteId) }.toMutableList()
         lista.add(0, solicitud)
         _solicitudes.value = lista
         guardarEnPrefs()
     }
 
     fun rechazarSolicitud(remitenteId: String) {
-        val lista = _solicitudes.value.filter { it.remitenteId != remitenteId }
+        val lista = _solicitudes.value.filterNot { coincidenIds(it.remitenteId, remitenteId) }
         _solicitudes.value = lista
         guardarEnPrefs()
     }

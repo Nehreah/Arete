@@ -144,7 +144,8 @@ fun MapaScreen(
                 (perfilViewModel.estado.value as? com.renea.arete_social.feature.auth.PerfilUiState.Listo)?.usuario?.nombre?.takeIf { it.isNotBlank() }
                     ?: com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimoNombre()
                     ?: "Usuario"
-            }
+            },
+            transmisorUdp = { json -> contenedor.gestorLlamadas.enviarPaqueteUdp(json) }
         )
         onDispose { GestorEncuentros.detener() }
     }
@@ -292,10 +293,26 @@ fun MapaScreen(
             lanzadorPermisos.launch(permisosRequeridos)
         }
     }
-    LaunchedEffect(debeIniciar) {
+    LaunchedEffect(debeIniciar, permisoConcedido, permisoBleConcedido) {
         if (debeIniciar) {
             viewModel.iniciar()
             contenedor.iniciarMesh()
+        }
+    }
+    // En instalaciones fuera de Android Studio (especialmente Vivo y Motorola), el ahorro
+    // de batería restringe el escaneo/publicidad BLE al perder foco. Solicitar una sola vez
+    // la exención tras conceder los permisos principales.
+    LaunchedEffect(permisoConcedido, permisoBleConcedido) {
+        if (permisoConcedido && permisoBleConcedido &&
+            !com.renea.arete_social.feature.auth.GestorSesionLocal.yaSolicitoOptimizacionBateria() &&
+            !com.renea.arete_social.util.GestorCompatibilidadFabricantes.tieneIgnorarOptimizacionBateria(contexto)
+        ) {
+            com.renea.arete_social.feature.auth.GestorSesionLocal.marcarOptimizacionBateriaSolicitada()
+            runCatching {
+                contexto.startActivity(
+                    com.renea.arete_social.util.GestorCompatibilidadFabricantes.crearIntentOptimizacionBateria(contexto.packageName)
+                )
+            }
         }
     }
 

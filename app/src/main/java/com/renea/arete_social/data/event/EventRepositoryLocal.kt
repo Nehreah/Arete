@@ -87,6 +87,11 @@ class EventRepositoryLocal(
             .digest(seed)
             .toHex()
 
+        val firmaHex = runCatching {
+            val payloadCanonical = "$eventId|$organizerIkHex|1|false|$dateTimeMs|$title"
+            identityManager.signWithIk(payloadCanonical.toByteArray(Charsets.UTF_8)).toHex()
+        }.getOrNull()
+
         val entity = EventEntity(
             id = eventId,
             organizerIkHex = organizerIkHex,
@@ -99,6 +104,7 @@ class EventRepositoryLocal(
             privacy = privacy,
             communityIdHex = communityIdHex,
             isCancelled = false,
+            firmaOrganizador = firmaHex,
             fotoUrl = fotoUrl,
             fotoHash = fotoHash
         )
