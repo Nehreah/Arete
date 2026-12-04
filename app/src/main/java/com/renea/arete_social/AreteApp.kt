@@ -44,11 +44,16 @@ class AreteApp : Application() {
      */
     private fun configurarOsmdroid() {
         val esGamaBaja = com.renea.arete_social.util.GestorCompatibilidadFabricantes.esDispositivoGamaBaja(this)
+        val baseDir = File(filesDir, "osmdroid").apply { mkdirs() }
+        val tilesDir = File(baseDir, "tiles").apply { mkdirs() }
+        val osmdroidPrefs = getSharedPreferences("osmdroid_config_prefs", MODE_PRIVATE)
 
         Configuration.getInstance().apply {
-            userAgentValue = "$packageName/${BuildConfig.VERSION_NAME}"
-            osmdroidBasePath = File(filesDir, "osmdroid")
-            osmdroidTileCache = File(filesDir, "osmdroid/tiles")
+            // Cargar preferencias primero para que ningún init posterior de MapView sobrescriba nuestras rutas internas.
+            load(this@AreteApp, osmdroidPrefs)
+            userAgentValue = "AreteSocial/${BuildConfig.VERSION_NAME} ($packageName; Android ${android.os.Build.VERSION.RELEASE})"
+            osmdroidBasePath = baseDir
+            osmdroidTileCache = tilesDir
 
             if (esGamaBaja) {
                 tileFileSystemCacheMaxBytes  = 150L * 1024 * 1024
@@ -58,12 +63,14 @@ class AreteApp : Application() {
             } else {
                 tileFileSystemCacheMaxBytes  = 350L * 1024 * 1024
                 tileFileSystemCacheTrimBytes = 300L * 1024 * 1024
-                tileDownloadThreads          = 4
-                tileDownloadMaxQueueSize     = 40
+                // Máx. 2 hilos paralelos para respetar la política de tile.openstreetmap.org y evitar HTTP 429
+                tileDownloadThreads          = 2
+                tileDownloadMaxQueueSize     = 32
             }
 
             // Las teselas guardadas no caducan → modo offline siempre las sirve.
             expirationExtendedDuration = Long.MAX_VALUE / 2
+            save(this@AreteApp, osmdroidPrefs)
         }
     }
 }

@@ -2,15 +2,21 @@ package com.renea.arete_social.data.proximity.gps
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
+import androidx.core.os.CancellationSignal
 import com.renea.arete_social.domain.model.Dispositivo
 import com.renea.arete_social.domain.model.Ubicacion
 import com.renea.arete_social.domain.proximity.DetectorProximidad
@@ -53,85 +59,124 @@ class ProximityManagerGps(
             context, Manifest.permission.ACCESS_COARSE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
 
-        if (!tienePermiso || locationManager == null) {
+        val lm = locationManager
+        if (!tienePermiso || lm == null) {
             Log.w(TAG, "Ubicación GPS en espera: permiso no concedido o LocationManager no disponible.")
             awaitClose { }
             return@callbackFlow
         }
 
-        // 1. Obtener última ubicación conocida desde GPS o red
-        runCatching {
-            val lastGps = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-            val lastNetwork = locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-            val mejor = when {
-                lastGps != null && lastNetwork != null -> if (lastGps.time >= lastNetwork.time) lastGps else lastNetwork
-                lastGps != null -> lastGps
-                else -> lastNetwork
-            }
-            if (mejor != null) {
-                val ubi = Ubicacion(
-                    mejor.latitude,
-                    mejor.longitude,
-                    System.currentTimeMillis(),
-                    precisionMetros = if (mejor.hasAccuracy()) mejor.accuracy else null
-                )
-                ultimaUbicacionConocida = ubi
-                trySend(ubi)
-            }
-        }.onFailure {
-            Log.w(TAG, "Error obteniendo lastKnownLocation: ${it.message}")
+        fun emitirLocation(loc: Location?) {
+            if (loc == null) return
+            if (!loc.latitude.isFinite() || !loc.longitude.isFinite()) return
+            if (loc.latitude == 0.0 && loc.longitude == 0.0) return
+            val ubi = Ubicacion(
+                loc.latitude,
+                loc.longitude,
+                System.currentTimeMillis(),
+                precisionMetros = if (loc.hasAccuracy()) loc.accuracy else null
+            )
+            ultimaUbicacionConocida = ubi
+            trySend(ubi)
         }
 
-        // 2. Suscripción continua con LocationListener nativo
         val listener = object : LocationListener {
-            override fun onLocationChanged(loc: Location) {
-                val ubi = Ubicacion(
-                    loc.latitude,
-                    loc.longitude,
-                    System.currentTimeMillis(),
-                    precisionMetros = if (loc.hasAccuracy()) loc.accuracy else null
-                )
-                ultimaUbicacionConocida = ubi
-                trySend(ubi)
-            }
-
+            override fun onLocationChanged(loc: Location) = emitirLocation(loc)
             @Deprecated("Deprecated in Java")
             override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
             override fun onProviderEnabled(provider: String) = Unit
             override fun onProviderDisabled(provider: String) = Unit
         }
 
-        val gpsHabilitado = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)
-        val redHabilitada = locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+        val cancelSignal = CancellationSignal()
+        val mainExecutor = ContextCompat.getMainExecutor(context)
 
-        val exitoGps = if (gpsHabilitado) {
+        fun leerUltimaMejor() {
             runCatching {
-                locationManager.requestLocationUpdates(
-                    LocationManager.GPS_PROVIDER,
-                    10_000L,
-                    3f,
-                    listener,
-                    Looper.getMainLooper()
-                )
-            }.isSuccess
-        } else false
+                val candidatos = buildList {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        add(LocationManager.FUSED_PROVIDER)
+                    }
+                    add(LocationManager.GPS_PROVIDER)
+                    add(LocationManager.NETWORK_PROVIDER)
+                    add(LocationManager.PASSIVE_PROVIDER)
+                }.mapNotNull { prov ->
+                    runCatching { lm.getLastKnownLocation(prov) }.getOrNull()
+                }
+                val mejor = candidatos.maxByOrNull { it.time }
+                emitirLocation(mejor)
+            }.onFailure {
+                Log.w(TAG, "Error obteniendo lastKnownLocation: ${it.message}")
+            }
+        }
 
-        val exitoRed = if (redHabilitada) {
-            runCatching {
-                locationManager.requestLocationUpdates(
-                    LocationManager.NETWORK_PROVIDER,
-                    10_000L,
-                    3f,
-                    listener,
-                    Looper.getMainLooper()
-                )
-            }.isSuccess
-        } else false
+        fun registrarProveedores() {
+            runCatching { lm.removeUpdates(listener) }
+            val proveedores = buildList {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    runCatching { lm.hasProvider(LocationManager.FUSED_PROVIDER) }.getOrDefault(false)
+                ) {
+                    add(LocationManager.FUSED_PROVIDER)
+                }
+                if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) add(LocationManager.GPS_PROVIDER)
+                if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) add(LocationManager.NETWORK_PROVIDER)
+                if (runCatching { lm.isProviderEnabled(LocationManager.PASSIVE_PROVIDER) }.getOrDefault(false)) {
+                    add(LocationManager.PASSIVE_PROVIDER)
+                }
+            }.distinct()
+
+            var algunoRegistrado = false
+            for (prov in proveedores) {
+                val minDist = if (prov == LocationManager.PASSIVE_PROVIDER) 15f else 3f
+                val ok = runCatching {
+                    lm.requestLocationUpdates(prov, 10_000L, minDist, listener, Looper.getMainLooper())
+                }.isSuccess
+                if (ok) algunoRegistrado = true
+            }
+
+            // Solicitud única inmediata usando el mejor proveedor disponible (ideal en interiores Android 11+)
+            val proveedorInstantaneo = when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    proveedores.contains(LocationManager.FUSED_PROVIDER) -> LocationManager.FUSED_PROVIDER
+                proveedores.contains(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+                proveedores.contains(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+                else -> null
+            }
+            if (proveedorInstantaneo != null) {
+                runCatching {
+                    LocationManagerCompat.getCurrentLocation(
+                        lm,
+                        proveedorInstantaneo,
+                        cancelSignal,
+                        mainExecutor
+                    ) { loc -> emitirLocation(loc) }
+                }
+            }
+            if (!algunoRegistrado) {
+                Log.d(TAG, "Sin proveedores de ubicación activos aún; esperando cambio de proveedor.")
+            }
+        }
+
+        leerUltimaMejor()
+        registrarProveedores()
+
+        val receptorProveedores = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, i: Intent?) {
+                leerUltimaMejor()
+                registrarProveedores()
+            }
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receptorProveedores,
+            IntentFilter(LocationManager.PROVIDERS_CHANGED_ACTION),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
 
         awaitClose {
-            if (exitoGps || exitoRed) {
-                runCatching { locationManager.removeUpdates(listener) }
-            }
+            cancelSignal.cancel()
+            runCatching { context.unregisterReceiver(receptorProveedores) }
+            runCatching { lm.removeUpdates(listener) }
         }
     }
 

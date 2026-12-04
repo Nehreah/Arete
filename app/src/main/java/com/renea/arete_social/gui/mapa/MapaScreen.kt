@@ -219,13 +219,12 @@ fun MapaScreen(
             ContextCompat.checkSelfPermission(contexto, it) == PackageManager.PERMISSION_GRANTED
         }
 
+    fun tienePermisoUbicacion(): Boolean =
+        ContextCompat.checkSelfPermission(contexto, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(contexto, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
     var permisoConcedido by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(
-                contexto,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            ) == PackageManager.PERMISSION_GRANTED
-        )
+        mutableStateOf(tienePermisoUbicacion())
     }
 
     var permisoBleConcedido by remember { mutableStateOf(tienePermisosBle()) }
@@ -272,7 +271,8 @@ fun MapaScreen(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { resultados ->
         permisoConcedido = resultados[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-                ContextCompat.checkSelfPermission(contexto, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                resultados[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
+                tienePermisoUbicacion()
         permisoBleConcedido = tienePermisosBle()
         if (permisoBleConcedido && !bluetoothActivo) {
             runCatching {

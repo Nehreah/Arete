@@ -58,9 +58,13 @@ fun DialogoDescargaMapaOffline(
     var radioKm by remember { mutableDoubleStateOf(3.0) }
     var teselasEstimadas by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(radioKm, centroActual) {
-        val caja = gestor.calcularCajaRadio(centroActual, radioKm)
-        teselasEstimadas = gestor.estimarTeselas(caja, zoomMin = 13, zoomMax = 16)
+    val centroValido = kotlin.math.abs(centroActual.latitude) > 0.01 || kotlin.math.abs(centroActual.longitude) > 0.01
+
+    LaunchedEffect(radioKm, centroActual, centroValido) {
+        teselasEstimadas = if (centroValido) {
+            val caja = gestor.calcularCajaRadio(centroActual, radioKm)
+            gestor.estimarTeselas(caja, zoomMin = 13, zoomMax = 16)
+        } else 0
     }
 
     Dialog(onDismissRequest = {
@@ -136,8 +140,12 @@ fun DialogoDescargaMapaOffline(
 
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
-                            text = "Teselas aproximadas: ~$teselasEstimadas (~${(teselasEstimadas * 0.02).toInt().coerceAtLeast(1)} MB)",
-                            color = radarColors.verde,
+                            text = if (centroValido) {
+                                "Teselas aproximadas: ~$teselasEstimadas (~${(teselasEstimadas * 0.02).toInt().coerceAtLeast(1)} MB)"
+                            } else {
+                                "Mueve el mapa a tu zona o activa el GPS antes de descargar."
+                            },
+                            color = if (centroValido) radarColors.verde else Color(0xFFFFB74D),
                             fontSize = 12.sp
                         )
 
@@ -154,6 +162,7 @@ fun DialogoDescargaMapaOffline(
                             }
                             Spacer(modifier = Modifier.width(10.dp))
                             Button(
+                                enabled = centroValido,
                                 onClick = {
                                     val caja = gestor.calcularCajaRadio(centroActual, radioKm)
                                     gestor.iniciarDescarga(caja, zoomMin = 13, zoomMax = 16)

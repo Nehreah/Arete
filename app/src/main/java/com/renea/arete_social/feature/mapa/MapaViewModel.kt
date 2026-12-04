@@ -79,19 +79,29 @@ class MapaViewModel(
     fun iniciar() {
         if (trabajos.isNotEmpty()) return
 
-        var ultimaLoc: com.renea.arete_social.domain.model.Ubicacion? = null
+        var ultimaLoc: com.renea.arete_social.domain.model.Ubicacion? = GestorSesionLocal.obtenerUltimaUbicacion()
 
         iniciarServiciosDeDescubrimiento()
         refrescarObrasCercanas(emptyList())
+        // Desbloquear la vista del mapa de inmediato sin quedar atascados en "Cargando"
+        // si el GPS demora en interiores o está apagado; apenas llegue un fix real se centra.
+        hayUbicacion = true
+        ultimaLoc?.let { locPrevia ->
+            actualizar { it.copy(ubicacionPropia = locPrevia) }
+        }
+        refrescarCercanos()
 
         trabajos += viewModelScope.launch {
             detectorProximidad.ubicacionPropia()
                 .catch { error ->
-                    _estado.value = MapaUiState.Error(error.message ?: "No se pudo obtener la ubicación")
+                    if ((_estado.value as? MapaUiState.Listo) == null) {
+                        _estado.value = MapaUiState.Error(error.message ?: "No se pudo obtener la ubicación")
+                    }
                 }
                 .collect { ubicacion ->
                     ultimaLoc = ubicacion
                     hayUbicacion = true
+                    GestorSesionLocal.guardarUltimaUbicacion(ubicacion.latitud, ubicacion.longitud, ubicacion.timestamp)
                     servicioRegionActual?.actualizar(ubicacion)
                     actualizar { it.copy(ubicacionPropia = ubicacion) }
                     // Sin esto, nadie ve a nadie: cada dispositivo sabe su propia

@@ -19,6 +19,9 @@ object GestorSesionLocal {
     private const val KEY_ONBOARDING_COMPLETADO = "onboarding_completado_v1"
     private const val KEY_NOMBRE_MICHI = "nombre_michi_mascota"
     private const val KEY_BATERIA_SOLICITADA = "optimizacion_bateria_solicitada_v1"
+    private const val KEY_ULTIMA_LAT = "ultima_ubicacion_lat"
+    private const val KEY_ULTIMA_LON = "ultima_ubicacion_lon"
+    private const val KEY_ULTIMA_UBI_TS = "ultima_ubicacion_ts"
 
     private var prefs: SharedPreferences? = null
 
@@ -129,6 +132,26 @@ object GestorSesionLocal {
 
     fun marcarOptimizacionBateriaSolicitada() {
         prefs?.edit()?.putBoolean(KEY_BATERIA_SOLICITADA, true)?.apply()
+    }
+
+    fun guardarUltimaUbicacion(latitud: Double, longitud: Double, timestamp: Long = System.currentTimeMillis()) {
+        if (!latitud.isFinite() || !longitud.isFinite()) return
+        if (latitud !in -90.0..90.0 || longitud !in -180.0..180.0) return
+        if (latitud == 0.0 && longitud == 0.0) return
+        prefs?.edit()
+            ?.putString(KEY_ULTIMA_LAT, latitud.toString())
+            ?.putString(KEY_ULTIMA_LON, longitud.toString())
+            ?.putLong(KEY_ULTIMA_UBI_TS, timestamp)
+            ?.apply()
+    }
+
+    fun obtenerUltimaUbicacion(): com.renea.arete_social.domain.model.Ubicacion? {
+        val lat = prefs?.getString(KEY_ULTIMA_LAT, null)?.toDoubleOrNull() ?: return null
+        val lon = prefs?.getString(KEY_ULTIMA_LON, null)?.toDoubleOrNull() ?: return null
+        if (!lat.isFinite() || !lon.isFinite() || (lat == 0.0 && lon == 0.0)) return null
+        if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return null
+        val ts = prefs?.getLong(KEY_ULTIMA_UBI_TS, 0L) ?: 0L
+        return com.renea.arete_social.domain.model.Ubicacion(lat, lon, ts)
     }
 
     /** Se llama al cerrar sesión explícitamente desde Perfil: si no se

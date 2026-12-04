@@ -75,6 +75,7 @@ fun OsmMapa(
 
     val mapView = remember(contexto) {
         MapaVista(contexto).apply {
+            setUseDataConnection(true)
             setMultiTouchControls(true)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             isTilesScaledToDpi = true

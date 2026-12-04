@@ -1,6 +1,8 @@
 package com.renea.arete_social.gui.mapa.osm
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -101,7 +103,13 @@ class GestorDescargaMapaOffline(
                             // Si la gran mayoría de teselas se guardó, el mapa funciona offline.
                             _estado.value = EstadoDescargaMapa.Completado(descargadas)
                         } else {
-                            _estado.value = EstadoDescargaMapa.Error("No se pudo conectar al servidor de mapas. Verifica tu conexión e inténtalo de nuevo.")
+                            val hayRed = tieneInternetActivo()
+                            val msg = if (!hayRed) {
+                                "No hay conexión a internet. Conéctate a Wi-Fi o datos móviles para descargar el mapa."
+                            } else {
+                                "El servidor de mapas rechazó o limitó la descarga ($errors errores). Intenta con un radio menor o en unos segundos."
+                            }
+                            _estado.value = EstadoDescargaMapa.Error(msg)
                         }
                     }
 
@@ -141,4 +149,13 @@ class GestorDescargaMapaOffline(
     fun limpiarEstado() {
         _estado.value = EstadoDescargaMapa.Inactivo
     }
+
+    private fun tieneInternetActivo(): Boolean = runCatching {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return@runCatching false
+        val red = cm.activeNetwork ?: return@runCatching false
+        val caps = cm.getNetworkCapabilities(red) ?: return@runCatching false
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }.getOrDefault(false)
 }

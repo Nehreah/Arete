@@ -169,9 +169,17 @@ fun ContenidoRadar(
     val fotoPerfilActual = (estadoPerfil as? PerfilUiState.Listo)?.usuario?.foto
     val nombrePerfilActual = (estadoPerfil as? PerfilUiState.Listo)?.usuario?.nombre ?: ""
 
+    val ultimaGuardada = remember { com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimaUbicacion() }
     val posicionInicial = estado.ubicacionPropia?.takeIf { it.latitud != 0.0 || it.longitud != 0.0 }?.let {
         PuntoMapa(it.latitud, it.longitud)
-    } ?: PuntoMapa(0.0, 0.0)
+    } ?: ultimaGuardada?.let {
+        PuntoMapa(it.latitud, it.longitud)
+    } ?: PuntoMapa(4.7110, -74.0721)
+    val zoomInicial = if (estado.ubicacionPropia != null || ultimaGuardada != null) {
+        EstadoCamaraOsm.ZOOM_POR_DEFECTO
+    } else {
+        5.5
+    }
 
     val cicloActual = LocalCicloDia.current
     val esOscuro = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -199,7 +207,7 @@ fun ContenidoRadar(
     }
 
     // OSMDroid es un mapa 2D: ya no hay inclinación (tilt) como en Google Maps.
-    val estadoCamara = remember { EstadoCamaraOsm(posicionInicial, EstadoCamaraOsm.ZOOM_POR_DEFECTO) }
+    val estadoCamara = remember { EstadoCamaraOsm(posicionInicial, zoomInicial) }
 
     // Al empezar a elegir el lugar del evento la cámara deja de seguirte: el punto lo marca la mira.
     // Animar la cámara cuando se pide enfocar un punto específico (por ej. un evento o lugar)

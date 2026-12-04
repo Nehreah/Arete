@@ -98,5 +98,22 @@ class ProximityManagerGpsUnitTest {
         assertTrue("Nodo a ~1.8km debe estar dentro de 2 km: $dist1", dist1 <= com.renea.arete_social.data.proximity.gps.RADIO_CERCANOS_METROS)
         assertTrue("Nodo a ~2.2km debe estar fuera de 2 km: $dist2", dist2 > com.renea.arete_social.data.proximity.gps.RADIO_CERCANOS_METROS)
     }
+
+    @Test
+    fun `GestorSesionLocal persiste ultima ubicacion valida e ignora cero cero`() {
+        val prefs = com.renea.arete_social.testutils.FakeSharedPreferences()
+        com.renea.arete_social.feature.auth.GestorSesionLocal.inicializarConPrefs(prefs)
+
+        com.renea.arete_social.feature.auth.GestorSesionLocal.guardarUltimaUbicacion(0.0, 0.0, 100L)
+        assertEquals(null, com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimaUbicacion())
+
+        com.renea.arete_social.feature.auth.GestorSesionLocal.guardarUltimaUbicacion(4.6097, -74.0817, 200L)
+        val guardada = com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimaUbicacion()
+        assertNotNull(guardada)
+        assertEquals(4.6097, guardada!!.latitud, 0.0001)
+        assertEquals(-74.0817, guardada.longitud, 0.0001)
+
+        com.renea.arete_social.feature.auth.GestorSesionLocal.inicializarConPrefs(null)
+    }
 }
 
