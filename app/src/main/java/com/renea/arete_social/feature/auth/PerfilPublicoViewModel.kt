@@ -113,6 +113,7 @@ class PerfilPublicoViewModel(
                 abriendoChat = false,
                 esAmigo = GestorAmistades.esAmigo(usuarioId),
                 solicitudEnviada = GestorAmistades.tieneSolicitudEnviada(usuarioId),
+                solicitudEntregada = GestorAmistades.estaSolicitudEntregada(usuarioId),
                 solicitudRecibida = GestorAmistades.tieneSolicitud(usuarioId)
             )
         }
@@ -179,6 +180,7 @@ class PerfilPublicoViewModel(
                     abriendoChat = false,
                     esAmigo = GestorAmistades.esAmigo(usuarioId),
                     solicitudEnviada = GestorAmistades.tieneSolicitudEnviada(usuarioId),
+                    solicitudEntregada = GestorAmistades.estaSolicitudEntregada(usuarioId),
                     solicitudRecibida = GestorAmistades.tieneSolicitud(usuarioId)
                 )
                 cargarContenido()
@@ -223,12 +225,12 @@ class PerfilPublicoViewModel(
                 GestorAmistades.solicitudes,
                 GestorAmistades.solicitudesEnviadasIds,
                 GestorAmistades.solicitudesEntregadasIds
-            ) { amigos, solicitudes, enviadas, entregadas ->
+            ) { _, _, _, _ ->
                 EstadoAmistadCuadrupla(
-                    esAmigo = amigos.contains(usuarioId),
-                    tieneSol = solicitudes.any { it.remitenteId == usuarioId },
-                    enviada = enviadas.contains(usuarioId),
-                    entregada = entregadas.contains(usuarioId)
+                    esAmigo = GestorAmistades.esAmigo(usuarioId),
+                    tieneSol = GestorAmistades.tieneSolicitud(usuarioId),
+                    enviada = GestorAmistades.tieneSolicitudEnviada(usuarioId),
+                    entregada = GestorAmistades.estaSolicitudEntregada(usuarioId)
                 )
             }.collect { (esAmigo, tieneSol, enviada, entregada) ->
                 val actual = _estado.value

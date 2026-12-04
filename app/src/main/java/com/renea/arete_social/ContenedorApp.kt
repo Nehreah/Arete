@@ -539,6 +539,10 @@ class ContenedorApp(private val context: Context) {
                         visibilidad != com.renea.arete_social.domain.model.Visibilidad.INVISIBLE &&
                         uid != null && com.renea.arete_social.feature.auth.GestorAmistades.esAmigo(uid)
                 },
+                puedeCompartirEstadoPublico = {
+                    com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimaVisibilidad() !=
+                        com.renea.arete_social.domain.model.Visibilidad.INVISIBLE
+                },
                 onEstadoPeerRecibido = { mac, usuarioId, estado, vence ->
                     detectorBle.actualizarEstadoDispositivo(usuarioId ?: mac, estado, vence)
                 },

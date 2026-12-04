@@ -87,6 +87,7 @@ class GattMensajeriaManager(
     private val ubicacionPropiaProveedor: () -> com.renea.arete_social.domain.model.Ubicacion? = { null },
     private val onUbicacionPeerRecibida: (mac: String, usuarioId: String?, com.renea.arete_social.domain.model.Ubicacion) -> Unit = { _, _, _ -> },
     private val esPeerAutorizadoParaUbicacion: (mac: String) -> Boolean = { false },
+    private val puedeCompartirEstadoPublico: () -> Boolean = { true },
     private val onEstadoPeerRecibido: (mac: String, usuarioId: String?, estado: String?, vence: Long?) -> Unit = { _, _, _, _ -> },
     private val usuarioIdProveedor: () -> String? = { null },
     private val dispositivoBtProveedor: ((mac: String) -> BluetoothDevice?)? = null,
@@ -283,9 +284,8 @@ class GattMensajeriaManager(
                     gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, respuesta)
                 }
             } else if (characteristic.uuid == ANTIRED_GATT_ESTADO_UUID) {
-                val mac = device.address
-                if (!esPeerAutorizadoParaUbicacion(mac) || ubicacionPropiaProveedor() == null) {
-                    Log.w(TAG, "Lectura de estado Parche GATT rechazada para dispositivo no autorizado/invisible: $mac")
+                if (!puedeCompartirEstadoPublico()) {
+                    Log.w(TAG, "Lectura de estado Parche GATT rechazada en modo invisible: ${device.address}")
                     runCatching {
                         gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_FAILURE, offset, null)
                     }
@@ -418,6 +418,7 @@ class GattMensajeriaManager(
                 servidoresPeers[claveServidor] = peerActualizado
                 messageRouter.registrarPeer(peerActualizado)
                 Log.d(TAG, "GattServer: Peer actualizado con usuarioId real verificado: $claveServidor -> $remitenteId")
+                onPeerConectado?.invoke(remitenteId, device.address)
             }
             return
         }
@@ -652,13 +653,22 @@ class GattMensajeriaManager(
 
         fun estaListo() = listo.get() && !cerrado
 
-        fun debeReintentar(): Boolean =
-            !cerrado && !listo.get() && !conectando.get() && (System.currentTimeMillis() - ultimoIntentoConexion > 4_000L)
+        fun debeReintentar(): Boolean {
+            val ahora = System.currentTimeMillis()
+            val bloqueoColgado = conectando.get() && (ahora - ultimoIntentoConexion > 15_000L)
+            return !cerrado && !listo.get() && (!conectando.get() || bloqueoColgado) && (ahora - ultimoIntentoConexion > 4_000L)
+        }
 
         fun conectar() {
             if (cerrado || !tienePermisoConnect() || !bluetoothAdapter.isEnabled) return
-            if (!conectando.compareAndSet(false, true)) return
-            ultimoIntentoConexion = System.currentTimeMillis()
+            val ahora = System.currentTimeMillis()
+            if (!conectando.compareAndSet(false, true)) {
+                if (ahora - ultimoIntentoConexion <= 15_000L) return
+                // Recuperar de un intento GATT colgado en HAL/requestMtu tras 15 s sin callback
+                runCatching { gatt?.close() }
+                gatt = null
+            }
+            ultimoIntentoConexion = ahora
             val device = dispositivoBtProveedor?.invoke(mac)
                 ?: runCatching { bluetoothAdapter.getRemoteDevice(mac) }.getOrNull()
             if (device == null) {

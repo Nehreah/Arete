@@ -1,0 +1,157 @@
+package com.renea.arete_social.feature.llamadas
+
+import com.renea.arete_social.domain.mesh.MessageRouter
+import com.renea.arete_social.domain.mesh.PaqueteMesh
+import com.renea.arete_social.domain.mesh.PeerConnection
+import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
+import com.renea.arete_social.domain.model.SenalLlamada
+import com.renea.arete_social.feature.auth.GestorAmistades
+import com.renea.arete_social.testutils.FakeSharedPreferences
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class GestorLlamadasMeshSenalesTest {
+
+    private class FakeRouter : MessageRouter {
+        val entrantes = MutableSharedFlow<PaqueteMesh>(extraBufferCapacity = 16)
+        val reenviados = mutableListOf<PaqueteMesh>()
+        override suspend fun enrutar(paquete: PaqueteMesh, origenMac: String?) {}
+        override suspend fun reenviar(paquete: PaqueteMesh) { reenviados += paquete }
+        override fun paquetesEntrantes(chatId: String): Flow<PaqueteMesh> = emptyFlow()
+        override fun todosLosPaquetesEntrantes(): Flow<PaqueteMesh> = entrantes
+        override fun paquetesParaMi(miId: String): Flow<PaqueteMesh> = emptyFlow()
+        override val peersConectados: StateFlow<Int> = MutableStateFlow(1).asStateFlow()
+        override fun registrarPeer(peer: PeerConnection) {}
+        override fun removerPeer(dispositivoId: String) {}
+    }
+
+    private val testDispatcher = StandardTestDispatcher()
+    private lateinit var gestor: GestorLlamadasYAudio
+    private lateinit var router: FakeRouter
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+        GestorAmistades.limpiar()
+        GestorAmistades.inicializar(usuarioId = "invitado-local-receptor", prefsOverride = FakeSharedPreferences())
+        router = FakeRouter()
+        gestor = GestorLlamadasYAudio(
+            context = null,
+            repositorioMensajes = null,
+            repositorioUsuarios = null,
+            usuarioIdActualProveedor = { "invitado-local-receptor" }
+        )
+    }
+
+    @After
+    fun tearDown() {
+        gestor.cerrar()
+        GestorAmistades.limpiar()
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `paquete SOLICITUD_AMISTAD en senales-mesh no se descarta y registra solicitud`() = kotlinx.coroutines.runBlocking {
+        gestor.conectarConMesh(messageRouter = router)
+        withContext(Dispatchers.IO) { delay(50) }
+
+        val senal = SenalLlamada(
+            id = "sol-1",
+            tipo = "SOLICITUD_AMISTAD",
+            remitenteId = "invitado-local-emisor",
+            destinatarioId = "invitado-local-receptor",
+            payload = buildJsonObject {
+                put("remitenteNombre", "Emisor")
+                put("remitenteFoto", "")
+            }
+        )
+        val contenido = "[SENAL:${Json.encodeToString(SenalLlamada.serializer(), senal)}]"
+
+        router.entrantes.emit(
+            PaqueteMesh(
+                id = "pkt-sol-1",
+                chatId = ProtocoloCanalesMesh.CANAL_SENALES_MESH,
+                remitenteId = "invitado-local-emisor",
+                destinatarioId = "invitado-local-receptor",
+                contenido = contenido,
+                timestamp = System.currentTimeMillis()
+            )
+        )
+
+        withContext(Dispatchers.IO) {
+            repeat(20) {
+                if (GestorAmistades.tieneSolicitud("invitado-local-emisor")) return@withContext
+                delay(25)
+            }
+        }
+        assertTrue(GestorAmistades.tieneSolicitud("invitado-local-emisor"))
+    }
+
+    @Test
+    fun `paquete ESTADO_MICHI en senales-mesh actualiza callback de estado bluetooth`() = kotlinx.coroutines.runBlocking {
+        var recibidoId: String? = null
+        var recibidoEstado: String? = null
+        var recibidoVence: Long? = null
+        gestor.onEstadoMascotaRecibido = { id, est, ven ->
+            recibidoId = id
+            recibidoEstado = est
+            recibidoVence = ven
+        }
+        gestor.conectarConMesh(messageRouter = router)
+        withContext(Dispatchers.IO) { delay(50) }
+
+        val venceEsperado = System.currentTimeMillis() + 3_600_000L
+        val senal = SenalLlamada(
+            id = "est-1",
+            tipo = "ESTADO_MICHI",
+            remitenteId = "invitado-local-emisor",
+            destinatarioId = null,
+            payload = buildJsonObject {
+                put("estado", "En camino")
+                put("vence", venceEsperado.toString())
+            }
+        )
+        val contenido = "[SENAL:${Json.encodeToString(SenalLlamada.serializer(), senal)}]"
+
+        router.entrantes.emit(
+            PaqueteMesh(
+                id = "pkt-est-1",
+                chatId = ProtocoloCanalesMesh.CANAL_SENALES_MESH,
+                remitenteId = "invitado-local-emisor",
+                destinatarioId = null,
+                contenido = contenido,
+                timestamp = System.currentTimeMillis()
+            )
+        )
+
+        withContext(Dispatchers.IO) {
+            repeat(20) {
+                if (recibidoId != null) return@withContext
+                delay(25)
+            }
+        }
+        assertEquals("invitado-local-emisor", recibidoId)
+        assertEquals("En camino", recibidoEstado)
+        assertEquals(venceEsperado, recibidoVence)
+    }
+}

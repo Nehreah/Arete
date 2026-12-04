@@ -130,7 +130,9 @@ object GestorAmistades {
         usuarioActualId = targetUid
         if (context != null) {
             val destinoPrefs = context.applicationContext.getSharedPreferences("antired_amistades_v2_$targetUid", Context.MODE_PRIVATE)
-            migrarLegadoSiExiste(context, destinoPrefs)
+            if (targetUid != "invitado") {
+                migrarLegadoSiExiste(context, destinoPrefs)
+            }
             prefs = destinoPrefs
         } else if (prefsOverride != null) {
             prefs = prefsOverride

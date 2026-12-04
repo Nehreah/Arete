@@ -352,21 +352,9 @@ class GestorLlamadasYAudio(
                 put("nonce", UUID.randomUUID().toString())
             }
             val jsonFinal = firmarJsonUdpSiEsPosible(json)
+            if (jsonFinal.isBlank()) return@launch
             transmitirPaqueteUdpWifi(jsonFinal)
-
-            routerMesh?.let { router ->
-                val paquete = com.renea.arete_social.domain.mesh.PaqueteMesh(
-                    id = UUID.randomUUID().toString(),
-                    chatId = "senales-mesh",
-                    remitenteId = miId,
-                    destinatarioId = destinatarioId,
-                    contenido = jsonFinal
-                )
-                val entregadoDirecto = router.enviarADestino(destinatarioId, paquete)
-                if (!entregadoDirecto) {
-                    router.reenviar(paquete)
-                }
-            }
+            enviarJsonSenalMesh(miId, destinatarioId, jsonFinal)
         }
     }
 
@@ -382,21 +370,24 @@ class GestorLlamadasYAudio(
                 put("nonce", UUID.randomUUID().toString())
             }
             val jsonFinal = firmarJsonUdpSiEsPosible(json)
+            if (jsonFinal.isBlank()) return@launch
             transmitirPaqueteUdpWifi(jsonFinal)
+            enviarJsonSenalMesh(miId, destinatarioId, jsonFinal)
+        }
+    }
 
-            routerMesh?.let { router ->
-                val paquete = com.renea.arete_social.domain.mesh.PaqueteMesh(
-                    id = UUID.randomUUID().toString(),
-                    chatId = "senales-mesh",
-                    remitenteId = miId,
-                    destinatarioId = destinatarioId,
-                    contenido = jsonFinal
-                )
-                val entregadoDirecto = router.enviarADestino(destinatarioId, paquete)
-                if (!entregadoDirecto) {
-                    router.reenviar(paquete)
-                }
-            }
+    private suspend fun enviarJsonSenalMesh(miId: String, destinatarioId: String?, contenidoJson: String) {
+        val router = routerMesh ?: return
+        val paquete = com.renea.arete_social.domain.mesh.PaqueteMesh(
+            id = UUID.randomUUID().toString(),
+            chatId = "senales-mesh",
+            remitenteId = miId,
+            destinatarioId = destinatarioId,
+            contenido = contenidoJson
+        )
+        val entregadoDirecto = if (destinatarioId != null) router.enviarADestino(destinatarioId, paquete) else false
+        if (!entregadoDirecto) {
+            router.reenviar(paquete)
         }
     }
 
@@ -609,8 +600,11 @@ class GestorLlamadasYAudio(
                 put("contenido", pub.contenido)
                 put("timestamp", pub.timestamp)
                 put("likes", pub.likes)
-            }.toString()
-            transmitirPaqueteUdpWifi(json)
+                put("ts", System.currentTimeMillis())
+                put("nonce", UUID.randomUUID().toString())
+            }
+            val jsonFinal = firmarJsonUdpSiEsPosible(json)
+            transmitirPaqueteUdpWifi(jsonFinal)
 
             routerMesh?.let { router ->
                 val paquete = com.renea.arete_social.domain.mesh.PaqueteMesh(
@@ -618,7 +612,7 @@ class GestorLlamadasYAudio(
                     chatId = "senales-mesh",
                     remitenteId = miId,
                     destinatarioId = null,
-                    contenido = json
+                    contenido = jsonFinal
                 )
                 router.reenviar(paquete)
             }
@@ -632,8 +626,11 @@ class GestorLlamadasYAudio(
                 put("type", "PUB_LIKE")
                 put("publicacionId", publicacionId)
                 put("usuarioId", miUsuarioId)
-            }.toString()
-            transmitirPaqueteUdpWifi(json)
+                put("ts", System.currentTimeMillis())
+                put("nonce", UUID.randomUUID().toString())
+            }
+            val jsonFinal = firmarJsonUdpSiEsPosible(json)
+            transmitirPaqueteUdpWifi(jsonFinal)
 
             routerMesh?.let { router ->
                 val paquete = com.renea.arete_social.domain.mesh.PaqueteMesh(
@@ -641,7 +638,7 @@ class GestorLlamadasYAudio(
                     chatId = "senales-mesh",
                     remitenteId = miId,
                     destinatarioId = null,
-                    contenido = json
+                    contenido = jsonFinal
                 )
                 router.reenviar(paquete)
             }
@@ -707,7 +704,10 @@ class GestorLlamadasYAudio(
             messageRouter.todosLosPaquetesEntrantes().collect { p ->
                 val miId = usuarioIdActualProveedor()
                 if (miId.isBlank() || coincidenIds(p.remitenteId, miId)) return@collect
-                if (p.chatId == ProtocoloPerfilBle.CHAT_ID || com.renea.arete_social.domain.model.ProtocoloCanalesMesh.esCanalP2P(p.chatId)) return@collect
+                if (p.chatId == ProtocoloPerfilBle.CHAT_ID ||
+                    (p.chatId != com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_SENALES_MESH &&
+                        com.renea.arete_social.domain.model.ProtocoloCanalesMesh.esCanalP2P(p.chatId))
+                ) return@collect
                 if (p.chatId == "encuentros-mesh" || p.contenido.startsWith("{\"type\":\"ENCUENTRO_")) return@collect
                 if (p.contenido.startsWith("[IDENT:")) return@collect
 
@@ -1101,6 +1101,7 @@ class GestorLlamadasYAudio(
     }
 
     private fun transmitirPaqueteUdpWifi(jsonString: String) {
+        if (jsonString.isBlank()) return
         scope.launch(Dispatchers.IO) {
             runCatching {
                 val jsonFinal = runCatching {
@@ -1227,6 +1228,12 @@ class GestorLlamadasYAudio(
         return Base64.encodeToString(md.digest(contenido.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
     }
 
+    private fun serializarJsonSeguro(json: JSONObject): String? =
+        runCatching {
+            @Suppress("USELESS_CAST")
+            (json.toString() as String?).takeUnless { it.isNullOrBlank() }
+        }.getOrNull()
+
     private fun intentarFirmarJsonUdp(json: JSONObject): String? {
         val gestor = gestorIdentidad
         if (gestor != null) {
@@ -1243,11 +1250,11 @@ class GestorLlamadasYAudio(
             val sig = gestor.firmar(hashContenido) ?: return null
             json.put("sig", sig)
         }
-        return json.toString()
+        return serializarJsonSeguro(json)
     }
 
     private fun firmarJsonUdpSiEsPosible(json: JSONObject): String =
-        intentarFirmarJsonUdp(json) ?: json.toString()
+        intentarFirmarJsonUdp(json) ?: serializarJsonSeguro(json).orEmpty()
 
     // H-02: tipos de señal que modifican estado y deben rechazarse sin autenticación
     private val TIPOS_SENSIBLES = setOf(

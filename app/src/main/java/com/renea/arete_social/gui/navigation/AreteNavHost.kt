@@ -209,7 +209,7 @@ fun AreteNavHost(contenedor: ContenedorApp) {
                                 repositorio = contenedor.cartas,
                                 usuarioId = usuarioId,
                                 esInvitado = esInvitadoSesion,
-                                esAmigo = { id -> GestorAmistades.amigosIds.value.contains(id) },
+                                esAmigo = { id -> GestorAmistades.esAmigo(id) },
                                 cachePerfil = contenedor.cachePerfil
                             )
                         }
