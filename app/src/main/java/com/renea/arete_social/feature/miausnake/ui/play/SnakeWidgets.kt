@@ -5,6 +5,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -18,6 +21,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.renea.arete_social.feature.miausnake.ui.theme.GamePalette
@@ -30,28 +34,35 @@ fun SnakeButton(
     palette: GamePalette,
     modifier: Modifier = Modifier,
     primary: Boolean = false,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    compact: Boolean = false
 ) {
     val shape = RoundedCornerShape(14.dp)
     val bg = if (primary) palette.food else palette.panel
     val borderModifier = if (primary) Modifier else Modifier.border(1.dp, palette.wallEdge.copy(alpha = 0.5f), shape)
     Box(
         modifier
-            .defaultMinSize(minWidth = 120.dp, minHeight = 48.dp)
+            .defaultMinSize(minWidth = if (compact) 84.dp else 120.dp, minHeight = 48.dp)
             .clip(shape)
             .then(borderModifier)
-            .background(if (enabled) bg else palette.panel.copy(alpha = 0.5f))
+            .background(if (enabled) bg else palette.panel.copy(alpha = 0.45f))
             // Fase 7: el lector de pantalla anuncia «<texto>, botón» y, si está inactivo, «desactivado».
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = text, onClick = onClick)
             .semantics { if (!enabled) disabled() }
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = if (compact) 12.dp else 20.dp, vertical = if (compact) 10.dp else 12.dp),
         contentAlignment = Alignment.Center
     ) {
         BasicText(
             text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             style = TextStyle(
-                color = if (primary) palette.background else if (enabled) palette.text else palette.textDim,
-                fontSize = 15.sp,
+                color = when {
+                    !enabled -> palette.textDim.copy(alpha = 0.7f)
+                    primary -> palette.background
+                    else -> palette.text
+                },
+                fontSize = if (compact) 14.sp else 15.sp,
                 fontWeight = FontWeight.Bold
             )
         )
@@ -138,6 +149,7 @@ fun SnakeIconButton(
     label: String,
     palette: GamePalette,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val shape = RoundedCornerShape(14.dp)
@@ -145,11 +157,41 @@ fun SnakeIconButton(
         modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clip(shape)
-            .background(palette.panel)
-            .border(1.dp, palette.wallEdge.copy(alpha = 0.5f), shape)
-            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
+            .background(if (enabled) palette.panel else palette.panel.copy(alpha = 0.4f))
+            .border(1.dp, palette.wallEdge.copy(alpha = if (enabled) 0.5f else 0.25f), shape)
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { if (!enabled) disabled() },
         contentAlignment = Alignment.Center
     ) {
         content()
+    }
+}
+
+/** Barra de progreso estilizada con la paleta del juego. */
+@Composable
+fun SnakeProgressBar(
+    progress: Float,
+    palette: GamePalette,
+    modifier: Modifier = Modifier
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    val shape = RoundedCornerShape(99.dp)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(6.dp)
+            .clip(shape)
+            .background(palette.background.copy(alpha = 0.7f))
+            .border(1.dp, palette.wallEdge.copy(alpha = 0.35f), shape)
+    ) {
+        if (clamped > 0f) {
+            Box(
+                Modifier
+                    .fillMaxWidth(clamped)
+                    .fillMaxHeight()
+                    .clip(shape)
+                    .background(palette.food)
+            )
+        }
     }
 }

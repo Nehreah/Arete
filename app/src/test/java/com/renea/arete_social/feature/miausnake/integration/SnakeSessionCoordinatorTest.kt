@@ -125,4 +125,31 @@ class SnakeSessionCoordinatorTest {
         c.jugarConMichi(); c.partidaTerminada(v); c.reiniciar(conMichi = true)
         assertEquals(SnakeSesionUi.NoDisponible(ResultadoCuidado.EN_ESPERA), c.estado.value)
     }
+
+    @Test fun `avanzarNivel tras victoria sigue jugando aunque Michi quede en espera`() {
+        val p = Puente().apply {
+            aperturas += AperturaSnake.Lista("s1")
+            aperturas += AperturaSnake.NoDisponible(ResultadoCuidado.EN_ESPERA)
+        }
+        val c = montar(p)
+        c.jugarConMichi()
+        c.partidaTerminada(v)
+        c.avanzarNivel(preferirMichi = true)
+        assertEquals(SnakeSesionUi.Jugando(null, 2), c.estado.value)
+    }
+
+    @Test fun `avanzarNivel abre sesion con Michi si sigue disponible y respeta errores de carga`() {
+        val p = Puente().apply {
+            aperturas += AperturaSnake.Lista("s1")
+            aperturas += AperturaSnake.Lista("s2")
+            aperturas += AperturaSnake.Error(IllegalStateException("fallo"))
+        }
+        val c = montar(p)
+        c.jugarConMichi()
+        c.partidaTerminada(v)
+        c.avanzarNivel(preferirMichi = true)
+        assertEquals(SnakeSesionUi.Jugando("s2", 2), c.estado.value)
+        c.avanzarNivel(preferirMichi = true)
+        assertTrue(c.estado.value is SnakeSesionUi.ErrorCarga)
+    }
 }

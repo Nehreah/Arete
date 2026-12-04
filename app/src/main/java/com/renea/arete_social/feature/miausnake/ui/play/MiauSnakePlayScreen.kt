@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -28,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,24 +43,26 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.renea.arete_social.feature.miausnake.core.GameStatus
 import com.renea.arete_social.feature.miausnake.core.GhostTrack
 import com.renea.arete_social.feature.miausnake.core.Level
 import com.renea.arete_social.feature.miausnake.core.Replay
+import com.renea.arete_social.feature.miausnake.levels.formatTime
 import com.renea.arete_social.feature.miausnake.ui.input.DirectionPad
 import com.renea.arete_social.feature.miausnake.ui.input.swipeControls
 import com.renea.arete_social.feature.miausnake.ui.render.BoardLayout
 import com.renea.arete_social.feature.miausnake.ui.render.GhostDraw
 import com.renea.arete_social.feature.miausnake.ui.render.RenderModel
 import com.renea.arete_social.feature.miausnake.ui.render.drawGame
+import com.renea.arete_social.feature.miausnake.ui.theme.GamePalette
 import com.renea.arete_social.feature.miausnake.ui.theme.GameTheme
 import com.renea.arete_social.feature.miausnake.ui.theme.ProgrammaticTheme
 import kotlinx.coroutines.delay
@@ -93,7 +97,18 @@ fun MiauSnakePlayScreen(
     resultFooter: (@Composable ColumnScope.() -> Unit)? = null,
     seed: Long? = null,
     ghost: GhostTrack? = null,
-    theme: GameTheme = remember { ProgrammaticTheme() }
+    theme: GameTheme = remember { ProgrammaticTheme() },
+    levelTitle: String? = null,
+    modeLabel: String? = null,
+    parMs: Long? = null,
+    prevLevelTitle: String? = null,
+    nextLevelTitle: String? = null,
+    onPrevLevel: (() -> Unit)? = null,
+    onNextLevel: (() -> Unit)? = null,
+    onOpenMaps: (() -> Unit)? = null,
+    autoAdvanceOnWin: Boolean = false,
+    holdAutoAdvance: Boolean = false,
+    transitionBanner: String? = null
 ) {
     val palette = theme.palette
     var runId by remember { mutableIntStateOf(0) }
@@ -159,8 +174,22 @@ fun MiauSnakePlayScreen(
             }
         }
     }
-    BackHandler(enabled = controller.phase == PlayPhase.Playing || controller.phase == PlayPhase.Countdown) {
-        controller.pause()
+    BackHandler(enabled = true) {
+        when (controller.phase) {
+            PlayPhase.Playing, PlayPhase.Countdown -> controller.pause()
+            PlayPhase.Paused -> controller.requestResume()
+            PlayPhase.Finished -> onExit()
+        }
+    }
+
+    var showBanner by remember(controller, transitionBanner) { mutableStateOf(!transitionBanner.isNullOrBlank()) }
+    LaunchedEffect(controller, controller.phase, transitionBanner) {
+        if (transitionBanner.isNullOrBlank()) {
+            showBanner = false
+        } else if (controller.phase == PlayPhase.Playing) {
+            delay(2_600)
+            showBanner = false
+        }
     }
 
     // --- Panel de depuración del spike (FPS, tirones, tamaño real de celda) ---
@@ -188,7 +217,7 @@ fun MiauSnakePlayScreen(
             .safeDrawingPadding()
             .swipeControls(swipeThreshold, enabled = settings.control == ControlMode.SWIPE, onDirection = onDirection)
     ) {
-        Hud(controller, level, settings, palette)
+        Hud(controller, level, settings, palette, levelTitle, modeLabel, parMs)
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Canvas(
@@ -222,61 +251,184 @@ fun MiauSnakePlayScreen(
 
             if (settings.showDebug && debugText.isNotEmpty()) {
                 Box(Modifier.align(Alignment.TopStart).padding(6.dp).background(Color(0xAA000000)).padding(4.dp)) {
-                    SnakeText(debugText, palette, size = 11)
+                    SnakeText(debugText, palette, size = 12)
+                }
+            }
+
+            if (showBanner && !transitionBanner.isNullOrBlank() && controller.phase != PlayPhase.Finished) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, palette.food.copy(alpha = 0.85f), RoundedCornerShape(14.dp))
+                        .background(palette.panel.copy(alpha = 0.94f))
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    SnakeText(transitionBanner, palette, size = 12, bold = true)
                 }
             }
 
             when (controller.phase) {
-                PlayPhase.Countdown -> BasicText(
-                    controller.countdown.toString(),
-                    Modifier.align(Alignment.Center),
-                    style = TextStyle(color = palette.food, fontSize = 96.sp, fontWeight = FontWeight.Bold)
-                )
+                PlayPhase.Countdown -> Column(
+                    Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    BasicText(
+                        controller.countdown.toString(),
+                        style = TextStyle(color = palette.food, fontSize = 96.sp, fontWeight = FontWeight.Bold)
+                    )
+                    if (!levelTitle.isNullOrBlank()) {
+                        Column(
+                            Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(1.dp, palette.wallEdge.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                                .background(palette.panel.copy(alpha = 0.9f))
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            SnakeText(levelTitle, palette, size = 14, bold = true)
+                            val goalTxt = level.goalBites?.let { g ->
+                                val parTxt = parMs?.let { " · Par ${formatTime(it)}" } ?: ""
+                                "Meta: $g bocados$parTxt"
+                            } ?: "Modo Infinito"
+                            SnakeText(goalTxt, palette, size = 12, dim = true)
+                        }
+                    }
+                }
                 PlayPhase.Paused -> Scrim(palette) {
                     SnakeText("PAUSA", palette, size = 24, bold = true)
-                    Spacer(Modifier.height(16.dp))
+                    if (!levelTitle.isNullOrBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        SnakeText(levelTitle, palette, size = 13, dim = true)
+                    }
+                    Spacer(Modifier.height(14.dp))
                     SnakeButton("Continuar", { controller.requestResume() }, palette, Modifier.fillMaxWidth(), primary = true)
                     Spacer(Modifier.height(8.dp))
-                    SnakeButton("Reiniciar", restart, palette, Modifier.fillMaxWidth())
+                    SnakeButton("Reiniciar nivel", restart, palette, Modifier.fillMaxWidth())
+                    if (onPrevLevel != null || onNextLevel != null) {
+                        Spacer(Modifier.height(8.dp))
+                        LevelStepRow(
+                            hasPrev = onPrevLevel != null,
+                            hasNext = onNextLevel != null,
+                            onPrev = { onPrevLevel?.invoke() },
+                            onNext = { onNextLevel?.invoke() },
+                            palette = palette
+                        )
+                    }
+                    if (onOpenMaps != null) {
+                        Spacer(Modifier.height(8.dp))
+                        SnakeButton("Explorar mapas", onOpenMaps, palette, Modifier.fillMaxWidth())
+                    }
                     Spacer(Modifier.height(8.dp))
-                    SnakeButton("Salir", onExit, palette, Modifier.fillMaxWidth())
+                    SnakeButton(if (onOpenMaps != null) "Volver al menú" else "Salir", onExit, palette, Modifier.fillMaxWidth())
                 }
                 PlayPhase.Finished -> {
-                    val won = controller.session.state.status == com.renea.arete_social.feature.miausnake.core.GameStatus.Won
-                    Scrim(palette) {
-                        SnakeBadge(if (won) "¡VICTORIA!" else "PARTIDA TERMINADA", palette, highlight = won)
-                        Spacer(Modifier.height(8.dp))
-                        SnakeText(if (won) "¡META LOGRADA!" else "FIN DE LA PARTIDA", palette, size = 22, bold = true)
-                        Spacer(Modifier.height(6.dp))
-                        SnakeText("${controller.score}", palette, size = 48, bold = true)
-                        SnakeText("puntos", palette, size = 13, dim = true)
-                        Spacer(Modifier.height(8.dp))
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                SnakeText("${controller.bites}", palette, size = 16, bold = true)
-                                SnakeText("Bocados", palette, size = 12, dim = true)
-                            }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                SnakeText("${controller.length}", palette, size = 16, bold = true)
-                                SnakeText("Largo", palette, size = 12, dim = true)
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        SnakeText(
-                            if (controller.score > bestAtStart) "⭐ ¡Nuevo récord de la sesión!" else "Récord de la sesión: $bestAtStart",
-                            palette, size = 13, bold = controller.score > bestAtStart, dim = controller.score <= bestAtStart
-                        )
-                        resultFooter?.let {
+                    val won = controller.session.state.status == GameStatus.Won
+                    val autoAdvancing = won && autoAdvanceOnWin && onNextLevel != null && !holdAutoAdvance
+                    if (autoAdvancing) {
+                        Scrim(palette) {
+                            SnakeBadge("¡NIVEL SUPERADO!", palette, highlight = true)
                             Spacer(Modifier.height(10.dp))
-                            it()
+                            SnakeText("${controller.score} pts · ${formatTime(controller.elapsedMs)}", palette, size = 18, bold = true)
+                            Spacer(Modifier.height(6.dp))
+                            SnakeText(
+                                nextLevelTitle?.let { "Cargando $it…" } ?: "Cargando siguiente nivel…",
+                                palette,
+                                size = 13,
+                                dim = true
+                            )
                         }
-                        Spacer(Modifier.height(16.dp))
-                        SnakeButton("Jugar otra vez", restart, palette, Modifier.fillMaxWidth(), primary = true)
-                        Spacer(Modifier.height(8.dp))
-                        SnakeButton("Salir", onExit, palette, Modifier.fillMaxWidth())
+                    } else {
+                        val campaignFinished = won && onNextLevel == null && !levelTitle.isNullOrBlank()
+                        Scrim(palette) {
+                            SnakeBadge(
+                                when {
+                                    campaignFinished -> "¡CAMPAÑA COMPLETADA!"
+                                    won -> "¡VICTORIA!"
+                                    else -> "PARTIDA TERMINADA"
+                                },
+                                palette,
+                                highlight = won
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            SnakeText(
+                                when {
+                                    campaignFinished -> "¡TODOS LOS NIVELES SUPERADOS!"
+                                    won -> "¡META LOGRADA!"
+                                    else -> "FIN DE LA PARTIDA"
+                                },
+                                palette,
+                                size = 20,
+                                bold = true
+                            )
+                            if (!levelTitle.isNullOrBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                SnakeText(levelTitle, palette, size = 13, dim = true)
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            SnakeText("${controller.score}", palette, size = 46, bold = true)
+                            SnakeText("puntos", palette, size = 13, dim = true)
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    SnakeText("${controller.bites}", palette, size = 16, bold = true)
+                                    SnakeText("Bocados", palette, size = 12, dim = true)
+                                }
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    SnakeText("${controller.length}", palette, size = 16, bold = true)
+                                    SnakeText("Largo", palette, size = 12, dim = true)
+                                }
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    SnakeText(formatTime(controller.elapsedMs), palette, size = 16, bold = true)
+                                    SnakeText("Tiempo", palette, size = 12, dim = true)
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            SnakeText(
+                                if (controller.score > bestAtStart) "⭐ ¡Nuevo récord de la sesión!" else "Récord de la sesión: $bestAtStart",
+                                palette, size = 13, bold = controller.score > bestAtStart, dim = controller.score <= bestAtStart
+                            )
+                            resultFooter?.let {
+                                Spacer(Modifier.height(10.dp))
+                                it()
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            if (won && onNextLevel != null) {
+                                SnakeButton(
+                                    nextLevelTitle?.let { "Siguiente: $it →" } ?: "Siguiente nivel →",
+                                    onNextLevel,
+                                    palette,
+                                    Modifier.fillMaxWidth(),
+                                    primary = true
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                SnakeButton("Jugar otra vez", restart, palette, Modifier.fillMaxWidth())
+                            } else {
+                                SnakeButton("Jugar otra vez", restart, palette, Modifier.fillMaxWidth(), primary = true)
+                                if (onPrevLevel != null || onNextLevel != null) {
+                                    Spacer(Modifier.height(8.dp))
+                                    LevelStepRow(
+                                        hasPrev = onPrevLevel != null,
+                                        hasNext = onNextLevel != null,
+                                        onPrev = { onPrevLevel?.invoke() },
+                                        onNext = { onNextLevel?.invoke() },
+                                        palette = palette
+                                    )
+                                }
+                            }
+                            if (onOpenMaps != null) {
+                                Spacer(Modifier.height(8.dp))
+                                SnakeButton("Explorar mapas", onOpenMaps, palette, Modifier.fillMaxWidth())
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            SnakeButton(if (onOpenMaps != null) "Volver al menú" else "Salir", onExit, palette, Modifier.fillMaxWidth())
+                        }
                     }
                 }
                 PlayPhase.Playing -> Unit
@@ -288,7 +440,29 @@ fun MiauSnakePlayScreen(
 }
 
 @Composable
-private fun Hud(controller: SnakePlayController, level: Level, settings: PlaySettings, palette: com.renea.arete_social.feature.miausnake.ui.theme.GamePalette) {
+private fun LevelStepRow(
+    hasPrev: Boolean,
+    hasNext: Boolean,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    palette: GamePalette
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SnakeButton("← Anterior", onPrev, palette, Modifier.weight(1f), enabled = hasPrev, compact = true)
+        SnakeButton("Siguiente →", onNext, palette, Modifier.weight(1f), enabled = hasNext, compact = true)
+    }
+}
+
+@Composable
+private fun Hud(
+    controller: SnakePlayController,
+    level: Level,
+    settings: PlaySettings,
+    palette: com.renea.arete_social.feature.miausnake.ui.theme.GamePalette,
+    levelTitle: String?,
+    modeLabel: String?,
+    parMs: Long?
+) {
     val goal = level.goalBites
     val pause: @Composable () -> Unit = {
         PauseButton(palette) { controller.pause() }
@@ -302,33 +476,62 @@ private fun Hud(controller: SnakePlayController, level: Level, settings: PlaySet
             .background(palette.panel.copy(alpha = 0.95f))
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            if (settings.leftHanded) pause()
-            Row(
-                Modifier.weight(1f).padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Column {
-                    SnakeText("PUNTOS", palette, size = 12, dim = true)
-                    SnakeText("${controller.score}", palette, size = 18, bold = true)
-                }
-                Box(
-                    Modifier
-                        .size(1.dp, 28.dp)
-                        .background(palette.wallEdge.copy(alpha = 0.4f))
-                )
-                Column {
-                    val metaText = if (goal != null) "BOCADOS: ${controller.bites}/$goal" else "BOCADOS: ${controller.bites}"
-                    SnakeText(metaText, palette, size = 12, bold = true)
-                    SnakeText("Largo: ${controller.length}", palette, size = 12, dim = true)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (!levelTitle.isNullOrBlank() || !modeLabel.isNullOrBlank()) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    BasicText(
+                        levelTitle.orEmpty(),
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    )
+                    if (!modeLabel.isNullOrBlank()) {
+                        SnakeBadge(modeLabel, palette, highlight = modeLabel == "META")
+                    }
                 }
             }
-            if (!settings.leftHanded) pause()
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                if (settings.leftHanded) pause()
+                Row(
+                    Modifier.weight(1f).padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column {
+                        SnakeText("PUNTOS", palette, size = 12, dim = true)
+                        SnakeText("${controller.score}", palette, size = 18, bold = true)
+                    }
+                    Box(
+                        Modifier
+                            .size(1.dp, 28.dp)
+                            .background(palette.wallEdge.copy(alpha = 0.4f))
+                    )
+                    Column(Modifier.weight(1f)) {
+                        val metaText = if (goal != null) "BOCADOS ${controller.bites}/$goal" else "BOCADOS ${controller.bites}"
+                        SnakeText(metaText, palette, size = 12, bold = true)
+                        val timeTxt = formatTime(controller.elapsedMs)
+                        val subTxt = if (parMs != null && goal != null) {
+                            "$timeTxt / ${formatTime(parMs)}"
+                        } else {
+                            "Largo ${controller.length} · $timeTxt"
+                        }
+                        SnakeText(subTxt, palette, size = 12, dim = true)
+                    }
+                }
+                if (!settings.leftHanded) pause()
+            }
+            if (goal != null && goal > 0) {
+                SnakeProgressBar(controller.bites.toFloat() / goal.toFloat(), palette)
+            }
         }
     }
 }

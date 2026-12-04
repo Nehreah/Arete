@@ -166,4 +166,38 @@ class SnakeSessionCoordinator(
         }
         if (conMichi) jugarConMichi() else jugarPractica()
     }
+
+    /**
+     * Avanza o cambia de nivel de forma continua: si [preferirMichi] es true intenta abrir sesión
+     * con Michi, pero si Michi ya entró en espera (p. ej. tras recibir recompensa al ganar el nivel
+     * anterior) continúa sin interrupción en práctica para no cortar la racha de niveles.
+     */
+    fun avanzarNivel(preferirMichi: Boolean) {
+        val actual = _estado.value
+        if (actual is SnakeSesionUi.Cerrando || actual is SnakeSesionUi.Abriendo) return
+        if (actual is SnakeSesionUi.Jugando) {
+            generacion++
+            _estado.value = SnakeSesionUi.Inactiva
+            actual.sesionId?.let { id -> scope.launch { bridge.cerrar(id, ResultadoSnake.Abandonada) } }
+        }
+        if (!preferirMichi) {
+            jugarPractica()
+            return
+        }
+        if (!puedeEmpezar()) return
+        val miGeneracion = ++generacion
+        _estado.value = SnakeSesionUi.Abriendo
+        scope.launch {
+            val apertura = bridge.abrir()
+            if (miGeneracion != generacion) {
+                if (apertura is AperturaSnake.Lista) bridge.cerrar(apertura.sesionId, ResultadoSnake.Abandonada)
+                return@launch
+            }
+            _estado.value = when (apertura) {
+                is AperturaSnake.Lista -> SnakeSesionUi.Jugando(apertura.sesionId, ++partida)
+                is AperturaSnake.NoDisponible -> SnakeSesionUi.Jugando(sesionId = null, partida = ++partida)
+                is AperturaSnake.Error -> SnakeSesionUi.ErrorCarga(apertura.causa)
+            }
+        }
+    }
 }

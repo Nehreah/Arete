@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.renea.arete_social.feature.miausnake.core.Side
@@ -45,6 +46,7 @@ import com.renea.arete_social.feature.miausnake.levels.MapPacks
 import com.renea.arete_social.feature.miausnake.levels.Medal
 import com.renea.arete_social.feature.miausnake.levels.ProgressBook
 import com.renea.arete_social.feature.miausnake.levels.formatTime
+import com.renea.arete_social.feature.miausnake.ui.play.SnakeProgressBar
 import com.renea.arete_social.feature.miausnake.ui.theme.GamePalette
 
 private const val COLUMNS = 2
@@ -61,7 +63,8 @@ fun MapSelector(
     selectedId: String?,
     palette: GamePalette,
     onSelect: (LevelSpec) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    nextPendingId: String? = null
 ) {
     val initialPack = remember(selectedId) {
         selectedId?.let { id ->
@@ -82,13 +85,15 @@ fun MapSelector(
             for (p in 1..MapPacks.COUNT) {
                 val activo = p == packSeleccionado
                 val shape = RoundedCornerShape(10.dp)
-                val goldCount = catalog.pack(p).count { book.medal(it) == Medal.GOLD }
+                val packSpecs = catalog.pack(p)
+                val goldCount = packSpecs.count { book.medal(it) == Medal.GOLD }
+                val doneCount = packSpecs.count { book.medal(it) != Medal.NONE }
                 Box(
                     Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(50.dp)
                         .clip(shape)
-                        .border(1.dp, if (activo) palette.food else palette.wallEdge.copy(alpha = 0.4f), shape)
+                        .border(if (activo) 1.5.dp else 1.dp, if (activo) palette.food else palette.wallEdge.copy(alpha = 0.4f), shape)
                         .background(if (activo) palette.panel else palette.background.copy(alpha = 0.4f))
                         .clickable(role = Role.Tab, onClickLabel = "Pack $p") { packSeleccionado = p },
                     contentAlignment = Alignment.Center
@@ -100,11 +105,12 @@ fun MapSelector(
                             12,
                             bold = true
                         )
-                        if (mode == GameMode.META && goldCount > 0) {
-                            CardText("★ $goldCount", palette.food, 12, bold = true)
-                        } else {
-                            CardText(MapPacks.title(p), palette.textDim, 12)
+                        val sub = when {
+                            mode == GameMode.META && goldCount == packSpecs.size && packSpecs.isNotEmpty() -> "★ ${packSpecs.size}/${packSpecs.size}"
+                            mode == GameMode.META && doneCount > 0 -> "$doneCount/${packSpecs.size} · ★$goldCount"
+                            else -> MapPacks.edgeTitle(p)
                         }
+                        CardText(sub, if (mode == GameMode.META && goldCount > 0) palette.food else palette.textDim, 12)
                     }
                 }
             }
@@ -113,16 +119,27 @@ fun MapSelector(
         val specs = catalog.pack(packSeleccionado)
         val packTitle = MapPacks.title(packSeleccionado).uppercase()
         val edgeTitle = MapPacks.edgeTitle(packSeleccionado)
+        val donePack = specs.count {
+            if (mode == GameMode.META) book.medal(it) != Medal.NONE
+            else (book.get(it, mode)?.bestScore ?: 0) > 0
+        }
         val orosPack = specs.count { book.medal(it) == Medal.GOLD }
 
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CardText("PACK $packSeleccionado: $packTitle · $edgeTitle", palette.textDim, 12, bold = true)
-            if (mode == GameMode.META) {
-                CardText("Oros: $orosPack/${specs.size}", palette.food, 12, bold = true)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CardText("PACK $packSeleccionado: $packTitle · $edgeTitle", palette.textDim, 12, bold = true)
+                if (mode == GameMode.META) {
+                    CardText("$donePack/${specs.size} · ★ $orosPack", palette.food, 12, bold = true)
+                } else {
+                    CardText("$donePack/${specs.size} jugados", palette.food, 12, bold = true)
+                }
+            }
+            if (specs.isNotEmpty()) {
+                SnakeProgressBar(donePack.toFloat() / specs.size.toFloat(), palette)
             }
         }
 
@@ -136,6 +153,7 @@ fun MapSelector(
                         medal = book.medal(spec),
                         mode = mode,
                         selected = spec.id == selectedId,
+                        isNextPending = spec.id == nextPendingId,
                         palette = palette,
                         onClick = { onSelect(spec) },
                         modifier = Modifier.weight(1f)
@@ -156,7 +174,8 @@ fun MapCard(
     selected: Boolean,
     palette: GamePalette,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isNextPending: Boolean = false
 ) {
     val status = when (mode) {
         GameMode.META -> if (medal == Medal.NONE) "Sin medalla" else medal.label
@@ -190,6 +209,36 @@ fun MapCard(
                 .clip(RoundedCornerShape(8.dp))
         ) {
             LevelThumbnail(spec, palette, Modifier.fillMaxSize())
+            if (mode == GameMode.META && medal != Medal.NONE) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(4.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(palette.background.copy(alpha = 0.85f))
+                        .border(1.dp, if (medal == Medal.GOLD) palette.food else palette.wallEdge, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    CardText(
+                        medal.label.uppercase(),
+                        if (medal == Medal.GOLD) palette.food else palette.text,
+                        12,
+                        bold = true
+                    )
+                }
+            } else if (isNextPending && !selected) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(4.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(palette.background.copy(alpha = 0.85f))
+                        .border(1.dp, palette.food.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    CardText("SIGUIENTE", palette.food, 12, bold = true)
+                }
+            }
             if (selected) {
                 Box(
                     Modifier
@@ -209,7 +258,9 @@ fun MapCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            CardText("${spec.number.toString().padStart(2, '0')}. ${spec.name}", palette.text, 13, bold = true)
+            Box(Modifier.weight(1f).padding(end = 4.dp)) {
+                CardText("${spec.number.toString().padStart(2, '0')}. ${spec.name}", palette.text, 13, bold = true)
+            }
             CardText("★".repeat(spec.difficulty), palette.food, 12)
         }
         Spacer(Modifier.height(2.dp))
@@ -236,7 +287,8 @@ private fun CardText(text: String, color: Color, size: Int, bold: Boolean = fals
     BasicText(
         text,
         style = TextStyle(color = color, fontSize = size.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal),
-        maxLines = 1
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
     )
 }
 

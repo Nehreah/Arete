@@ -24,6 +24,7 @@ object SnakePrefsCodec {
         add("vibration=${p.settings.vibration.bit()}")
         add("contrast=${p.settings.highContrast.bit()}")
         add("relaxed=${p.settings.relaxed.bit()}")
+        add("auto_next=${p.settings.autoNextLevel.bit()}")
         add("mode=${p.mode.code}")
         p.lastMapId?.let { add("map=$it") }
     }.joinToString("\n")
@@ -41,7 +42,8 @@ object SnakePrefsCodec {
             leftHanded = kv["left"]?.let { it == "1" } ?: base.leftHanded,
             vibration = kv["vibration"]?.let { it == "1" } ?: base.vibration,
             highContrast = kv["contrast"]?.let { it == "1" } ?: base.highContrast,
-            relaxed = kv["relaxed"]?.let { it == "1" } ?: base.relaxed
+            relaxed = kv["relaxed"]?.let { it == "1" } ?: base.relaxed,
+            autoNextLevel = kv["auto_next"]?.let { it == "1" } ?: base.autoNextLevel
         )
         val mode = kv["mode"]?.singleOrNull()?.let { GameMode.fromCode(it) } ?: GameMode.META
         val map = kv["map"]?.takeIf { mapId.matches(it) }

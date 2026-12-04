@@ -13,7 +13,7 @@ import org.junit.Test
 class SnakePrefsCodecTest {
     @Test fun `ida y vuelta`() {
         val p = SnakePrefs(
-            PlaySettings(ControlMode.DPAD, leftHanded = true, vibration = false, highContrast = true, relaxed = true),
+            PlaySettings(ControlMode.DPAD, leftHanded = true, vibration = false, highContrast = true, relaxed = true, autoNextLevel = false),
             GameMode.INFINITE, "maze_17"
         )
         assertEquals(p, SnakePrefsCodec.decode(SnakePrefsCodec.encode(p)))

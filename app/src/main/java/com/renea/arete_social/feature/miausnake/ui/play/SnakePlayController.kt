@@ -48,6 +48,8 @@ class SnakePlayController(
         private set
     var bites by mutableIntStateOf(0)
         private set
+    var elapsedMs by mutableLongStateOf(0L)
+        private set
 
     /** Se lee DENTRO del dibujo para invalidar solo el Canvas, sin recomponer. */
     var frame by mutableLongStateOf(0L)
@@ -161,6 +163,7 @@ class SnakePlayController(
         score = after.score
         length = after.snake.size
         bites = after.foodEaten
+        elapsedMs = after.elapsedMs
         if (after.foodEaten > before.foodEaten) {
             eatingUntilNs = nowNs + eatingMoodNs
             if (after.status != GameStatus.Won) onEvent(PlayEvent.Bite)

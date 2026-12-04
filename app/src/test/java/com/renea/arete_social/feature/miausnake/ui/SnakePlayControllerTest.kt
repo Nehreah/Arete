@@ -162,4 +162,12 @@ class SnakePlayControllerTest {
         c.frames(30, 16)
         assertEquals(30, c.frameStats.summary().samples)
     }
+
+    @Test fun `elapsedMs del controlador avanza con cada tick`() {
+        val c = controller().startPlaying()
+        assertEquals(0L, c.elapsedMs)
+        c.frames(20, 20)
+        assertTrue(c.elapsedMs > 0L)
+        assertEquals(c.session.state.elapsedMs, c.elapsedMs)
+    }
 }

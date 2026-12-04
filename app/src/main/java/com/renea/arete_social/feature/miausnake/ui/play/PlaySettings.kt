@@ -14,6 +14,8 @@ data class PlaySettings(
     val highContrast: Boolean = false,
     /** Ritmo relajado (+30 % de duración de tick). Solo práctica: sin récords ni medallas. */
     val relaxed: Boolean = false,
+    /** Al ganar un nivel en Meta/normal, pasa automáticamente al siguiente nivel. */
+    val autoNextLevel: Boolean = true,
     /** Interpolación visual entre ticks (apagarla sirve para comparar en el spike). */
     val interpolate: Boolean = true,
     /** Panel con FPS, tirones y tamaño real de la celda en dp. */
