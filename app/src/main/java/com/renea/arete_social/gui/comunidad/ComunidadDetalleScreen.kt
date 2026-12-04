@@ -999,10 +999,11 @@ private fun ComunidadDetalleContenido(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Rol actual: ${m.rol}", fontWeight = FontWeight.Medium)
                     if (esLider) {
-                        if (m.rol != "Admin delegado") {
+                        val esAdminDelegado = RolComunidad.desdeCodigo(m.rol) == RolComunidad.ADMIN
+                        if (!esAdminDelegado) {
                             OutlinedButton(
                                 onClick = {
-                                    onAsignarRol(m.id, "MODERADOR")
+                                    onAsignarRol(m.id, "ADMIN")
                                     miembroParaGestionar = null
                                 },
                                 modifier = Modifier.fillMaxWidth()

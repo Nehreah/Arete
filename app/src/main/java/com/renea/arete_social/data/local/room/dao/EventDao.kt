@@ -49,4 +49,7 @@ interface EventDao {
 
     @Query("SELECT * FROM local_event WHERE is_cancelled = 0 AND organizer_ik_hex IN (:organizerIds) ORDER BY date_time_ms ASC")
     suspend fun getEventsByOrganizerIds(organizerIds: List<String>): List<EventEntity>
+
+    @Query("SELECT * FROM local_event WHERE is_cancelled = 0 AND (organizer_ik_hex IN (:organizerIds) OR id IN (SELECT evento_id FROM local_event_participant WHERE usuario_id IN (:userIds))) ORDER BY date_time_ms ASC")
+    suspend fun getEventsForOrganizerOrParticipants(organizerIds: List<String>, userIds: List<String>): List<EventEntity>
 }

@@ -210,7 +210,8 @@ fun AreteNavHost(contenedor: ContenedorApp) {
                                 usuarioId = usuarioId,
                                 esInvitado = esInvitadoSesion,
                                 esAmigo = { id -> GestorAmistades.esAmigo(id) },
-                                cachePerfil = contenedor.cachePerfil
+                                cachePerfil = contenedor.cachePerfil,
+                                resolverIdentidad = contenedor.resolverIdentidad
                             )
                         }
                     }
@@ -218,7 +219,13 @@ fun AreteNavHost(contenedor: ContenedorApp) {
                 val libreriaVm: LibreriaViewModel = viewModel(
                     factory = viewModelFactory {
                         initializer {
-                            LibreriaViewModel(contenedor.libreria, usuarioId, esInvitadoSesion, contenedor.cachePerfil)
+                            LibreriaViewModel(
+                                repositorio = contenedor.libreria,
+                                usuarioId = usuarioId,
+                                esInvitado = esInvitadoSesion,
+                                cachePerfil = contenedor.cachePerfil,
+                                onPerfilGuardado = { contenedor.gestorPerfilBle.emitirPerfilActualizado() }
+                            )
                         }
                     }
                 )

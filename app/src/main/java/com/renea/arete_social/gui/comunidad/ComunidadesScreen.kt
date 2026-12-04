@@ -276,10 +276,13 @@ private fun ComunidadesContenido(
     }
 
     // Filtrar comunidades a las que pertenece el usuario (para el mural)
-    val misComunidades = remember(comunidades, salasComunidades, usuarioId) {
+    val resolver = contenedor?.resolverIdentidad
+    val misComunidades = remember(comunidades, salasComunidades, usuarioId, resolver) {
         val idsConSala = salasComunidades.mapNotNull { it.entidadId }.toSet()
         comunidades.filter { com ->
-            com.liderId == usuarioId || com.id in idsConSala
+            com.liderId.equals(usuarioId, ignoreCase = true) ||
+                resolver?.mismoUsuario(com.liderId, usuarioId) == true ||
+                com.id in idsConSala
         }
     }
 

@@ -24,8 +24,15 @@ class ComunidadDetalleViewModel(
     private val repositorioUsuarios: RepositorioUsuarios,
     private val comunidadId: String,
     val usuarioId: String,
-    private val syncManager: com.renea.arete_social.data.mesh.sync.CommunityMeshSyncManager? = null
+    private val syncManager: com.renea.arete_social.data.mesh.sync.CommunityMeshSyncManager? = null,
+    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
 ) : ViewModel() {
+
+    private fun mismoId(a: String?, b: String?): Boolean {
+        if (a.isNullOrBlank() || b.isNullOrBlank()) return false
+        if (a.equals(b, ignoreCase = true)) return true
+        return resolverIdentidad?.mismoUsuario(a, b) == true
+    }
 
     private val _estado = MutableStateFlow<ComunidadDetalleUiState>(ComunidadDetalleUiState.Cargando)
     val estado: StateFlow<ComunidadDetalleUiState> = _estado.asStateFlow()
@@ -85,7 +92,7 @@ class ComunidadDetalleViewModel(
                             ubicacion = "📍 Lat: ${String.format(Locale.ROOT, "%.4f", ev.ubicacion.latitud)}, Lon: ${String.format(Locale.ROOT, "%.4f", ev.ubicacion.longitud)}",
                             descripcion = ev.descripcion,
                             asistentes = ev.participantesIds.size,
-                            asistire = ev.participantesIds.contains(usuarioId),
+                            asistire = ev.participantesIds.any { mismoId(it, usuarioId) },
                             latitud = ev.ubicacion.latitud,
                             longitud = ev.ubicacion.longitud,
                             eventoReal = ev
@@ -118,14 +125,16 @@ class ComunidadDetalleViewModel(
             // Detectar si el propio usuario ya envió solicitud pero está pendiente de aprobación
             val solicitudEnviada = if (!esMiembro) {
                 runCatching {
-                    repositorioComunidades.listarSolicitudesPendientes(comunidadId).contains(usuarioId)
+                    repositorioComunidades.listarSolicitudesPendientes(comunidadId).any { mismoId(it, usuarioId) }
                 }.getOrDefault(false)
             } else false
 
             // Carga de roles de miembros desde el repositorio
             val rolesMap = runCatching { repositorioComunidades.listarMiembrosConRoles(comunidadId) }.getOrDefault(emptyMap())
+            val miRolDirecto = rolesMap[usuarioId]
+                ?: rolesMap.entries.firstOrNull { mismoId(it.key, usuarioId) }?.value
             val miRol = RolComunidad.desdeCodigo(
-                rolesMap[usuarioId] ?: if (usuarioId == comunidad.liderId) "LEADER" else if (esMiembro) "MEMBER" else ""
+                miRolDirecto ?: if (mismoId(usuarioId, comunidad.liderId)) "LEADER" else if (esMiembro) "MEMBER" else ""
             ).codigo
 
             // Carga de miembros reales desde el repositorio
@@ -135,10 +144,12 @@ class ComunidadDetalleViewModel(
                     withTimeoutOrNull(500L) { repositorioUsuarios.obtenerPorId(id) }
                 }.getOrNull()
 
-                val rolObj = RolComunidad.desdeCodigo(rolesMap[id] ?: if (id == comunidad.liderId) "LEADER" else "MEMBER")
+                val rolMiembroRaw = rolesMap[id]
+                    ?: rolesMap.entries.firstOrNull { mismoId(it.key, id) }?.value
+                val rolObj = RolComunidad.desdeCodigo(rolMiembroRaw ?: if (mismoId(id, comunidad.liderId)) "LEADER" else "MEMBER")
                 val rolTexto = rolObj.texto
                 val emoji = rolObj.emoji
-                val nombreFallback = if (id == usuarioId) "Yo (${id.take(6)})" else if (id == comunidad.liderId) "Líder (${id.take(6)})" else "Miembro (${id.take(6)})"
+                val nombreFallback = if (mismoId(id, usuarioId)) "Yo (${id.take(6)})" else if (mismoId(id, comunidad.liderId)) "Líder (${id.take(6)})" else "Miembro (${id.take(6)})"
 
                 MiembroComunidad(
                     id = id,
@@ -171,7 +182,7 @@ class ComunidadDetalleViewModel(
                     ubicacion = "📍 Lat: ${String.format(Locale.ROOT, "%.4f", ev.ubicacion.latitud)}, Lon: ${String.format(Locale.ROOT, "%.4f", ev.ubicacion.longitud)}",
                     descripcion = ev.descripcion,
                     asistentes = ev.participantesIds.size,
-                    asistire = ev.participantesIds.contains(usuarioId),
+                    asistire = ev.participantesIds.any { mismoId(it, usuarioId) },
                     latitud = ev.ubicacion.latitud,
                     longitud = ev.ubicacion.longitud,
                     eventoReal = ev

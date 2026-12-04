@@ -60,6 +60,14 @@ class CommunityLedger(
         val reason: String = ""
     )
 
+    @Serializable
+    data class RuleChangeBody(
+        val name: String,
+        val description: String,
+        val tipo: String = "PRIVADA",
+        val fotoUrl: String? = null
+    )
+
     fun getState(): CommunityState = state
 
     fun getOperation(opIdHex: String): OperationEnvelope? = operations[opIdHex]
@@ -362,6 +370,25 @@ class CommunityLedger(
                 if (envelope.epochId.any { it != 0.toByte() }) {
                     state = state.copy(currentEpochId = envelope.epochId)
                 }
+            }
+            OperationEnvelope.TYPE_RULE_CHANGE -> {
+                runCatching {
+                    val body = json.decodeFromString<RuleChangeBody>(bodyString)
+                    state = state.copy(
+                        name = body.name.ifBlank { state.name },
+                        description = body.description,
+                        rulesVersion = state.rulesVersion + 1,
+                        currentHeadSeq = envelope.deviceSeq,
+                        currentHeadHash = envelope.calculateOpId()
+                    )
+                }
+            }
+            OperationEnvelope.TYPE_DISSOLVE -> {
+                state = state.copy(
+                    isDissolved = true,
+                    currentHeadSeq = envelope.deviceSeq,
+                    currentHeadHash = envelope.calculateOpId()
+                )
             }
         }
     }

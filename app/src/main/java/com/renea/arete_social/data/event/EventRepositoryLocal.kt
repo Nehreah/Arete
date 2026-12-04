@@ -87,10 +87,14 @@ class EventRepositoryLocal(
             .digest(seed)
             .toHex()
 
-        val firmaHex = runCatching {
-            val payloadCanonical = "$eventId|$organizerIkHex|1|false|$dateTimeMs|$title"
-            identityManager.signWithIk(payloadCanonical.toByteArray(Charsets.UTF_8)).toHex()
-        }.getOrNull()
+        val firmaHex = firmarEstadoEvento(
+            eventId = eventId,
+            organizerIkHex = organizerIkHex,
+            version = 1L,
+            isCancelled = false,
+            dateTimeMs = dateTimeMs,
+            title = title
+        )
 
         val entity = EventEntity(
             id = eventId,
@@ -111,6 +115,29 @@ class EventRepositoryLocal(
 
         eventDao.upsertEvent(entity)
         return entityToDomain(entity)
+    }
+
+    /**
+     * Firma el estado canónico del evento cuando el organizador local tiene su IK cargada.
+     */
+    fun firmarEstadoEvento(
+        eventId: String,
+        organizerIkHex: String,
+        version: Long,
+        isCancelled: Boolean,
+        dateTimeMs: Long,
+        title: String
+    ): String? {
+        if (!identityManager.isLoaded) {
+            runCatching { identityManager.generateAndLoad() }
+        }
+        if (!identityManager.isLoaded) return null
+        val myIkHex = runCatching { identityManager.ikPublicBytes.toHex() }.getOrNull() ?: return null
+        if (!myIkHex.equals(organizerIkHex, ignoreCase = true)) return null
+        return runCatching {
+            val payloadCanonical = "$eventId|$organizerIkHex|$version|$isCancelled|$dateTimeMs|$title"
+            identityManager.signWithIk(payloadCanonical.toByteArray(Charsets.UTF_8)).toHex()
+        }.getOrNull()
     }
 
     /**

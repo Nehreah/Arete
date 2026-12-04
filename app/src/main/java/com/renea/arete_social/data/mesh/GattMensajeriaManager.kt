@@ -753,6 +753,7 @@ class GattMensajeriaManager(
                         val charEstado = srv.getCharacteristic(ANTIRED_GATT_ESTADO_UUID)
                         jobLecturaUbicacion?.cancel()
                         jobLecturaUbicacion = scope.launch {
+                            delay(700L) // Dar margen a que el PING_DIRECTO registre la sesión del par antes del 1er readCharacteristic
                             var paso = 0
                             while (isActive && estaListo()) {
                                 if (ackPendiente == null && synchronized(cola) { cola.isEmpty() }) {
@@ -797,8 +798,25 @@ class GattMensajeriaManager(
 
                 @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
                 override fun onCharacteristicRead(g: BluetoothGatt, char: BluetoothGattCharacteristic, status: Int) {
+                    procesarLecturaCaracteristica(char, char.value, status)
+                }
+
+                override fun onCharacteristicRead(
+                    g: BluetoothGatt,
+                    char: BluetoothGattCharacteristic,
+                    value: ByteArray,
+                    status: Int
+                ) {
+                    procesarLecturaCaracteristica(char, value, status)
+                }
+
+                private fun procesarLecturaCaracteristica(
+                    char: BluetoothGattCharacteristic,
+                    datos: ByteArray?,
+                    status: Int
+                ) {
+                    val peerId = dispositivo.usuarioId ?: messageRouter.usuarioAutenticadoDe(mac)
                     if (status == BluetoothGatt.GATT_SUCCESS && char.uuid == ANTIRED_GATT_LOC_UUID) {
-                        val datos = char.value
                         if (datos != null && datos.size >= 16) {
                             val bb = java.nio.ByteBuffer.wrap(datos)
                             val lat = bb.double
@@ -812,11 +830,10 @@ class GattMensajeriaManager(
                                     longitud = lon,
                                     timestamp = System.currentTimeMillis()
                                 )
-                                onUbicacionPeerRecibida(mac, dispositivo.usuarioId, ubi)
+                                onUbicacionPeerRecibida(mac, peerId, ubi)
                             }
                         }
                     } else if (status == BluetoothGatt.GATT_SUCCESS && char.uuid == ANTIRED_GATT_ESTADO_UUID) {
-                        val datos = char.value
                         if (datos != null && datos.size >= 8) {
                             val bb = java.nio.ByteBuffer.wrap(datos)
                             val vence = bb.long
@@ -824,12 +841,12 @@ class GattMensajeriaManager(
                             bb.get(textoBytes)
                             val estadoTexto = String(textoBytes, Charsets.UTF_8).trim()
                             if (estadoTexto.isNotEmpty() && vence > System.currentTimeMillis()) {
-                                onEstadoPeerRecibido(mac, dispositivo.usuarioId, estadoTexto, vence)
+                                onEstadoPeerRecibido(mac, peerId, estadoTexto, vence)
                             } else {
-                                onEstadoPeerRecibido(mac, dispositivo.usuarioId, null, null)
+                                onEstadoPeerRecibido(mac, peerId, null, null)
                             }
                         } else if (datos != null && datos.isEmpty()) {
-                            onEstadoPeerRecibido(mac, dispositivo.usuarioId, null, null)
+                            onEstadoPeerRecibido(mac, peerId, null, null)
                         }
                     }
                 }

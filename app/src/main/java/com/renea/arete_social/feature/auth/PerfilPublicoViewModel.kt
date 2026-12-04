@@ -70,8 +70,15 @@ class PerfilPublicoViewModel(
     private val cachePerfil: CachePerfilLocal? = null,
     // Persistencia y caché local completa de perfiles (amigos y contactos) para visualización inmediata offline
     private val cacheUsuariosLocal: com.renea.arete_social.data.local.perfil.CacheUsuariosLocal? = null,
-    private val repositorioModeracion: RepositorioModeracion? = null
+    private val repositorioModeracion: RepositorioModeracion? = null,
+    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
 ) : ViewModel() {
+
+    private fun mismoId(a: String?, b: String?): Boolean {
+        if (a.isNullOrBlank() || b.isNullOrBlank()) return false
+        if (a.equals(b, ignoreCase = true)) return true
+        return resolverIdentidad?.mismoUsuario(a, b) == true
+    }
 
     private val _estado = MutableStateFlow<PerfilPublicoUiState>(PerfilPublicoUiState.Cargando)
     val estado: StateFlow<PerfilPublicoUiState> = _estado.asStateFlow()
@@ -141,7 +148,7 @@ class PerfilPublicoViewModel(
             }
         }
 
-        if (usuarioId == usuarioIdActual) {
+        if (mismoId(usuarioId, usuarioIdActual)) {
             viewModelScope.launch {
                 com.renea.arete_social.feature.auth.GestorPerfilEfemero.publicaciones.collect { lista ->
                     _publicaciones.value = lista
@@ -150,10 +157,14 @@ class PerfilPublicoViewModel(
         } else {
             viewModelScope.launch {
                 com.renea.arete_social.feature.auth.GestorPerfilEfemero.publicaciones.collect { todas ->
-                    val delUsuario = todas.filter { it.usuarioId == usuarioId && it.estaVigenteSemanal() }
-                    if (delUsuario.isNotEmpty()) {
+                    val delUsuario = todas.filter { mismoId(it.usuarioId, usuarioId) && it.estaVigenteSemanal() }
+                    val copiaBle = cachePerfil?.recibido(usuarioId)?.aPublicaciones().orEmpty()
+                    if (delUsuario.isNotEmpty() || copiaBle.isNotEmpty()) {
                         _publicaciones.update { actuales ->
-                            (delUsuario + actuales).distinctBy { it.id }.sortedByDescending { it.timestamp }
+                            (delUsuario + copiaBle + actuales)
+                                .filter { it.estaVigenteSemanal() }
+                                .distinctBy { it.id }
+                                .sortedByDescending { it.timestamp }
                         }
                     }
                 }
@@ -492,7 +503,11 @@ class PerfilPublicoViewModel(
     private fun aplicarCopiaBluetooth() {
         if (!bluetoothDisponible) return
         val copia = cachePerfil?.recibido(usuarioId) ?: return
-        _publicaciones.value = copia.aPublicaciones()
+        val pubsEfemeras = GestorPerfilEfemero.publicaciones.value
+            .filter { mismoId(it.usuarioId, usuarioId) && it.estaVigenteSemanal() }
+        _publicaciones.value = (copia.aPublicaciones() + pubsEfemeras)
+            .distinctBy { it.id }
+            .sortedByDescending { it.timestamp }
         _libreria.update { it.copy(cargando = false, error = false, obras = copia.aObras()) }
         _bluetooth.update { it.copy(copiaRecibidaEn = copia.actualizadoEn) }
         _estado.update { actual ->
@@ -548,11 +563,16 @@ class PerfilPublicoViewModel(
 
     fun cargarLibreria() {
         val repo = repositorioLibreria ?: return
-        if (sesionLocal) return
         viewModelScope.launch {
             _libreria.update { it.copy(cargando = true, error = false) }
             runCatching { repo.listar(usuarioId) }
-                .onSuccess { obras -> _libreria.update { it.copy(cargando = false, obras = obras) } }
+                .onSuccess { obras ->
+                    if (obras.isNotEmpty() || !bluetoothDisponible || cachePerfil?.recibido(usuarioId) == null) {
+                        _libreria.update { it.copy(cargando = false, error = false, obras = obras) }
+                    } else {
+                        aplicarCopiaBluetooth()
+                    }
+                }
                 .onFailure {
                     // Sin internet: si hay una copia en texto recibida por Bluetooth, se muestra esa.
                     if (bluetoothDisponible && cachePerfil?.recibido(usuarioId) != null) {
@@ -644,7 +664,7 @@ class PerfilPublicoViewModel(
     /** Marca como leída (optimista) una carta que esta persona me escribió. */
     fun abrirCarta(carta: Carta) {
         val repo = repositorioCartas ?: return
-        if (carta.destinatarioId != usuarioIdActual || carta.leida) return
+        if (!mismoId(carta.destinatarioId, usuarioIdActual) || carta.leida) return
         _cartas.update { s -> s.copy(cartas = s.cartas.map { if (it.id == carta.id) it.copy(leida = true) else it }) }
         viewModelScope.launch { runCatching { repo.marcarLeida(carta.id) } }
     }

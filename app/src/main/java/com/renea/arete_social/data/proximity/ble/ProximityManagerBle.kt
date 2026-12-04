@@ -799,11 +799,46 @@ class ProximityManagerBle(
         }
     }
 
-    fun actualizarUbicacionDispositivo(idOMac: String, ubicacion: Ubicacion) {
+    private fun coincideDispositivo(disp: Dispositivo, idOMac: String): Boolean {
+        if (idOMac.isBlank()) return false
+        val targetNorm = idOMac.replace("-", "").trim().lowercase()
+        val sinPrefijo = when {
+            idOMac.startsWith("invitado-local-") -> idOMac.removePrefix("invitado-local-")
+            idOMac.startsWith("usuario-local-")  -> idOMac.removePrefix("usuario-local-")
+            else -> null
+        }
+        val rawId = (sinPrefijo ?: idOMac).trim()
+        val rawNorm = rawId.replace("-", "").lowercase()
+        val idInvitado = "invitado-local-$rawId"
+        val idUsuario  = "usuario-local-$rawId"
+
+        return disp.id.equals(idOMac, ignoreCase = true) ||
+            disp.id.equals(rawId, ignoreCase = true) ||
+            disp.id.equals(idInvitado, ignoreCase = true) ||
+            disp.id.equals(idUsuario, ignoreCase = true) ||
+            disp.usuarioId?.equals(idOMac, ignoreCase = true) == true ||
+            disp.usuarioId?.equals(rawId, ignoreCase = true) == true ||
+            disp.usuarioId?.equals(idInvitado, ignoreCase = true) == true ||
+            disp.usuarioId?.equals(idUsuario, ignoreCase = true) == true ||
+            disp.macAddress?.equals(idOMac, ignoreCase = true) == true ||
+            disp.macAddress?.equals(rawId, ignoreCase = true) == true ||
+            (rawNorm.isNotEmpty() && (
+                disp.id.replace("-", "").trim().lowercase() == rawNorm ||
+                disp.usuarioId?.replace("-", "")?.trim()?.lowercase() == rawNorm ||
+                disp.macAddress?.replace("-", "")?.trim()?.lowercase() == rawNorm
+            )) ||
+            (targetNorm.isNotEmpty() && (
+                disp.id.replace("-", "").trim().lowercase() == targetNorm ||
+                disp.usuarioId?.replace("-", "")?.trim()?.lowercase() == targetNorm ||
+                disp.macAddress?.replace("-", "")?.trim()?.lowercase() == targetNorm
+            ))
+    }
+
+    fun actualizarUbicacionDispositivo(idOMac: String, ubicacion: Ubicacion, macAlternativa: String? = null) {
         val ahora = System.currentTimeMillis()
         var modificado = false
         dispositivosDescubiertos.forEach { (key, disp) ->
-            if (disp.id == idOMac || disp.usuarioId == idOMac || disp.macAddress == idOMac) {
+            if (coincideDispositivo(disp, idOMac) || (macAlternativa != null && coincideDispositivo(disp, macAlternativa))) {
                 dispositivosDescubiertos[key] = disp.copy(
                     ubicacion = ubicacion,
                     ultimaConexion = ahora
@@ -832,27 +867,7 @@ class ProximityManagerBle(
         val idUsuario  = "usuario-local-$rawId"
 
         dispositivosDescubiertos.forEach { (key, disp) ->
-            val coincide = disp.id.equals(idOMac, ignoreCase = true) ||
-                disp.id.equals(rawId, ignoreCase = true) ||
-                disp.id.equals(idInvitado, ignoreCase = true) ||
-                disp.id.equals(idUsuario, ignoreCase = true) ||
-                disp.usuarioId?.equals(idOMac, ignoreCase = true) == true ||
-                disp.usuarioId?.equals(rawId, ignoreCase = true) == true ||
-                disp.usuarioId?.equals(idInvitado, ignoreCase = true) == true ||
-                disp.usuarioId?.equals(idUsuario, ignoreCase = true) == true ||
-                disp.macAddress?.equals(idOMac, ignoreCase = true) == true ||
-                disp.macAddress?.equals(rawId, ignoreCase = true) == true ||
-                (rawNorm.isNotEmpty() && (
-                    disp.id.replace("-", "").trim().lowercase() == rawNorm ||
-                    disp.usuarioId?.replace("-", "")?.trim()?.lowercase() == rawNorm ||
-                    disp.macAddress?.replace("-", "")?.trim()?.lowercase() == rawNorm
-                )) ||
-                (targetNorm.isNotEmpty() && (
-                    disp.id.replace("-", "").trim().lowercase() == targetNorm ||
-                    disp.usuarioId?.replace("-", "")?.trim()?.lowercase() == targetNorm ||
-                    disp.macAddress?.replace("-", "")?.trim()?.lowercase() == targetNorm
-                ))
-            if (coincide) {
+            if (coincideDispositivo(disp, idOMac)) {
                 dispositivosDescubiertos[key] = disp.copy(
                     estadoMichi = estado,
                     estadoMichiHasta = vence,

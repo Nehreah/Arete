@@ -402,6 +402,9 @@ class GestorLlamadasYAudio(
     @Volatile
     var onEstadoMascotaRecibido: ((String, String?, Long?) -> Unit)? = null
 
+    @Volatile
+    var onMediaBitacoraFaltante: ((peerId: String, hashSha256: String) -> Unit)? = null
+
     fun transmitirEstadoMascota(estado: String?, vence: Long?) {
         val miId = usuarioIdActualProveedor()
         scope.launch(Dispatchers.IO) {
@@ -591,13 +594,23 @@ class GestorLlamadasYAudio(
     fun transmitirPublicacionPerfil(pub: com.renea.arete_social.domain.model.PublicacionPerfil) {
         val miId = usuarioIdActualProveedor()
         scope.launch(Dispatchers.IO) {
+            val fotoHash = if (pub.tipo == com.renea.arete_social.domain.model.TipoPublicacionPerfil.FOTO_MATRIX) {
+                val ruta = com.renea.arete_social.data.local.media.AlmacenMediaPerfil
+                    .migrarSiEsDataUrl(pub.contenido, esAvatar = false) ?: pub.contenido
+                if (ruta.startsWith("/") || ruta.startsWith("file:")) {
+                    com.renea.arete_social.data.local.media.AlmacenMediaPerfil
+                        .obtenerOGenerarHashMiniatura(ruta, esAvatar = false)
+                } else null
+            } else null
             val json = JSONObject().apply {
                 put("type", "PUB_PERFIL")
                 put("id", pub.id)
+                put("pubId", pub.id)
                 put("usuarioId", pub.usuarioId)
                 put("autorNombre", pub.autorNombre)
                 put("tipo", pub.tipo.name)
-                put("contenido", pub.contenido)
+                put("contenido", if (fotoHash != null) "" else pub.contenido)
+                if (fotoHash != null) put("fotoHash", fotoHash)
                 put("timestamp", pub.timestamp)
                 put("likes", pub.likes)
                 put("ts", System.currentTimeMillis())
@@ -1672,30 +1685,16 @@ class GestorLlamadasYAudio(
 
                 // 5. PUBLICACIONES EFÍMERAS DE PERFIL (FOTOS DIGITALES Y NOTAS RETRO)
                 "PUB_PERFIL" -> {
-                    val pubId = json.optString("id")
-                    // H-02 / H-10: usar el remitente autenticado como autor para evitar publicaciones suplantadas
-                    val pubUserId = remitenteId
-                    val pubAutorNombre = remitenteNombre
-                    val pubTipoStr = json.optString("tipo")
-                    val pubTipo = runCatching { com.renea.arete_social.domain.model.TipoPublicacionPerfil.valueOf(pubTipoStr) }.getOrDefault(com.renea.arete_social.domain.model.TipoPublicacionPerfil.TEXTO_RETRO)
-                    val pubContenido = json.optString("contenido")
-                    val pubTimestamp = json.optLong("timestamp", System.currentTimeMillis())
-                    val pubLikes = json.optInt("likes", 0)
-
-                    if (pubContenido.isNotBlank() && pubUserId.isNotBlank()) {
-                        com.renea.arete_social.feature.auth.GestorPerfilEfemero.recibirPublicacionRemota(
-                            com.renea.arete_social.domain.model.PublicacionPerfil(
-                                id = pubId,
-                                usuarioId = pubUserId,
-                                autorNombre = pubAutorNombre,
-                                tipo = pubTipo,
-                                contenido = pubContenido,
-                                timestamp = pubTimestamp,
-                                likes = pubLikes,
-                                usuariosLike = emptySet()
-                            )
-                        )
-                    }
+                    procesarPublicacionPerfilEntrante(
+                        pubId = json.optString("id").ifBlank { json.optString("pubId") },
+                        pubUserId = remitenteId,
+                        pubAutorNombre = remitenteNombre,
+                        pubTipoStr = json.optString("tipo"),
+                        pubContenidoCrudo = json.optString("contenido"),
+                        fotoHash = json.optString("fotoHash").takeIf { it.isNotBlank() },
+                        pubTimestamp = json.optLong("timestamp", System.currentTimeMillis()),
+                        pubLikes = json.optInt("likes", 0)
+                    )
                 }
                 "PUB_LIKE" -> {
                     val pubId = json.optString("publicacionId")
@@ -2001,20 +2000,15 @@ class GestorLlamadasYAudio(
             }
 
             "PUB_PERFIL" -> {
-                val pubTipo = runCatching {
-                    com.renea.arete_social.domain.model.TipoPublicacionPerfil.valueOf(str("tipo"))
-                }.getOrDefault(com.renea.arete_social.domain.model.TipoPublicacionPerfil.TEXTO_RETRO)
-                com.renea.arete_social.feature.auth.GestorPerfilEfemero.recibirPublicacionRemota(
-                    com.renea.arete_social.domain.model.PublicacionPerfil(
-                        id = str("pubId"),
-                        usuarioId = senal.remitenteId.ifBlank { str("usuarioId") },
-                        autorNombre = str("autorNombre"),
-                        tipo = pubTipo,
-                        contenido = str("contenido"),
-                        timestamp = runCatching { str("timestamp").toLong() }.getOrDefault(System.currentTimeMillis()),
-                        likes = 0,
-                        usuariosLike = emptySet()
-                    )
+                procesarPublicacionPerfilEntrante(
+                    pubId = str("id").ifBlank { str("pubId") },
+                    pubUserId = senal.remitenteId.ifBlank { str("usuarioId") },
+                    pubAutorNombre = str("autorNombre"),
+                    pubTipoStr = str("tipo"),
+                    pubContenidoCrudo = str("contenido"),
+                    fotoHash = str("fotoHash").takeIf { it.isNotBlank() },
+                    pubTimestamp = runCatching { str("timestamp").toLong() }.getOrDefault(System.currentTimeMillis()),
+                    pubLikes = runCatching { str("likes").toInt() }.getOrDefault(0)
                 )
             }
 
@@ -2025,6 +2019,68 @@ class GestorLlamadasYAudio(
                 )
             }
         }
+    }
+
+    private fun procesarPublicacionPerfilEntrante(
+        pubId: String,
+        pubUserId: String,
+        pubAutorNombre: String,
+        pubTipoStr: String,
+        pubContenidoCrudo: String,
+        fotoHash: String?,
+        pubTimestamp: Long,
+        pubLikes: Int
+    ) {
+        if (pubUserId.isBlank()) return
+        val pubTipo = runCatching {
+            com.renea.arete_social.domain.model.TipoPublicacionPerfil.valueOf(pubTipoStr)
+        }.getOrDefault(com.renea.arete_social.domain.model.TipoPublicacionPerfil.TEXTO_RETRO)
+
+        val contenidoFinal = if (pubTipo == com.renea.arete_social.domain.model.TipoPublicacionPerfil.FOTO_MATRIX) {
+            val archivoLocalPorHash = fotoHash?.let {
+                com.renea.arete_social.data.local.media.AlmacenMediaPerfil.obtenerArchivoPorHash(it)?.absolutePath
+            }
+            if (archivoLocalPorHash != null) {
+                archivoLocalPorHash
+            } else {
+                if (fotoHash != null) {
+                    onMediaBitacoraFaltante?.invoke(pubUserId, fotoHash)
+                }
+                when {
+                    pubContenidoCrudo.startsWith("data:image/") ->
+                        com.renea.arete_social.data.local.media.AlmacenMediaPerfil.migrarSiEsDataUrl(
+                            pubContenidoCrudo,
+                            esAvatar = false
+                        ) ?: pubContenidoCrudo
+                    pubContenidoCrudo.startsWith("/") || pubContenidoCrudo.startsWith("file:") -> ""
+                    else -> pubContenidoCrudo
+                }
+            }
+        } else {
+            pubContenidoCrudo
+        }
+
+        if (pubTipo == com.renea.arete_social.domain.model.TipoPublicacionPerfil.TEXTO_RETRO && contenidoFinal.isBlank()) {
+            return
+        }
+        if (pubTipo == com.renea.arete_social.domain.model.TipoPublicacionPerfil.FOTO_MATRIX &&
+            contenidoFinal.isBlank() && fotoHash.isNullOrBlank()
+        ) {
+            return
+        }
+
+        com.renea.arete_social.feature.auth.GestorPerfilEfemero.recibirPublicacionRemota(
+            com.renea.arete_social.domain.model.PublicacionPerfil(
+                id = pubId.ifBlank { UUID.randomUUID().toString() },
+                usuarioId = pubUserId,
+                autorNombre = pubAutorNombre,
+                tipo = pubTipo,
+                contenido = contenidoFinal,
+                timestamp = pubTimestamp,
+                likes = pubLikes,
+                usuariosLike = emptySet()
+            )
+        )
     }
 
 

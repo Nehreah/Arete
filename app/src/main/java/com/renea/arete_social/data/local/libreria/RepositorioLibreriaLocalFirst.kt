@@ -29,7 +29,8 @@ import java.util.UUID
 class RepositorioLibreriaLocalFirst(
     private val context: Context,
     private val cachePerfil: CachePerfilLocal? = null,
-    private val remoteRepo: RepositorioLibreria? = null
+    private val remoteRepo: RepositorioLibreria? = null,
+    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
 ) : RepositorioLibreria {
 
     private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(
@@ -86,23 +87,39 @@ class RepositorioLibreriaLocalFirst(
         autorNombre = autorNombre
     )
 
-    private fun obtenerObrasLocales(autorId: String): List<ObraLibreria> = synchronized(this) {
-        val raw = prefs.getString(CLAVE_OBRAS_PREFIJO + autorId, null)
-        if (raw != null) {
-            val payloads = runCatching { json.decodeFromString<List<ObraLibreriaPayload>>(raw) }.getOrDefault(emptyList())
-            val obras = payloads.map { it.toDomain() }
-            if (obras.isNotEmpty()) return obras
+    private fun aliasesDe(autorId: String): List<String> = buildList {
+        add(autorId)
+        resolverIdentidad?.let { res ->
+            res.ikDe(autorId)?.let { add(it) }
+            res.usuarioDe(autorId)?.let { add(it) }
+            if (res.esMio(autorId)) add(res.miIkHex())
         }
+    }.filter { it.isNotBlank() }.distinct()
+
+    private fun obtenerObrasLocales(autorId: String): List<ObraLibreria> = synchronized(this) {
+        val aliases = aliasesDe(autorId)
+        val guardadas = aliases.flatMap { id ->
+            val raw = prefs.getString(CLAVE_OBRAS_PREFIJO + id, null) ?: return@flatMap emptyList()
+            runCatching { json.decodeFromString<List<ObraLibreriaPayload>>(raw) }
+                .getOrDefault(emptyList())
+                .map { it.toDomain() }
+        }.distinctBy { it.id }
+        if (guardadas.isNotEmpty()) return guardadas
+
         // Fallback 1: revisar si cachePerfil tiene snapshot de mis obras
-        val snapshotObras = cachePerfil?.miSnapshot(autorId)?.aObras()
-        if (!snapshotObras.isNullOrEmpty()) {
-            guardarObrasLocales(autorId, snapshotObras)
-            return snapshotObras
+        for (id in aliases) {
+            val snapshotObras = cachePerfil?.miSnapshot(id)?.aObras()
+            if (!snapshotObras.isNullOrEmpty()) {
+                guardarObrasLocales(autorId, snapshotObras)
+                return snapshotObras
+            }
         }
         // Fallback 2: revisar si cachePerfil tiene snapshot recibido de este autor vía Bluetooth/mesh
-        val snapshotRecibido = cachePerfil?.recibido(autorId)?.aObras()
-        if (!snapshotRecibido.isNullOrEmpty()) {
-            return snapshotRecibido
+        for (id in aliases) {
+            val snapshotRecibido = cachePerfil?.recibido(id)?.aObras()
+            if (!snapshotRecibido.isNullOrEmpty()) {
+                return snapshotRecibido
+            }
         }
         return emptyList()
     }

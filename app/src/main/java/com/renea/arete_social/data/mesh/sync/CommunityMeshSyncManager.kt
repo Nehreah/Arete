@@ -522,9 +522,12 @@ class CommunityMeshSyncManager(
                                     if (rawNombre != null) {
                                         val cleanNombre = rawNombre.take(64)
                                         runCatching {
+                                            val peerExistente = database.peerProfileDao().getPeer(memberIk)
                                             database.peerProfileDao().insertOrUpdate(
-                                                PeerProfileEntity(
+                                                (peerExistente ?: PeerProfileEntity(
                                                     usuarioId = memberIk,
+                                                    nombre = cleanNombre
+                                                )).copy(
                                                     nombre = cleanNombre,
                                                     ultimaVezVisto = System.currentTimeMillis()
                                                 )
@@ -582,12 +585,14 @@ class CommunityMeshSyncManager(
                                             val status = fields[2].trim().uppercase()
                                             if (ID_SAFE_REGEX.matches(mIk)) {
                                                 val miembroActual = database.communityDao().getMember(cIdHex, mIk)
-                                                val safeRole = if (comunidad.ownerIkHex.equals(mIk, ignoreCase = true)) {
-                                                    "OWNER"
-                                                } else if (miembroActual != null && miembroActual.role in listOf("OWNER", "ADMIN")) {
-                                                    miembroActual.role
-                                                } else {
-                                                    if (proposedRole in listOf("OWNER", "ADMIN")) "MEMBER" else proposedRole
+                                                val safeRole = when {
+                                                    comunidad.ownerIkHex.equals(mIk, ignoreCase = true) -> "OWNER"
+                                                    comunidad.leaderIkHex?.equals(mIk, ignoreCase = true) == true -> "LEADER"
+                                                    esAdminRemitente && proposedRole in listOf("LEADER", "ADMIN", "MODERATOR", "MEMBER") -> proposedRole
+                                                    miembroActual != null && miembroActual.role in listOf("OWNER", "LEADER", "ADMIN") -> miembroActual.role
+                                                    proposedRole in listOf("OWNER", "LEADER", "ADMIN") -> "MEMBER"
+                                                    proposedRole in listOf("MODERATOR", "MEMBER") -> proposedRole
+                                                    else -> "MEMBER"
                                                 }
                                                 val safeStatus = if (esAdminRemitente) {
                                                     if (status in listOf("ACTIVE", "INACTIVE", "REQUESTED", "BANNED")) status else "ACTIVE"

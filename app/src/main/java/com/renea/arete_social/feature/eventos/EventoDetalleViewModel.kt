@@ -13,8 +13,15 @@ class EventoDetalleViewModel(
     private val repositorioEventos: RepositorioEventos,
     private val eventoId: String,
     val usuarioId: String,
-    private val repositorioComunidades: com.renea.arete_social.domain.repository.RepositorioComunidades? = null
+    private val repositorioComunidades: com.renea.arete_social.domain.repository.RepositorioComunidades? = null,
+    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
 ) : ViewModel() {
+
+    private fun mismoId(a: String?, b: String?): Boolean {
+        if (a.isNullOrBlank() || b.isNullOrBlank()) return false
+        if (a.equals(b, ignoreCase = true)) return true
+        return resolverIdentidad?.mismoUsuario(a, b) == true
+    }
 
     private val _estado = MutableStateFlow<EventoDetalleUiState>(EventoDetalleUiState.Cargando)
     val estado: StateFlow<EventoDetalleUiState> = _estado.asStateFlow()
@@ -36,8 +43,8 @@ class EventoDetalleViewModel(
         }
 
         val participantesConRoles = repositorioEventos.listarParticipantesConRoles(eventoId)
-        val esCreador = evento.creadorId == usuarioId
-        val esAdminEvento = evento.adminsIds.contains(usuarioId)
+        val esCreador = mismoId(evento.creadorId, usuarioId)
+        val esAdminEvento = evento.adminsIds.any { mismoId(it, usuarioId) }
         var esAdminComunidad = false
         if (!evento.comunidadId.isNullOrBlank() && repositorioComunidades != null) {
             val rol = repositorioComunidades.obtenerRolMiembro(evento.comunidadId, usuarioId)

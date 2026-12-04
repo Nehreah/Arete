@@ -18,8 +18,10 @@ fun List<PublicacionPerfil>.aEstadosSnapshot(ahora: Long = System.currentTimeMil
                     EstadoPerfilSnapshot(id = pub.id, texto = pub.contenido, ts = pub.timestamp, fotoHash = null)
                 }
                 TipoPublicacionPerfil.FOTO_MATRIX -> {
-                    val hash = if (pub.contenido.startsWith("/") || pub.contenido.startsWith("file:")) {
-                        AlmacenMediaPerfil.obtenerOGenerarHashMiniatura(pub.contenido, esAvatar = false)
+                    val ruta = AlmacenMediaPerfil.migrarSiEsDataUrl(pub.contenido, esAvatar = false)
+                        ?: pub.contenido
+                    val hash = if (ruta.startsWith("/") || ruta.startsWith("file:")) {
+                        AlmacenMediaPerfil.obtenerOGenerarHashMiniatura(ruta, esAvatar = false)
                     } else null
                     if (hash != null) {
                         EstadoPerfilSnapshot(id = pub.id, texto = "", ts = pub.timestamp, fotoHash = hash)

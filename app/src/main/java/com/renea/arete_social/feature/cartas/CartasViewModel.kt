@@ -21,7 +21,8 @@ class CartasViewModel(
     private val usuarioId: String,
     private val esInvitado: Boolean = false,
     private val esAmigo: (String) -> Boolean = { true },
-    private val cachePerfil: com.renea.arete_social.data.local.perfil.CachePerfilLocal? = null
+    private val cachePerfil: com.renea.arete_social.data.local.perfil.CachePerfilLocal? = null,
+    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
 ) : ViewModel() {
 
     private val _estado = MutableStateFlow(CartasUiState(disponible = !esInvitado))
@@ -85,7 +86,9 @@ class CartasViewModel(
 
     /** Marca como leída (optimista) al abrir una carta recibida. */
     fun abrir(carta: Carta) {
-        if (carta.destinatarioId != usuarioId || carta.leida) return
+        val esParaMi = carta.destinatarioId == usuarioId ||
+            resolverIdentidad?.mismoUsuario(carta.destinatarioId, usuarioId) == true
+        if (!esParaMi || carta.leida) return
         _estado.update { s -> s.copy(recibidas = s.recibidas.map { if (it.id == carta.id) it.copy(leida = true) else it }) }
         viewModelScope.launch { runCatching { repositorio.marcarLeida(carta.id) } }
     }

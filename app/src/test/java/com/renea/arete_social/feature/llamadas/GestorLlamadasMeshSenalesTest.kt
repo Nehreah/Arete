@@ -67,6 +67,7 @@ class GestorLlamadasMeshSenalesTest {
     fun tearDown() {
         gestor.cerrar()
         GestorAmistades.limpiar()
+        com.renea.arete_social.feature.auth.GestorPerfilEfemero.limpiar()
         Dispatchers.resetMain()
     }
 
@@ -153,5 +154,55 @@ class GestorLlamadasMeshSenalesTest {
         assertEquals("invitado-local-emisor", recibidoId)
         assertEquals("En camino", recibidoEstado)
         assertEquals(venceEsperado, recibidoVence)
+    }
+
+    @Test
+    fun `paquete PUB_PERFIL conserva id y solicita media faltante sin guardar rutas ajenas`() = kotlinx.coroutines.runBlocking {
+        var solicitadaPeer: String? = null
+        var solicitadaHash: String? = null
+        gestor.onMediaBitacoraFaltante = { p, h ->
+            solicitadaPeer = p
+            solicitadaHash = h
+        }
+        gestor.conectarConMesh(messageRouter = router)
+        withContext(Dispatchers.IO) { delay(50) }
+
+        val senalFoto = SenalLlamada(
+            id = "sig-pub-1",
+            tipo = "PUB_PERFIL",
+            remitenteId = "invitado-local-emisor",
+            destinatarioId = null,
+            payload = buildJsonObject {
+                put("id", "pub-foto-42")
+                put("autorNombre", "Emisor")
+                put("tipo", "FOTO_MATRIX")
+                put("contenido", "/data/user/0/otro/files/foto.jpg")
+                put("fotoHash", "abc123hash")
+                put("timestamp", System.currentTimeMillis().toString())
+            }
+        )
+        router.entrantes.emit(
+            PaqueteMesh(
+                id = "pkt-pub-1",
+                chatId = ProtocoloCanalesMesh.CANAL_SENALES_MESH,
+                remitenteId = "invitado-local-emisor",
+                destinatarioId = null,
+                contenido = "[SENAL:${Json.encodeToString(SenalLlamada.serializer(), senalFoto)}]",
+                timestamp = System.currentTimeMillis()
+            )
+        )
+
+        withContext(Dispatchers.IO) {
+            repeat(20) {
+                if (solicitadaHash != null) return@withContext
+                delay(25)
+            }
+        }
+        assertEquals("invitado-local-emisor", solicitadaPeer)
+        assertEquals("abc123hash", solicitadaHash)
+        val recibida = com.renea.arete_social.feature.auth.GestorPerfilEfemero.publicaciones.value
+            .firstOrNull { it.id == "pub-foto-42" }
+        assertTrue(recibida != null)
+        assertEquals("", recibida?.contenido)
     }
 }

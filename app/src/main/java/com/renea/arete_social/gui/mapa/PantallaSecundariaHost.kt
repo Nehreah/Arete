@@ -134,7 +134,8 @@ fun PantallaSecundariaHost(
                             contenedor.repositorioEventos,
                             pantalla.eventoId,
                             usuarioIdActual,
-                            contenedor.repositorioComunidades
+                            contenedor.repositorioComunidades,
+                            contenedor.resolverIdentidad
                         )
                     }
                 }
@@ -183,7 +184,8 @@ fun PantallaSecundariaHost(
                             contenedor.repositorioUsuarios,
                             pantalla.comunidadId,
                             usuarioIdActual,
-                            contenedor.communityMeshSyncManager
+                            contenedor.communityMeshSyncManager,
+                            contenedor.resolverIdentidad
                         )
                     }
                 }
@@ -231,7 +233,8 @@ fun PantallaSecundariaHost(
                             gestorPerfilBle = contenedor.gestorPerfilBle,
                             cachePerfil = contenedor.cachePerfil,
                             cacheUsuariosLocal = contenedor.cacheUsuarios,
-                            repositorioModeracion = contenedor.modulo.moderacion
+                            repositorioModeracion = contenedor.modulo.moderacion,
+                            resolverIdentidad = contenedor.resolverIdentidad
                         )
                     }
                 }

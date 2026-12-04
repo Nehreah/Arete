@@ -12,6 +12,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -81,5 +82,60 @@ class RepositorioEventosLocalFirstTest {
         assertNotNull(obtenido)
         assertEquals(evento.nombre, obtenido?.nombre)
         assertEquals(VisibilidadEvento.PUBLICO, obtenido?.visibilidad)
+    }
+
+    @Test
+    fun testActualizarYEliminarReFirmanEventoYListarMisEventosIncluyeParticipaciones() = runBlocking {
+        val myIkHex = identityManager.ikPublicBytes.joinToString("") { "%02x".format(it) }
+        val eventoInicial = EventEntity(
+            id = "evt-sign-1",
+            organizerIkHex = myIkHex,
+            title = "Evento Original",
+            description = "Desc",
+            dateTimeMs = 1_750_000_000_000L,
+            privacy = "PUBLICO",
+            version = 1L,
+            firmaOrganizador = "firma_v1"
+        )
+        coEvery { eventDao.getEvent("evt-sign-1") } returns eventoInicial
+        val guardados = mutableListOf<EventEntity>()
+        coEvery { eventDao.upsertEvent(capture(guardados)) } returns Unit
+
+        repository.actualizar(
+            id = "evt-sign-1",
+            nombre = "Evento Editado",
+            descripcion = "Desc 2",
+            fecha = 1_750_000_100_000L,
+            ubicacion = Ubicacion(3.45, -76.53),
+            visibilidad = VisibilidadEvento.PUBLICO,
+            fotoUrl = null
+        )
+
+        val actualizado = guardados.last()
+        assertEquals(2L, actualizado.version)
+        assertEquals("Evento Editado", actualizado.title)
+        assertTrue(actualizado.firmaOrganizador != null && actualizado.firmaOrganizador != "firma_v1")
+
+        // Simular eliminación (cancelación) con nueva firma para v3
+        coEvery { eventDao.getEvent("evt-sign-1") } returns actualizado
+        repository.eliminar("evt-sign-1")
+        val cancelado = guardados.last()
+        assertEquals(true, cancelado.isCancelled)
+        assertEquals(3L, cancelado.version)
+        assertTrue(cancelado.firmaOrganizador != null && cancelado.firmaOrganizador != actualizado.firmaOrganizador)
+
+        // listarMisEventos debe consultar getEventsForOrganizerOrParticipants
+        val eventoParticipado = EventEntity(
+            id = "evt-ajeno-2",
+            organizerIkHex = "otro_org",
+            title = "Feria Ajena",
+            description = "Participando",
+            dateTimeMs = 1_750_000_200_000L,
+            privacy = "PUBLICO"
+        )
+        coEvery { eventDao.getEventsForOrganizerOrParticipants(any(), any()) } returns listOf(eventoParticipado)
+        val misEventos = repository.listarMisEventos("mi_usuario_local")
+        assertEquals(1, misEventos.size)
+        assertEquals("evt-ajeno-2", misEventos[0].id)
     }
 }

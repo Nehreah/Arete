@@ -131,4 +131,81 @@ class RepositorioComunidadesLocalFirstTest {
         // No debe consultar al repositorio remoto si ya existe en el almacenamiento local
         coVerify(exactly = 0) { remoteRepo.obtenerComunidad("local-target") }
     }
+
+    @Test
+    fun testListarComunidadesExcluyeDisueltas() = runBlocking {
+        val activa = CommunityEntity(
+            communityIdHex = "comm-activa",
+            name = "Activa",
+            description = "Desc",
+            ownerIkHex = "aabb",
+            isDissolved = false
+        )
+        val disuelta = CommunityEntity(
+            communityIdHex = "comm-disuelta",
+            name = "Disuelta",
+            description = "Desc",
+            ownerIkHex = "aabb",
+            isDissolved = true
+        )
+        coEvery { remoteRepo.listarComunidades() } returns emptyList()
+        coEvery { localRepo.getAllCommunities() } returns listOf(activa, disuelta)
+        coEvery { localRepo.getCommunity("comm-disuelta") } returns disuelta
+
+        val lista = repository.listarComunidades()
+        assertEquals(1, lista.size)
+        assertEquals("comm-activa", lista[0].id)
+        assertEquals(null, repository.obtenerComunidad("comm-disuelta"))
+    }
+
+    @Test
+    fun testListarMiembrosYRolesTraducenIkAUsuarioYNormalizanModerador() = runBlocking {
+        val ikHex = "04" + "a".repeat(128)
+        val uuidUsuario = "usuario-sesion-1"
+        val resolver = mockk<com.renea.arete_social.domain.repository.ResolverIdentidad> {
+            io.mockk.every { usuarioDe(ikHex) } returns uuidUsuario
+            io.mockk.every { ikDe(uuidUsuario) } returns ikHex
+            io.mockk.every { mismoUsuario(any(), any()) } answers {
+                val a = firstArg<String>()
+                val b = secondArg<String>()
+                a == b || (setOf(a, b) == setOf(ikHex, uuidUsuario))
+            }
+            io.mockk.every { esMio(any()) } returns false
+        }
+        val repoConResolver = RepositorioComunidadesLocalFirst(
+            localRepo = localRepo,
+            remoteRepo = remoteRepo,
+            identityManager = identityManager,
+            deviceKeyManager = deviceKeyManager,
+            featureFlagP2p = true,
+            resolverIdentidad = resolver
+        )
+        val comm = CommunityEntity(
+            communityIdHex = "aa".repeat(32),
+            name = "Comuna",
+            description = "Desc",
+            ownerIkHex = ikHex,
+            leaderIkHex = null
+        )
+        coEvery { localRepo.getCommunity(comm.communityIdHex) } returns comm
+        coEvery { localRepo.getActiveMembers(comm.communityIdHex) } returns listOf(
+            com.renea.arete_social.data.local.room.entity.CommunityMemberEntity(
+                communityIdHex = comm.communityIdHex,
+                authorIkHex = ikHex,
+                role = "OWNER",
+                status = "ACTIVE",
+                joinedAtOwnerSeq = 1L
+            )
+        )
+        coEvery { localRepo.getLedger(comm.communityIdHex) } throws IllegalStateException("sin ledger")
+
+        val ids = repoConResolver.listarMiembrosIds(comm.communityIdHex)
+        assertEquals(listOf(uuidUsuario), ids)
+        assertEquals("OWNER", repoConResolver.obtenerRolMiembro(comm.communityIdHex, uuidUsuario))
+        assertTrue(repoConResolver.esMiembro(comm.communityIdHex, uuidUsuario))
+
+        // Verificar que actualizarComunidad persiste y no deja errores
+        repoConResolver.actualizarComunidad(comm.communityIdHex, "Comuna 2", "Nueva desc", "ARTE", null)
+        coVerify(exactly = 1) { localRepo.updateCommunity(match { it.name == "Comuna 2" && it.tipo == "ARTE" }) }
+    }
 }

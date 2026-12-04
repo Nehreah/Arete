@@ -142,20 +142,47 @@ class RepositorioEventosLocalFirst(
             val organizadorSesion = resolverIdentidad?.usuarioDe(evento.organizerIkHex) ?: evento.organizerIkHex
             gestorEventosBleProveedor?.invoke()?.emitirRsvp(eventoId, organizadorSesion)
         }
+        notificarActualizado()
     }
 
     override suspend fun salir(eventoId: String, usuarioId: String) {
         participantDao.removeParticipant(eventoId, usuarioId)
+        resolverIdentidad?.ikDe(usuarioId)?.let { ik ->
+            if (!ik.equals(usuarioId, ignoreCase = true)) {
+                participantDao.removeParticipant(eventoId, ik)
+            }
+        }
+        resolverIdentidad?.usuarioDe(usuarioId)?.let { uid ->
+            if (!uid.equals(usuarioId, ignoreCase = true)) {
+                participantDao.removeParticipant(eventoId, uid)
+            }
+        }
+        notificarActualizado()
         remoteRepo?.let { runCatching { withTimeoutOrNull(1000L) { it.salir(eventoId, usuarioId) } } }
     }
 
     override suspend fun expulsarParticipante(eventoId: String, usuarioId: String) {
         participantDao.removeParticipant(eventoId, usuarioId)
+        resolverIdentidad?.ikDe(usuarioId)?.let { ik ->
+            if (!ik.equals(usuarioId, ignoreCase = true)) {
+                participantDao.removeParticipant(eventoId, ik)
+            }
+        }
         val entity = eventDao.getEvent(eventoId)
         if (entity != null) {
+            val nuevaVersion = entity.version + 1
+            val firma = localRepo.firmarEstadoEvento(
+                eventId = entity.id,
+                organizerIkHex = entity.organizerIkHex,
+                version = nuevaVersion,
+                isCancelled = entity.isCancelled,
+                dateTimeMs = entity.dateTimeMs,
+                title = entity.title
+            ) ?: entity.firmaOrganizador
             val updated = entity.copy(
-                version = entity.version + 1,
-                updatedAtMs = System.currentTimeMillis()
+                version = nuevaVersion,
+                updatedAtMs = System.currentTimeMillis(),
+                firmaOrganizador = firma
             )
             eventDao.upsertEvent(updated)
             runCatching { gestorEventosBleProveedor?.invoke()?.emitirResumenEventos() }
@@ -178,6 +205,15 @@ class RepositorioEventosLocalFirst(
             if (resolverIdentidad != null && !resolverIdentidad.esMio(entity.organizerIkHex)) {
                 return
             }
+            val nuevaVersion = entity.version + 1
+            val firma = localRepo.firmarEstadoEvento(
+                eventId = entity.id,
+                organizerIkHex = entity.organizerIkHex,
+                version = nuevaVersion,
+                isCancelled = entity.isCancelled,
+                dateTimeMs = fecha,
+                title = nombre
+            ) ?: entity.firmaOrganizador
             val updated = entity.copy(
                 title = nombre,
                 description = descripcion,
@@ -187,7 +223,8 @@ class RepositorioEventosLocalFirst(
                 privacy = visibilidad.name,
                 fotoUrl = if (fotoUrl.isNullOrBlank()) entity.fotoUrl else fotoUrl,
                 updatedAtMs = System.currentTimeMillis(),
-                version = entity.version + 1
+                version = nuevaVersion,
+                firmaOrganizador = firma
             )
             eventDao.upsertEvent(updated)
             runCatching { gestorEventosBleProveedor?.invoke()?.emitirResumenEventos() }
@@ -203,7 +240,24 @@ class RepositorioEventosLocalFirst(
             if (resolverIdentidad != null && !resolverIdentidad.esMio(entity.organizerIkHex)) {
                 return
             }
-            eventDao.cancelEvent(eventoId, updatedAtMs = System.currentTimeMillis())
+            val ahora = System.currentTimeMillis()
+            val nuevaVersion = entity.version + 1
+            val firma = localRepo.firmarEstadoEvento(
+                eventId = entity.id,
+                organizerIkHex = entity.organizerIkHex,
+                version = nuevaVersion,
+                isCancelled = true,
+                dateTimeMs = entity.dateTimeMs,
+                title = entity.title
+            ) ?: entity.firmaOrganizador
+            eventDao.upsertEvent(
+                entity.copy(
+                    isCancelled = true,
+                    version = nuevaVersion,
+                    updatedAtMs = ahora,
+                    firmaOrganizador = firma
+                )
+            )
             runCatching { gestorEventosBleProveedor?.invoke()?.emitirResumenEventos() }
             notificarActualizado()
             return
@@ -227,12 +281,13 @@ class RepositorioEventosLocalFirst(
         val participantesLocales = participantDao.getParticipants(eventoId)
         if (participantesLocales.isNotEmpty()) {
             return participantesLocales.map { part ->
+                val idResuelto = resolverIdentidad?.usuarioDe(part.usuarioId) ?: part.usuarioId
                 val u = runCatching {
-                    withTimeoutOrNull(500L) { repositorioUsuarios?.obtenerPorId(part.usuarioId) }
+                    withTimeoutOrNull(500L) { repositorioUsuarios?.obtenerPorId(idResuelto) ?: repositorioUsuarios?.obtenerPorId(part.usuarioId) }
                 }.getOrNull()
                 ParticipanteEvento(
-                    usuarioId = part.usuarioId,
-                    nombre = u?.nombre ?: part.usuarioId.take(8),
+                    usuarioId = idResuelto,
+                    nombre = u?.nombre?.ifBlank { null } ?: idResuelto.take(8),
                     fotoUrl = u?.foto,
                     rol = part.rol
                 )
@@ -249,7 +304,24 @@ class RepositorioEventosLocalFirst(
             if (path.isNotBlank()) {
                 val entity = eventDao.getEvent(eventoId)
                 if (entity != null) {
-                    eventDao.upsertEvent(entity.copy(fotoUrl = path, fotoHash = guardado.hashSha256, updatedAtMs = System.currentTimeMillis(), version = entity.version + 1))
+                    val nuevaVersion = entity.version + 1
+                    val firma = localRepo.firmarEstadoEvento(
+                        eventId = entity.id,
+                        organizerIkHex = entity.organizerIkHex,
+                        version = nuevaVersion,
+                        isCancelled = entity.isCancelled,
+                        dateTimeMs = entity.dateTimeMs,
+                        title = entity.title
+                    ) ?: entity.firmaOrganizador
+                    eventDao.upsertEvent(
+                        entity.copy(
+                            fotoUrl = path,
+                            fotoHash = guardado.hashSha256,
+                            updatedAtMs = System.currentTimeMillis(),
+                            version = nuevaVersion,
+                            firmaOrganizador = firma
+                        )
+                    )
                     runCatching { gestorEventosBleProveedor?.invoke()?.emitirResumenEventos() }
                 }
                 return path
@@ -286,11 +358,13 @@ class RepositorioEventosLocalFirst(
         val idsBusqueda = mutableListOf(usuarioId)
         resolverIdentidad?.let { res ->
             res.ikDe(usuarioId)?.let { idsBusqueda.add(it) }
+            res.usuarioDe(usuarioId)?.let { idsBusqueda.add(it) }
             if (res.esMio(usuarioId)) {
                 idsBusqueda.add(res.miIkHex())
             }
         }
-        val locales = eventDao.getEventsByOrganizerIds(idsBusqueda.distinct()).map { entityToDomain(it) }
+        val distintos = idsBusqueda.filter { it.isNotBlank() }.distinct()
+        val locales = eventDao.getEventsForOrganizerOrParticipants(distintos, distintos).map { entityToDomain(it) }
         val remotos = remoteRepo?.let {
             runCatching { withTimeoutOrNull(1500L) { it.listarMisEventos(usuarioId) } }.getOrNull()
         } ?: emptyList()

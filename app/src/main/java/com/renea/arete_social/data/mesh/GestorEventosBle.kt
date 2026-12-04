@@ -37,7 +37,8 @@ class GestorEventosBle(
     private val miIdProveedor: () -> String?,
     private val esAmigo: (String) -> Boolean,
     private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val signEventoEstado: ((eventId: String, organizerIkHex: String, version: Long, isCancelled: Boolean, dateTimeMs: Long, title: String) -> String?)? = null
 ) {
     private val TAG = "GestorEventosBle"
     private var job: Job? = null
@@ -209,12 +210,22 @@ class GestorEventosBle(
             database.eventParticipantDao().upsertParticipant(participante)
 
             val nuevaVersion = evento.version + 1
+            val nuevaFirma = signEventoEstado?.invoke(
+                evento.id,
+                evento.organizerIkHex,
+                nuevaVersion,
+                evento.isCancelled,
+                evento.dateTimeMs,
+                evento.title
+            ) ?: evento.firmaOrganizador
             val actualizado = evento.copy(
                 version = nuevaVersion,
-                updatedAtMs = System.currentTimeMillis()
+                updatedAtMs = System.currentTimeMillis(),
+                firmaOrganizador = nuevaFirma
             )
             database.eventDao().upsertEvent(actualizado)
             SyncLogger.i(TAG, "RSVP confirmado de $asistenteId para evento $eventoId (nueva version: $nuevaVersion)")
+            onEventoActualizado?.invoke()
             emitirResumenEventos()
         }
     }
@@ -255,11 +266,10 @@ class GestorEventosBle(
             val necesitaSolicitar = when {
                 // Evento nuevo: no existe localmente
                 local == null -> true
-                // Versión o timestamp superior en el remitente
-                summary.version > local.version || summary.updatedAtMs > local.updatedAtMs -> true
-                // Mismo estado, pero el remitente emitió un batch más reciente que el último
-                // que procesamos → puede que el evento no hubiera llegado la vez anterior.
-                esBatchFresco && local.version == summary.version -> true
+                // Versión, timestamp o estado de cancelación superior/distinto en el remitente
+                summary.version > local.version ||
+                    summary.updatedAtMs > local.updatedAtMs ||
+                    summary.isCancelled != local.isCancelled -> true
                 else -> false
             }
             if (necesitaSolicitar) {
@@ -397,7 +407,11 @@ class GestorEventosBle(
             return
         }
 
-        if (local == null || payload.version > local.version || payload.updatedAtMs > local.updatedAtMs) {
+        if (local == null ||
+            payload.version > local.version ||
+            payload.updatedAtMs > local.updatedAtMs ||
+            payload.isCancelled != local.isCancelled
+        ) {
             val entity = EventEntity(
                 id = payload.id,
                 organizerIkHex = payload.organizerIkHex,

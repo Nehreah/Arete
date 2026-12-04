@@ -97,7 +97,8 @@ class ContenedorApp(private val context: Context) {
         com.renea.arete_social.data.local.perfil.RepositorioUsuariosLocal(
             cacheUsuariosLocal = cacheUsuarios,
             peerProfileDao = localDatabase.peerProfileDao(),
-            miIdProveedor = usuarioIdConFallback
+            miIdProveedor = usuarioIdConFallback,
+            resolverIdentidad = resolverIdentidad
         )
     }
 
@@ -213,7 +214,8 @@ class ContenedorApp(private val context: Context) {
         },
         // Proveedor de cartas para la sección CARTAS (vacío por defecto; opt-in futuro)
         cartasEnviadasProveedor = null,
-        peerSectionDao = localDatabase.peerSectionDao()
+        peerSectionDao = localDatabase.peerSectionDao(),
+        resolverIdentidad = resolverIdentidad
     ).also { c ->
         usuarioIdConFallback()?.let { miId ->
             val u = cacheUsuarios.obtener(miId)
@@ -294,7 +296,10 @@ class ContenedorApp(private val context: Context) {
         router = messageRouter,
         miIdProveedor = usuarioIdConFallback,
         esAmigo = { id -> com.renea.arete_social.feature.auth.GestorAmistades.esAmigo(id) },
-        resolverIdentidad = resolverIdentidad
+        resolverIdentidad = resolverIdentidad,
+        signEventoEstado = { eventId, organizerIkHex, version, isCancelled, dateTimeMs, title ->
+            eventRepositoryLocal.firmarEstadoEvento(eventId, organizerIkHex, version, isCancelled, dateTimeMs, title)
+        }
     ).also { gestor ->
         gestor.iniciar()
         // Conectar la señal mesh → señal reactiva del repositorio → refresco de UI.
@@ -333,7 +338,8 @@ class ContenedorApp(private val context: Context) {
         com.renea.arete_social.data.local.libreria.RepositorioLibreriaLocalFirst(
             context = context,
             cachePerfil = cachePerfil,
-            remoteRepo = null
+            remoteRepo = null,
+            resolverIdentidad = resolverIdentidad
         )
     }
 
@@ -530,7 +536,7 @@ class ContenedorApp(private val context: Context) {
                     }
                 },
                 onUbicacionPeerRecibida = { mac, usuarioId, ubi ->
-                    detectorBle.actualizarUbicacionDispositivo(usuarioId ?: mac, ubi)
+                    detectorBle.actualizarUbicacionDispositivo(usuarioId ?: mac, ubi, macAlternativa = mac)
                 },
                 esPeerAutorizadoParaUbicacion = { mac ->
                     val visibilidad = com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimaVisibilidad()
@@ -719,6 +725,9 @@ class ContenedorApp(private val context: Context) {
             }
             gestor.onEstadoMascotaRecibido = { id, est, ven ->
                 detectorBle.actualizarEstadoDispositivo(id, est, ven)
+            }
+            gestor.onMediaBitacoraFaltante = { peerId, hash ->
+                gestorPerfilMediaBle.solicitarMedia(peerId, hash)
             }
             mensajesHibrido.onMensajeNuevoRecibido = { remitenteId, chatId, contenido ->
                 gestorPerfilMediaBle.notificarActividadChat()

@@ -251,6 +251,16 @@ class CommunityRepositoryLocal(
         val communityIdBytes = signedGenesis.calculateOpId()
         val communityIdHex = bytesToHex(communityIdBytes)
 
+        // Preparar y cifrar Ke e instanciar ledger antes de escribir en Room para evitar estados parciales
+        val encryptedKe = epochKeyStorageProtector.encryptKe(initialKe)
+        val ledger = CommunityLedger(
+            communityId = communityIdBytes,
+            ownerIk = ownerIk,
+            initialName = name,
+            initialDescription = description
+        )
+        ledger.applyOperation(signedGenesis)
+
         // Registrar clave canónica de la comunidad bajo su communityId real
         epochKeyManager.storeEpochKey(communityIdBytes, initialEpochId, initialKe, isCanonical = true)
 
@@ -286,19 +296,11 @@ class CommunityRepositoryLocal(
         val epochEntity = EpochKeyEntity(
             communityIdHex = communityIdHex,
             epochIdHex = initialEpochIdHex,
-            keHex = epochKeyStorageProtector.encryptKe(initialKe),
+            keHex = encryptedKe,
             isCanonical = true
         )
         ledgerDao.upsertEpochKey(epochEntity)
 
-        // Instanciar ledger en memoria
-        val ledger = CommunityLedger(
-            communityId = communityIdBytes,
-            ownerIk = ownerIk,
-            initialName = name,
-            initialDescription = description
-        )
-        ledger.applyOperation(signedGenesis)
         activeLedgers[communityIdHex] = ledger
 
         Pair(communityIdHex, signedGenesis)
@@ -333,11 +335,36 @@ class CommunityRepositoryLocal(
 
             // Actualizar estado de comunidad y miembros si procede
             val latestState = ledger.getState()
-            communityDao.updateHead(
-                communityIdHex = communityIdHex,
-                headSeq = latestState.currentHeadSeq,
-                headHashHex = bytesToHex(latestState.currentHeadHash)
-            )
+            val actualEntity = communityDao.getCommunity(communityIdHex)
+            if (actualEntity != null) {
+                val ruleBody = if (envelope.operationType == OperationEnvelope.TYPE_RULE_CHANGE) {
+                    runCatching {
+                        Json { ignoreUnknownKeys = true }.decodeFromString<CommunityLedger.RuleChangeBody>(
+                            String(envelope.bodyBytes, Charsets.UTF_8)
+                        )
+                    }.getOrNull()
+                } else null
+                communityDao.updateCommunity(
+                    actualEntity.copy(
+                        name = latestState.name.ifBlank { actualEntity.name },
+                        description = latestState.description,
+                        leaderIkHex = latestState.leaderIk?.let { bytesToHex(it) } ?: actualEntity.leaderIkHex,
+                        currentHeadSeq = latestState.currentHeadSeq,
+                        currentHeadHashHex = bytesToHex(latestState.currentHeadHash),
+                        rulesVersion = latestState.rulesVersion,
+                        isDissolved = latestState.isDissolved,
+                        tipo = ruleBody?.tipo?.ifBlank { null } ?: actualEntity.tipo,
+                        fotoUrl = ruleBody?.fotoUrl?.takeIf { it.isNotBlank() } ?: actualEntity.fotoUrl,
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                )
+            } else {
+                communityDao.updateHead(
+                    communityIdHex = communityIdHex,
+                    headSeq = latestState.currentHeadSeq,
+                    headHashHex = bytesToHex(latestState.currentHeadHash)
+                )
+            }
 
             // Actualizar miembros derivados
             for (member in latestState.members.values) {

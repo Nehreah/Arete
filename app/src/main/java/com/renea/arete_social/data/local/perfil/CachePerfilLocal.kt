@@ -52,7 +52,8 @@ class CachePerfilLocal(
     private val interesesProveedor: (() -> PerfilIntereses)? = null,
     private val cartasEnviadasProveedor: (() -> List<CartaResumenP2P>)? = null,
     private val peerSectionDao: PeerSectionDao? = null,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
 ) {
     companion object {
         const val MAX_RECIBIDOS = 50
@@ -455,10 +456,24 @@ class CachePerfilLocal(
         podar()
     }
 
-    fun recibido(duenoId: String): SnapshotPerfil? = recibidos.value[duenoId]?.takeUnless(::vencido)
+    fun recibido(duenoId: String): SnapshotPerfil? {
+        recibidos.value[duenoId]?.takeUnless(::vencido)?.let { return it }
+        val res = resolverIdentidad ?: return null
+        val alias = listOfNotNull(res.ikDe(duenoId), res.usuarioDe(duenoId))
+        for (a in alias) {
+            recibidos.value[a]?.takeUnless(::vencido)?.let { return it }
+        }
+        return recibidos.value.values.firstOrNull { !vencido(it) && res.mismoUsuario(it.usuarioId, duenoId) }
+    }
 
     fun observarRecibido(duenoId: String): Flow<SnapshotPerfil?> =
-        recibidos.map { it[duenoId] }.distinctUntilChanged()
+        recibidos.map { mapa ->
+            mapa[duenoId] ?: resolverIdentidad?.let { res ->
+                res.ikDe(duenoId)?.let { mapa[it] }
+                    ?: res.usuarioDe(duenoId)?.let { mapa[it] }
+                    ?: mapa.values.firstOrNull { res.mismoUsuario(it.usuarioId, duenoId) }
+            }
+        }.distinctUntilChanged()
 
     fun actualizarRutaMedia(usuarioId: String, hashSha256: String, rutaArchivo: String) = synchronized(this) {
         val actual = recibido(usuarioId) ?: return@synchronized

@@ -73,4 +73,24 @@ class CartasViewModelTest {
         assertNotNull(error)
         assertFalse(v.estado.value.disponible)
     }
+
+    @Test fun `abrir marca leida carta recibida usando alias de identidad`() {
+        val repo = RepoFake()
+        val ikYo = "04" + "f".repeat(128)
+        repo.guardadas += Carta("k-alias", "ana", "Ana", ikYo, "Yo", "Carta a IK", false, 2L)
+        val resolver = object : com.renea.arete_social.domain.repository.ResolverIdentidad {
+            override fun miUsuarioId() = "yo"
+            override fun miIkHex() = ikYo
+            override fun ikDe(usuarioId: String) = if (usuarioId == "yo") ikYo else null
+            override fun usuarioDe(ikHex: String) = if (ikHex == ikYo) "yo" else null
+            override fun registrarVinculo(usuarioId: String, ikHex: String) {}
+            override fun esMio(identificador: String?) = identificador == "yo" || identificador == ikYo
+            override fun mismoUsuario(a: String?, b: String?) =
+                a != null && b != null && (a == b || (setOf(a, b) == setOf("yo", ikYo)))
+        }
+        val v = CartasViewModel(repo, "yo", false, esAmigo = { true }, resolverIdentidad = resolver)
+        val cartaAlias = repo.guardadas.single()
+        v.abrir(cartaAlias)
+        assertEquals(listOf("k-alias"), repo.leidas)
+    }
 }

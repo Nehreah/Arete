@@ -21,19 +21,27 @@ import kotlin.math.sqrt
 class RepositorioUsuariosLocal(
     private val cacheUsuariosLocal: CacheUsuariosLocal,
     private val peerProfileDao: PeerProfileDao? = null,
-    private val miIdProveedor: () -> String? = { GestorSesionLocal.obtenerUltimoUsuario() }
+    private val miIdProveedor: () -> String? = { GestorSesionLocal.obtenerUltimoUsuario() },
+    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
 ) : RepositorioUsuarios {
+
+    private fun esUsuarioPropio(id: String, miId: String?): Boolean {
+        if (miId.isNullOrBlank()) return false
+        return id == miId || resolverIdentidad?.mismoUsuario(id, miId) == true
+    }
 
     override suspend fun obtenerPorId(id: String): Usuario? {
         val miId = miIdProveedor()
-        if (id == miId) {
-            val enCache = cacheUsuariosLocal.obtener(id)
+        if (esUsuarioPropio(id, miId)) {
+            val idLocal = miId!!
+            val enCache = cacheUsuariosLocal.obtener(idLocal) ?: cacheUsuariosLocal.obtener(id)
             val nombre = GestorSesionLocal.obtenerUltimoNombre() ?: enCache?.nombre ?: "Usuario"
             val foto = GestorSesionLocal.obtenerUltimaFoto() ?: enCache?.foto
             val portada = GestorSesionLocal.obtenerUltimaPortada() ?: enCache?.portada
             val visibilidad = GestorSesionLocal.obtenerUltimaVisibilidad()
 
-            val usuarioPropio = (enCache ?: Usuario(id = id, nombre = nombre)).copy(
+            val usuarioPropio = (enCache ?: Usuario(id = idLocal, nombre = nombre)).copy(
+                id = idLocal,
                 nombre = nombre,
                 foto = foto,
                 portada = portada,
@@ -43,22 +51,32 @@ class RepositorioUsuariosLocal(
             return usuarioPropio
         }
 
-        // Buscar en caché de usuarios conocidos o pares en Room
-        val enCache = cacheUsuariosLocal.obtener(id)
-        if (enCache != null) return enCache
+        // Buscar en caché de usuarios conocidos o pares en Room (con resolución de alias IK <-> UUID)
+        val candidatos = buildList {
+            add(id)
+            resolverIdentidad?.usuarioDe(id)?.let { add(it) }
+            resolverIdentidad?.ikDe(id)?.let { add(it) }
+        }.distinct()
 
-        val peer = peerProfileDao?.getPeer(id)
-        if (peer != null) {
-            val u = Usuario(
-                id = peer.usuarioId,
-                nombre = peer.nombre,
-                descripcion = peer.descripcion,
-                foto = peer.fotoPath,
-                portada = peer.portadaPath,
-                perfilPrivado = peer.esPrivado
-            )
-            cacheUsuariosLocal.guardar(u)
-            return u
+        for (candidato in candidatos) {
+            val enCache = cacheUsuariosLocal.obtener(candidato)
+            if (enCache != null) return enCache
+        }
+
+        for (candidato in candidatos) {
+            val peer = peerProfileDao?.getPeer(candidato)
+            if (peer != null) {
+                val u = Usuario(
+                    id = peer.usuarioId,
+                    nombre = peer.nombre,
+                    descripcion = peer.descripcion,
+                    foto = peer.fotoPath,
+                    portada = peer.portadaPath,
+                    perfilPrivado = peer.esPrivado
+                )
+                cacheUsuariosLocal.guardar(u)
+                return u
+            }
         }
 
         return null
@@ -70,11 +88,12 @@ class RepositorioUsuariosLocal(
 
     override suspend fun actualizarPerfil(id: String, nombre: String, foto: String?, descripcion: String) {
         val miId = miIdProveedor()
-        if (id == miId) {
+        val idEfectivo = if (esUsuarioPropio(id, miId)) {
             GestorSesionLocal.guardarUltimoNombre(nombre)
             GestorSesionLocal.guardarUltimaFoto(foto)
-        }
-        val actual = obtenerPorId(id) ?: Usuario(id = id, nombre = nombre)
+            miId!!
+        } else id
+        val actual = obtenerPorId(idEfectivo) ?: Usuario(id = idEfectivo, nombre = nombre)
         val modificado = actual.copy(
             nombre = nombre,
             foto = foto ?: actual.foto,
@@ -106,10 +125,11 @@ class RepositorioUsuariosLocal(
 
     override suspend fun actualizarVisibilidad(id: String, visibilidad: Visibilidad) {
         val miId = miIdProveedor()
-        if (id == miId) {
+        val idEfectivo = if (esUsuarioPropio(id, miId)) {
             GestorSesionLocal.guardarUltimaVisibilidad(visibilidad)
-        }
-        val actual = obtenerPorId(id) ?: Usuario(id = id, nombre = "Usuario")
+            miId!!
+        } else id
+        val actual = obtenerPorId(idEfectivo) ?: Usuario(id = idEfectivo, nombre = "Usuario")
         val modificado = actual.copy(estadoVisibilidad = visibilidad)
         cacheUsuariosLocal.guardar(modificado)
     }
@@ -183,10 +203,11 @@ class RepositorioUsuariosLocal(
 
     override suspend fun actualizarPortada(id: String, url: String?) {
         val miId = miIdProveedor()
-        if (id == miId) {
+        val idEfectivo = if (esUsuarioPropio(id, miId)) {
             GestorSesionLocal.guardarUltimaPortada(url)
-        }
-        val actual = obtenerPorId(id) ?: Usuario(id = id, nombre = "Usuario")
+            miId!!
+        } else id
+        val actual = obtenerPorId(idEfectivo) ?: Usuario(id = idEfectivo, nombre = "Usuario")
         val modificado = actual.copy(portada = url)
         cacheUsuariosLocal.guardar(modificado)
     }

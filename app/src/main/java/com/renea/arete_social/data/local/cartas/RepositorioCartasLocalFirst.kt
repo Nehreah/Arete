@@ -107,7 +107,8 @@ class RepositorioCartasLocalFirst(
             creadaEn = payload.creadaEn
         )
 
-        guardarCarta(CLAVE_RECIBIDAS + payload.destinatarioId, carta)
+        val claveDestino = miId?.takeIf { it.isNotBlank() } ?: payload.destinatarioId
+        guardarCarta(CLAVE_RECIBIDAS + claveDestino, carta)
         _cartasActualizadas.tryEmit(Unit)
     }
 
@@ -181,14 +182,23 @@ class RepositorioCartasLocalFirst(
         return carta
     }
 
+    private fun aliasesDe(usuarioId: String): List<String> = buildList {
+        add(usuarioId)
+        resolverIdentidad?.let { res ->
+            res.ikDe(usuarioId)?.let { add(it) }
+            res.usuarioDe(usuarioId)?.let { add(it) }
+            if (res.esMio(usuarioId)) add(res.miIkHex())
+        }
+    }.filter { it.isNotBlank() }.distinct()
+
     override suspend fun recibidas(usuarioId: String): List<Carta> {
-        val locales = obtenerCartas(CLAVE_RECIBIDAS + usuarioId)
+        val locales = aliasesDe(usuarioId).flatMap { obtenerCartas(CLAVE_RECIBIDAS + it) }
         val remotas = runCatching { remoteRepo?.recibidas(usuarioId) }.getOrNull() ?: emptyList()
         return (locales + remotas).distinctBy { it.id }.sortedByDescending { it.creadaEn }
     }
 
     override suspend fun enviadas(usuarioId: String): List<Carta> {
-        val locales = obtenerCartas(CLAVE_ENVIADAS + usuarioId)
+        val locales = aliasesDe(usuarioId).flatMap { obtenerCartas(CLAVE_ENVIADAS + it) }
         val remotas = runCatching { remoteRepo?.enviadas(usuarioId) }.getOrNull() ?: emptyList()
         return (locales + remotas).distinctBy { it.id }.sortedByDescending { it.creadaEn }
     }
