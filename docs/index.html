@@ -297,6 +297,49 @@
       flex-wrap: wrap;
       justify-content: center;
     }
+    .apk-timestamps {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 2px;
+    }
+    .apk-time-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.24);
+      border: 1px solid rgba(255, 255, 255, 0.26);
+      color: #ffffff;
+    }
+    .apk-time-chip time {
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+    .apk-commit-tag {
+      opacity: 0.85;
+      font-weight: 600;
+      font-size: 0.8rem;
+    }
+    .apk-time-chip--light {
+      background: var(--surface);
+      border-color: var(--borde);
+      color: var(--tinta);
+    }
+    .apk-time-chip--light .apk-commit-tag {
+      color: var(--suave);
+    }
+    .install-cta-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      margin-top: 36px;
+    }
 
     /* Section Styles */
     section {
@@ -633,6 +676,18 @@
           <span>🤖 Android 8.0 o superior</span>
           <span>🚫 Cero rastreadores ni anuncios</span>
         </div>
+        <div class="apk-timestamps" aria-live="polite">
+          <span class="apk-time-chip">
+            <span>🚀 APK subida:</span>
+            <time class="js-apk-updated" datetime="2026-12-03T22:53:25-05:00">03 dic 2026, 22:53</time>
+            <span class="apk-commit-tag js-apk-commit">(eac6d0e)</span>
+          </span>
+          <span class="apk-time-chip">
+            <span>🕒</span>
+            <span class="js-download-label">Descarga (ahora):</span>
+            <time class="js-download-time" datetime="2026-12-03T22:55:00-05:00">03 dic 2026, 22:55:00</time>
+          </span>
+        </div>
       </div>
     </div>
   </header>
@@ -767,11 +822,23 @@
         </div>
       </div>
 
-      <div style="text-align: center; margin-top: 36px;">
+      <div class="install-cta-wrap">
         <a href="arete.apk" class="btn-download-main" download="arete.apk">
           <svg viewBox="0 0 24 24"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/></svg>
           <span>Descargar arete.apk ahora</span>
         </a>
+        <div class="apk-timestamps" aria-live="polite">
+          <span class="apk-time-chip apk-time-chip--light">
+            <span>🚀 APK subida:</span>
+            <time class="js-apk-updated" datetime="2026-12-03T22:53:25-05:00">03 dic 2026, 22:53</time>
+            <span class="apk-commit-tag js-apk-commit">(eac6d0e)</span>
+          </span>
+          <span class="apk-time-chip apk-time-chip--light">
+            <span>🕒</span>
+            <span class="js-download-label">Descarga (ahora):</span>
+            <time class="js-download-time" datetime="2026-12-03T22:55:00-05:00">03 dic 2026, 22:55:00</time>
+          </span>
+        </div>
       </div>
     </div>
   </section>
@@ -923,6 +990,106 @@
       </div>
     </div>
   </footer>
+
+  <script>
+    (function () {
+      var fmtShort = new Intl.DateTimeFormat('es', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+      var fmtFull = new Intl.DateTimeFormat('es', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit'
+      });
+
+      function setUpdated(iso, sha) {
+        var d = new Date(iso);
+        if (isNaN(d.getTime())) return;
+        var text = fmtShort.format(d);
+        document.querySelectorAll('.js-apk-updated').forEach(function (el) {
+          el.setAttribute('datetime', d.toISOString());
+          el.textContent = text;
+        });
+        if (sha) {
+          document.querySelectorAll('.js-apk-commit').forEach(function (el) {
+            el.textContent = '(' + sha + ')';
+          });
+        }
+      }
+
+      // Formatea primero el respaldo estático en la zona horaria del visitante.
+      var firstUpdated = document.querySelector('.js-apk-updated');
+      if (firstUpdated && firstUpdated.getAttribute('datetime')) {
+        setUpdated(firstUpdated.getAttribute('datetime'), null);
+      }
+
+      // Consulta el último push que modificó docs/arete.apk en GitHub para mantenerse siempre al día.
+      var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var timer = controller ? setTimeout(function () { controller.abort(); }, 4000) : null;
+      fetch('https://api.github.com/repos/Nehreah/Arete/commits?path=docs/arete.apk&per_page=1', {
+        cache: 'no-store',
+        signal: controller ? controller.signal : undefined
+      })
+        .then(function (res) {
+          if (!res.ok) throw new Error('status ' + res.status);
+          return res.json();
+        })
+        .then(function (commits) {
+          if (!Array.isArray(commits) || !commits.length) return;
+          var c = commits[0];
+          var iso = c && c.commit && c.commit.committer ? c.commit.committer.date : null;
+          var sha = c && c.sha ? c.sha.slice(0, 7) : null;
+          if (iso) setUpdated(iso, sha);
+        })
+        .catch(function () {
+          // Respaldo con cabecera Last-Modified si se sirve desde GitHub Pages.
+          fetch('arete.apk', { method: 'HEAD', cache: 'no-store' })
+            .then(function (res) {
+              var lm = res.headers.get('Last-Modified');
+              if (lm) setUpdated(lm, null);
+            })
+            .catch(function () {});
+        })
+        .finally(function () {
+          if (timer) clearTimeout(timer);
+        });
+
+      // Hora en vivo del momento de descarga (y registro exacto al pulsar Descargar).
+      var downloadLocked = false;
+      function renderNow(labelText) {
+        var now = new Date();
+        var formatted = fmtFull.format(now);
+        document.querySelectorAll('.js-download-time').forEach(function (el) {
+          el.setAttribute('datetime', now.toISOString());
+          el.textContent = formatted;
+        });
+        if (labelText) {
+          document.querySelectorAll('.js-download-label').forEach(function (el) {
+            el.textContent = labelText;
+          });
+        }
+      }
+
+      renderNow('Descarga (ahora):');
+      setInterval(function () {
+        if (!downloadLocked) renderNow(null);
+      }, 1000);
+
+      document.querySelectorAll('a[href="arete.apk"]').forEach(function (link) {
+        link.addEventListener('click', function () {
+          downloadLocked = true;
+          renderNow('Descarga iniciada:');
+        });
+      });
+    })();
+  </script>
 
 </body>
 </html>
