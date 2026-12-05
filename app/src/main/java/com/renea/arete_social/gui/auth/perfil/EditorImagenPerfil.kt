@@ -9,7 +9,6 @@ import android.net.Uri
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,6 +54,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -62,13 +62,12 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -385,19 +384,28 @@ internal fun EditorImagenPerfilDialog(
                         val bmpActual = bitmap
                         when {
                             bmpActual != null -> {
-                                Image(
-                                    bitmap = bmpActual.asImageBitmap(),
-                                    contentDescription = titulo,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer {
-                                            scaleX = escala
-                                            scaleY = escala
-                                            translationX = desplazamiento.x
-                                            translationY = desplazamiento.y
-                                        }
-                                )
+                                val imgBitmap = remember(bmpActual) { bmpActual.asImageBitmap() }
+                                // Se dibuja directo en Canvas (sin Image/clipToBounds) para conservar
+                                // accesible el 100 % de la foto original al arrastrar cualquier fragmento.
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val base = CalculadoraRecorteImagen.escalaBase(
+                                        anchoImagen = bmpActual.width,
+                                        altoImagen = bmpActual.height,
+                                        anchoVisor = size.width.roundToInt(),
+                                        altoVisor = size.height.roundToInt()
+                                    )
+                                    val real = base * escala
+                                    val dstW = (bmpActual.width * real).roundToInt().coerceAtLeast(1)
+                                    val dstH = (bmpActual.height * real).roundToInt().coerceAtLeast(1)
+                                    val left = ((size.width - dstW) / 2f + desplazamiento.x).roundToInt()
+                                    val top = ((size.height - dstH) / 2f + desplazamiento.y).roundToInt()
+                                    drawImage(
+                                        image = imgBitmap,
+                                        dstOffset = IntOffset(left, top),
+                                        dstSize = IntSize(dstW, dstH),
+                                        filterQuality = FilterQuality.Medium
+                                    )
+                                }
                             }
                             falloCarga -> {
                                 Text(

@@ -129,6 +129,48 @@ class CalculadoraRecorteImagenTest {
     }
 
     @Test
+    fun `portada 16 a 10 sobre foto vertical recorre desde el borde superior al inferior`() {
+        // Foto vertical 1080x1920 en visor portada 960x600 (base = 960/1080 = 0.8889, alto render = 1706.67)
+        val (maxX, maxY) = CalculadoraRecorteImagen.limitarDesplazamiento(
+            anchoImagen = 1080,
+            altoImagen = 1920,
+            anchoVisor = 960,
+            altoVisor = 600,
+            escala = 1f,
+            dx = 500f,
+            dy = 2000f
+        )
+        assertEquals(0f, maxX, 0.5f)
+        assertTrue("Debe permitir desplazar más de 500 px hacia arriba/abajo", maxY > 550f)
+
+        val fragmentoSuperior = CalculadoraRecorteImagen.calcularRegionRecorte(
+            anchoImagen = 1080,
+            altoImagen = 1920,
+            anchoVisor = 960,
+            altoVisor = 600,
+            escala = 1f,
+            dx = 0f,
+            dy = maxY
+        )
+        assertEquals(0, fragmentoSuperior.y)
+        assertEquals(1080, fragmentoSuperior.ancho)
+        assertEquals(675, fragmentoSuperior.alto)
+
+        val fragmentoInferior = CalculadoraRecorteImagen.calcularRegionRecorte(
+            anchoImagen = 1080,
+            altoImagen = 1920,
+            anchoVisor = 960,
+            altoVisor = 600,
+            escala = 1f,
+            dx = 0f,
+            dy = -maxY
+        )
+        assertEquals(1920, fragmentoInferior.y + fragmentoInferior.alto)
+        assertEquals(1080, fragmentoInferior.ancho)
+        assertEquals(675, fragmentoInferior.alto)
+    }
+
+    @Test
     fun `visor vacio devuelve desplazamiento cero de forma segura`() {
         val (dx, dy) = CalculadoraRecorteImagen.limitarDesplazamiento(1000, 1000, 0, 0, 1f, 50f, 50f)
         assertEquals(0f, dx)
