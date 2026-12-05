@@ -15,8 +15,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,11 +29,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.renea.arete_social.feature.tamagotchi.logic.nombreMascotaValido
 import com.renea.arete_social.feature.tamagotchi.model.FoodType
 import com.renea.arete_social.feature.tamagotchi.model.PetBalance
@@ -38,27 +40,33 @@ import com.renea.arete_social.gui.theme.RadarButton
 import com.renea.arete_social.gui.theme.RadarOutlinedButton
 import com.renea.arete_social.gui.theme.RadarTextField
 
-/** Contenedor común de los diálogos: tarjeta del tema con título y subtítulo. */
+/** Hoja inferior común para los flujos de Michi: limpia, redondeada y cómoda con una mano. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PetDialogCard(
+internal fun PetBottomSheet(
     titulo: String,
     subtitulo: String,
     onDismiss: () -> Unit,
     contenido: @Composable () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        val forma = RoundedCornerShape(24.dp)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scheme = MaterialTheme.colorScheme
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = scheme.surface,
+        contentColor = scheme.onSurface,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(forma)
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), forma)
-                .padding(20.dp)
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
         ) {
-            Text(titulo, color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(titulo, color = scheme.onSurface, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(2.dp))
-            Text(subtitulo, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            Text(subtitulo, color = scheme.onSurfaceVariant, fontSize = 13.sp)
             Spacer(Modifier.height(16.dp))
             contenido()
         }
@@ -72,12 +80,13 @@ fun FoodSelectorDialog(
     onSelectFood: (FoodType) -> Unit,
     onDismiss: () -> Unit
 ) {
-    PetDialogCard("¿Qué le das de comer?", "Elige una opción", onDismiss) {
+    PetBottomSheet("¿Qué le das de comer?", "Elige una opción para tu compañero", onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             FoodType.entries.forEach { food ->
                 val usable = !food.costsSpark || chispasDisponibles > 0
                 FoodRow(food, chispasDisponibles, usable) { onSelectFood(food) }
             }
+            Spacer(Modifier.height(2.dp))
             RadarOutlinedButton("Cancelar", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
         }
     }
@@ -88,23 +97,26 @@ private fun FoodRow(food: FoodType, chispas: Int, usable: Boolean, onClick: () -
     val scheme = MaterialTheme.colorScheme
     val forma = RoundedCornerShape(16.dp)
     val alfa = if (usable) 1f else 0.5f
+    val acento = if (food.costsSpark) PetPalette.Mood else PetPalette.Hunger
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(forma)
             .background(scheme.background)
-            .border(1.dp, scheme.outline.copy(alpha = 0.45f), forma)
+            .border(0.75.dp, scheme.outline.copy(alpha = 0.4f), forma)
             .clickable(enabled = usable, onClick = onClick)
-            .padding(12.dp),
+            .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            modifier = Modifier.size(40.dp).clip(CircleShape)
-                .background((if (food.costsSpark) PetPalette.Mood else PetPalette.Hunger).copy(alpha = 0.16f)),
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(acento.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
-            if (food.costsSpark) PetIcons.Spark(Modifier.size(20.dp), PetPalette.Mood)
-            else PetIcons.Feed(Modifier.size(20.dp), PetPalette.Hunger)
+            if (food.costsSpark) PetIcons.Spark(Modifier.size(20.dp), acento)
+            else PetIcons.Feed(Modifier.size(20.dp), acento)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -132,7 +144,7 @@ fun RenombrarMascotaDialog(
 ) {
     var texto by rememberSaveable { mutableStateOf(nombreActual) }
     val valido = nombreMascotaValido(texto) != null
-    PetDialogCard("Cambiar nombre", "Hasta ${PetBalance.NAME_MAX_LENGTH} letras", onDismiss) {
+    PetBottomSheet("Cambiar nombre", "Hasta ${PetBalance.NAME_MAX_LENGTH} letras", onDismiss) {
         RadarTextField(
             valor = texto,
             onValorCambia = { texto = it.take(PetBalance.NAME_MAX_LENGTH) },
@@ -151,10 +163,52 @@ fun RenombrarMascotaDialog(
     }
 }
 
+/** Publicar, actualizar o borrar el estado breve visible en el mapa durante 24 horas. */
+@Composable
+internal fun EstadoPublicoMichiSheet(
+    estadoInicial: String,
+    onGuardar: (String) -> Unit,
+    onBorrar: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var texto by rememberSaveable(estadoInicial) { mutableStateOf(estadoInicial) }
+    PetBottomSheet(
+        titulo = "Estado en el mapa",
+        subtitulo = "Visible para quienes te rodean durante 24 horas",
+        onDismiss = onDismiss
+    ) {
+        OutlinedTextField(
+            value = texto,
+            onValueChange = { texto = it.take(60) },
+            label = { Text("¿Qué quieres contar?") },
+            supportingText = { Text("${texto.length}/60 caracteres") },
+            singleLine = false,
+            maxLines = 3,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(14.dp))
+        RadarButton(
+            texto = "Publicar estado",
+            onClick = { onGuardar(texto) },
+            habilitado = texto.isNotBlank(),
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (estadoInicial.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            RadarOutlinedButton(
+                texto = "Borrar estado actual",
+                onClick = onBorrar,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
 /** Resumen que aparece cuando la mascota llega al 100 % de energía. */
 @Composable
 fun PetReportDialog(report: String, onDismiss: () -> Unit) {
-    PetDialogCard("Resumen de tu mascota", "Lo que hay cerca de ti", onDismiss) {
+    PetBottomSheet("Resumen de tu mascota", "Lo que hay cerca de ti", onDismiss) {
         Text(report, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, lineHeight = 20.sp)
         Spacer(Modifier.height(18.dp))
         RadarButton("¡Entendido!", onClick = onDismiss, modifier = Modifier.fillMaxWidth())

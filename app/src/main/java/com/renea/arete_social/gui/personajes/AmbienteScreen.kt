@@ -1,5 +1,12 @@
 package com.renea.arete_social.gui.personajes
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,20 +22,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,10 +38,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,12 +52,19 @@ import com.renea.arete_social.feature.personajes.model.ambiente.AccionAmbiente
 import com.renea.arete_social.feature.personajes.model.ambiente.CatalogoAmbientes
 import com.renea.arete_social.feature.personajes.model.ambiente.PersonajeEnAmbiente
 import com.renea.arete_social.feature.personajes.model.ambiente.TipoAmbiente
-import com.renea.arete_social.feature.personajes.model.escena.CoordenadaTile
+import com.renea.arete_social.gui.mapa.MimiMapaSprite
+import com.renea.arete_social.gui.tamagotchi.PetIcons
+import com.renea.arete_social.gui.tamagotchi.theme.DangerRed
+import com.renea.arete_social.gui.tamagotchi.theme.PetPalette
+import com.renea.arete_social.gui.theme.AreteDimens
+import com.renea.arete_social.gui.theme.RadarScaffold
 
 /**
- * Pantalla principal del Ambiente Compartido (Parque, Gimnasio, Cafetería).
+ * Pantalla del Ambiente Compartido (Parque, Gimnasio, Cafetería) con estética minimalista:
+ *  - Respeta el tema Claro/Oscuro.
+ *  - Renderiza los personajes con [MimiMapaSprite] animados según su identidad.
+ *  - Selector superior fluido entre ambientes.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AmbienteScreen(
     motor: MotorAmbiente,
@@ -63,196 +72,230 @@ fun AmbienteScreen(
     onCambiarAmbiente: ((TipoAmbiente) -> Unit)? = null,
     onBloquearUsuario: ((String) -> Unit)? = null
 ) {
-    var motorActual by remember { mutableStateOf(motor) }
-    var personajeSeleccionado by remember { mutableStateOf<PersonajeEnAmbiente?>(null) }
+    val motorActual = remember(motor) { motor }
+    var personajeSeleccionado by remember(motor) { mutableStateOf<PersonajeEnAmbiente?>(null) }
     var menuSeguridadVisible by remember { mutableStateOf(false) }
-    var mensajeFeedback by remember { mutableStateOf<String?>(null) }
+    var mensajeFeedback by remember(motor) { mutableStateOf<String?>(null) }
 
     val participantes = motorActual.participantes
     val miOwnerId = motorActual.miPersonaje.ownerId
     val definicion = motorActual.definicion
+    val scheme = MaterialTheme.colorScheme
+    val esOscuro = scheme.background.luminance() < 0.5f
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = Color(0xFF0B132B)
+    val animLoop = rememberInfiniteTransition(label = "ambienteLoop")
+    val tiempoSeg by animLoop.animateFloat(
+        initialValue = 0f,
+        targetValue = 60f,
+        animationSpec = infiniteRepeatable(tween(60_000, easing = LinearEasing), RepeatMode.Restart),
+        label = "t"
+    )
+
+    RadarScaffold(
+        titulo = definicion.nombre,
+        onAtras = {
+            motorActual.salir()
+            onVolver()
+        },
+        acciones = {
+            Text(
+                text = "${participantes.size}/${definicion.aforoMaximo}",
+                color = if (participantes.size >= definicion.aforoMaximo) DangerRed else PetPalette.Health,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(end = 6.dp)
+            )
+            Box {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(scheme.background)
+                        .clickable { menuSeguridadVisible = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("•••", color = scheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                DropdownMenu(
+                    expanded = menuSeguridadVisible,
+                    onDismissRequest = { menuSeguridadVisible = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Salir de la sala") },
+                        onClick = {
+                            menuSeguridadVisible = false
+                            motorActual.salir()
+                            onVolver()
+                        }
+                    )
+                    personajeSeleccionado?.let { target ->
+                        if (target.ownerId != miOwnerId) {
+                            val estaSilenciado = motorActual.estaSilenciado(target.ownerId)
+                            DropdownMenuItem(
+                                text = { Text(if (estaSilenciado) "Desilenciar a ${target.nombre}" else "Silenciar a ${target.nombre}") },
+                                onClick = {
+                                    menuSeguridadVisible = false
+                                    if (estaSilenciado) {
+                                        motorActual.desilenciar(target.ownerId)
+                                        mensajeFeedback = "Has desilenciado a ${target.nombre}"
+                                    } else {
+                                        motorActual.silenciar(target.ownerId)
+                                        mensajeFeedback = "Has silenciado a ${target.nombre}"
+                                    }
+                                }
+                            )
+                            onBloquearUsuario?.let { bloquear ->
+                                DropdownMenuItem(
+                                    text = { Text("Bloquear a ${target.nombre}", color = DangerRed) },
+                                    onClick = {
+                                        menuSeguridadVisible = false
+                                        bloquear(target.ownerId)
+                                        mensajeFeedback = "${target.nombre} ha sido bloqueado"
+                                        motorActual.salir()
+                                        onVolver()
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(horizontal = AreteDimens.space4, vertical = AreteDimens.space3),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // ── Barra Superior ───────────────────────────────────────────────
+            // ── Selector de Ambientes ────────────────────────────────────────
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                IconButton(onClick = {
-                    motorActual.salir()
-                    onVolver()
-                }) {
-                    Text("←", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                }
-
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = definicion.nombre,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = "Aforo: ${participantes.size}/${definicion.aforoMaximo} personajes",
-                        fontSize = 12.sp,
-                        color = if (participantes.size >= definicion.aforoMaximo) Color(0xFFEF4444) else Color(0xFF10B981)
-                    )
-                }
-
-                Box {
-                    IconButton(onClick = { menuSeguridadVisible = true }) {
-                        Text("⋮", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    }
-                    DropdownMenu(
-                        expanded = menuSeguridadVisible,
-                        onDismissRequest = { menuSeguridadVisible = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("🚪 Salir de la sala") },
-                            onClick = {
-                                menuSeguridadVisible = false
-                                motorActual.salir()
-                                onVolver()
-                            }
-                        )
-                        personajeSeleccionado?.let { target ->
-                            if (target.ownerId != miOwnerId) {
-                                val estaSilenciado = motorActual.estaSilenciado(target.ownerId)
-                                DropdownMenuItem(
-                                    text = { Text(if (estaSilenciado) "🔊 Desilenciar a ${target.nombre}" else "🔇 Silenciar a ${target.nombre}") },
-                                    onClick = {
-                                        menuSeguridadVisible = false
-                                        if (estaSilenciado) {
-                                            motorActual.desilenciar(target.ownerId)
-                                            mensajeFeedback = "Has desilenciado a ${target.nombre}"
-                                        } else {
-                                            motorActual.silenciar(target.ownerId)
-                                            mensajeFeedback = "Has silenciado a ${target.nombre}"
-                                        }
-                                    }
-                                )
-                                onBloquearUsuario?.let { bloquear ->
-                                    DropdownMenuItem(
-                                        text = { Text("⛔ Bloquear a ${target.nombre}", color = Color.Red) },
-                                        onClick = {
-                                            menuSeguridadVisible = false
-                                            bloquear(target.ownerId)
-                                            mensajeFeedback = "${target.nombre} ha sido bloqueado"
-                                            motorActual.salir()
-                                            onVolver()
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // ── Selector de Ambientes ─────────────────────────────────────────
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(scheme.outline.copy(alpha = 0.14f))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 CatalogoAmbientes.TODOS.forEach { amb ->
                     val esActual = amb.tipo == definicion.tipo
+                    val nombreCorto = when (amb.tipo) {
+                        TipoAmbiente.PARQUE -> "Parque"
+                        TipoAmbiente.GIMNASIO -> "Gimnasio"
+                        TipoAmbiente.CAFETERIA -> "Cafetería"
+                    }
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (esActual) Color(0xFF3B82F6) else Color(0xFF1E293B))
+                            .weight(1f)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(if (esActual) scheme.surface else Color.Transparent)
                             .clickable(enabled = !esActual && onCambiarAmbiente != null) {
                                 onCambiarAmbiente?.invoke(amb.tipo)
                             }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = amb.nombre.split(" ").first(),
+                            text = nombreCorto,
                             fontSize = 12.sp,
-                            fontWeight = if (esActual) FontWeight.Bold else FontWeight.Normal,
-                            color = if (esActual) Color.White else Color.Gray
+                            fontWeight = if (esActual) FontWeight.Bold else FontWeight.Medium,
+                            color = if (esActual) scheme.onSurface else scheme.onSurfaceVariant
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // ── Feedback Temporal ─────────────────────────────────────────────
+            // ── Feedback Temporal ────────────────────────────────────────────
             mensajeFeedback?.let { msg ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
-                    shape = RoundedCornerShape(8.dp)
+                val forma = RoundedCornerShape(12.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(forma)
+                        .background(scheme.surface)
+                        .border(0.75.dp, scheme.primary.copy(alpha = 0.4f), forma)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Text(
+                        text = msg,
+                        color = scheme.onSurface,
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .clickable { mensajeFeedback = null },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = msg,
-                            color = Color(0xFFF59E0B),
-                            fontSize = 12.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(onClick = { mensajeFeedback = null }, modifier = Modifier.size(24.dp)) {
-                            Text("✕", color = Color.Gray, fontSize = 12.sp)
-                        }
+                        PetIcons.Close(Modifier.size(12.dp), scheme.onSurfaceVariant)
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
             }
 
-            // ── Cuadrícula Escénica del Ambiente ──────────────────────────────
+            // ── Escenario del Ambiente ───────────────────────────────────────
+            val formaEscenario = RoundedCornerShape(22.dp)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .aspectRatio(1f)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(obtenerColorAmbiente(definicion.tipo))
-                    .border(2.dp, Color(0xFF334155), RoundedCornerShape(16.dp))
+                    .clip(formaEscenario)
+                    .background(obtenerFondoAmbiente(definicion.tipo, esOscuro))
+                    .border(0.75.dp, scheme.outline.copy(alpha = 0.35f), formaEscenario)
             ) {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val tileWidth = maxWidth / definicion.anchoTiles
                     val tileHeight = maxHeight / definicion.altoTiles
 
-                    // Dibujar objetos fijos del catálogo
+                    // Motivo sutil de puntos sobre el piso
+                    Canvas(Modifier.fillMaxSize()) {
+                        val dotColor = if (esOscuro) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.05f)
+                        val sx = size.width / definicion.anchoTiles
+                        val sy = size.height / definicion.altoTiles
+                        for (gx in 1 until definicion.anchoTiles) {
+                            for (gy in 1 until definicion.altoTiles) {
+                                drawCircle(dotColor, 1.2.dp.toPx(), Offset(sx * gx, sy * gy))
+                            }
+                        }
+                    }
+
+                    // Objetos fijos del catálogo
                     definicion.objetosFijos.forEach { obj ->
+                        val (etiqueta, colorObj) = estiloObjetoAmbiente(obj.catalogoId)
                         Box(
                             modifier = Modifier
                                 .size(tileWidth, tileHeight)
                                 .align(Alignment.TopStart)
                                 .padding(
-                                    start = tileWidth * obj.x,
-                                    top = tileHeight * obj.y
-                                ),
+                                    start = tileWidth * obj.x + 2.dp,
+                                    top = tileHeight * obj.y + 2.dp
+                                )
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(scheme.surface.copy(alpha = 0.85f))
+                                .border(0.5.dp, colorObj.copy(alpha = 0.45f), RoundedCornerShape(8.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = obtenerEmojiObjeto(obj.catalogoId),
-                                fontSize = (tileWidth.value * 0.5f).sp
+                                text = etiqueta,
+                                color = colorObj,
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    // Dibujar personajes presentes
+                    // Personajes vivos con MimiMapaSprite
                     participantes.forEach { p ->
                         val esMio = p.ownerId == miOwnerId
                         val estaSeleccionado = p.ownerId == personajeSeleccionado?.ownerId
                         val silenciado = motorActual.estaSilenciado(p.ownerId)
 
-                        Box(
+                        Column(
                             modifier = Modifier
                                 .size(tileWidth, tileHeight)
                                 .align(Alignment.TopStart)
@@ -263,112 +306,122 @@ fun AmbienteScreen(
                                 .clickable {
                                     personajeSeleccionado = if (estaSeleccionado) null else p
                                 },
-                            contentAlignment = Alignment.Center
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(tileWidth * 0.75f)
-                                        .clip(CircleShape)
-                                        .background(if (esMio) Color(0xFF10B981) else if (silenciado) Color.DarkGray else Color(0xFF6366F1))
-                                        .border(
-                                            width = if (estaSeleccionado) 2.dp else 1.dp,
-                                            color = if (estaSeleccionado) Color(0xFFF59E0B) else Color.White,
-                                            shape = CircleShape
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = if (silenciado) "🔇" else if (esMio) "🐱" else "🐾",
-                                        fontSize = (tileWidth.value * 0.35f).sp
+                            Box(
+                                modifier = Modifier
+                                    .size(tileWidth * 0.68f)
+                                    .clip(CircleShape)
+                                    .then(
+                                        if (estaSeleccionado || esMio) {
+                                            Modifier.border(
+                                                width = if (estaSeleccionado) 1.5.dp else 1.dp,
+                                                color = if (estaSeleccionado) scheme.primary else PetPalette.Health,
+                                                shape = CircleShape
+                                            )
+                                        } else Modifier
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (silenciado) {
+                                    PetIcons.Close(Modifier.size(14.dp), scheme.onSurfaceVariant)
+                                } else {
+                                    MimiMapaSprite(
+                                        semilla = p.ownerId,
+                                        tiempoSegundos = { tiempoSeg },
+                                        caminando = { true },
+                                        modifier = Modifier.fillMaxSize(0.88f)
                                     )
                                 }
-                                Text(
-                                    text = p.nombre.take(6),
-                                    fontSize = 9.sp,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
+                            Text(
+                                text = p.nombre.take(7),
+                                fontSize = 8.5.sp,
+                                fontWeight = if (esMio) FontWeight.Bold else FontWeight.Medium,
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // ── Panel Inferior de Actividades y Moderación ────────────────────
-            personajeSeleccionado?.let { seleccionado ->
-                if (seleccionado.ownerId != miOwnerId) {
-                    Card(
+            // ── Panel Inferior de Actividades y Moderación ───────────────────
+            val seleccionado = personajeSeleccionado
+            if (seleccionado != null && seleccionado.ownerId != miOwnerId) {
+                val forma = RoundedCornerShape(16.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(forma)
+                        .background(scheme.surface)
+                        .border(0.75.dp, scheme.outline.copy(alpha = 0.3f), forma)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
-                        shape = RoundedCornerShape(12.dp)
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column {
-                                    Text(
-                                        text = "Amigo: ${seleccionado.nombre}",
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                        fontSize = 14.sp
-                                    )
-                                    Text(
-                                        text = "Temperamento: ${seleccionado.temperamento.name}",
-                                        fontSize = 11.sp,
-                                        color = Color.LightGray
-                                    )
-                                }
-                                IconButton(onClick = { personajeSeleccionado = null }) {
-                                    Text("✕", color = Color.Gray, fontSize = 14.sp)
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
+                        Column {
                             Text(
-                                text = "Hacer actividad compartida juntos:",
-                                fontSize = 12.sp,
-                                color = Color(0xFF10B981)
+                                text = seleccionado.nombre,
+                                fontWeight = FontWeight.Bold,
+                                color = scheme.onSurface,
+                                fontSize = 14.sp
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Temperamento: ${seleccionado.temperamento.name.lowercase().replaceFirstChar { it.uppercase() }}",
+                                fontSize = 11.5.sp,
+                                color = scheme.onSurfaceVariant
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .clickable { personajeSeleccionado = null },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            PetIcons.Close(Modifier.size(14.dp), scheme.onSurfaceVariant)
+                        }
+                    }
 
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(definicion.accionesDisponibles) { accion ->
-                                    Button(
-                                        onClick = {
-                                            val res = motorActual.iniciarActividadConjunta(seleccionado.ownerId, accion)
-                                            mensajeFeedback = if (res != null) {
-                                                "¡Actividad '${accion.titulo}' completada con ${seleccionado.nombre}!"
-                                            } else {
-                                                "No se pudo realizar la actividad (límite diario alcanzado)."
-                                            }
-                                        },
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF334155))
-                                    ) {
-                                        Text(text = accion.titulo, fontSize = 11.sp, color = Color.White)
+                    Text(
+                        text = "Actividad compartida:",
+                        fontSize = 12.sp,
+                        color = PetPalette.Health,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(definicion.accionesDisponibles) { accion ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(scheme.primary)
+                                    .clickable(role = Role.Button) {
+                                        val res = motorActual.iniciarActividadConjunta(seleccionado.ownerId, accion)
+                                        mensajeFeedback = if (res != null) {
+                                            "¡Actividad «${accion.titulo}» completada con ${seleccionado.nombre}!"
+                                        } else {
+                                            "Límite diario alcanzado para esta actividad."
+                                        }
                                     }
-                                }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Text(text = accion.titulo, fontSize = 11.5.sp, color = scheme.onPrimary, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
-                } else {
-                    // Acciones individuales para el personaje propio
-                    PanelAccionesIndividuales(motorActual, definicion.accionesDisponibles) { nuevaAccion ->
-                        motorActual.cambiarAccion(nuevaAccion)
-                        mensajeFeedback = "Estás realizando: ${nuevaAccion.titulo}"
-                    }
                 }
-            } ?: run {
+            } else {
                 PanelAccionesIndividuales(motorActual, definicion.accionesDisponibles) { nuevaAccion ->
                     motorActual.cambiarAccion(nuevaAccion)
-                    mensajeFeedback = "Estás realizando: ${nuevaAccion.titulo}"
+                    mensajeFeedback = "Realizando: ${nuevaAccion.titulo}"
                 }
             }
         }
@@ -381,58 +434,75 @@ private fun PanelAccionesIndividuales(
     acciones: List<AccionAmbiente>,
     onAccionSeleccionada: (AccionAmbiente) -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
-        shape = RoundedCornerShape(12.dp)
+    val scheme = MaterialTheme.colorScheme
+    val forma = RoundedCornerShape(16.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(forma)
+            .background(scheme.surface)
+            .border(0.75.dp, scheme.outline.copy(alpha = 0.28f), forma)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = "Actividades en este espacio:",
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-                color = Color.White
-            )
-            Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Actividades en este espacio",
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            color = scheme.onSurface
+        )
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(acciones) { accion ->
-                    val esActual = motor.miPersonaje.accionActual == accion
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (esActual) Color(0xFF10B981) else Color(0xFF334155))
-                            .clickable { onAccionSeleccionada(accion) }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = accion.titulo,
-                            fontSize = 11.sp,
-                            fontWeight = if (esActual) FontWeight.Bold else FontWeight.Normal,
-                            color = Color.White
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(acciones) { accion ->
+                val esActual = motor.miPersonaje.accionActual == accion
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (esActual) scheme.primary else scheme.background)
+                        .border(
+                            0.75.dp,
+                            if (esActual) scheme.primary else scheme.outline.copy(alpha = 0.35f),
+                            RoundedCornerShape(10.dp)
                         )
-                    }
+                        .clickable { onAccionSeleccionada(accion) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = accion.titulo,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (esActual) FontWeight.Bold else FontWeight.Medium,
+                        color = if (esActual) scheme.onPrimary else scheme.onSurface
+                    )
                 }
             }
         }
     }
 }
 
-private fun obtenerColorAmbiente(tipo: TipoAmbiente): Brush = when (tipo) {
-    TipoAmbiente.PARQUE -> Brush.verticalGradient(listOf(Color(0xFF1B4332), Color(0xFF2D6A4F)))
-    TipoAmbiente.GIMNASIO -> Brush.verticalGradient(listOf(Color(0xFF1E293B), Color(0xFF334155)))
-    TipoAmbiente.CAFETERIA -> Brush.verticalGradient(listOf(Color(0xFF3E2723), Color(0xFF4E342E)))
+private fun obtenerFondoAmbiente(tipo: TipoAmbiente, esOscuro: Boolean): Brush = when (tipo) {
+    TipoAmbiente.PARQUE -> Brush.verticalGradient(
+        if (esOscuro) listOf(Color(0xFF13261F), Color(0xFF1A342B))
+        else listOf(Color(0xFFEAF7F0), Color(0xFFDDF0E6))
+    )
+    TipoAmbiente.GIMNASIO -> Brush.verticalGradient(
+        if (esOscuro) listOf(Color(0xFF182030), Color(0xFF212B3E))
+        else listOf(Color(0xFFEEF2F7), Color(0xFFE3E9F2))
+    )
+    TipoAmbiente.CAFETERIA -> Brush.verticalGradient(
+        if (esOscuro) listOf(Color(0xFF261C19), Color(0xFF332520))
+        else listOf(Color(0xFFFBF3EC), Color(0xFFF3E5D8))
+    )
 }
 
-private fun obtenerEmojiObjeto(catId: String): String = when (catId) {
-    "mueble_banca" -> "🪑"
-    "dec_arbol" -> "🌳"
-    "dec_fuente" -> "⛲"
-    "gym_cinta" -> "🏃"
-    "gym_pesas" -> "🏋️"
-    "gym_colchoneta" -> "🧘"
-    "cafe_barra" -> "☕"
-    "cafe_mesa" -> "🪑"
-    "cafe_maquina" -> "🍵"
-    else -> "📦"
+private fun estiloObjetoAmbiente(catId: String): Pair<String, Color> = when (catId) {
+    "mueble_banca" -> "Banca" to PetPalette.Health
+    "dec_arbol" -> "Árbol" to PetPalette.Health
+    "dec_fuente" -> "Fuente" to PetPalette.Hygiene
+    "gym_cinta" -> "Cinta" to PetPalette.NeonCyan
+    "gym_pesas" -> "Pesas" to PetPalette.Hunger
+    "gym_colchoneta" -> "Tapete" to PetPalette.Energy
+    "cafe_barra" -> "Barra" to PetPalette.Hunger
+    "cafe_mesa" -> "Mesa" to PetPalette.Mood
+    "cafe_maquina" -> "Café" to PetPalette.Hunger
+    else -> "Objeto" to PetPalette.Energy
 }

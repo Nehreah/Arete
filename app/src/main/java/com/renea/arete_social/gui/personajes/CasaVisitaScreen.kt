@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,16 +14,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,8 +27,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,9 +40,14 @@ import com.renea.arete_social.feature.personajes.model.escena.AccionObjeto
 import com.renea.arete_social.feature.personajes.model.escena.CatalogoObjetosCasa
 import com.renea.arete_social.feature.personajes.model.escena.ObjetoColocado
 import com.renea.arete_social.feature.personajes.model.visita.VisitaResultado
+import com.renea.arete_social.gui.tamagotchi.theme.DangerRed
+import com.renea.arete_social.gui.theme.AreteDimens
+import com.renea.arete_social.gui.theme.RadarButton
+import com.renea.arete_social.gui.theme.RadarScaffold
 
 /**
- * Pantalla de visualización en modo lectura de la casa de un amigo visitado.
+ * Pantalla de visualización en modo lectura de la casa de un amigo visitado,
+ * unificada al sistema de diseño minimalista de Aréte.
  */
 @Composable
 fun CasaVisitaScreen(
@@ -58,99 +56,62 @@ fun CasaVisitaScreen(
     onRegresar: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val cyberCyan = Color(0xFF00E5FF)
-    val cyberTeal = Color(0xFF00695C)
+    val scheme = MaterialTheme.colorScheme
+    val esOscuro = scheme.background.luminance() < 0.5f
 
     var objetoSeleccionado by remember { mutableStateOf<ObjetoColocado?>(null) }
     var textoNota by remember { mutableStateOf("") }
     var errorNota by remember { mutableStateOf<String?>(null) }
     var accionElegida by remember { mutableStateOf(AccionObjeto.JUGAR) }
 
-    Surface(
-        modifier = modifier.fillMaxSize(),
-        color = Color(0xFF0A0E17)
+    RadarScaffold(
+        titulo = "Casa de ${resultadoVisita.anfitrionNombre}",
+        onAtras = onRegresar,
+        modifier = modifier
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(14.dp)
+                .padding(horizontal = AreteDimens.space4, vertical = AreteDimens.space3),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Cabecera
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onRegresar) {
-                    Text("←", color = cyberCyan, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.width(6.dp))
-                Column {
-                    Text(
-                        text = "VISITANDO A ${resultadoVisita.anfitrionNombre.uppercase()}",
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Modo Visitante (Solo Lectura) // Casa Autoritativa",
-                        color = cyberCyan,
-                        fontSize = 10.sp
-                    )
-                }
-            }
+            Text(
+                text = "Modo visitante · Toca un objeto para interactuar y deja una nota",
+                color = scheme.onSurfaceVariant,
+                fontSize = 12.sp
+            )
 
-            Spacer(Modifier.height(8.dp))
+            val pisoColor = if (esOscuro) Color(0xFF171D2B) else Color(0xFFF3F6FA)
+            val formaHabitacion = RoundedCornerShape(20.dp)
 
-            // Cuadrícula 8x8 de la casa del amigo
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .border(1.5.dp, cyberTeal, RoundedCornerShape(12.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0xFF161E2E), Color(0xFF0B101B))
-                        )
-                    )
+                    .clip(formaHabitacion)
+                    .background(pisoColor)
+                    .border(0.75.dp, scheme.outline.copy(alpha = 0.35f), formaHabitacion)
             ) {
                 val cellSize = maxWidth / MotorCasa.GRID_TAMANO
 
-                // Celdas de la cuadrícula
-                for (x in 0 until MotorCasa.GRID_TAMANO) {
-                    for (y in 0 until MotorCasa.GRID_TAMANO) {
-                        Box(
-                            modifier = Modifier
-                                .size(cellSize)
-                                .align(Alignment.TopStart)
-                                .padding(start = cellSize * x, top = cellSize * y)
-                                .border(0.5.dp, Color(0x1A00E5FF))
-                        )
-                    }
-                }
-
-                // Objetos del anfitrión
                 for (obj in resultadoVisita.casaSnapshot.objetos) {
                     val def = CatalogoObjetosCasa.obtenerPorId(obj.catalogoId) ?: continue
                     val anchoPx = cellSize * def.anchoTiles
                     val altoPx = cellSize * def.altoTiles
-
+                    val acento = colorCategoria(def.categoria)
                     val esSeleccionado = objetoSeleccionado?.instanciaId == obj.instanciaId
 
                     Box(
                         modifier = Modifier
                             .size(width = anchoPx, height = altoPx)
                             .align(Alignment.TopStart)
-                            .padding(start = cellSize * obj.x + 2.dp, top = cellSize * obj.y + 2.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(
-                                if (esSeleccionado) Color(0xFF00695C)
-                                else Color(0xFF1A2436)
-                            )
+                            .padding(start = cellSize * obj.x + 3.dp, top = cellSize * obj.y + 3.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (esSeleccionado) scheme.primary.copy(alpha = 0.14f) else scheme.surface)
                             .border(
-                                width = if (esSeleccionado) 2.dp else 1.dp,
-                                color = if (esSeleccionado) Color(0xFFFFD600) else cyberCyan.copy(alpha = 0.6f),
-                                shape = RoundedCornerShape(6.dp)
+                                width = if (esSeleccionado) 1.5.dp else 0.75.dp,
+                                color = if (esSeleccionado) scheme.primary else acento.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(10.dp)
                             )
                             .clickable {
                                 objetoSeleccionado = obj
@@ -158,93 +119,93 @@ fun CasaVisitaScreen(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = def.nombre,
-                            color = Color.White,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(2.dp)
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(horizontal = 3.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(acento)
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = def.nombre,
+                                color = scheme.onSurface,
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
-
             // Panel de Interacción y Recibo
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF131A29)),
-                shape = RoundedCornerShape(10.dp)
+            val formaTarjeta = RoundedCornerShape(16.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(formaTarjeta)
+                    .background(scheme.surface)
+                    .border(0.75.dp, scheme.outline.copy(alpha = 0.3f), formaTarjeta)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(Modifier.padding(12.dp)) {
+                Text(
+                    text = "Dejar nota o saludo",
+                    color = scheme.onSurface,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                OutlinedTextField(
+                    value = textoNota,
+                    onValueChange = {
+                        textoNota = it.take(120)
+                        errorNota = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Escribe un mensaje amistoso (máx. 120 caracteres)…", fontSize = 12.sp) },
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true
+                )
+
+                if (errorNota != null) {
                     Text(
-                        text = "DEJAR NOTA O SALUDO",
-                        color = cyberCyan,
+                        text = errorNota.orEmpty(),
+                        color = DangerRed,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Medium
                     )
-                    Spacer(Modifier.height(4.dp))
-
-                    OutlinedTextField(
-                        value = textoNota,
-                        onValueChange = {
-                            textoNota = it
-                            errorNota = null
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("Escribe un mensaje amistoso (máx 120 caracteres)...", fontSize = 11.sp) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = cyberCyan,
-                            unfocusedBorderColor = Color.Gray,
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White
-                        ),
-                        singleLine = true
-                    )
-
-                    if (errorNota != null) {
-                        Text(
-                            text = errorNota.orEmpty(),
-                            color = Color(0xFFFF5252),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Button(
-                        onClick = {
-                            val valRes = if (textoNota.isNotBlank()) {
-                                ValidadorTextoSocial.validar(textoNota)
-                            } else null
-
-                            if (valRes != null && !valRes.esValido) {
-                                errorNota = valRes.mensajeError
-                                return@Button
-                            }
-
-                            val notaFinal = valRes?.textoLimpio?.takeIf { it.isNotBlank() } ?: "¡Visité tu casa y la pasé genial!"
-                            onCompletarVisita(
-                                accionElegida,
-                                objetoSeleccionado?.catalogoId,
-                                notaFinal
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = cyberTeal),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text("✓", fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Sellar Visita y Guardar Recuerdo", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
                 }
+
+                Spacer(Modifier.height(2.dp))
+
+                RadarButton(
+                    texto = "Sellar visita y guardar recuerdo",
+                    onClick = {
+                        val valRes = if (textoNota.isNotBlank()) {
+                            ValidadorTextoSocial.validar(textoNota)
+                        } else null
+
+                        if (valRes != null && !valRes.esValido) {
+                            errorNota = valRes.mensajeError
+                            return@RadarButton
+                        }
+
+                        val notaFinal = valRes?.textoLimpio?.takeIf { it.isNotBlank() } ?: "¡Visité tu casa y la pasé genial!"
+                        onCompletarVisita(
+                            accionElegida,
+                            objetoSeleccionado?.catalogoId,
+                            notaFinal
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }

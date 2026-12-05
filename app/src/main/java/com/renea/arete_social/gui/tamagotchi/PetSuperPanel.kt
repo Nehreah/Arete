@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,21 +29,17 @@ import com.renea.arete_social.feature.tamagotchi.logic.momentoDespertar
 import com.renea.arete_social.feature.tamagotchi.logic.progresoSuper
 import com.renea.arete_social.feature.tamagotchi.model.PetEntity
 import com.renea.arete_social.gui.tamagotchi.theme.PetPalette
-import com.renea.arete_social.gui.theme.RadarCard
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * «Camino al Súper»: las cinco estadísticas que cuentan (doradas al cumplirse), la pista más útil
- * para avanzar y la hora a la que despertará Michi. Mientras el Modo Súper está activo muestra el
- * tiempo que queda. La meta es «alcanzable pero no sencilla»: premia planificar cuándo duerme Michi.
- * Las reglas viven en feature/tamagotchi/logic/ModoSuper.kt.
+ * «Camino al Súper»: progreso limpio con las cinco estadísticas, la pista más útil
+ * para avanzar y la hora a la que despertará Michi.
  */
 @Composable
 internal fun PetSuperPanel(pet: PetEntity) {
-    // Reloj propio de la tarjeta: el vencimiento del Súper y la hora de despertar no dependen de que la mascota cambie.
     val ahora by produceState(System.currentTimeMillis()) {
         while (true) {
             delay(30_000L)
@@ -51,46 +48,62 @@ internal fun PetSuperPanel(pet: PetEntity) {
     }
     val progreso = remember(pet, ahora) { pet.progresoSuper(ahora) }
     val despertar = remember(pet, ahora) { pet.momentoDespertar(ahora) }
+    val scheme = MaterialTheme.colorScheme
+    val forma = RoundedCornerShape(RADIO_TARJETA)
 
-    RadarCard {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(forma)
+            .background(scheme.surface)
+            .border(0.75.dp, scheme.outline.copy(alpha = 0.35f), forma)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
                 Text(
-                    "Camino al Súper",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
+                    text = "Camino al Súper",
+                    color = scheme.onSurface,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
                 )
-                if (progreso.activo) {
-                    PetPill("Súper · ${duracionLegible(progreso.restanteMillis)}", PetPalette.NeonGold)
-                } else {
-                    Text(
-                        "${progreso.cumplidos}/${progreso.requisitos.size}",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                progreso.requisitos.forEach { ChipRequisito(it, Modifier.weight(1f)) }
-            }
-
-            val mensaje = if (progreso.activo) {
-                "Mientras dure, ves los lugares y eventos públicos de tu zona regional, aunque estén lejos."
-            } else progreso.pista
-            if (mensaje != null) {
-                Text(mensaje, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
-            }
-
-            if (despertar != null) {
-                val hora = formatearHoraDespertar(despertar)
                 Text(
-                    if (pet.isSleeping) "Despertará hacia las $hora." else "Si la duermes ahora, despertará hacia las $hora.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                    fontSize = 11.5.sp
+                    text = if (progreso.activo) "Activo · ${duracionLegible(progreso.restanteMillis)}"
+                    else "${progreso.cumplidos} de ${progreso.requisitos.size} metas cumplidas",
+                    color = if (progreso.activo) PetPalette.NeonGold else scheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    fontWeight = if (progreso.activo) FontWeight.SemiBold else FontWeight.Normal
                 )
             }
+            if (progreso.activo) {
+                PetPill("Súper", PetPalette.NeonGold)
+            }
+        }
+
+        PetThinBar(
+            progress = if (progreso.activo) 1f else progreso.cumplidos / progreso.requisitos.size.toFloat(),
+            color = PetPalette.NeonGold
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            progreso.requisitos.forEach { ChipRequisito(it, Modifier.weight(1f)) }
+        }
+
+        val mensaje = if (progreso.activo) {
+            "Mientras dure, ves los lugares y eventos públicos de tu zona regional, aunque estén lejos."
+        } else progreso.pista
+        if (mensaje != null) {
+            Text(mensaje, color = scheme.onSurfaceVariant, fontSize = 12.5.sp, lineHeight = 18.sp)
+        }
+
+        if (despertar != null) {
+            val hora = formatearHoraDespertar(despertar)
+            Text(
+                if (pet.isSleeping) "Despertará hacia las $hora." else "Si la duermes ahora, despertará hacia las $hora.",
+                color = scheme.onSurfaceVariant.copy(alpha = 0.85f),
+                fontSize = 12.sp
+            )
         }
     }
 }
@@ -103,17 +116,19 @@ private fun formatearHoraDespertar(despertar: Long): String = try {
 
 @Composable
 private fun ChipRequisito(r: RequisitoSuper, modifier: Modifier = Modifier) {
-    val color = if (r.cumplido) PetPalette.NeonGold else MaterialTheme.colorScheme.onSurfaceVariant
+    val scheme = MaterialTheme.colorScheme
+    val color = if (r.cumplido) PetPalette.NeonGold else scheme.onSurfaceVariant
+    val forma = RoundedCornerShape(12.dp)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(color.copy(alpha = if (r.cumplido) 0.16f else 0.08f))
-            .border(1.dp, color.copy(alpha = if (r.cumplido) 0.65f else 0.25f), RoundedCornerShape(10.dp))
-            .padding(vertical = 6.dp),
+            .clip(forma)
+            .background(if (r.cumplido) color.copy(alpha = 0.14f) else scheme.background)
+            .border(0.75.dp, if (r.cumplido) color.copy(alpha = 0.55f) else scheme.outline.copy(alpha = 0.25f), forma)
+            .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(r.estadistica.titulo, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 1)
-        Spacer(Modifier.size(1.dp))
+        Text(r.estadistica.titulo, color = scheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 1)
+        Spacer(Modifier.height(2.dp))
         Text("${r.valor}", color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
 }

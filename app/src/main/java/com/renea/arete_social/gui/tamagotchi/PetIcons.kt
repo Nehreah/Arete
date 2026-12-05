@@ -19,9 +19,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Íconos propios de la mascota, dibujados con primitivas de Canvas (la app evita la
- * dependencia material-icons-extended). Todos son de un solo color y se tiñen con [color],
- * así siguen el tema claro/oscuro y el estado habilitado/deshabilitado de cada botón.
+ * Íconos vectoriales propios de la mascota y su mundo social, dibujados con Canvas
+ * (sin depender de material-icons-extended). Todos se tiñen con [color] para respetar
+ * el tema claro/oscuro y los estados activo/deshabilitado.
  */
 object PetIcons {
 
@@ -32,7 +32,6 @@ object PetIcons {
         Canvas(modifier = modifier) {
             val w = size.width
             val h = size.height
-            // Plato: óvalo aplanado en la base + tres bolitas de comida.
             drawOval(color, Offset(w * 0.08f, h * 0.55f), Size(w * 0.84f, h * 0.32f))
             val r = w * 0.11f
             drawCircle(color, r, Offset(w * 0.50f, h * 0.30f))
@@ -159,7 +158,6 @@ object PetIcons {
                 size = Size(w - inset * 2, w - inset * 2),
                 style = Stroke(width = stroke, cap = StrokeCap.Round)
             )
-            // Punta de flecha arriba a la derecha
             val tip = Path().apply {
                 moveTo(w * 0.80f, w * 0.10f)
                 lineTo(w * 0.82f, w * 0.38f)
@@ -242,7 +240,7 @@ object PetIcons {
         }
     }
 
-    /** Cambiar imagen (flechas cruzadas simplificadas: dos óvalos). */
+    /** Cambiar imagen / escena. */
     @Composable
     fun Scene(modifier: Modifier = DefaultSize, color: Color) {
         Canvas(modifier = modifier) {
@@ -268,7 +266,7 @@ object PetIcons {
         }
     }
 
-    /** Burbuja de chat. */
+    /** Burbuja de chat / notas. */
     @Composable
     fun Chat(modifier: Modifier = DefaultSize, color: Color) {
         Canvas(modifier = modifier) {
@@ -304,6 +302,204 @@ object PetIcons {
                 close()
             }
             drawPath(plane, color = color)
+        }
+    }
+
+    /** Lápiz minimalista para editar nombre / estado. */
+    @Composable
+    fun Edit(modifier: Modifier = DefaultSize, color: Color) {
+        Canvas(modifier = modifier) {
+            val w = size.width
+            val h = size.height
+            val stroke = w * 0.10f
+            drawLine(
+                color = color,
+                start = Offset(w * 0.20f, h * 0.80f),
+                end = Offset(w * 0.76f, h * 0.24f),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = color,
+                start = Offset(w * 0.62f, h * 0.18f),
+                end = Offset(w * 0.82f, h * 0.38f),
+                strokeWidth = stroke * 0.9f,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = color,
+                start = Offset(w * 0.16f, h * 0.84f),
+                end = Offset(w * 0.32f, h * 0.82f),
+                strokeWidth = stroke * 0.85f,
+                cap = StrokeCap.Round
+            )
+        }
+    }
+
+    /** Casa minimalista (contorno limpio). */
+    @Composable
+    fun Home(modifier: Modifier = DefaultSize, color: Color) {
+        Canvas(modifier = modifier) {
+            val w = size.width
+            val h = size.height
+            val stroke = w * 0.09f
+            val roof = Path().apply {
+                moveTo(w * 0.12f, h * 0.48f)
+                lineTo(w * 0.50f, h * 0.16f)
+                lineTo(w * 0.88f, h * 0.48f)
+            }
+            drawPath(roof, color = color, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            val body = Path().apply {
+                moveTo(w * 0.24f, h * 0.44f)
+                lineTo(w * 0.24f, h * 0.84f)
+                lineTo(w * 0.76f, h * 0.84f)
+                lineTo(w * 0.76f, h * 0.44f)
+            }
+            drawPath(body, color = color, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+
+    /** Huella / Visitas sociales. */
+    @Composable
+    fun Paw(modifier: Modifier = DefaultSize, color: Color) {
+        Canvas(modifier = modifier) {
+            val w = size.width
+            val h = size.height
+            val r = w * 0.09f
+            drawCircle(color, r, Offset(w * 0.22f, h * 0.34f))
+            drawCircle(color, r, Offset(w * 0.41f, h * 0.20f))
+            drawCircle(color, r, Offset(w * 0.59f, h * 0.20f))
+            drawCircle(color, r, Offset(w * 0.78f, h * 0.34f))
+            val pad = Path().apply {
+                moveTo(w * 0.30f, h * 0.58f)
+                cubicTo(w * 0.36f, h * 0.44f, w * 0.64f, h * 0.44f, w * 0.70f, h * 0.58f)
+                cubicTo(w * 0.82f, h * 0.76f, w * 0.64f, h * 0.88f, w * 0.50f, h * 0.88f)
+                cubicTo(w * 0.36f, h * 0.88f, w * 0.18f, h * 0.76f, w * 0.30f, h * 0.58f)
+                close()
+            }
+            drawPath(pad, color = color)
+        }
+    }
+
+    /** Árbol / Parque (ambientes compartidos). */
+    @Composable
+    fun Park(modifier: Modifier = DefaultSize, color: Color) {
+        Canvas(modifier = modifier) {
+            val w = size.width
+            val h = size.height
+            val stroke = w * 0.09f
+            drawCircle(
+                color = color,
+                radius = w * 0.28f,
+                center = Offset(w * 0.50f, h * 0.40f),
+                style = Stroke(width = stroke)
+            )
+            drawLine(
+                color = color,
+                start = Offset(w * 0.50f, h * 0.58f),
+                end = Offset(w * 0.50f, h * 0.88f),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round
+            )
+        }
+    }
+
+    /** Trofeo / Logros. */
+    @Composable
+    fun Trophy(modifier: Modifier = DefaultSize, color: Color) {
+        Canvas(modifier = modifier) {
+            val w = size.width
+            val h = size.height
+            val stroke = w * 0.09f
+            val cup = Path().apply {
+                moveTo(w * 0.26f, h * 0.18f)
+                lineTo(w * 0.74f, h * 0.18f)
+                lineTo(w * 0.68f, h * 0.52f)
+                quadraticTo(w * 0.50f, h * 0.68f, w * 0.32f, h * 0.52f)
+                close()
+            }
+            drawPath(cup, color = color, style = Stroke(width = stroke, join = StrokeJoin.Round))
+            drawLine(color, Offset(w * 0.50f, h * 0.62f), Offset(w * 0.50f, h * 0.84f), stroke, StrokeCap.Round)
+            drawLine(color, Offset(w * 0.32f, h * 0.84f), Offset(w * 0.68f, h * 0.84f), stroke, StrokeCap.Round)
+        }
+    }
+
+    /** Cerrar (X limpia). */
+    @Composable
+    fun Close(modifier: Modifier = DefaultSize, color: Color) {
+        Canvas(modifier = modifier) {
+            val w = size.width
+            val h = size.height
+            val stroke = w * 0.11f
+            drawLine(color, Offset(w * 0.22f, h * 0.22f), Offset(w * 0.78f, h * 0.78f), stroke, StrokeCap.Round)
+            drawLine(color, Offset(w * 0.78f, h * 0.22f), Offset(w * 0.22f, h * 0.78f), stroke, StrokeCap.Round)
+        }
+    }
+
+    /** Símbolo + para añadir muebles o acciones. */
+    @Composable
+    fun Plus(modifier: Modifier = DefaultSize, color: Color) {
+        Canvas(modifier = modifier) {
+            val w = size.width
+            val h = size.height
+            val stroke = w * 0.11f
+            drawLine(color, Offset(w * 0.50f, h * 0.18f), Offset(w * 0.50f, h * 0.82f), stroke, StrokeCap.Round)
+            drawLine(color, Offset(w * 0.18f, h * 0.50f), Offset(w * 0.82f, h * 0.50f), stroke, StrokeCap.Round)
+        }
+    }
+
+    /** Candado para logros bloqueados o sellos criptográficos. */
+    @Composable
+    fun Lock(modifier: Modifier = DefaultSize, color: Color) {
+        Canvas(modifier = modifier) {
+            val w = size.width
+            val h = size.height
+            val stroke = w * 0.09f
+            drawArc(
+                color = color,
+                startAngle = 180f,
+                sweepAngle = 180f,
+                useCenter = false,
+                topLeft = Offset(w * 0.30f, h * 0.16f),
+                size = Size(w * 0.40f, h * 0.34f),
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(w * 0.22f, h * 0.44f),
+                size = Size(w * 0.56f, h * 0.40f),
+                cornerRadius = CornerRadius(w * 0.08f),
+                style = Stroke(width = stroke)
+            )
+        }
+    }
+
+    /** Radio / Pulso para Parche. */
+    @Composable
+    fun Broadcast(modifier: Modifier = DefaultSize, color: Color) {
+        Canvas(modifier = modifier) {
+            val w = size.width
+            val h = size.height
+            val stroke = w * 0.09f
+            drawCircle(color, w * 0.12f, Offset(w * 0.5f, h * 0.5f))
+            drawArc(
+                color = color,
+                startAngle = -45f,
+                sweepAngle = 90f,
+                useCenter = false,
+                topLeft = Offset(w * 0.18f, h * 0.18f),
+                size = Size(w * 0.64f, h * 0.64f),
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+            drawArc(
+                color = color,
+                startAngle = 135f,
+                sweepAngle = 90f,
+                useCenter = false,
+                topLeft = Offset(w * 0.18f, h * 0.18f),
+                size = Size(w * 0.64f, h * 0.64f),
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
         }
     }
 }

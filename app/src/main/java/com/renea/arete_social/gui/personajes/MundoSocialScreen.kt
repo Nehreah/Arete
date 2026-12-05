@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,19 +20,16 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,16 +38,17 @@ import com.renea.arete_social.feature.personajes.data.RepositorioPersonajesLocal
 import com.renea.arete_social.feature.personajes.logic.GestorEventosMundo
 import com.renea.arete_social.feature.personajes.logic.GestorLogrosSociales
 import com.renea.arete_social.feature.personajes.model.Relacion
+import com.renea.arete_social.feature.personajes.model.ambiente.CatalogoAmbientes
+import com.renea.arete_social.feature.personajes.model.ambiente.TipoAmbiente
 import com.renea.arete_social.feature.personajes.model.logros.LogroSocial
+import com.renea.arete_social.gui.tamagotchi.PetIcons
+import com.renea.arete_social.gui.tamagotchi.PetPill
+import com.renea.arete_social.gui.tamagotchi.theme.PetPalette
+import com.renea.arete_social.gui.theme.AreteDimens
+import com.renea.arete_social.gui.theme.RadarScaffold
 
 /**
- * Hub central del mundo ficticio de las mascotas.
- *
- * Reúne de forma organizada:
- *  - Evento temporal rotativo activo (con multiplicadores de confianza).
- *  - Accesos rápidos a Mi Casa, Visitas y Ambientes Compartidos (Parque, Gimnasio, Cafetería).
- *  - Vitrina de logros sociales alcanzados por la mascota.
- *  - Lista de amistades y niveles de vínculo.
+ * Pantalla completa del Mundo Social (se mantiene como entrada compatible si se abre aislada).
  */
 @Composable
 fun MundoSocialScreen(
@@ -58,6 +57,32 @@ fun MundoSocialScreen(
     onAbrirVisitas: () -> Unit,
     onAbrirAmbiente: () -> Unit
 ) {
+    RadarScaffold(
+        titulo = "Espacios",
+        onAtras = onVolver
+    ) {
+        MundoSocialContent(
+            objetosEnCasa = null,
+            onAbrirCasa = onAbrirCasa,
+            onAbrirVisitas = onAbrirVisitas,
+            onAbrirAmbiente = { onAbrirAmbiente() },
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+/**
+ * Contenido unificado y minimalista de Espacios (Mundo Social) embebible en PetScreen
+ * o en una pantalla dedicada. Respeta el tema Claro/Oscuro de Aréte.
+ */
+@Composable
+fun MundoSocialContent(
+    objetosEnCasa: Int?,
+    onAbrirCasa: () -> Unit,
+    onAbrirVisitas: () -> Unit,
+    onAbrirAmbiente: (TipoAmbiente) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current.applicationContext
     val repo = remember(context) { RepositorioPersonajesLocal(context) }
     val gestorLogros = remember(context, repo) { GestorLogrosSociales(context = context, repoPersonajes = repo) }
@@ -65,204 +90,157 @@ fun MundoSocialScreen(
     val eventoActivo = remember { GestorEventosMundo.eventoActivo() }
     val logros = remember { gestorLogros.evaluarLogros() }
     val relaciones = remember { repo.obtenerRelaciones() }
+    val scheme = MaterialTheme.colorScheme
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = Color(0xFF0F172A)
+    LazyColumn(
+        modifier = modifier.background(scheme.background),
+        contentPadding = PaddingValues(horizontal = AreteDimens.space4, vertical = AreteDimens.space3),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp)
-        ) {
-            // ── Cabecera ──────────────────────────────────────────────────────
+        // ── Accesos principales: Mi Casa y Visitas ──────────────────────────
+        item {
+            SeccionTitulo("Espacios personales")
+            Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                IconButton(onClick = onVolver) {
-                    Text("←", color = Color(0xFF00E5FF), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.width(6.dp))
-                Column {
-                    Text(
-                        text = "MUNDO SOCIAL",
-                        color = Color.White,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Espacios, visitas y eventos de tu mascota",
-                        color = Color.LightGray,
-                        fontSize = 11.sp
+                TarjetaEspacio(
+                    titulo = "Mi Casa",
+                    subtitulo = if (objetosEnCasa != null) "$objetosEnCasa muebles" else "Decorar y convivir",
+                    acento = PetPalette.Energy,
+                    modifier = Modifier.weight(1f),
+                    onClick = onAbrirCasa
+                ) { PetIcons.Home(Modifier.size(20.dp), PetPalette.Energy) }
+
+                TarjetaEspacio(
+                    titulo = "Visitas",
+                    subtitulo = if (relaciones.isEmpty()) "Recuerdos" else "${relaciones.size} amigos",
+                    acento = scheme.primary,
+                    modifier = Modifier.weight(1f),
+                    onClick = onAbrirVisitas
+                ) { PetIcons.Paw(Modifier.size(20.dp), scheme.primary) }
+            }
+        }
+
+        // ── Ambientes Compartidos (Parque · Gimnasio · Cafetería) ───────────
+        item {
+            SeccionTitulo("Ambientes compartidos")
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CatalogoAmbientes.TODOS.forEach { amb ->
+                    val etiquetaCorta = when (amb.tipo) {
+                        TipoAmbiente.PARQUE -> "Parque"
+                        TipoAmbiente.GIMNASIO -> "Gimnasio"
+                        TipoAmbiente.CAFETERIA -> "Cafetería"
+                    }
+                    val acento = when (amb.tipo) {
+                        TipoAmbiente.PARQUE -> PetPalette.Health
+                        TipoAmbiente.GIMNASIO -> PetPalette.Hunger
+                        TipoAmbiente.CAFETERIA -> PetPalette.Mood
+                    }
+                    ChipAmbienteDirecto(
+                        titulo = etiquetaCorta,
+                        aforo = "Aforo ${amb.aforoMaximo}",
+                        acento = acento,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onAbrirAmbiente(amb.tipo) }
                     )
                 }
             }
+        }
 
-            Spacer(Modifier.height(14.dp))
-
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+        // ── Evento Mundial Activo ───────────────────────────────────────────
+        item {
+            val forma = RoundedCornerShape(16.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(forma)
+                    .background(scheme.surface)
+                    .border(0.75.dp, scheme.primary.copy(alpha = 0.35f), forma)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // ── Banner del Evento Temporal Activo ─────────────────────────
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.Transparent)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(Color(0xFF7C3AED), Color(0xFF2563EB))
-                                    )
-                                )
-                                .padding(16.dp)
-                        ) {
-                            Column {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = "⚡ EVENTO MUNDIAL ACTIVO",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFFFDE047)
-                                    )
-                                    Text(
-                                        text = "+${((eventoActivo.multiplicadorConfianza - 1f) * 100).toInt()}% Confianza",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                }
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = eventoActivo.titulo,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = eventoActivo.descripcion,
-                                    fontSize = 11.sp,
-                                    color = Color(0xFFE2E8F0),
-                                    lineHeight = 15.sp
-                                )
-                            }
-                        }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PetPill("Evento activo", scheme.primary) {
+                        PetIcons.Spark(Modifier.size(11.dp), scheme.primary)
                     }
-                }
-
-                // ── Accesos a los Espacios de la Mascota ───────────────────────
-                item {
                     Text(
-                        text = "ESPACIOS DEL PERSONAJE",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF94A3B8)
+                        text = "+${((eventoActivo.multiplicadorConfianza - 1f) * 100).toInt()}% confianza",
+                        color = PetPalette.Health,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
-                    Spacer(Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        BotonEspacio(
-                            titulo = "Mi Casa",
-                            subtitulo = "Decorar y convivir",
-                            icono = "🏠",
-                            colorBorde = Color(0xFF10B981),
-                            modifier = Modifier.weight(1f),
-                            onClick = onAbrirCasa
-                        )
-                        BotonEspacio(
-                            titulo = "Visitar",
-                            subtitulo = "Casas de amigos",
-                            icono = "🐾",
-                            colorBorde = Color(0xFF3B82F6),
-                            modifier = Modifier.weight(1f),
-                            onClick = onAbrirVisitas
-                        )
-                        BotonEspacio(
-                            titulo = "Ambientes",
-                            subtitulo = "Parque y más",
-                            icono = "🌳",
-                            colorBorde = Color(0xFFF59E0B),
-                            modifier = Modifier.weight(1f),
-                            onClick = onAbrirAmbiente
-                        )
-                    }
                 }
+                Text(
+                    text = eventoActivo.titulo,
+                    color = scheme.onSurface,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = eventoActivo.descripcion,
+                    color = scheme.onSurfaceVariant,
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp
+                )
+            }
+        }
 
-                // ── Vitrina de Logros Sociales ────────────────────────────────
-                item {
-                    val desbloqueadosCount = logros.count { it.desbloqueado }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "LOGROS Y TROFEOS SOCIALES",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF94A3B8)
-                        )
-                        Text(
-                            text = "$desbloqueadosCount de ${logros.size}",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF10B981)
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
+        // ── Vitrina de Logros Sociales ──────────────────────────────────────
+        item {
+            val desbloqueados = logros.count { it.desbloqueado }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SeccionTitulo("Logros sociales")
+                Text(
+                    text = "$desbloqueados de ${logros.size}",
+                    color = scheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(logros) { logro -> TarjetaLogroMinimal(logro) }
+            }
+        }
 
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(logros) { logro ->
-                            TarjetaLogro(logro)
-                        }
-                    }
-                }
-
-                // ── Amigos y Niveles de Vínculo ───────────────────────────────
-                item {
+        // ── Vínculos Sociales ───────────────────────────────────────────────
+        item {
+            SeccionTitulo("Vínculos (${relaciones.size})")
+            Spacer(Modifier.height(8.dp))
+            if (relaciones.isEmpty()) {
+                val forma = RoundedCornerShape(14.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(forma)
+                        .background(scheme.surface)
+                        .border(0.75.dp, scheme.outline.copy(alpha = 0.25f), forma)
+                        .padding(14.dp)
+                ) {
                     Text(
-                        text = "VÍNCULOS SOCIALES (${relaciones.size})",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF94A3B8)
+                        text = "Aún no tienes vínculos sociales. Visita amigos o comparte tiempo en un ambiente para forjar amistades.",
+                        color = scheme.onSurfaceVariant,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp
                     )
-                    Spacer(Modifier.height(8.dp))
-
-                    if (relaciones.isEmpty()) {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(
-                                text = "Aún no tienes vínculos sociales. ¡Visita a amigos o comparte tiempo en el Parque para forjar amistades!",
-                                color = Color.Gray,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(14.dp)
-                            )
-                        }
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            relaciones.forEach { rel ->
-                                TarjetaVinculoAmigo(rel)
-                            }
-                        }
-                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    relaciones.forEach { rel -> TarjetaVinculoAmigo(rel) }
                 }
             }
         }
@@ -270,123 +248,174 @@ fun MundoSocialScreen(
 }
 
 @Composable
-private fun BotonEspacio(
+private fun SeccionTitulo(texto: String) {
+    Text(
+        text = texto,
+        color = MaterialTheme.colorScheme.onBackground,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Bold
+    )
+}
+
+@Composable
+private fun TarjetaEspacio(
     titulo: String,
     subtitulo: String,
-    icono: String,
-    colorBorde: Color,
+    acento: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    icono: @Composable () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val forma = RoundedCornerShape(16.dp)
+    Row(
+        modifier = modifier
+            .clip(forma)
+            .background(scheme.surface)
+            .border(0.75.dp, scheme.outline.copy(alpha = 0.3f), forma)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(acento.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center
+        ) {
+            icono()
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(titulo, color = scheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(
+                subtitulo,
+                color = scheme.onSurfaceVariant,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChipAmbienteDirecto(
+    titulo: String,
+    aforo: String,
+    acento: Color,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Card(
+    val scheme = MaterialTheme.colorScheme
+    val forma = RoundedCornerShape(14.dp)
+    Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .border(1.dp, colorBorde.copy(alpha = 0.6f), RoundedCornerShape(14.dp)),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+            .clip(forma)
+            .background(scheme.surface)
+            .border(0.75.dp, scheme.outline.copy(alpha = 0.3f), forma)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(acento.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
         ) {
-            Text(text = icono, fontSize = 24.sp)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = titulo,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
-            Text(
-                text = subtitulo,
-                fontSize = 9.sp,
-                color = Color.LightGray,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            PetIcons.Park(Modifier.size(16.dp), acento)
         }
+        Text(titulo, color = scheme.onSurface, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(aforo, color = scheme.onSurfaceVariant, fontSize = 10.sp, maxLines = 1)
     }
 }
 
 @Composable
-private fun TarjetaLogro(logro: LogroSocial) {
-    val fondo = if (logro.desbloqueado) Color(0xFF1E293B) else Color(0xFF161F2E)
-    val borde = if (logro.desbloqueado) Color(0xFFF59E0B) else Color(0xFF334155)
+private fun TarjetaLogroMinimal(logro: LogroSocial) {
+    val scheme = MaterialTheme.colorScheme
+    val forma = RoundedCornerShape(14.dp)
+    val borde = if (logro.desbloqueado) PetPalette.NeonGold.copy(alpha = 0.55f) else scheme.outline.copy(alpha = 0.25f)
 
-    Card(
+    Column(
         modifier = Modifier
-            .width(130.dp)
-            .border(1.dp, borde, RoundedCornerShape(12.dp)),
-        colors = CardDefaults.cardColors(containerColor = fondo),
-        shape = RoundedCornerShape(12.dp)
+            .width(134.dp)
+            .clip(forma)
+            .background(scheme.surface)
+            .border(0.75.dp, borde, forma)
+            .padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(
+                    if (logro.desbloqueado) PetPalette.NeonGold.copy(alpha = 0.16f)
+                    else scheme.outline.copy(alpha = 0.12f)
+                ),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(if (logro.desbloqueado) Color(0xFFF59E0B).copy(alpha = 0.2f) else Color(0xFF334155).copy(alpha = 0.3f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (logro.desbloqueado) logro.icono else "🔒",
-                    fontSize = 18.sp
-                )
+            if (logro.desbloqueado) {
+                PetIcons.Trophy(Modifier.size(18.dp), PetPalette.NeonGold)
+            } else {
+                PetIcons.Lock(Modifier.size(16.dp), scheme.onSurfaceVariant)
             }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = logro.titulo,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (logro.desbloqueado) Color.White else Color.Gray,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = logro.descripcion,
-                fontSize = 9.sp,
-                color = Color.LightGray,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                lineHeight = 12.sp
-            )
         }
+        Text(
+            text = logro.titulo,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (logro.desbloqueado) scheme.onSurface else scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = logro.descripcion,
+            fontSize = 10.sp,
+            color = scheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            lineHeight = 13.sp
+        )
     }
 }
 
 @Composable
 private fun TarjetaVinculoAmigo(relacion: Relacion) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
-        shape = RoundedCornerShape(12.dp)
+    val scheme = MaterialTheme.colorScheme
+    val forma = RoundedCornerShape(14.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(forma)
+            .background(scheme.surface)
+            .border(0.75.dp, scheme.outline.copy(alpha = 0.25f), forma)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = relacion.nombreOtro,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Text(
-                    text = "${relacion.nivelVinculo.titulo} · ${relacion.confianza} pts de confianza",
-                    fontSize = 11.sp,
-                    color = Color(0xFF10B981)
-                )
-            }
+        Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "${relacion.interaccionesTotales} actividades",
-                fontSize = 10.sp,
-                color = Color.Gray
+                text = relacion.nombreOtro,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = scheme.onSurface
+            )
+            Text(
+                text = "${relacion.nivelVinculo.titulo} · ${relacion.confianza} pts de confianza",
+                fontSize = 11.5.sp,
+                color = PetPalette.Health
             )
         }
+        Text(
+            text = "${relacion.interaccionesTotales} actividades",
+            fontSize = 11.sp,
+            color = scheme.onSurfaceVariant
+        )
     }
 }

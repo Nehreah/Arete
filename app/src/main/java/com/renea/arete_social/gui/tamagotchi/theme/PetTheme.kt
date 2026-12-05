@@ -3,35 +3,48 @@ package com.renea.arete_social.gui.tamagotchi.theme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-// Colores de aviso (se usan también en el dibujo de la mascota).
-val DangerRed = Color(0xFFFF5252)
-val WarningAmber = Color(0xFFFFB74D)
-val SuccessGreen = Color(0xFF69F0AE)
+// Colores semánticos de aviso (se usan también en el dibujo de la mascota).
+val DangerRed = Color(0xFFE5484D)
+val WarningAmber = Color(0xFFF5A623)
+val SuccessGreen = Color(0xFF2EA043)
 
 /**
- * Paleta propia de la mascota. La interfaz (tarjetas, botones, textos) usa siempre los colores
- * del tema de Aréte (rojo de marca, claro/oscuro). Esta paleta solo aporta:
- *  - el toque ciberpunk del escenario (cian/menta/magenta neón),
- *  - un color por cada necesidad, para reconocerlas de un vistazo.
- * Son tonos medios: se leen bien tanto sobre fondo claro como oscuro.
+ * Paleta propia de la mascota en el sistema "Santuario Táctico".
+ * La interfaz general (fondos, tarjetas, botones, textos) lee siempre MaterialTheme.colorScheme
+ * para respetar los modos Claro y Oscuro de Aréte.
+ * Esta paleta aporta:
+ *  - tonos atmosféricos suaves para el hábitat (día / noche),
+ *  - un acento limpio por cada necesidad, legible tanto en fondo claro como oscuro.
  */
 object PetPalette {
-    // Neones del escenario (siempre sobre fondo oscuro)
-    val NeonCyan = Color(0xFF2DD4BF)
-    val NeonMint = Color(0xFF4ADE80)
-    val NeonMagenta = Color(0xFFE85FA0)
-    val NeonGold = Color(0xFFFFC857)
+    // Acentos suaves para estados y detalles del hábitat
+    val NeonCyan = Color(0xFF0EA5E9)
+    val NeonMint = Color(0xFF10B981)
+    val NeonMagenta = Color(0xFFEC4899)
+    val NeonGold = Color(0xFFEAB308)
 
-    // Fondo del escenario
-    val SceneTop = Color(0xFF0B1220)
-    val SceneBottom = Color(0xFF1A1030)
+    // Fondos atmosféricos del hábitat (noche / fallback)
+    val SceneTop = Color(0xFF131B2E)
+    val SceneBottom = Color(0xFF1C2541)
 
-    // Una gama por necesidad
-    val Hunger = Color(0xFFF59E0B)
-    val Energy = Color(0xFF14B8A6)
-    val Mood = Color(0xFFE85FA0)
-    val Hygiene = Color(0xFF38BDF8)
-    val Health = Color(0xFF22C55E)
+    // Fondos atmosféricos suaves para hábitat de día
+    val HabitatDayLightTop = Color(0xFFF4F7FB)
+    val HabitatDayLightBottom = Color(0xFFE9EFF7)
+    val HabitatDayDarkTop = Color(0xFF1A2234)
+    val HabitatDayDarkBottom = Color(0xFF151B28)
+
+    // Fondos atmosféricos serenos para hábitat nocturno
+    val HabitatNightLightTop = Color(0xFFE8EEF7)
+    val HabitatNightLightBottom = Color(0xFFDDE6F4)
+    val HabitatNightDarkTop = Color(0xFF111827)
+    val HabitatNightDarkBottom = Color(0xFF1E1B3A)
+
+    // Una gama reconocible y equilibrada por necesidad
+    val Hunger = Color(0xFFD97706)
+    val Energy = Color(0xFF0D9488)
+    val Mood = Color(0xFFDB2777)
+    val Hygiene = Color(0xFF0284C7)
+    val Health = Color(0xFF16A34A)
 }
 
 /**

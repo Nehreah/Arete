@@ -2,9 +2,11 @@ package com.renea.arete_social.gui.personajes
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,32 +17,31 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.renea.arete_social.feature.personajes.model.Recuerdo
 import com.renea.arete_social.feature.personajes.model.Relacion
+import com.renea.arete_social.gui.tamagotchi.PetIcons
+import com.renea.arete_social.gui.tamagotchi.theme.PetPalette
+import com.renea.arete_social.gui.theme.AreteDimens
+import com.renea.arete_social.gui.theme.RadarScaffold
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * Pantalla del centro de visitas y vínculos entre personajes.
+ * Pantalla del centro de visitas y libro de recuerdos entre personajes.
+ * Adaptada al sistema de diseño minimalista y tema Claro/Oscuro de Aréte.
  */
 @Composable
 fun VisitasScreen(
@@ -51,117 +52,80 @@ fun VisitasScreen(
     onRegresar: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val cyberCyan = Color(0xFF00E5FF)
-    val cyberTeal = Color(0xFF00695C)
+    val scheme = MaterialTheme.colorScheme
 
-    Surface(
-        modifier = modifier.fillMaxSize(),
-        color = Color(0xFF0A0E17)
+    RadarScaffold(
+        titulo = "Visitas y recuerdos",
+        onAtras = onRegresar,
+        modifier = modifier
     ) {
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(14.dp)
+                .background(scheme.background),
+            contentPadding = PaddingValues(horizontal = AreteDimens.space4, vertical = AreteDimens.space3),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Cabecera
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onRegresar) {
-                    Text("←", color = cyberCyan, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            item {
+                Text(
+                    text = "Amistades disponibles (${amigosIds.size})",
+                    color = scheme.onBackground,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            if (amigosIds.isEmpty()) {
+                item {
+                    EmptyInfoBox("Aún no tienes amistades agregadas. Agrega amigos para visitar sus casas.")
                 }
-                Spacer(Modifier.width(6.dp))
-                Column {
-                    Text(
-                        text = "VISITAS Y RECUERDOS",
-                        color = Color.White,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Mundo Social Mesh // Solo Amigos",
-                        color = cyberCyan,
-                        fontSize = 11.sp
+            } else {
+                items(amigosIds) { amigoId ->
+                    val rel = relaciones.find { it.otroOwnerId == amigoId }
+                    AmigoVisitaCard(
+                        amigoId = amigoId,
+                        relacion = rel,
+                        onVisitar = { onSolicitarVisita(amigoId) }
                     )
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            item {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Libro de recuerdos (${recuerdos.size})",
+                    color = scheme.onBackground,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
 
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                // Sección 1: Amigos para visitar
+            if (recuerdos.isEmpty()) {
                 item {
-                    Text(
-                        text = "AMISTADES PARA VISITAR (${amigosIds.size})",
-                        color = cyberCyan,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    EmptyInfoBox("Tus visitas generarán recuerdos firmados que aparecerán aquí.")
                 }
-
-                if (amigosIds.isEmpty()) {
-                    item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF131A29)),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(
-                                text = "Aún no tienes amistades agregadas. Agrega amigos para visitar sus casas.",
-                                color = Color.Gray,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(14.dp)
-                            )
-                        }
-                    }
-                } else {
-                    items(amigosIds) { amigoId ->
-                        val rel = relaciones.find { it.otroOwnerId == amigoId }
-                        AmigoVisitaCard(
-                            amigoId = amigoId,
-                            relacion = rel,
-                            onVisitar = { onSolicitarVisita(amigoId) }
-                        )
-                    }
-                }
-
-                // Sección 2: Libro de recuerdos
-                item {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "LIBRO DE RECUERDOS (${recuerdos.size})",
-                        color = Color(0xFFFFD600),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                if (recuerdos.isEmpty()) {
-                    item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF131A29)),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(
-                                text = "Tus visitas generarán recuerdos firmados que aparecerán aquí.",
-                                color = Color.Gray,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(14.dp)
-                            )
-                        }
-                    }
-                } else {
-                    items(recuerdos) { recuerdo ->
-                        RecuerdoItemCard(recuerdo = recuerdo)
-                    }
+            } else {
+                items(recuerdos) { recuerdo ->
+                    RecuerdoItemCard(recuerdo = recuerdo)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EmptyInfoBox(texto: String) {
+    val scheme = MaterialTheme.colorScheme
+    val forma = RoundedCornerShape(14.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(forma)
+            .background(scheme.surface)
+            .border(0.75.dp, scheme.outline.copy(alpha = 0.28f), forma)
+            .padding(14.dp)
+    ) {
+        Text(text = texto, color = scheme.onSurfaceVariant, fontSize = 12.5.sp, lineHeight = 18.sp)
     }
 }
 
@@ -171,106 +135,123 @@ private fun AmigoVisitaCard(
     relacion: Relacion?,
     onVisitar: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF131A29)),
-        shape = RoundedCornerShape(10.dp)
+    val scheme = MaterialTheme.colorScheme
+    val forma = RoundedCornerShape(14.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(forma)
+            .background(scheme.surface)
+            .border(0.75.dp, scheme.outline.copy(alpha = 0.28f), forma)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier.weight(1f)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(scheme.primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                PetIcons.Paw(Modifier.size(16.dp), scheme.primary)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column {
                 Text(
                     text = relacion?.nombreOtro ?: "Amigo ${amigoId.take(8)}",
-                    color = Color.White,
+                    color = scheme.onSurface,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
                 )
-                Spacer(Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("❤️", fontSize = 11.sp)
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = "Vínculo: ${relacion?.nivelVinculo?.titulo ?: "Conocido"} (${relacion?.confianza ?: 0} pts)",
-                        color = Color.LightGray,
-                        fontSize = 11.sp
-                    )
-                }
+                Text(
+                    text = "${relacion?.nivelVinculo?.titulo ?: "Conocido"} · ${relacion?.confianza ?: 0} pts",
+                    color = scheme.onSurfaceVariant,
+                    fontSize = 11.5.sp
+                )
             }
+        }
 
-            Button(
-                onClick = onVisitar,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00695C)),
-                shape = RoundedCornerShape(8.dp)
-            ) {
-                Text("🏠", fontSize = 12.sp)
-                Spacer(Modifier.width(4.dp))
-                Text("Visitar", fontSize = 11.sp)
-            }
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(scheme.primary)
+                .clickable(role = Role.Button, onClick = onVisitar)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            PetIcons.Home(Modifier.size(14.dp), scheme.onPrimary)
+            Text("Visitar", fontSize = 12.sp, color = scheme.onPrimary, fontWeight = FontWeight.SemiBold)
         }
     }
 }
 
 @Composable
 private fun RecuerdoItemCard(recuerdo: Recuerdo) {
+    val scheme = MaterialTheme.colorScheme
     val formatoFecha = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
     val fechaStr = formatoFecha.format(Date(recuerdo.fechaMillis))
+    val forma = RoundedCornerShape(14.dp)
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF161F2E)),
-        shape = RoundedCornerShape(8.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(forma)
+            .background(scheme.surface)
+            .border(0.75.dp, scheme.outline.copy(alpha = 0.28f), forma)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Column(Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = recuerdo.tipo.titulo,
-                    color = Color(0xFF00E5FF),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = fechaStr,
-                    color = Color.Gray,
-                    fontSize = 10.sp
-                )
-            }
-            Spacer(Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
-                text = recuerdo.textoCorto,
-                color = Color.White,
-                fontSize = 12.sp
+                text = recuerdo.tipo.titulo,
+                color = scheme.primary,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold
             )
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Lugar: ${recuerdo.lugar} // Con: ${recuerdo.conQuienNombre}",
-                    color = Color.LightGray,
-                    fontSize = 10.sp
-                )
-                if (recuerdo.firmaMutua != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("🔒", fontSize = 10.sp)
-                        Spacer(Modifier.width(2.dp))
-                        Text(
-                            text = "Recibo sellado",
-                            color = Color(0xFF00FF9D),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+            Text(
+                text = fechaStr,
+                color = scheme.onSurfaceVariant,
+                fontSize = 10.5.sp
+            )
+        }
+        Text(
+            text = recuerdo.textoCorto,
+            color = scheme.onSurface,
+            fontSize = 13.sp,
+            lineHeight = 18.sp
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "${recuerdo.lugar} · Con ${recuerdo.conQuienNombre}",
+                color = scheme.onSurfaceVariant,
+                fontSize = 11.sp
+            )
+            if (recuerdo.firmaMutua != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    PetIcons.Lock(Modifier.size(11.dp), PetPalette.Health)
+                    Text(
+                        text = "Sellado",
+                        color = PetPalette.Health,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }

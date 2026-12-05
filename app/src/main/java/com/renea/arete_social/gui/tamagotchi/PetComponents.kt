@@ -56,12 +56,12 @@ import com.renea.arete_social.feature.tamagotchi.model.PetMood
 import com.renea.arete_social.gui.tamagotchi.theme.PetPalette
 
 // ============================================================================
-// Piezas reutilizables de la pantalla de la mascota. Todas leen los colores del
-// tema de Aréte (claro/oscuro) y usan la misma geometría que el resto de pantallas
-// (tarjetas de superficie, borde fino, esquinas de 16 dp).
+// Piezas reutilizables minimalistas de la pantalla de la mascota.
+// Leen los tokens semánticos de MaterialTheme.colorScheme para integrarse
+// limpiamente tanto en modo claro como en modo oscuro.
 // ============================================================================
 
-/** Radio de las tarjetas, igual que RadarCard. */
+/** Radio estándar de tarjetas y contenedores de Michi. */
 internal val RADIO_TARJETA = 16.dp
 
 /** "12:05" para esperas cortas, "1 h 05 min" para las largas. */
@@ -75,8 +75,8 @@ internal fun formatearEspera(segundos: Long): String {
 }
 
 /**
- * Una necesidad como círculo pequeño que se llena de 0 a 100 %: ícono al centro y porcentaje debajo.
- * Pensado para ir en fila, sobre el fondo oscuro del escenario. Se pone roja si es crítica.
+ * Una necesidad como anillo fino de 0 a 100 %: ícono al centro y porcentaje debajo.
+ * Se adapta al tema claro/oscuro usando `onSurface` para texto y `error` si es crítica.
  */
 @Composable
 internal fun PetStatRing(
@@ -84,13 +84,14 @@ internal fun PetStatRing(
     value: Int,
     color: Color,
     modifier: Modifier = Modifier,
-    ringSize: Dp = 26.dp,
+    ringSize: Dp = 28.dp,
     icon: @Composable (Color) -> Unit
 ) {
     val v = value.coerceIn(0, 100)
     val progress by animateFloatAsState(targetValue = v / 100f, animationSpec = tween(500), label = "stat-$label")
     val critica = v <= PetBalance.CRITICAL_THRESHOLD
-    val tono = if (critica) MaterialTheme.colorScheme.error else color
+    val scheme = MaterialTheme.colorScheme
+    val tono = if (critica) scheme.error else color
 
     Column(
         modifier = modifier.semantics(mergeDescendants = true) { contentDescription = "$label: $v por ciento" },
@@ -98,12 +99,12 @@ internal fun PetStatRing(
     ) {
         Box(Modifier.size(ringSize), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
-                val grosor = 3.dp.toPx()
+                val grosor = 2.6.dp.toPx()
                 val margen = grosor / 2f
                 val tamano = Size(size.width - grosor, size.height - grosor)
                 val origen = Offset(margen, margen)
                 drawArc(
-                    color = tono.copy(alpha = 0.25f),
+                    color = tono.copy(alpha = 0.20f),
                     startAngle = 0f, sweepAngle = 360f, useCenter = false,
                     topLeft = origen, size = tamano, style = Stroke(width = grosor)
                 )
@@ -118,19 +119,19 @@ internal fun PetStatRing(
             }
             icon(tono)
         }
+        Spacer(Modifier.height(2.dp))
         Text(
             text = "$v%",
-            color = if (critica) tono else Color.White,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.SemiBold,
+            color = if (critica) tono else scheme.onSurface,
+            fontSize = 10.sp,
+            fontWeight = if (critica) FontWeight.Bold else FontWeight.SemiBold,
             maxLines = 1
         )
     }
 }
 
 /**
- * Fila horizontal y compacta con las cinco necesidades. Va en la franja superior del escenario,
- * entre el botón de estado y el de cambiar fondo, directamente sobre el fondo (sin cápsula).
+ * Fila horizontal y minimalista con las cinco necesidades.
  */
 @Composable
 internal fun PetStatsBar(
@@ -151,14 +152,14 @@ internal fun PetStatsBar(
     }
 }
 
-/** Barra fina de progreso (experiencia, incubación...). */
+/** Barra fina de progreso (experiencia, incubación, Camino al Súper). */
 @Composable
 internal fun PetThinBar(progress: Float, color: Color, modifier: Modifier = Modifier) {
     val p by animateFloatAsState(targetValue = progress.coerceIn(0f, 1f), animationSpec = tween(500), label = "thinBar")
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(6.dp)
+            .height(5.dp)
             .clip(RoundedCornerShape(3.dp))
             .background(color.copy(alpha = 0.16f))
     ) {
@@ -172,73 +173,86 @@ internal fun PetThinBar(progress: Float, color: Color, modifier: Modifier = Modi
     }
 }
 
-/** Borde que late suavemente (0.45 → 1) para llamar la atención sin ser molesto. */
+/** Pulso suave (0.5 → 1) para indicar urgencia sin ruido visual. */
 @Composable
 private fun alfaLatido(activo: Boolean): Float {
     if (!activo) return 1f
     val transicion = rememberInfiniteTransition(label = "latido")
     val alfa by transicion.animateFloat(
-        initialValue = 0.45f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(850), RepeatMode.Reverse),
+        initialValue = 0.5f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
         label = "latido-alfa"
     )
     return alfa
 }
 
 /**
- * Botón circular de cuidado que vive dentro del escenario (sobre fondo oscuro): círculo con
- * ícono, nombre y una línea de apoyo (cuenta atrás o motivo) de alto fijo, para que los tres
- * queden siempre alineados.
- *
- * Siempre se puede tocar: si en ese momento no se puede hacer, la pantalla explica por qué
- * con un mensaje (en vez de un botón muerto). [disponible] solo cambia el aspecto;
- * [destacado] hace latir el borde cuando la mascota lo necesita ahora.
+ * Botón del dock inferior de cuidados: superficie limpia del tema, área táctil generosa,
+ * etiqueta clara y una línea de apoyo opcional (espera o aviso urgente).
  */
 @Composable
-internal fun PetCircleAction(
+internal fun PetDockAction(
     label: String,
     hint: String?,
     disponible: Boolean,
     modifier: Modifier = Modifier,
     destacado: Boolean = false,
-    acentoBase: Color = PetPalette.NeonCyan,
+    acentoBase: Color = MaterialTheme.colorScheme.primary,
     onClick: () -> Unit,
     icon: @Composable (Color) -> Unit
 ) {
+    val scheme = MaterialTheme.colorScheme
     val resalta = destacado && disponible
-    val acento = if (resalta) PetPalette.NeonGold else acentoBase
+    val acento = if (resalta) PetPalette.Hunger else acentoBase
     val latido = alfaLatido(resalta)
-    val colorIcono = if (disponible) acento else Color.White.copy(alpha = 0.45f)
-    val borde = if (disponible) acento.copy(alpha = if (resalta) latido else 0.75f) else Color.White.copy(alpha = 0.2f)
+    val fondo = when {
+        resalta -> acento.copy(alpha = 0.14f)
+        disponible -> scheme.surface
+        else -> scheme.surface.copy(alpha = 0.65f)
+    }
+    val borde = when {
+        resalta -> acento.copy(alpha = latido)
+        disponible -> scheme.outline.copy(alpha = 0.35f)
+        else -> scheme.outline.copy(alpha = 0.18f)
+    }
+    val colorIcono = if (disponible) acento else scheme.onSurfaceVariant.copy(alpha = 0.45f)
+    val forma = RoundedCornerShape(16.dp)
 
     Column(
-        modifier = modifier.width(58.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        modifier = modifier
+            .clip(forma)
+            .background(fondo)
+            .border(if (resalta) 1.5.dp else 0.75.dp, borde, forma)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
+                .size(32.dp)
                 .clip(CircleShape)
-                .background(Color(0xCC0B1220))
-                .border(if (resalta) 2.dp else 1.5.dp, borde, CircleShape)
-                .clickable(role = Role.Button, onClick = onClick),
+                .background(colorIcono.copy(alpha = if (disponible) 0.12f else 0.06f)),
             contentAlignment = Alignment.Center
-        ) { icon(colorIcono) }
-        Spacer(Modifier.height(3.dp))
+        ) {
+            icon(colorIcono)
+        }
+        Spacer(Modifier.height(5.dp))
         Text(
             text = label,
-            color = Color.White.copy(alpha = if (disponible) 1f else 0.6f),
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
+            color = if (disponible) scheme.onSurface else scheme.onSurfaceVariant.copy(alpha = 0.6f),
+            fontSize = 11.sp,
+            fontWeight = if (resalta) FontWeight.Bold else FontWeight.SemiBold,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
         )
-        Box(Modifier.height(10.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.height(12.dp), contentAlignment = Alignment.Center) {
             if (hint != null) {
                 Text(
                     text = hint,
-                    color = if (resalta) PetPalette.NeonGold else Color.White.copy(alpha = 0.7f),
-                    fontSize = 8.sp,
+                    color = if (resalta) acento else scheme.onSurfaceVariant.copy(alpha = 0.75f),
+                    fontSize = 9.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -249,19 +263,68 @@ internal fun PetCircleAction(
     }
 }
 
-/** Símbolo del estado actual (cambia según el ánimo). El ícono de curar queda solo para el botón Curar. */
+/**
+ * Selector segmentado minimalista para alternar entre las vistas de Michi
+ * (Compañero · Espacios · Progreso).
+ */
+@Composable
+internal fun <T> PetSegmentedTabs(
+    opciones: List<Pair<T, String>>,
+    seleccionada: T,
+    onSeleccionar: (T) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val formaContenedor = RoundedCornerShape(14.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(formaContenedor)
+            .background(scheme.outline.copy(alpha = 0.14f))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        opciones.forEach { (valor, titulo) ->
+            val activo = valor == seleccionada
+            val formaItem = RoundedCornerShape(11.dp)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(formaItem)
+                    .background(if (activo) scheme.surface else Color.Transparent)
+                    .then(
+                        if (activo) Modifier.border(0.5.dp, scheme.outline.copy(alpha = 0.25f), formaItem)
+                        else Modifier
+                    )
+                    .clickable(role = Role.Tab) { onSeleccionar(valor) }
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = titulo,
+                    color = if (activo) scheme.onSurface else scheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    fontWeight = if (activo) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/** Símbolo compacto del estado actual. */
 @Composable
 private fun IconoEstado(mood: PetMood, corrupta: Boolean, tamano: Dp) {
     Text(
-        text = if (corrupta) "📴" else mood.badgeEmoji,
+        text = if (corrupta) "⚠" else mood.badgeEmoji,
         fontSize = (tamano.value * 0.85f).sp,
         textAlign = TextAlign.Center
     )
 }
 
 /**
- * Botón redondo de estado: su icono cambia según cómo está la mascota. Al tocarlo se despliega
- * la lectura del estado ([PetEstadoPanel]). Late si está enferma o fuera de línea.
+ * Botón compacto de estado: muestra el icono del ánimo actual y cambia a la pestaña de Progreso o detalla el estado.
  */
 @Composable
 internal fun PetStatusButton(
@@ -271,24 +334,24 @@ internal fun PetStatusButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val scheme = MaterialTheme.colorScheme
     val alerta = corrupta || mood == PetMood.ENFERMO
     val color = if (corrupta) PetPalette.NeonMagenta else colorDeAnimo(mood)
     val latido = alfaLatido(alerta && !abierto)
     Box(
         modifier = modifier
-            .size(38.dp)
+            .size(34.dp)
             .clip(CircleShape)
-            .background(if (abierto) color.copy(alpha = 0.28f) else Color(0xCC0B1220))
-            .border(if (alerta) 2.dp else 1.5.dp, color.copy(alpha = if (alerta) latido else 0.8f), CircleShape)
+            .background(if (abierto) color.copy(alpha = 0.18f) else scheme.surface.copy(alpha = 0.85f))
+            .border(if (alerta) 1.5.dp else 0.75.dp, color.copy(alpha = if (alerta) latido else 0.55f), CircleShape)
             .semantics { contentDescription = "Estado de la mascota" }
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { IconoEstado(mood, corrupta, 20.dp) }
+    ) { IconoEstado(mood, corrupta, 18.dp) }
 }
 
 /**
- * Lectura del estado que se despliega bajo el escenario: cómo está, rasgos y, si hace falta,
- * la acción (Curar / Reiniciar). Vive en el flujo de la pantalla, sin tapar a la mascota.
+ * Tarjeta de lectura del estado: diagnóstico actual, visitas del día, rasgos y acción de Reiniciar si aplica.
  */
 @Composable
 internal fun PetEstadoPanel(
@@ -307,8 +370,8 @@ internal fun PetEstadoPanel(
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = expandVertically(tween(250)) + fadeIn(tween(250)),
-        exit = shrinkVertically(tween(200)) + fadeOut(tween(200))
+        enter = expandVertically(tween(220)) + fadeIn(tween(220)),
+        exit = shrinkVertically(tween(180)) + fadeOut(tween(180))
     ) {
         val forma = RoundedCornerShape(RADIO_TARJETA)
         Column(
@@ -316,41 +379,45 @@ internal fun PetEstadoPanel(
                 .fillMaxWidth()
                 .clip(forma)
                 .background(scheme.surface)
-                .border(1.dp, color.copy(alpha = 0.7f), forma)
-                .padding(12.dp)
+                .border(0.75.dp, scheme.outline.copy(alpha = 0.35f), forma)
+                .padding(16.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(32.dp).clip(CircleShape).background(color.copy(alpha = 0.18f)),
+                    Modifier.size(34.dp).clip(CircleShape).background(color.copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center
                 ) { IconoEstado(mood, corrupta, 16.dp) }
                 Spacer(Modifier.width(10.dp))
-                Text(titulo, color = scheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Column(Modifier.weight(1f)) {
+                    Text("Estado actual", color = scheme.onSurfaceVariant, fontSize = 11.sp)
+                    Text(titulo, color = scheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
             }
-            Spacer(Modifier.height(8.dp))
-            Text(texto, color = scheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp)
+            Spacer(Modifier.height(10.dp))
+            Text(texto, color = scheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 19.sp)
             if (rasgos.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                Text("Rasgos", color = scheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(14.dp))
+                Text("Rasgos desbloqueados", color = scheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     rasgos.forEach { (nombre, descripcion) ->
                         Column {
                             PetPill(nombre, PetPalette.Energy)
                             Spacer(Modifier.height(3.dp))
-                            Text(descripcion, color = scheme.onSurfaceVariant, fontSize = 12.sp)
+                            Text(descripcion, color = scheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp)
                         }
                     }
                 }
             }
             if (accion != null) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(14.dp))
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(50))
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
                         .background(color)
                         .clickable(role = Role.Button, onClick = onAccion)
-                        .padding(horizontal = 18.dp, vertical = 8.dp),
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) { Text(accion, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
             }
@@ -369,14 +436,14 @@ internal fun PetPill(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(50))
-            .background(color.copy(alpha = 0.14f))
-            .border(1.dp, color.copy(alpha = 0.35f), RoundedCornerShape(50))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .background(color.copy(alpha = 0.12f))
+            .border(0.75.dp, color.copy(alpha = 0.35f), RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (leading != null) {
             leading()
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(5.dp))
         }
         Text(text = text, color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
