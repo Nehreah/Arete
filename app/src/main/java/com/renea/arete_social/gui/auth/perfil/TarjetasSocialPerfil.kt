@@ -1,7 +1,7 @@
 package com.renea.arete_social.gui.auth.perfil
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,12 +16,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -30,7 +33,7 @@ import com.renea.arete_social.domain.model.Usuario
 import com.renea.arete_social.feature.auth.MensajeDirectoItem
 
 /**
- * Tarjeta de un amigo en la lista del perfil.
+ * Tarjeta minimalista de un amigo en la lista del perfil.
  */
 @Composable
 internal fun TarjetaAmigoSocial(
@@ -40,105 +43,91 @@ internal fun TarjetaAmigoSocial(
     onVerPerfil: () -> Unit,
     onEliminar: () -> Unit
 ) {
-    Row(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
-            .clickable { onVerPerfil() }
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .clickable { onVerPerfil() },
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        shadowElevation = 2.dp,
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
     ) {
-        // Avatar del amigo
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape),
-            contentAlignment = Alignment.Center
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (!amigo.foto.isNullOrBlank()) {
-                AsyncImage(
-                    model = amigo.foto,
-                    contentDescription = amigo.nombre,
-                    modifier = Modifier.fillMaxSize().clip(CircleShape)
-                )
-            } else {
+            AvatarSocialPequeno(
+                foto = amigo.foto,
+                nombre = amigo.nombre,
+                fallback = "A"
+            )
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = amigo.nombre.firstOrNull()?.uppercase() ?: "A",
-                    color = MaterialTheme.colorScheme.primary,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Black
+                    text = amigo.nombre,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = amigo.descripcion.ifBlank { "Amigo en Aréte" },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-        }
 
-        Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
 
-        // Nombre y estado
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = amigo.nombre,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = amigo.descripcion.ifBlank { "Amigo en Aréte" }.take(30),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 10.sp,
-                maxLines = 1
-            )
-        }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.11f))
+                        .clickable { onAbrirChat() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("💬", fontSize = 14.sp)
+                }
 
-        // Botones de acción rápida
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            // Chat
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .border(1.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                    .clickable { onAbrirChat() },
-                contentAlignment = Alignment.Center
-            ) {
-                Text("💬", fontSize = 13.sp)
-            }
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                        .clickable { onIniciarVideollamada() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("📹", fontSize = 14.sp)
+                }
 
-            // Videollamada
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .border(1.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                    .clickable { onIniciarVideollamada() },
-                contentAlignment = Alignment.Center
-            ) {
-                Text("📹", fontSize = 13.sp)
-            }
-
-            // Eliminar amigo
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.errorContainer)
-                    .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f), CircleShape)
-                    .clickable { onEliminar() },
-                contentAlignment = Alignment.Center
-            ) {
-                Text("🗑️", fontSize = 12.sp)
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f))
+                        .clickable { onEliminar() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    IconoCerrarVectorial(
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.size(11.dp)
+                    )
+                }
             }
         }
     }
 }
 
 /**
- * Tarjeta de una solicitud de amistad pendiente.
+ * Tarjeta minimalista de una solicitud de amistad pendiente.
  */
 @Composable
 internal fun TarjetaSolicitudAmistad(
@@ -146,152 +135,172 @@ internal fun TarjetaSolicitudAmistad(
     onAceptar: () -> Unit,
     onRechazar: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        shadowElevation = 2.dp,
+        border = BorderStroke(0.9.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape),
-            contentAlignment = Alignment.Center
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (!solicitud.remitenteFoto.isNullOrBlank()) {
-                AsyncImage(
-                    model = solicitud.remitenteFoto,
-                    contentDescription = solicitud.remitenteNombre,
-                    modifier = Modifier.fillMaxSize().clip(CircleShape)
-                )
-            } else {
+            AvatarSocialPequeno(
+                foto = solicitud.remitenteFoto,
+                nombre = solicitud.remitenteNombre,
+                fallback = "S"
+            )
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = solicitud.remitenteNombre.firstOrNull()?.uppercase() ?: "S",
+                    text = solicitud.remitenteNombre,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Quiere conectar contigo",
                     color = MaterialTheme.colorScheme.primary,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Black
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
                 )
             }
-        }
 
-        Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
 
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = solicitud.remitenteNombre,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "Quiere ser tu amigo",
-                color = MaterialTheme.colorScheme.primary,
-                fontSize = 10.sp,
-                maxLines = 1
-            )
-        }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    modifier = Modifier.clickable { onAceptar() },
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.primary
+                ) {
+                    Text(
+                        text = "Aceptar",
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.primary)
-                    .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp))
-                    .clickable { onAceptar() }
-                    .padding(horizontal = 9.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("✓ ACEPTAR", color = MaterialTheme.colorScheme.onPrimary, fontSize = 9.5.sp, fontWeight = FontWeight.Black)
-            }
-
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.errorContainer)
-                    .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                    .clickable { onRechazar() }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("✕", color = MaterialTheme.colorScheme.error, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                        .clickable { onRechazar() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    IconoCerrarVectorial(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(11.dp)
+                    )
+                }
             }
         }
     }
 }
 
 /**
- * Tarjeta de un mensaje directo recibido en el perfil propio.
+ * Tarjeta minimalista de un mensaje directo recibido en el perfil propio.
  */
 @Composable
 internal fun TarjetaMensajeRecibido(
     item: MensajeDirectoItem,
     onAbrirChat: () -> Unit
 ) {
-    Row(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
-            .clickable { onAbrirChat() }
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .clickable { onAbrirChat() },
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        shadowElevation = 2.dp,
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape),
-            contentAlignment = Alignment.Center
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (!item.remitenteFoto.isNullOrBlank()) {
-                AsyncImage(
-                    model = item.remitenteFoto,
-                    contentDescription = item.remitenteNombre,
-                    modifier = Modifier.fillMaxSize().clip(CircleShape)
-                )
-            } else {
+            AvatarSocialPequeno(
+                foto = item.remitenteFoto,
+                nombre = item.remitenteNombre,
+                fallback = "U"
+            )
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = item.remitenteNombre.firstOrNull()?.uppercase() ?: "U",
+                    text = item.remitenteNombre,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = item.ultimoMensaje,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+            ) {
+                Text(
+                    text = "Abrir ›",
                     color = MaterialTheme.colorScheme.primary,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Black
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
                 )
             }
         }
+    }
+}
 
-        Spacer(modifier = Modifier.width(10.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
+@Composable
+private fun AvatarSocialPequeno(
+    foto: String?,
+    nombre: String,
+    fallback: String
+) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (!foto.isNullOrBlank()) {
+            AsyncImage(
+                model = foto,
+                contentDescription = nombre,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().clip(CircleShape)
+            )
+        } else {
             Text(
-                text = item.remitenteNombre,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 13.sp,
+                text = nombre.firstOrNull()?.uppercase() ?: fallback,
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
             )
-            Text(
-                text = item.ultimoMensaje,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 10.sp,
-                maxLines = 1
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp))
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("💬 ABRIR", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.Black)
         }
     }
 }

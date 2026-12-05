@@ -90,7 +90,6 @@ import com.renea.arete_social.gui.theme.LocalCicloDia
 import com.renea.arete_social.gui.theme.LocalRadarColors
 import com.renea.arete_social.gui.theme.RadarButton
 import com.renea.arete_social.gui.theme.RadarErrorScreen
-import com.renea.arete_social.gui.theme.RadarGreen
 import com.renea.arete_social.gui.theme.RadarLoading
 import com.renea.arete_social.gui.theme.RadarLoadingScreen
 import com.renea.arete_social.gui.theme.RadarOutlinedButton
@@ -311,15 +310,25 @@ fun PerfilScreen(
                     numSolicitudes = solicitudes.size,
                     numMensajes = mensajesRecibidos.size,
                     numCartasSinLeer = estadoCartas.sinLeer,
-                    numObras = estadoLibreria.obras.size
+                    numObras = estadoLibreria.obras.size,
+                    esInvitado = viewModel.sesionEsInvitado,
+                    perfilPrivado = actual.usuario.perfilPrivado
                 )
 
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                        .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    TiraGustosPerfil(
+                        hobby = actual.usuario.hobby,
+                        deporte = actual.usuario.deporte,
+                        ritmoMusical = actual.usuario.ritmoMusical,
+                        serieFavorita = actual.usuario.serieFavorita,
+                        libroFavorito = actual.usuario.libroFavorito,
+                        signoZodiacal = actual.usuario.signoZodiacal
+                    )
 
                 // ====================================================
                 // 2. CONTENIDO SEGÚN PESTAÑA SOCIAL
@@ -347,30 +356,11 @@ fun PerfilScreen(
 
                     val publicacionesBitacora = (misNotas + misFotos).sortedByDescending { it.timestamp }
                     if (publicacionesBitacora.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 20.dp, horizontal = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("✧", fontSize = 30.sp, color = MaterialTheme.colorScheme.primary)
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = "Tu bitácora empieza aquí",
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Escribe una nota o comparte una imagen. Las publicaciones actuales conservan su vigencia de siete días.",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 11.sp,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
+                        EstadoVacioPerfil(
+                            icono = "✧",
+                            titulo = "Tu bitácora empieza aquí",
+                            descripcion = "Escribe una nota o comparte una imagen. Las publicaciones conservan su vigencia de siete días."
+                        )
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             publicacionesBitacora.forEach { publicacion ->
@@ -397,35 +387,13 @@ fun PerfilScreen(
                 } else if (pestanaSocial == PESTANA_AMIGOS && subPestanaAmigos == 0) {
                     // Amigos confirmados; las solicitudes se consultan en el selector interno.
                     if (amigos.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surface)
-                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
-                                .padding(18.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("👥", fontSize = 32.sp)
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "Aún no tienes amigos agregados",
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Toca el perfil de cualquier persona para enviarle una solicitud de amistad.",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 11.sp,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
+                        EstadoVacioPerfil(
+                            icono = "👥",
+                            titulo = "Aún no tienes amigos agregados",
+                            descripcion = "Toca el perfil de cualquier persona para enviarle una solicitud de amistad."
+                        )
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             amigos.forEach { amigo ->
                                 TarjetaAmigoSocial(
                                     amigo = amigo,
@@ -449,35 +417,13 @@ fun PerfilScreen(
                 } else if (pestanaSocial == PESTANA_AMIGOS && subPestanaAmigos == 1) {
                     // Solicitudes dentro de la sección Amigos.
                     if (solicitudes.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surface)
-                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
-                                .padding(18.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("📩", fontSize = 32.sp)
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "No tienes solicitudes de amistad pendientes",
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Cuando alguien te envíe una solicitud de amistad aparecerá aquí para que la aceptes.",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 11.sp,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
+                        EstadoVacioPerfil(
+                            icono = "📩",
+                            titulo = "Sin solicitudes pendientes",
+                            descripcion = "Cuando alguien te envíe una solicitud de amistad aparecerá aquí para que la aceptes."
+                        )
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             solicitudes.forEach { solicitud ->
                                 TarjetaSolicitudAmistad(
                                     solicitud = solicitud,
@@ -508,35 +454,13 @@ fun PerfilScreen(
                 } else {
                     // Pestaña de Mensajes Directos Recibidos
                     if (mensajesRecibidos.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surface)
-                                .border(1.dp, RadarGreen.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
-                                .padding(18.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("💬", fontSize = 32.sp)
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "Bandeja de mensajes directos",
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Aquí aparecen tus conversaciones privadas y mensajes directos 1-a-1.",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 11.sp,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
+                        EstadoVacioPerfil(
+                            icono = "💬",
+                            titulo = "Bandeja de mensajes directos",
+                            descripcion = "Aquí aparecen tus conversaciones privadas y mensajes directos 1-a-1."
+                        )
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             mensajesRecibidos.forEach { item ->
                                 TarjetaMensajeRecibido(
                                     item = item,
@@ -624,5 +548,60 @@ fun PerfilScreen(
             }
         }
     }
+    }
+}
+
+@Composable
+private fun EstadoVacioPerfil(
+    icono: String,
+    titulo: String,
+    descripcion: String
+) {
+    androidx.compose.material3.Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        shadowElevation = 1.dp,
+        border = androidx.compose.foundation.BorderStroke(
+            0.8.dp,
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp, vertical = 26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = icono,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 22.sp
+                )
+            }
+            Text(
+                text = titulo,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = descripcion,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,10 +22,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -32,10 +35,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -53,40 +61,78 @@ internal fun TarjetaInteresesPerfil(usuario: Usuario) {
     ).filter { !it.second.second.isNullOrBlank() }
 
     if (intereses.isNotEmpty()) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(top = 0.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f), RoundedCornerShape(24.dp))
-                .padding(horizontal = 11.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 1.dp,
+            shadowElevation = 2.dp,
+            border = androidx.compose.foundation.BorderStroke(
+                0.8.dp,
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
+            )
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)), contentAlignment = Alignment.Center) {
-                    Text("✦", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text("Un poco sobre mí", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-            val filas = intereses.chunked(2)
-            filas.forEach { fila ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    fila.forEach { (icono, dato) ->
-                        Column(
-                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(15.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f))
-                                .padding(horizontal = 8.dp, vertical = 7.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Text(icono, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
-                                Text(dato.first, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                            }
-                            Text(dato.second.orEmpty(), color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
-                        }
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("✦", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
                     }
-                    if (fila.size == 1) Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "Un poco sobre mí",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                val filas = intereses.chunked(2)
+                filas.forEach { fila ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        fila.forEach { (icono, dato) ->
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Text(icono, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp)
+                                    Text(
+                                        text = dato.first,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1
+                                    )
+                                }
+                                Text(
+                                    text = dato.second.orEmpty(),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (fila.size == 1) Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -94,9 +140,72 @@ internal fun TarjetaInteresesPerfil(usuario: Usuario) {
 }
 
 /**
- * Cabecera del perfil: portada a ancho completo (sin desplazamientos manuales),
- * botones de acción rectangulares sólidos y pestañas centradas que se solapan
- * sobre el borde inferior de la portada.
+ * Tira compacta y aireada de gustos para mostrar debajo de la cabecera sin recargar la portada.
+ */
+@Composable
+internal fun TiraGustosPerfil(
+    hobby: String?,
+    deporte: String?,
+    ritmoMusical: String?,
+    serieFavorita: String?,
+    libroFavorito: String?,
+    signoZodiacal: String?,
+    modifier: Modifier = Modifier
+) {
+    val gustos = listOf(
+        "Hobby" to hobby,
+        "Deporte" to deporte,
+        "Música" to ritmoMusical,
+        "Serie" to serieFavorita,
+        "Libro" to libroFavorito,
+        "Signo" to signoZodiacal
+    ).filter { !it.second.isNullOrBlank() }
+
+    if (gustos.isEmpty()) return
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        gustos.forEach { (etiqueta, valor) ->
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                border = androidx.compose.foundation.BorderStroke(
+                    0.7.dp,
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "$etiqueta:",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = valor.orEmpty(),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Cabecera moderna y minimalista del perfil: portada limpia a todo ancho,
+ * acciones superiores translúcidas con acceso directo a Ajustes, avatar nítido
+ * y barra de pestañas flotante en la base.
  */
 @Composable
 internal fun CabeceraSocialPerfil(
@@ -108,18 +217,19 @@ internal fun CabeceraSocialPerfil(
     onAjustesClick: () -> Unit,
     pestanaActiva: Int, onPestanaCambia: (Int) -> Unit,
     numNotas: Int, numFotos: Int, numAmigos: Int, numSolicitudes: Int, numMensajes: Int,
-    numCartasSinLeer: Int, numObras: Int
+    numCartasSinLeer: Int, numObras: Int,
+    esInvitado: Boolean = false,
+    perfilPrivado: Boolean = false
 ) {
     val selectorImagen = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) onSeleccionarImagen(uri) }
     val selectorPortada = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) onSeleccionarPortada(uri) }
     val accent = MaterialTheme.colorScheme.primary
     val onAccent = MaterialTheme.colorScheme.onPrimary
-    val gustos = listOf("Hobby" to hobby, "Deporte" to deporte, "Música" to ritmoMusical, "Serie" to serieFavorita, "Libro" to libroFavorito, "Signo" to signoZodiacal).filter { !it.second.isNullOrBlank() }
 
     val alturaPortada = AlturaPortadaPerfil
     val solapePestanas = SolapePestanasPerfil
     val alturaPestanas = AlturaPestanasPerfil
-    val formaPortada = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
+    val formaPortada = RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp)
 
     val modeloPortada: Any? = remember(portadaUrl) {
         if (portadaUrl?.startsWith("data:image/") == true) {
@@ -145,7 +255,6 @@ internal fun CabeceraSocialPerfil(
         }
     }
 
-    // Alto total = portada + parte de las pestañas que queda por debajo de ella.
     Box(Modifier.fillMaxWidth().height(alturaPortada + alturaPestanas - solapePestanas)) {
 
         // ── Portada a todo el ancho ─────────────────────────────────────────
@@ -158,78 +267,217 @@ internal fun CabeceraSocialPerfil(
                     alignment = Alignment.Center,
                     modifier = Modifier.fillMaxSize()
                 )
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .28f), Color.Black.copy(alpha = .72f)))))
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.24f),
+                                    Color.Black.copy(alpha = 0.45f),
+                                    Color.Black.copy(alpha = 0.78f)
+                                )
+                            )
+                        )
+                )
             } else {
-                Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(accent, accent.copy(alpha = .78f), Color(0xFF17171B)))))
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    accent.copy(alpha = 0.92f),
+                                    accent.copy(alpha = 0.72f),
+                                    Color(0xFF19191E)
+                                )
+                            )
+                        )
+                )
                 Canvas(Modifier.fillMaxSize()) {
-                    val path = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(0f, size.height * .30f)
-                        cubicTo(size.width * .24f, size.height * .02f, size.width * .28f, size.height * .55f, size.width * .52f, size.height * .28f)
-                        cubicTo(size.width * .72f, size.height * .02f, size.width * .82f, size.height * .55f, size.width, size.height * .26f)
-                        lineTo(size.width, 0f); lineTo(0f, 0f); close()
-                    }
-                    drawPath(path, Color.White.copy(alpha = .10f))
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.08f),
+                        radius = size.width * 0.42f,
+                        center = Offset(size.width * 0.85f, size.height * 0.15f)
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.05f),
+                        radius = size.width * 0.30f,
+                        center = Offset(size.width * 0.12f, size.height * 0.75f)
+                    )
                 }
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .50f)))))
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.42f))))
+                )
             }
         }
 
-        // ── Acciones superiores (simétricas respecto al borde derecho) ──────
+        // ── Acciones superiores minimalistas ─────────────────────────────────
         Row(
-            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 8.dp, end = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(top = 10.dp, end = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (!portadaUrl.isNullOrBlank() && !subiendoPortada) PerfilIconButton("✕", "Quitar portada", onQuitarPortada)
+            if (!portadaUrl.isNullOrBlank() && !subiendoPortada) {
+                PerfilIconButton("✕", "Quitar portada", onQuitarPortada)
+            }
             PerfilIconButton(if (subiendoPortada) "…" else "▧", "Cambiar imagen de portada") {
                 if (!subiendoPortada) selectorPortada.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }
-            PerfilIconButton("⚙", "Ajustes", onAjustesClick)
+            // Pill botón de Ajustes: claro, visible y ergonómico
+            Surface(
+                modifier = Modifier
+                    .height(38.dp)
+                    .clickable(onClick = onAjustesClick)
+                    .semantics { contentDescription = "Configuración y ajustes del perfil" },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                shadowElevation = 4.dp,
+                border = androidx.compose.foundation.BorderStroke(
+                    0.8.dp,
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    IconoEngranajeVectorial(
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Ajustes",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
         }
 
-        // ── Avatar + datos, centrados en la zona libre de la portada ────────
+        // ── Avatar + identidad + biografía ──────────────────────────────────
         Row(
             Modifier
-                .align(Alignment.CenterStart)
+                .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = solapePestanas + 4.dp),
+                .padding(start = 20.dp, end = 20.dp, bottom = alturaPestanas + 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Box(Modifier.size(78.dp), contentAlignment = Alignment.BottomEnd) {
+            Box(Modifier.size(80.dp), contentAlignment = Alignment.BottomEnd) {
                 Box(
-                    Modifier.size(74.dp).shadow(4.dp, CircleShape).clip(CircleShape).background(Color.White)
-                        .border(2.5.dp, Color.White, CircleShape)
-                        .clickable(enabled = !subiendoFoto) { selectorImagen.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    Modifier
+                        .size(76.dp)
+                        .shadow(8.dp, CircleShape)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(2.5.dp, Color.White.copy(alpha = 0.95f), CircleShape)
+                        .clickable(enabled = !subiendoFoto) {
+                            selectorImagen.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    if (!fotoUrl.isNullOrBlank()) AsyncImage(model = modeloFoto, contentDescription = "Foto de perfil", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(CircleShape))
-                    else Text(nombre.firstOrNull()?.uppercase() ?: "U", color = accent, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                    if (subiendoFoto) CircularProgressIndicator(Modifier.size(24.dp), color = accent, strokeWidth = 2.dp)
-                }
-                Box(
-                    Modifier.size(24.dp).clip(RoundedCornerShape(8.dp)).background(accent)
-                        .border(2.dp, Color.White, RoundedCornerShape(8.dp))
-                        .clickable(enabled = !subiendoFoto) { selectorImagen.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    contentAlignment = Alignment.Center
-                ) { Text("+", color = onAccent, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(nombre.ifBlank { "Usuario" }, color = Color.White, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
-                    Box(Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF2B2B31)).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                        Text("Invitado", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    if (!fotoUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = modeloFoto,
+                            contentDescription = "Foto de perfil",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize().clip(CircleShape)
+                        )
+                    } else {
+                        Text(
+                            text = nombre.firstOrNull()?.uppercase() ?: "U",
+                            color = accent,
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (subiendoFoto) {
+                        CircularProgressIndicator(Modifier.size(24.dp), color = accent, strokeWidth = 2.dp)
                     }
                 }
-                if (descripcion.isNotBlank()) Text(descripcion, color = Color.White, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 2)
-                if (gustos.isNotEmpty()) {
-                    Text(gustos.joinToString("  ·  ") { "${it.first}: ${it.second}" }, color = Color.White.copy(alpha = .92f), fontSize = 10.sp, lineHeight = 13.sp, maxLines = 3)
+                Box(
+                    Modifier
+                        .size(25.dp)
+                        .shadow(3.dp, CircleShape)
+                        .clip(CircleShape)
+                        .background(accent)
+                        .border(2.dp, Color.White, CircleShape)
+                        .clickable(enabled = !subiendoFoto) {
+                            selectorImagen.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.size(10.dp)) {
+                        val trazo = 1.8.dp.toPx()
+                        val cx = size.width / 2f; val cy = size.height / 2f
+                        drawLine(onAccent, Offset(1.dp.toPx(), cy), Offset(size.width - 1.dp.toPx(), cy), trazo, StrokeCap.Round)
+                        drawLine(onAccent, Offset(cx, 1.dp.toPx()), Offset(cx, size.height - 1.dp.toPx()), trazo, StrokeCap.Round)
+                    }
+                }
+            }
+
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = nombre.ifBlank { "Usuario" },
+                        color = Color.White,
+                        fontSize = 21.sp,
+                        lineHeight = 25.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    val etiquetaEstado = when {
+                        esInvitado -> "Invitado"
+                        perfilPrivado -> "Privado"
+                        else -> "Público"
+                    }
+                    Surface(
+                        color = Color.White.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(999.dp),
+                        border = androidx.compose.foundation.BorderStroke(0.6.dp, Color.White.copy(alpha = 0.25f))
+                    ) {
+                        Text(
+                            text = etiquetaEstado,
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp)
+                        )
+                    }
+                }
+                if (descripcion.isNotBlank()) {
+                    Text(
+                        text = descripcion,
+                        color = Color.White.copy(alpha = 0.90f),
+                        fontSize = 12.5.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
 
-        // ── Pestañas: centradas, solapadas sobre el borde de la portada ─────
+        // ── Pestañas flotantes en la base de la portada ──────────────────────
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(alturaPestanas).padding(horizontal = 20.dp)
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(alturaPestanas)
+                .padding(horizontal = 18.dp)
         ) {
             BarraPestanasPerfil(pestanaActiva, onPestanaCambia, numNotas + numFotos, numAmigos, numSolicitudes, numMensajes, numCartasSinLeer, numObras)
         }
