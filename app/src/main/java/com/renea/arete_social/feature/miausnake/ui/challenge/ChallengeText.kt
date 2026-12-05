@@ -13,7 +13,11 @@ import java.util.Locale
 
 /** Textos de los retos (en español) y utilidades de compartir. Sin lógica de reglas. */
 object ChallengeText {
-    fun modeName(mode: Char): String = if (mode == 'M') "Meta" else "Infinito"
+    fun modeName(mode: Char): String = when (mode) {
+        'M' -> "Meta"
+        'C' -> "Competitivo"
+        else -> "Infinito"
+    }
 
     /** «1:05.3» a partir de milisegundos virtuales. */
     fun time(ms: Long): String {

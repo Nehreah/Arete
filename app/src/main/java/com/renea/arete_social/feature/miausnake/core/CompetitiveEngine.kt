@@ -96,6 +96,13 @@ class CompetitiveEngine(
         if (nextQ !== p.queue) state = state.copy(player = p.copy(queue = nextQ))
     }
 
+    fun rivalTurn(dir: Direction) {
+        if (state.status != CompetitiveStatus.Running) return
+        val r = state.rival
+        val nextQ = enqueue(r.queue, r.direction, dir)
+        if (nextQ !== r.queue) state = state.copy(rival = r.copy(queue = nextQ))
+    }
+
     fun pause() {
         if (state.status == CompetitiveStatus.Running) {
             state = state.copy(status = CompetitiveStatus.Paused)

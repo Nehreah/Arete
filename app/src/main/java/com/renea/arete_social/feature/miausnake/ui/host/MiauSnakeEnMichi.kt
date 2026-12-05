@@ -156,16 +156,29 @@ fun MiauSnakeEnMichi(
             null
         } else {
             val yo: () -> String? = { runCatching { c.usuarioIdActual() }.getOrNull() }
-            Pair(
+            Triple(
                 MatchCoordinator(
-                    transport = AreteMatchTransport(c.messageRouter, yo),
+                    transport = AreteMatchTransport(
+                        router = c.messageRouter,
+                        miIdProveedor = yo,
+                        forceBleConnect = { peerId -> c.gattMensajeria?.forzarConexionConPeer(peerId) },
+                        refreshWifi = { runCatching { c.wifiLanMesh.start() } }
+                    ),
                     meProvider = yo,
                     nameProvider = { nombreMascota },
                     resolver = resolver,
                     store = socialStore,
                     scope = CoroutineScope(cercaniaScopeJob + Dispatchers.Default)
                 ),
-                AreteNearby(c.detectorProximidad, yo)
+                AreteNearby(
+                    bleDevices = c.flujoBleDispositivos,
+                    wifiDevices = c.flujoWifiDispositivos,
+                    friendsIds = com.renea.arete_social.feature.auth.GestorAmistades.amigosIds,
+                    nameResolver = { id -> c.nombreConocidoDe(id) },
+                    miIdProveedor = yo,
+                    router = c.messageRouter
+                ),
+                { runCatching { c.iniciarMesh() } }
             )
         }
     }
@@ -461,10 +474,18 @@ fun MiauSnakeEnMichi(
                 }
             } else if (enCercania && cercania != null) {
                 MatchHub(
-                    palette = palette, theme = tema, settings = ajustes, coordinator = cercania.first,
-                    nearby = cercania.second.peers(), resolver = resolver,
+                    palette = palette,
+                    theme = tema,
+                    settings = ajustes,
+                    coordinator = cercania.first,
+                    nearby = cercania.second.peers(),
+                    offlineFriends = { visibles -> cercania.second.offlineFriends(visibles) },
+                    resolver = resolver,
                     selectedMapNo = specSel?.id?.substringAfterLast('_')?.toIntOrNull() ?: 1,
-                    selectedMode = if (modo == GameMode.COMPETITIVE) 'M' else modo.code,
+                    selectedMode = modo,
+                    totalMaps = totalMapas,
+                    initialCollision = ajustes.competitiveCollision,
+                    onRefreshNetwork = { cercania.third() },
                     onClose = { enCercania = false }
                 )
             } else if (enRetos) {
@@ -651,7 +672,8 @@ private fun MenuSnake(
                     totalMapas = totalMapas,
                     onJugarConMichi = onJugarConMichi,
                     onPractica = onPractica,
-                    onIrAMapas = { onTabSelect(SnakeNavTab.MAPAS) }
+                    onIrAMapas = { onTabSelect(SnakeNavTab.MAPAS) },
+                    onCercania = onCercania
                 )
                 SnakeNavTab.MAPAS -> TabMapas(
                     catalogo = catalogo,
@@ -770,7 +792,8 @@ private fun TabJugar(
     totalMapas: Int,
     onJugarConMichi: () -> Unit,
     onPractica: () -> Unit,
-    onIrAMapas: () -> Unit
+    onIrAMapas: () -> Unit,
+    onCercania: (() -> Unit)?
 ) {
     Column(
         Modifier
@@ -891,9 +914,6 @@ private fun TabJugar(
 
                     MenuSection("Modo de Juego", palette)
                     MenuChoice(GameMode.entries.toList(), modo, { it.title }, palette, onModo)
-            if (modo == GameMode.COMPETITIVE) {
-                SelectorColisionCompetitiva(competitiveCollision, palette, onCompetitiveCollision)
-            }
                     if (modo == GameMode.COMPETITIVE) {
                         SelectorColisionCompetitiva(competitiveCollision, palette, onCompetitiveCollision)
                     }
@@ -948,6 +968,14 @@ private fun TabJugar(
             palette,
             Modifier.fillMaxWidth()
         )
+        if (onCercania != null) {
+            SnakeButton(
+                "Retar a un amigo (Bluetooth / Wi‑Fi)",
+                { if (!abriendo) onCercania() },
+                palette,
+                Modifier.fillMaxWidth()
+            )
+        }
     }
 }
 
@@ -1094,24 +1122,25 @@ private fun TabRetos(
         }
 
         if (onCercania != null) {
-            SnakeCard(palette = palette, modifier = Modifier.fillMaxWidth()) {
+            SnakeCard(palette = palette, highlight = true, modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BasicText("📡", style = TextStyle(fontSize = 18.sp))
-                        SnakeText("DUELO CERCANO POR RED MESH", palette, size = 15, bold = true)
+                        SnakeText("RETAR A UN AMIGO (BT / WI‑FI)", palette, size = 15, bold = true)
                     }
                     SnakeText(
-                        "Duelo simultáneo con un teléfono cercano usando la red local de Aréte sin internet.",
+                        "Juega en directo por Bluetooth, por la misma red Wi‑Fi o usando ambos a la vez en el mismo tablero competitivo.",
                         palette,
                         size = 12,
                         dim = true
                     )
                     Spacer(Modifier.height(4.dp))
                     SnakeButton(
-                        "Buscar duelo cercano",
+                        "Retar amigo por Bluetooth / Wi‑Fi",
                         { if (!abriendo) onCercania() },
                         palette,
-                        Modifier.fillMaxWidth()
+                        Modifier.fillMaxWidth(),
+                        primary = true
                     )
                 }
             }

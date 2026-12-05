@@ -63,7 +63,9 @@ data class MatchView(
     /** null = el rival aún no confirmó haber recibido mi resultado. */
     val peerAcceptedMine: Boolean?,
     val resultTooLong: Boolean,
-    val closeReason: CloseReason?
+    val closeReason: CloseReason?,
+    val liveCompetitive: Boolean = false,
+    val snakeCollision: Boolean = true
 )
 
 /**
@@ -88,6 +90,8 @@ class MatchMachine private constructor(
     private var peerName: String,
     val challenge: Challenge,
     private val myName: String,
+    val liveCompetitive: Boolean,
+    val snakeCollision: Boolean,
     startPhase: MatchPhase,
     now: Long
 ) {
@@ -115,10 +119,16 @@ class MatchMachine private constructor(
     private var lastEndSentAt = -1L
     private var lastEndAccepted = true
     private var lastEndResultId = ""
+    private var liveVerdictOverride: MatchVerdict? = null
+    private var pendingLiveResPayload: String? = null
 
     /** Lo que hay que enviar al empezar (solo el anfitrión: la invitación). */
     fun beginEffects(): List<MatchEffect> =
-        if (role == MatchRole.HOST) listOf(MatchEffect.Send(MatchType.LOBBY_INVITE, LobbyConfig(challenge, myName).encode())) else emptyList()
+        if (role == MatchRole.HOST) {
+            listOf(MatchEffect.Send(MatchType.LOBBY_INVITE, LobbyConfig(challenge, myName, liveCompetitive, snakeCollision).encode()))
+        } else {
+            emptyList()
+        }
 
     val isClosed: Boolean get() = phase == MatchPhase.CLOSED
 
@@ -175,6 +185,33 @@ class MatchMachine private constructor(
         return out
     }
 
+    /** Termina un duelo competitivo en vivo en el mismo tablero. */
+    fun liveFinished(wonByMe: Boolean, myBites: Int, peerBites: Int, elapsedMs: Long, now: Long): List<MatchEffect> {
+        if (!liveCompetitive) return emptyList()
+        if (phase != MatchPhase.PLAYING && phase != MatchPhase.COUNTDOWN && phase != MatchPhase.WAITING_PEER) return emptyList()
+        if (myRun != null) return emptyList()
+        val myOut = RunOutcome(myBites * 10, myBites, wonByMe, elapsedMs / 100L, elapsedMs)
+        myRun = MyRun(myOut, "", liveResultId(forHost = role == MatchRole.HOST))
+        if (peerRun == null) {
+            val peerOut = RunOutcome(peerBites * 10, peerBites, !wonByMe, elapsedMs / 100L, elapsedMs)
+            peerRun = PeerRun(ChallengeResult(challenge, 1, peerName, peerOut.score, emptyList()), peerOut, "", liveResultId(forHost = role != MatchRole.HOST))
+        }
+        liveVerdictOverride = if (wonByMe) MatchVerdict.WON else MatchVerdict.LOST
+        finishedAt = now
+        val wire = LiveResultPayload(wonByMe, myBites, peerBites, elapsedMs).encode()
+        pendingLiveResPayload = wire
+        lastResSentAt = now
+        phase = if (peerAcceptedMine == true) MatchPhase.FINISHED else MatchPhase.WAITING_PEER
+        phaseSince = now
+        return listOf(MatchEffect.Send(MatchType.LIVE_RESULT, wire))
+    }
+
+    private fun liveResultId(forHost: Boolean): String {
+        val hexSession = sessionId.lowercase().filter { it in '0'..'9' || it in 'a'..'f' }
+            .padEnd(24, '0').take(24)
+        return (if (forHost) "11111111" else "22222222") + hexSession
+    }
+
     // ---------------- mensajes del par ----------------
 
     fun onEnvelope(env: MatchEnvelope, now: Long): List<MatchEffect> {
@@ -189,6 +226,8 @@ class MatchMachine private constructor(
             MatchType.GAME_START -> onGo(env.payload, now)
             MatchType.CHALLENGE_RESULT -> onResult(env.payload, now)
             MatchType.GAME_END -> onEnd(env.payload)
+            MatchType.LIVE_RESULT -> onLiveResult(env.payload, now)
+            MatchType.LIVE_TURN, MatchType.LIVE_STATE -> emptyList()
             else -> emptyList() // INV duplicada, PING/PONG: no cambian la partida
         }
     }
@@ -259,8 +298,35 @@ class MatchMachine private constructor(
     private fun onEnd(payload: String): List<MatchEffect> {
         val end = GameEnd.parse(payload) ?: return emptyList()
         val mine = myRun ?: return emptyList()
-        if (end.resultId == mine.resultId && peerAcceptedMine == null) peerAcceptedMine = end.accepted
+        if (end.resultId == mine.resultId && peerAcceptedMine == null) {
+            peerAcceptedMine = end.accepted
+            if (liveCompetitive && phase == MatchPhase.WAITING_PEER) {
+                phase = MatchPhase.FINISHED
+            }
+        }
         return emptyList()
+    }
+
+    private fun onLiveResult(payload: String, now: Long): List<MatchEffect> {
+        if (!liveCompetitive) return emptyList()
+        val ok = phase == MatchPhase.COUNTDOWN || phase == MatchPhase.PLAYING ||
+            phase == MatchPhase.WAITING_PEER || phase == MatchPhase.FINISHED
+        if (!ok) return emptyList()
+        val res = LiveResultPayload.parse(payload) ?: return emptyList()
+        val myWon = !res.wonBySender
+        val peerOut = RunOutcome(res.senderBites * 10, res.senderBites, res.wonBySender, res.elapsedMs / 100L, res.elapsedMs)
+        val senderResId = liveResultId(forHost = role != MatchRole.HOST)
+        peerRun = PeerRun(ChallengeResult(challenge, 1, peerName, peerOut.score, emptyList()), peerOut, "", senderResId)
+        if (myRun == null) {
+            val myOut = RunOutcome(res.peerBites * 10, res.peerBites, myWon, res.elapsedMs / 100L, res.elapsedMs)
+            myRun = MyRun(myOut, "", liveResultId(forHost = role == MatchRole.HOST))
+        }
+        liveVerdictOverride = if (myWon) MatchVerdict.WON else MatchVerdict.LOST
+        lastEndResultId = senderResId
+        lastEndAccepted = true
+        lastEndSentAt = now
+        enter(MatchPhase.FINISHED, now)
+        return listOf(MatchEffect.Send(MatchType.GAME_END, endPayload()))
     }
 
     /** El coordinador terminó de re-simular el resultado del rival. */
@@ -305,7 +371,7 @@ class MatchMachine private constructor(
                     close(CloseReason.TIMEOUT, now, MatchEffect.Send(MatchType.PLAYER_LEFT, LeftReason.TIMEOUT.wire))
                 now - lastBeaconAt >= MatchTimings.BEACON_MS -> {
                     lastBeaconAt = now
-                    listOf(MatchEffect.Send(MatchType.LOBBY_INVITE, LobbyConfig(challenge, myName).encode()))
+                    listOf(MatchEffect.Send(MatchType.LOBBY_INVITE, LobbyConfig(challenge, myName, liveCompetitive, snakeCollision).encode()))
                 }
                 else -> emptyList()
             }
@@ -351,7 +417,13 @@ class MatchMachine private constructor(
         if (now - lastResSentAt < wait) return emptyList()
         resBeacons++
         lastResSentAt = now
-        return listOf(MatchEffect.Send(MatchType.CHALLENGE_RESULT, mine.packet))
+        val wire = if (liveCompetitive) {
+            val p = pendingLiveResPayload ?: return emptyList()
+            MatchType.LIVE_RESULT to p
+        } else {
+            MatchType.CHALLENGE_RESULT to mine.packet
+        }
+        return listOf(MatchEffect.Send(wire.first, wire.second))
     }
 
     // ---------------- internos ----------------
@@ -384,6 +456,7 @@ class MatchMachine private constructor(
     }
 
     fun verdict(): MatchVerdict {
+        liveVerdictOverride?.let { return it }
         val mine = myRun ?: return MatchVerdict.PENDING
         if (peerRejected) return MatchVerdict.PEER_INVALID
         val theirs = peerRun ?: return MatchVerdict.PENDING
@@ -401,16 +474,26 @@ class MatchMachine private constructor(
         canStart = role == MatchRole.HOST && phase == MatchPhase.LOBBY && peerReady,
         countdownLeftMs = if (phase == MatchPhase.COUNTDOWN) maxOf(0L, countdownMs - (now - countdownAt)) else 0L,
         myRun = myRun, peerRun = peerRun, verdict = verdict(), peerLeft = peerLeft,
-        peerAcceptedMine = peerAcceptedMine, resultTooLong = resultTooLong, closeReason = closeReason
+        peerAcceptedMine = peerAcceptedMine, resultTooLong = resultTooLong, closeReason = closeReason,
+        liveCompetitive = liveCompetitive, snakeCollision = snakeCollision
     )
 
     companion object {
-        fun host(sessionId: String, me: String, peer: String, peerName: String, challenge: Challenge, myName: String, now: Long) =
-            MatchMachine(sessionId, MatchRole.HOST, me, peer, peerName, challenge, myName, MatchPhase.INVITING, now)
+        fun host(
+            sessionId: String,
+            me: String,
+            peer: String,
+            peerName: String,
+            challenge: Challenge,
+            myName: String,
+            now: Long,
+            liveCompetitive: Boolean = false,
+            snakeCollision: Boolean = true
+        ) = MatchMachine(sessionId, MatchRole.HOST, me, peer, peerName, challenge, myName, liveCompetitive, snakeCollision, MatchPhase.INVITING, now)
 
         /** [invite] ya validado por el coordinador (sesión nueva, remitente autenticado, no caducada). */
         fun guest(invite: MatchEnvelope, config: LobbyConfig, me: String, myName: String, now: Long): MatchMachine =
-            MatchMachine(invite.sessionId, MatchRole.GUEST, me, invite.senderPeerId, config.hostName, config.challenge, myName, MatchPhase.INVITED, now)
+            MatchMachine(invite.sessionId, MatchRole.GUEST, me, invite.senderPeerId, config.hostName, config.challenge, myName, config.liveCompetitive, config.snakeCollision, MatchPhase.INVITED, now)
                 .also { it.lastPeerSeq = invite.sequence }
     }
 }

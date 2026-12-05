@@ -341,30 +341,54 @@ class MessageRouterMesh(
         }
     }
 
-    override suspend fun enviarADestino(destinatarioId: String, paquete: PaqueteMesh): Boolean {
-        if (!com.renea.arete_social.domain.model.FeatureFlags.SYNC_ENVIO_DIRIGIDO) {
-            return false // Flag inactivo: fallback al comportamiento estándar
-        }
+    private fun canalDePeer(peer: PeerConnection): String = when {
+        peer.dispositivo.id.startsWith("wifi:") -> "wifi"
+        peer.dispositivo.id.startsWith("internet:") -> "internet"
+        else -> "ble"
+    }
+
+    private fun prioridadCanal(canal: String): Int = when (canal) {
+        "wifi" -> 0
+        "ble" -> 1
+        "internet" -> 2
+        else -> 3
+    }
+
+    private fun candidatosPara(destinatarioId: String): List<PeerConnection> {
+        val ahora = System.currentTimeMillis()
+        val macsAutenticadas = macParaUsuario.entries
+            .filter { coincidenIds(it.value.usuarioId, destinatarioId) && ahora <= it.value.expiracionMs }
+            .map { it.key }
+            .toSet()
+
+        return peers.values
+            .filter { peer ->
+                peer.estaConectado() && (
+                    coincidenIds(peer.dispositivo.usuarioId, destinatarioId) ||
+                        coincidenIds(peer.dispositivo.id, destinatarioId) ||
+                        (peer.dispositivo.macAddress != null && peer.dispositivo.macAddress in macsAutenticadas)
+                    )
+            }
+            .sortedBy { prioridadCanal(canalDePeer(it)) }
+    }
+
+    override fun canalesDePeer(peerId: String): Set<String> =
+        candidatosPara(peerId).map { canalDePeer(it) }.toSet()
+
+    override suspend fun enviarPorTransporte(
+        destinatarioId: String,
+        paquete: PaqueteMesh,
+        canalesPermitidos: Set<String>?
+    ): Boolean {
         val miId = usuarioIdProveedor()
         var paqueteAEnviar = paquete
         if (coincidenIds(paquete.remitenteId, miId) && paquete.firma == null && gestorIdentidad != null) {
             paqueteAEnviar = firmarPropio(paquete)
         }
-
-        // 1. Buscar por MAC mapeada autenticada
-        val macEncontrada = macParaUsuario.entries.firstOrNull { entrada ->
-            coincidenIds(entrada.value.usuarioId, destinatarioId) && System.currentTimeMillis() <= entrada.value.expiracionMs
-        }?.key
-
-        val peersCandidatos = if (macEncontrada != null) {
-            peers.values.filter { it.dispositivo.macAddress == macEncontrada && it.estaConectado() }
-        } else {
-            peers.values.filter {
-                (coincidenIds(it.dispositivo.usuarioId, destinatarioId) || coincidenIds(it.dispositivo.id, destinatarioId)) && it.estaConectado()
-            }
+        val candidatos = candidatosPara(destinatarioId).filter { peer ->
+            canalesPermitidos == null || canalDePeer(peer) in canalesPermitidos
         }
-
-        for (peerDirecto in peersCandidatos) {
+        for (peerDirecto in candidatos) {
             val exito = runCatching { peerDirecto.enviar(paqueteAEnviar) }.getOrDefault(false)
             if (exito) {
                 Log.d(TAG, "SYNC: Paquete dirigido ${paqueteAEnviar.id.take(8)} entregado a $destinatarioId vía ${peerDirecto.dispositivo.id}")
@@ -372,6 +396,13 @@ class MessageRouterMesh(
             }
         }
         return false
+    }
+
+    override suspend fun enviarADestino(destinatarioId: String, paquete: PaqueteMesh): Boolean {
+        if (!com.renea.arete_social.domain.model.FeatureFlags.SYNC_ENVIO_DIRIGIDO) {
+            return false // Flag inactivo: fallback al comportamiento estándar
+        }
+        return enviarPorTransporte(destinatarioId, paquete, canalesPermitidos = null)
     }
 
     override suspend fun reenviar(paquete: PaqueteMesh) {

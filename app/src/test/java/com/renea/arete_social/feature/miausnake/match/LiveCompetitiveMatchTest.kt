@@ -1,0 +1,188 @@
+package com.renea.arete_social.feature.miausnake.match
+
+import com.renea.arete_social.domain.mesh.MessageRouter
+import com.renea.arete_social.domain.mesh.PaqueteMesh
+import com.renea.arete_social.domain.mesh.PeerConnection
+import com.renea.arete_social.feature.miausnake.core.Cell
+import com.renea.arete_social.feature.miausnake.core.Challenge
+import com.renea.arete_social.feature.miausnake.core.CompetitiveStatus
+import com.renea.arete_social.feature.miausnake.core.Direction
+import com.renea.arete_social.feature.miausnake.core.SnakeCompetitor
+import com.renea.arete_social.feature.miausnake.integration.mesh.AreteMatchTransport
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LiveCompetitiveMatchTest {
+
+    @Test
+    fun `lobby config codifica duelo paralelo y competitivo en vivo con regla de choque`() {
+        val ch = Challenge(1, 5, 'M', 0xABCDEF)
+        val paralelo = LobbyConfig(ch, "Ana")
+        assertEquals("MIAU1-5-M-ABCDEF;Ana", paralelo.encode())
+        assertEquals(paralelo, LobbyConfig.parse(paralelo.encode()))
+
+        val choqueSi = LobbyConfig(ch, "Ana", liveCompetitive = true, snakeCollision = true)
+        assertEquals(choqueSi, LobbyConfig.parse(choqueSi.encode()))
+        assertTrue(LobbyConfig.parse(choqueSi.encode())!!.liveCompetitive)
+        assertTrue(LobbyConfig.parse(choqueSi.encode())!!.snakeCollision)
+
+        val atravesar = LobbyConfig(ch, "Ana", liveCompetitive = true, snakeCollision = false)
+        assertEquals(atravesar, LobbyConfig.parse(atravesar.encode()))
+        assertTrue(LobbyConfig.parse(atravesar.encode())!!.liveCompetitive)
+        assertFalse(LobbyConfig.parse(atravesar.encode())!!.snakeCollision)
+    }
+
+    @Test
+    fun `live snapshot ida y vuelta conserva bocados choques y serpientes`() {
+        val snap = LiveCompetitiveSnapshot(
+            status = CompetitiveStatus.Running,
+            elapsedMs = 14_350L,
+            food = Cell(9, 4),
+            host = SnakeCompetitor(
+                snake = listOf(Cell(3, 6), Cell(2, 6), Cell(1, 6)),
+                direction = Direction.RIGHT,
+                foodEaten = 4,
+                pendingGrowth = 1,
+                score = 40,
+                invulnerableTicks = 2,
+                crashFlashTicks = 0,
+                crashes = 1
+            ),
+            guest = SnakeCompetitor(
+                snake = listOf(Cell(10, 8), Cell(10, 9), Cell(10, 10)),
+                direction = Direction.UP,
+                foodEaten = 6,
+                pendingGrowth = 0,
+                score = 60,
+                invulnerableTicks = 0,
+                crashFlashTicks = 3,
+                crashes = 0
+            )
+        )
+        val wire = snap.encode()
+        val decoded = LiveCompetitiveSnapshot.parse(wire)
+        assertNotNull(decoded)
+        assertEquals(CompetitiveStatus.Running, decoded!!.status)
+        assertEquals(14_350L, decoded.elapsedMs)
+        assertEquals(Cell(9, 4), decoded.food)
+        assertEquals(snap.host.snake, decoded.host.snake)
+        assertEquals(4, decoded.host.foodEaten)
+        assertEquals(1, decoded.host.crashes)
+        assertEquals(snap.guest.snake, decoded.guest.snake)
+        assertEquals(6, decoded.guest.foodEaten)
+        assertEquals(Direction.UP, decoded.guest.direction)
+
+        // Cabe dentro de MatchCodec sin errores
+        val env = MatchEnvelope(1, MATCH_GAME_ID, "s1", "peerA", "m1", 10, 1000, MatchType.LIVE_STATE, wire)
+        assertTrue(MatchCodec.decode(MatchCodec.encode(env)) is EnvelopeDecode.Ok)
+    }
+
+    @Test
+    fun `maquina competitiva en vivo sincroniza resultado final entre anfitrion e invitado`() {
+        val ch = Challenge(1, 3, 'M', 0x123456)
+        val host = MatchMachine.host(
+            sessionId = "abcdef123456",
+            me = "peerA",
+            peer = "peerB",
+            peerName = "Luis",
+            challenge = ch,
+            myName = "Ana",
+            now = 0L,
+            liveCompetitive = true,
+            snakeCollision = true
+        )
+        val inviteEnv = MatchEnvelope(
+            1, MATCH_GAME_ID, "abcdef123456", "peerA", "inv1", 0L, 0L,
+            MatchType.LOBBY_INVITE, LobbyConfig(ch, "Ana", liveCompetitive = true, snakeCollision = true).encode()
+        )
+        val guest = MatchMachine.guest(
+            inviteEnv, LobbyConfig(ch, "Ana", liveCompetitive = true, snakeCollision = true),
+            "peerB", "Luis", 5L
+        )
+
+        var seqA = 1L
+        var seqB = 0L
+        fun deliver(from: String, to: MatchMachine, effs: List<MatchEffect>, now: Long) {
+            for (e in effs) if (e is MatchEffect.Send) {
+                val s = if (from == "peerA") seqA++ else seqB++
+                val env = MatchEnvelope(1, MATCH_GAME_ID, to.sessionId, from, "id$from$s", s, now, e.type, e.payload)
+                val back = to.onEnvelope(env, now)
+                if (back.isNotEmpty()) {
+                    val other = if (to === host) guest else host
+                    deliver(if (from == "peerA") "peerB" else "peerA", other, back, now)
+                }
+            }
+        }
+
+        deliver("peerB", host, guest.accept(10L), 10L)
+        deliver("peerB", host, guest.ready(20L), 20L)
+        deliver("peerA", guest, host.ready(30L), 30L)
+        host.tick(3_100L)
+        guest.tick(3_100L)
+        assertEquals(MatchPhase.PLAYING, host.phase)
+        assertEquals(MatchPhase.PLAYING, guest.phase)
+        assertTrue(guest.view(3_100L).liveCompetitive)
+        assertTrue(guest.view(3_100L).snakeCollision)
+
+        // Anfitrión gana 12 a 9; Guest recibe LIVE_RESULT y responde GAME_END
+        val finHost = host.liveFinished(wonByMe = true, myBites = 12, peerBites = 9, elapsedMs = 28_500L, now = 32_000L)
+        deliver("peerA", guest, finHost, 32_000L)
+
+        assertEquals(MatchPhase.FINISHED, guest.phase)
+        assertEquals(MatchVerdict.LOST, guest.verdict())
+        assertEquals(MatchPhase.FINISHED, host.phase)
+        assertEquals(MatchVerdict.WON, host.verdict())
+        assertEquals(12, host.view(32_000L).myRun?.outcome?.bites)
+        assertEquals(9, guest.view(32_000L).myRun?.outcome?.bites)
+    }
+
+    @Test
+    fun `transporte respeta preferencia de bluetooth wifi o ambos sin mezclar canales`() = runBlocking {
+        var canalesUsados: Set<String>? = null
+        var broadcastUsado = false
+        val router = object : MessageRouter {
+            override val peersConectados: StateFlow<Int> = MutableStateFlow(1)
+            override suspend fun enrutar(paquete: PaqueteMesh, origenMac: String?) {}
+            override suspend fun reenviar(paquete: PaqueteMesh) { broadcastUsado = true }
+            override fun paquetesEntrantes(chatId: String): Flow<PaqueteMesh> = emptyFlow()
+            override fun todosLosPaquetesEntrantes(): Flow<PaqueteMesh> = MutableSharedFlow()
+            override fun paquetesParaMi(miId: String): Flow<PaqueteMesh> = emptyFlow()
+            override fun registrarPeer(peer: PeerConnection) {}
+            override fun removerPeer(dispositivoId: String) {}
+            override suspend fun enviarPorTransporte(
+                destinatarioId: String,
+                paquete: PaqueteMesh,
+                canalesPermitidos: Set<String>?
+            ): Boolean {
+                canalesUsados = canalesPermitidos
+                return false // Simula falta de enlace para probar no-fallback en BT/Wi-Fi estricto
+            }
+        }
+        val transport = AreteMatchTransport(router, { "yo" })
+        val env = MatchEnvelope(1, MATCH_GAME_ID, "s1", "yo", "m1", 0, 100, MatchType.LIVE_TURN, "U")
+
+        transport.setLinkPreference(MatchLinkPreference.BLUETOOTH)
+        assertFalse(transport.send("amigo", env))
+        assertEquals(setOf("ble"), canalesUsados)
+        assertFalse("En modo Bluetooth estricto no debe hacer broadcast", broadcastUsado)
+
+        transport.setLinkPreference(MatchLinkPreference.WIFI)
+        assertFalse(transport.send("amigo", env))
+        assertEquals(setOf("wifi"), canalesUsados)
+        assertFalse("En modo Wi-Fi estricto no debe hacer broadcast", broadcastUsado)
+
+        transport.setLinkPreference(MatchLinkPreference.AUTO)
+        assertTrue(transport.send("amigo", env))
+        assertEquals(setOf("wifi", "ble"), canalesUsados)
+        assertTrue(broadcastUsado)
+    }
+}

@@ -20,9 +20,9 @@ class ReleaseHigieneTest {
         File(modulo(), "src/main/java/com/renea/arete_social/feature/miausnake")
             .walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
 
-    @Test fun `la partida cercana sigue apagada hasta medir en telefonos reales`() {
-        assertFalse(
-            "MIAUSNAKE_CERCANIA debe ser false en 1.0: la puerta de la Fase 6 no está superada",
+    @Test fun `la partida cercana esta habilitada sobre su canal P2P privado`() {
+        assertTrue(
+            "MIAUSNAKE_CERCANIA debe estar activa para retar amigos por Bluetooth o Wi-Fi",
             FeatureFlags.MIAUSNAKE_CERCANIA
         )
     }

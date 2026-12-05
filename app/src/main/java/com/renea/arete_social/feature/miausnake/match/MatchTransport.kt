@@ -6,7 +6,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 
 /** Un teléfono cercano al que se puede invitar. [userId] es el id de usuario de Aréte. */
-data class NearbyPeer(val userId: String, val displayName: String)
+data class NearbyPeer(
+    val userId: String,
+    val displayName: String,
+    val isFriend: Boolean = false,
+    val viaBluetooth: Boolean = false,
+    val viaWifi: Boolean = false,
+    val rssi: Int? = null
+)
+
+/** Preferencia de transporte para retar amigos y jugar partidas cercanas. */
+enum class MatchLinkPreference(val wire: String, val label: String) {
+    AUTO("A", "Bluetooth + Wi‑Fi"),
+    BLUETOOTH("B", "Solo Bluetooth"),
+    WIFI("W", "Solo Wi‑Fi")
+}
 
 /**
  * Un sobre recibido. [authenticatedPeerId] lo pone la malla (paquete firmado y verificado con la
@@ -28,6 +42,15 @@ interface MatchTransport {
 
     /** true si se entregó a un enlace directo. No es acuse de aplicación: eso lo da el propio protocolo. */
     suspend fun send(peerId: String, envelope: MatchEnvelope): Boolean
+
+    /** Configura el canal preferido (Ambos, Bluetooth o Wi‑Fi). */
+    fun setLinkPreference(preference: MatchLinkPreference) {}
+
+    /** Canales activos actualmente para [peerId] ("ble", "wifi"). */
+    fun activeChannelsFor(peerId: String): Set<String> = emptySet()
+
+    /** Intenta acelerar el enlace directo con [peerId] según la preferencia actual. */
+    fun ensurePeerLink(peerId: String) {}
 }
 
 /** Sin malla: la función queda inerte (los retos siguen compartiéndose por texto, archivo o QR). */

@@ -482,6 +482,18 @@ class ContenedorApp(private val context: Context) {
     val detectorProximidad: DetectorProximidad =
         ProximityManagerHibrido(detectorGps, detectorBle, wifiLanMesh.dispositivos)
 
+    /** Descubrimiento directo por Bluetooth BLE (independiente del GPS). */
+    val flujoBleDispositivos: kotlinx.coroutines.flow.Flow<List<com.renea.arete_social.domain.model.Dispositivo>>
+        get() = detectorBle.descubrir()
+
+    /** Descubrimiento directo por Wi‑Fi LAN (NSD/TCP). */
+    val flujoWifiDispositivos: kotlinx.coroutines.flow.StateFlow<List<com.renea.arete_social.domain.model.Dispositivo>>
+        get() = wifiLanMesh.dispositivos
+
+    /** Resuelve el nombre conocido de un par desde la caché local o su perfil recibido. */
+    fun nombreConocidoDe(usuarioId: String): String? =
+        cacheUsuarios.obtener(usuarioId)?.nombre ?: cachePerfil.recibido(usuarioId)?.nombre
+
     /** Gestiona la auto-pausa de ubicación tras inactividad en segundo plano. */
     val gestorAutoPausaUbicacion = GestorAutoPausaUbicacion(
         context = context.applicationContext,

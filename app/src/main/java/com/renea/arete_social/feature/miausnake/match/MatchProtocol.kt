@@ -1,7 +1,12 @@
 package com.renea.arete_social.feature.miausnake.match
 
+import com.renea.arete_social.feature.miausnake.core.Cell
 import com.renea.arete_social.feature.miausnake.core.Challenge
 import com.renea.arete_social.feature.miausnake.core.ChallengePacket
+import com.renea.arete_social.feature.miausnake.core.CompetitiveState
+import com.renea.arete_social.feature.miausnake.core.CompetitiveStatus
+import com.renea.arete_social.feature.miausnake.core.Direction
+import com.renea.arete_social.feature.miausnake.core.SnakeCompetitor
 
 const val MATCH_PROTOCOL_VERSION = 1
 const val MATCH_GAME_ID = "miausnake"
@@ -23,7 +28,10 @@ enum class MatchType(val wire: String) {
     GAME_END("END"),
     PLAYER_LEFT("LEFT"),
     PING("PING"),
-    PONG("PONG");
+    PONG("PONG"),
+    LIVE_TURN("LT"),
+    LIVE_STATE("LS"),
+    LIVE_RESULT("LR");
 
     companion object {
         fun fromWire(w: String): MatchType? = entries.firstOrNull { it.wire == w }
@@ -72,17 +80,191 @@ object MatchText {
 }
 
 /** Invitación: el anfitrión fija mapa, modo, semilla y reglas en un código `MIAU1-17-M-7F3A9C`. */
-data class LobbyConfig(val challenge: Challenge, val hostName: String) {
-    fun encode(): String = challenge.toCode() + ";" + MatchText.cleanName(hostName)
+data class LobbyConfig(
+    val challenge: Challenge,
+    val hostName: String,
+    val liveCompetitive: Boolean = false,
+    val snakeCollision: Boolean = true
+) {
+    fun encode(): String = buildString {
+        append(challenge.toCode())
+        append(';')
+        append(MatchText.cleanName(hostName))
+        if (liveCompetitive) {
+            append(";C")
+            append(if (snakeCollision) '1' else '0')
+        }
+    }
 
     companion object {
         fun parse(payload: String): LobbyConfig? {
-            val i = payload.indexOf(';')
-            if (i < 0) return null
-            val c = Challenge.parse(payload.substring(0, i)) ?: return null
-            val name = payload.substring(i + 1)
+            val parts = payload.split(';')
+            if (parts.size !in 2..3) return null
+            val c = Challenge.parse(parts[0]) ?: return null
+            val name = parts[1]
             if (name != MatchText.cleanName(name)) return null
-            return LobbyConfig(c, name)
+            if (parts.size == 2) return LobbyConfig(c, name)
+            val flag = parts[2]
+            return when (flag) {
+                "C1" -> LobbyConfig(c, name, liveCompetitive = true, snakeCollision = true)
+                "C0" -> LobbyConfig(c, name, liveCompetitive = true, snakeCollision = false)
+                else -> null
+            }
+        }
+    }
+}
+
+/** Giro remoto en tiempo real para duelo competitivo en el mismo tablero. */
+object LiveTurnCodec {
+    fun encode(dir: Direction): String = when (dir) {
+        Direction.UP -> "U"
+        Direction.DOWN -> "D"
+        Direction.LEFT -> "L"
+        Direction.RIGHT -> "R"
+    }
+
+    fun parse(payload: String): Direction? = when (payload) {
+        "U" -> Direction.UP
+        "D" -> Direction.DOWN
+        "L" -> Direction.LEFT
+        "R" -> Direction.RIGHT
+        else -> null
+    }
+}
+
+/** Instantánea compacta y libre de excepciones del tablero compartido en vivo. */
+data class LiveCompetitiveSnapshot(
+    val status: CompetitiveStatus,
+    val elapsedMs: Long,
+    val food: Cell,
+    val host: SnakeCompetitor,
+    val guest: SnakeCompetitor
+) {
+    fun encode(): String = buildString {
+        append(when (status) {
+            CompetitiveStatus.Running -> 'R'
+            CompetitiveStatus.Paused -> 'P'
+            CompetitiveStatus.WonPlayer -> 'H'
+            CompetitiveStatus.WonRival -> 'G'
+        })
+        append(';').append(elapsedMs.coerceAtLeast(0L))
+        append(';').append(food.x).append(',').append(food.y)
+        append(';').append(encodeSnake(host))
+        append(';').append(encodeSnake(guest))
+    }
+
+    fun toState(goalBites: Int, snakeCollision: Boolean): CompetitiveState = CompetitiveState(
+        player = host,
+        rival = guest,
+        food = food,
+        goalBites = goalBites,
+        snakeCollision = snakeCollision,
+        elapsedMs = elapsedMs,
+        rng = 0L,
+        status = status
+    )
+
+    companion object {
+        fun fromState(st: CompetitiveState): LiveCompetitiveSnapshot = LiveCompetitiveSnapshot(
+            status = st.status,
+            elapsedMs = st.elapsedMs,
+            food = st.food,
+            host = st.player,
+            guest = st.rival
+        )
+
+        private fun encodeSnake(s: SnakeCompetitor): String = buildString {
+            append(s.foodEaten).append(',')
+            append(s.crashes).append(',')
+            append(s.invulnerableTicks).append(',')
+            append(s.crashFlashTicks).append(',')
+            append(s.pendingGrowth).append(',')
+            append(LiveTurnCodec.encode(s.direction)).append(',')
+            s.snake.forEachIndexed { idx, c ->
+                if (idx > 0) append(':')
+                append(c.x).append(',').append(c.y)
+            }
+        }
+
+        private fun parseCell(raw: String): Cell? {
+            val comma = raw.indexOf(',')
+            if (comma <= 0) return null
+            val x = raw.substring(0, comma).toIntOrNull() ?: return null
+            val y = raw.substring(comma + 1).toIntOrNull() ?: return null
+            return Cell(x, y)
+        }
+
+        private fun parseSnake(raw: String): SnakeCompetitor? {
+            val parts = raw.split(',')
+            // format: food,crashes,invul,flash,pending,dir,x0,y0:x1,y1... -> last field contains colons
+            val headParts = raw.split(',', limit = 7)
+            if (headParts.size != 7) return null
+            val food = headParts[0].toIntOrNull()?.takeIf { it >= 0 } ?: return null
+            val crashes = headParts[1].toIntOrNull()?.takeIf { it >= 0 } ?: return null
+            val invul = headParts[2].toIntOrNull()?.takeIf { it >= 0 } ?: return null
+            val flash = headParts[3].toIntOrNull()?.takeIf { it >= 0 } ?: return null
+            val pending = headParts[4].toIntOrNull()?.takeIf { it >= 0 } ?: return null
+            val dir = LiveTurnCodec.parse(headParts[5]) ?: return null
+            val cellsRaw = headParts[6].split(':')
+            if (cellsRaw.isEmpty()) return null
+            val cells = ArrayList<Cell>(cellsRaw.size)
+            for (token in cellsRaw) {
+                cells += parseCell(token) ?: return null
+            }
+            return SnakeCompetitor(
+                snake = cells,
+                direction = dir,
+                foodEaten = food,
+                pendingGrowth = pending,
+                score = food * 10,
+                invulnerableTicks = invul,
+                crashFlashTicks = flash,
+                crashes = crashes
+            )
+        }
+
+        fun parse(payload: String): LiveCompetitiveSnapshot? {
+            if (payload.length > MatchLimits.MAX_RESULT_PAYLOAD) return null
+            val parts = payload.split(';')
+            if (parts.size != 5) return null
+            val status = when (parts[0]) {
+                "R" -> CompetitiveStatus.Running
+                "P" -> CompetitiveStatus.Paused
+                "H" -> CompetitiveStatus.WonPlayer
+                "G" -> CompetitiveStatus.WonRival
+                else -> return null
+            }
+            val elapsed = parts[1].toLongOrNull()?.takeIf { it >= 0L } ?: return null
+            val food = parseCell(parts[2]) ?: return null
+            val host = parseSnake(parts[3]) ?: return null
+            val guest = parseSnake(parts[4]) ?: return null
+            return LiveCompetitiveSnapshot(status, elapsed, food, host, guest)
+        }
+    }
+}
+
+/** Resumen final de un duelo competitivo en vivo ("W;12;9;42150" = gané yo con 12 vs 9 bocados en 42.15s). */
+data class LiveResultPayload(
+    val wonBySender: Boolean,
+    val senderBites: Int,
+    val peerBites: Int,
+    val elapsedMs: Long
+) {
+    fun encode(): String = "${if (wonBySender) "W" else "L"};$senderBites;$peerBites;${elapsedMs.coerceAtLeast(0L)}"
+
+    companion object {
+        fun parse(payload: String): LiveResultPayload? {
+            val p = payload.split(';')
+            if (p.size != 4) return null
+            val won = when (p[0]) {
+                "W" -> true
+                "L" -> false
+                else -> return null
+            }
+            val sb = p[1].toIntOrNull()?.takeIf { it >= 0 } ?: return null
+            val pb = p[2].toIntOrNull()?.takeIf { it >= 0 } ?: return null
+            val ms = p[3].toLongOrNull()?.takeIf { it >= 0L } ?: return null
+            return LiveResultPayload(won, sb, pb, ms)
         }
     }
 }
@@ -181,5 +363,8 @@ object MatchCodec {
         MatchType.PLAYER_LEFT -> LeftReason.fromWire(payload) != null
         MatchType.PING, MatchType.PONG ->
             payload.length <= MatchLimits.MAX_PING_PAYLOAD && MatchLimits.TOKEN.matches(payload)
+        MatchType.LIVE_TURN -> LiveTurnCodec.parse(payload) != null
+        MatchType.LIVE_STATE -> LiveCompetitiveSnapshot.parse(payload) != null
+        MatchType.LIVE_RESULT -> LiveResultPayload.parse(payload) != null
     }
 }

@@ -64,4 +64,19 @@ interface MessageRouter {
      * Retorna true si se encontró la conexión directa y se entregó exitosamente.
      */
     suspend fun enviarADestino(destinatarioId: String, paquete: PaqueteMesh): Boolean = false
+
+    /**
+     * Devuelve los tipos de canal conectados directamente para [peerId] ("ble", "wifi", "internet").
+     */
+    fun canalesDePeer(peerId: String): Set<String> = emptySet()
+
+    /**
+     * Entrega un paquete dirigido a [destinatarioId] restringiendo el envío a [canalesPermitidos]
+     * ("ble", "wifi", "internet") cuando no es null, ordenando por prioridad de baja latencia.
+     */
+    suspend fun enviarPorTransporte(
+        destinatarioId: String,
+        paquete: PaqueteMesh,
+        canalesPermitidos: Set<String>? = null
+    ): Boolean = enviarADestino(destinatarioId, paquete)
 }

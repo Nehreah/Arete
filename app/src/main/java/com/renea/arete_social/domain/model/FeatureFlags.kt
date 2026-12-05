@@ -21,11 +21,9 @@ object FeatureFlags {
     var EVENTOS_LOCAL: Boolean = true
 
     /**
-     * Miau Snake · Fase 6 (duelo con un teléfono cercano). APAGADO por defecto: se enciende solo cuando la
-     * medición del transporte en teléfonos reales (spike) cumple los umbrales. Aun encendido, cada teléfono
-     * exige además una medición propia APTA y reciente antes de poder invitar.
+     * Miau Snake · duelo cercano por Bluetooth (BLE GATT) y Wi‑Fi local (NSD/TCP).
      */
-    var MIAUSNAKE_CERCANIA: Boolean = false
+    var MIAUSNAKE_CERCANIA: Boolean = true
 }
 
 /**

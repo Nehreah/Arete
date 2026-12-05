@@ -1,13 +1,14 @@
 package com.renea.arete_social.feature.miausnake.match
 
+import com.renea.arete_social.feature.miausnake.core.Challenge
 import com.renea.arete_social.feature.miausnake.core.ChallengePacket
 import com.renea.arete_social.feature.miausnake.core.ChallengeResult
+import com.renea.arete_social.feature.miausnake.core.Direction
+import com.renea.arete_social.feature.miausnake.core.RULES_VERSION
 import com.renea.arete_social.feature.miausnake.core.TurnInput
 import com.renea.arete_social.feature.miausnake.core.Verdict
 import com.renea.arete_social.feature.miausnake.core.utcDay
 import com.renea.arete_social.feature.miausnake.core.verifyChallengeResult
-import com.renea.arete_social.feature.miausnake.core.Challenge
-import com.renea.arete_social.feature.miausnake.core.RULES_VERSION
 import com.renea.arete_social.feature.miausnake.data.SocialStore
 import com.renea.arete_social.feature.miausnake.social.ChallengeBook
 import com.renea.arete_social.feature.miausnake.social.ChallengeImporter
@@ -21,8 +22,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -85,9 +89,29 @@ class MatchCoordinator(
     private val _ledger = MutableStateFlow(runCatching { store.loadMatches() }.getOrDefault(MatchLedger.EMPTY))
     val ledger: StateFlow<MatchLedger> = _ledger.asStateFlow()
 
+    private val _linkPreference = MutableStateFlow(MatchLinkPreference.AUTO)
+    val linkPreference: StateFlow<MatchLinkPreference> = _linkPreference.asStateFlow()
+
+    private val _liveTurns = MutableSharedFlow<Direction>(extraBufferCapacity = 64)
+    val liveTurns: SharedFlow<Direction> = _liveTurns.asSharedFlow()
+
+    private val _liveSnapshots = MutableStateFlow<LiveCompetitiveSnapshot?>(null)
+    val liveSnapshots: StateFlow<LiveCompetitiveSnapshot?> = _liveSnapshots.asStateFlow()
+
+    @Volatile private var lastLiveStateSentAt = 0L
+
     val linkedPeers: StateFlow<Int> get() = transport.linkedPeers
 
-    /** ¿La última medición real del transporte fue APTA y reciente? Sin eso no se puede invitar. */
+    fun setLinkPreference(preference: MatchLinkPreference) {
+        _linkPreference.value = preference
+        transport.setLinkPreference(preference)
+    }
+
+    fun ensurePeerLink(peerId: String) {
+        transport.ensurePeerLink(peerId)
+    }
+
+    /** ¿La última medición real del transporte fue APTA y reciente? Útil como diagnóstico opcional. */
     fun gateOpen(): Boolean = NearbyGate.isOpen(SpikeReport.fromText(store.loadSpike()), wallMs())
     fun lastSpike(): SpikeReport? = SpikeReport.fromText(store.loadSpike())
 
@@ -123,18 +147,91 @@ class MatchCoordinator(
 
     // ---------------- acciones del jugador ----------------
 
-    fun invite(peer: NearbyPeer, challenge: Challenge) {
+    fun invite(
+        peer: NearbyPeer,
+        challenge: Challenge,
+        liveCompetitive: Boolean = false,
+        snakeCollision: Boolean = true
+    ) {
+        scope.launch {
+            val me = meProvider() ?: return@launch
+            transport.ensurePeerLink(peer.userId)
+            lock.withLock {
+                if (machine?.let { !it.isClosed } == true) return@withLock
+                val tieneCanal = peer.viaBluetooth || peer.viaWifi ||
+                    transport.activeChannelsFor(peer.userId).isNotEmpty() ||
+                    transport.linkedPeers.value > 0
+                if (!tieneCanal) {
+                    _notice.value = "Aún no hay enlace con ${peer.displayName} por Bluetooth o Wi‑Fi."
+                    return@withLock
+                }
+                _liveSnapshots.value = null
+                lastLiveStateSentAt = 0L
+                val m = MatchMachine.host(
+                    sessionId = newId().take(32),
+                    me = me,
+                    peer = peer.userId,
+                    peerName = peer.displayName,
+                    challenge = challenge,
+                    myName = MatchText.cleanName(nameProvider()),
+                    now = monoMs(),
+                    liveCompetitive = liveCompetitive,
+                    snakeCollision = snakeCollision
+                )
+                machine = m; seq = 0; finalized = false
+                run(m, m.beginEffects()); publish(m)
+            }
+        }
+    }
+
+    /** Envía un giro del jugador invitado durante un duelo competitivo en vivo. */
+    fun sendLiveTurn(dir: Direction) {
         scope.launch {
             val me = meProvider() ?: return@launch
             lock.withLock {
-                if (machine?.let { !it.isClosed } == true) return@withLock
-                if (transport.linkedPeers.value <= 0) {
-                    _notice.value = "No hay teléfonos conectados por Bluetooth o Wi‑Fi ahora mismo."
-                    return@withLock
-                }
-                val m = MatchMachine.host(newId().take(32), me, peer.userId, peer.displayName, challenge, MatchText.cleanName(nameProvider()), monoMs())
-                machine = m; seq = 0; finalized = false
-                run(m, m.beginEffects()); publish(m)
+                val m = machine ?: return@withLock
+                if (!m.liveCompetitive || m.phase != MatchPhase.PLAYING) return@withLock
+                val env = MatchEnvelope(
+                    MATCH_PROTOCOL_VERSION, MATCH_GAME_ID, m.sessionId, me,
+                    "t" + newId().take(30), seq++, wallMs(),
+                    MatchType.LIVE_TURN, LiveTurnCodec.encode(dir)
+                )
+                outbox.trySend(m.peer to env)
+            }
+        }
+    }
+
+    /** Difunde la instantánea autoritativa del tablero compartido (limitada para respetar el router BLE/Wi‑Fi). */
+    fun broadcastLiveState(snapshot: LiveCompetitiveSnapshot, important: Boolean = false) {
+        val now = monoMs()
+        val minGap = if (important) LIVE_IMPORTANT_MIN_GAP_MS else LIVE_STATE_MIN_GAP_MS
+        if (now - lastLiveStateSentAt < minGap) return
+        lastLiveStateSentAt = now
+        scope.launch {
+            val me = meProvider() ?: return@launch
+            lock.withLock {
+                val m = machine ?: return@withLock
+                if (!m.liveCompetitive || m.role != MatchRole.HOST) return@withLock
+                if (m.phase != MatchPhase.PLAYING && m.phase != MatchPhase.COUNTDOWN && m.phase != MatchPhase.WAITING_PEER) return@withLock
+                val payload = snapshot.encode()
+                if (payload.length > MatchLimits.MAX_RESULT_PAYLOAD) return@withLock
+                val env = MatchEnvelope(
+                    MATCH_PROTOCOL_VERSION, MATCH_GAME_ID, m.sessionId, me,
+                    "s" + newId().take(30), seq++, wallMs(),
+                    MatchType.LIVE_STATE, payload
+                )
+                outbox.trySend(m.peer to env)
+            }
+        }
+    }
+
+    /** Finaliza una partida competitiva en vivo (Host o Guest). */
+    fun liveMatchFinished(wonByMe: Boolean, myBites: Int, peerBites: Int, elapsedMs: Long) {
+        scope.launch {
+            lock.withLock {
+                val m = machine ?: return@withLock
+                run(m, m.liveFinished(wonByMe, myBites, peerBites, elapsedMs, monoMs()))
+                publish(m)
             }
         }
     }
@@ -205,9 +302,35 @@ class MatchCoordinator(
             MatchType.PING -> answerPing(e, me)
             MatchType.PONG -> Unit // los consume TransportSpike
             MatchType.LOBBY_INVITE -> onInvite(e, me)
+            MatchType.LIVE_TURN -> {
+                val dir = LiveTurnCodec.parse(e.payload) ?: return
+                var aceptado = false
+                lock.withLock {
+                    val m = machine
+                    if (m != null && !m.isClosed && m.sessionId == e.sessionId && m.senderMatchesPeer(e.senderPeerId)) {
+                        run(m, m.onEnvelope(e, monoMs()))
+                        aceptado = true
+                    }
+                }
+                if (aceptado) _liveTurns.tryEmit(dir)
+            }
+            MatchType.LIVE_STATE -> {
+                val snap = LiveCompetitiveSnapshot.parse(e.payload) ?: return
+                var aceptado = false
+                lock.withLock {
+                    val m = machine
+                    if (m != null && !m.isClosed && m.sessionId == e.sessionId && m.senderMatchesPeer(e.senderPeerId)) {
+                        run(m, m.onEnvelope(e, monoMs()))
+                        aceptado = true
+                    }
+                }
+                if (aceptado) _liveSnapshots.value = snap
+            }
             else -> lock.withLock { machine?.let { run(it, it.onEnvelope(e, monoMs())); publish(it) } }
         }
     }
+
+    private fun MatchMachine.senderMatchesPeer(senderPeerId: String): Boolean = senderPeerId == peer
 
     private fun answerPing(e: MatchEnvelope, me: String) {
         val now = monoMs()
@@ -238,6 +361,8 @@ class MatchCoordinator(
                 remember(e.sessionId)
                 return@withLock
             }
+            _liveSnapshots.value = null
+            lastLiveStateSentAt = 0L
             val g = MatchMachine.guest(e, cfg, me, MatchText.cleanName(nameProvider()), monoMs())
             machine = g; seq = 0; finalized = false
             publish(g)
@@ -317,20 +442,22 @@ class MatchCoordinator(
         runCatching {
             val rec = MatchRecord(
                 id = v.sessionId, atDay = day, peerId = v.peerId, peerName = MatchText.cleanName(v.peerName),
-                mapNo = v.challenge.mapNo, mode = v.challenge.mode, myScore = mine.outcome.score,
-                peerScore = v.peerRun?.outcome?.score, outcome = outcome
+                mapNo = v.challenge.mapNo, mode = if (v.liveCompetitive) 'C' else v.challenge.mode,
+                myScore = mine.outcome.score, peerScore = v.peerRun?.outcome?.score, outcome = outcome
             )
             val next = _ledger.value.add(rec)
             _ledger.value = next
             store.saveMatches(next)
         }
-        runCatching {
-            // Mi resultado queda como reto enviado (se puede compartir por texto/QR aunque el rival no llegara)
-            // y, si el rival terminó, el suyo como recibido para jugar contra su sombra.
-            var libro = store.loadChallenges()
-            if (ChallengeBook.canStore(mine.packet)) libro = libro.add(ChallengeRole.SENT, mine.packet, mine.outcome.score, day)
-            v.peerRun?.let { if (ChallengeBook.canStore(it.packet)) libro = libro.add(ChallengeRole.RECEIVED, it.packet, mine.outcome.score, day) }
-            store.saveChallenges(libro)
+        if (!v.liveCompetitive) {
+            runCatching {
+                // Mi resultado queda como reto enviado (se puede compartir por texto/QR aunque el rival no llegara)
+                // y, si el rival terminó, el suyo como recibido para jugar contra su sombra.
+                var libro = store.loadChallenges()
+                if (ChallengeBook.canStore(mine.packet)) libro = libro.add(ChallengeRole.SENT, mine.packet, mine.outcome.score, day)
+                v.peerRun?.let { if (ChallengeBook.canStore(it.packet)) libro = libro.add(ChallengeRole.RECEIVED, it.packet, mine.outcome.score, day) }
+                store.saveChallenges(libro)
+            }
         }
     }
 
@@ -338,5 +465,7 @@ class MatchCoordinator(
         const val TICK_MS = 500L
         const val PONG_MIN_GAP_MS = 100L
         const val BUSY_MIN_GAP_MS = 10_000L
+        const val LIVE_STATE_MIN_GAP_MS = 135L
+        const val LIVE_IMPORTANT_MIN_GAP_MS = 65L
     }
 }
