@@ -28,14 +28,7 @@ Usted es libre de:
 - **Autoría:** Desarrolladores de Aréte. Diseñadas y editadas digitalmente para representar la plazoleta universitaria y espacios de encuentro.
 - **Licencia:** CC-BY-4.0 / GPL-3.0.
 
-### B. Fondos Cyberpunk de Escenarios Pixel Art (Mascota Virtual / Michi)
-- **Archivos:**
-  - `app/src/main/res/drawable-nodpi/bg_pixel_028.png`
-- **Uso:** Fondo temático en `PetScene.kt` para la simulación del ecosistema de Michi.
-- **Autoría:** Equipo de desarrollo de Aréte mediante el taller interno de pixel art (estandarizado y validado por los scripts en `scripts/pixel_art/`).
-- **Licencia:** CC-BY-4.0 / GPL-3.0.
-
-### C. Identidad Visual, Logo e Iconos de la Aplicación
+### B. Identidad Visual, Logo e Iconos de la Aplicación
 - **Archivos:**
   - `app/src/main/ic_launcher-512.png`
   - `fastlane/metadata/android/es-ES/images/icon.png`
@@ -47,7 +40,7 @@ Usted es libre de:
 - **Autoría:** Creado por Javier F. Díaz (Nehreah) para la identidad comunitaria de Aréte.
 - **Licencia:** CC-BY-4.0 / GPL-3.0.
 
-### D. Vectores e Iconografía de Interfaz (XML Drawables)
+### C. Vectores e Iconografía de Interfaz (XML Drawables)
 - **Archivos:**
   - `app/src/main/res/drawable/ic_pin_mapa.xml`
   - `app/src/main/res/drawable/ic_home.xml`

@@ -205,4 +205,76 @@ class GestorLlamadasMeshSenalesTest {
         assertTrue(recibida != null)
         assertEquals("", recibida?.contenido)
     }
+
+    @Test
+    fun `solicitud de amistad repetida no vuelve a disparar notificacion`() = kotlinx.coroutines.runBlocking {
+        gestor.conectarConMesh(messageRouter = router)
+        withContext(Dispatchers.IO) { delay(50) }
+
+        val senal = SenalLlamada(
+            id = "sol-rep-1",
+            tipo = "SOLICITUD_AMISTAD",
+            remitenteId = "invitado-local-emisor",
+            destinatarioId = "invitado-local-receptor",
+            payload = buildJsonObject {
+                put("remitenteNombre", "Emisor")
+                put("remitenteFoto", "")
+            }
+        )
+        val contenido = "[SENAL:${Json.encodeToString(SenalLlamada.serializer(), senal)}]"
+
+        router.entrantes.emit(
+            PaqueteMesh(
+                id = "pkt-sol-rep-1",
+                chatId = ProtocoloCanalesMesh.CANAL_SENALES_MESH,
+                remitenteId = "invitado-local-emisor",
+                destinatarioId = "invitado-local-receptor",
+                contenido = contenido,
+                timestamp = System.currentTimeMillis()
+            )
+        )
+
+        withContext(Dispatchers.IO) {
+            repeat(20) {
+                if (gestor.notificacionActiva.value != null) return@withContext
+                delay(25)
+            }
+        }
+        assertTrue(gestor.notificacionActiva.value != null)
+        gestor.descartarNotificacion()
+
+        // Llega un segundo paquete con la misma solicitud de amistad (reintento u otro canal)
+        val senal2 = senal.copy(id = "sol-rep-2")
+        router.entrantes.emit(
+            PaqueteMesh(
+                id = "pkt-sol-rep-2",
+                chatId = ProtocoloCanalesMesh.CANAL_SENALES_MESH,
+                remitenteId = "invitado-local-emisor",
+                destinatarioId = "invitado-local-receptor",
+                contenido = "[SENAL:${Json.encodeToString(SenalLlamada.serializer(), senal2)}]",
+                timestamp = System.currentTimeMillis()
+            )
+        )
+        withContext(Dispatchers.IO) { delay(150) }
+        assertEquals(null, gestor.notificacionActiva.value)
+    }
+
+    @Test
+    fun `conectarConMesh no notifica mensajes regulares para evitar duplicar a RepositorioMensajesHibrido`() = kotlinx.coroutines.runBlocking {
+        gestor.conectarConMesh(messageRouter = router)
+        withContext(Dispatchers.IO) { delay(50) }
+
+        router.entrantes.emit(
+            PaqueteMesh(
+                id = "pkt-chat-1",
+                chatId = "local-dm-abc",
+                remitenteId = "invitado-local-emisor",
+                destinatarioId = "invitado-local-receptor",
+                contenido = "Hola desde mesh",
+                timestamp = System.currentTimeMillis()
+            )
+        )
+        withContext(Dispatchers.IO) { delay(150) }
+        assertEquals(null, gestor.notificacionActiva.value)
+    }
 }

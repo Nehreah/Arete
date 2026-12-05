@@ -445,7 +445,8 @@ class ContenedorApp(private val context: Context) {
                     titulo = titulo,
                     subtitulo = subtitulo,
                     remitenteId = "sistema-relay",
-                    remitenteNombre = "Aréte Relay"
+                    remitenteNombre = "Aréte Relay",
+                    claveDedupe = "compat:$titulo"
                 )
             )
         }
@@ -729,42 +730,55 @@ class ContenedorApp(private val context: Context) {
             gestor.onMediaBitacoraFaltante = { peerId, hash ->
                 gestorPerfilMediaBle.solicitarMedia(peerId, hash)
             }
-            mensajesHibrido.onMensajeNuevoRecibido = { remitenteId, chatId, contenido ->
+            mensajesHibrido.onMensajeNuevoRecibido = { remitenteId, chatId, contenido, mensajeId, timestamp ->
                 gestorPerfilMediaBle.notificarActividadChat()
                 sincronizadorCercanos.notificarActividadChat()
-                val esCifrado = runCatching { cifradorE2ee.esCifrado(contenido) }.getOrDefault(false)
-                val preview = if (esCifrado) {
-                    val claveRemitente = cifradorE2ee.obtenerClavePublicaConocida(remitenteId)
-                    if (claveRemitente != null) {
-                        runCatching {
-                            cifradorE2ee.descifrar(
-                                textoCifrado = contenido,
-                                clavePublicaContraparteBase64 = claveRemitente,
-                                miUsuarioId = usuarioIdConFallback() ?: "",
-                                remitenteOriginalId = remitenteId,
-                                destinatarioOriginalId = usuarioIdConFallback() ?: "",
-                                chatId = chatId
-                            )
-                        }.getOrDefault("Nuevo mensaje")
-                    } else {
-                        "Nuevo mensaje"
-                    }
-                } else if (com.renea.arete_social.feature.mensajeria.TextoMensaje.esProtocolo(contenido)) {
-                    "Nuevo mensaje"
-                } else {
-                    contenido.take(60)
-                }
 
-                gestor.mostrarNotificacion(
-                    com.renea.arete_social.domain.model.NotificacionTactica(
-                        tipo = com.renea.arete_social.domain.model.TipoNotificacionTactica.MENSAJE,
-                        titulo = "MENSAJE",
-                        subtitulo = preview,
-                        remitenteId = remitenteId,
-                        remitenteNombre = cachePerfil.recibido(remitenteId)?.nombre ?: remitenteId.take(8),
-                        chatId = chatId
+                val comunidadId = chatId.removePrefix("comunidad_")
+                val silenciada = com.renea.arete_social.data.local.ajustes.AjustesNotificacionesComunidad.estaSilenciada(context, chatId) ||
+                    com.renea.arete_social.data.local.ajustes.AjustesNotificacionesComunidad.estaSilenciada(context, comunidadId)
+                if (!silenciada) {
+                    val esCifrado = runCatching { cifradorE2ee.esCifrado(contenido) }.getOrDefault(false)
+                    val descifrado = if (esCifrado) {
+                        val claveRemitente = cifradorE2ee.obtenerClavePublicaConocida(remitenteId)
+                        if (claveRemitente != null) {
+                            runCatching {
+                                cifradorE2ee.descifrar(
+                                    textoCifrado = contenido,
+                                    clavePublicaContraparteBase64 = claveRemitente,
+                                    miUsuarioId = usuarioIdConFallback() ?: "",
+                                    remitenteOriginalId = remitenteId,
+                                    destinatarioOriginalId = usuarioIdConFallback() ?: "",
+                                    chatId = chatId
+                                )
+                            }.getOrDefault("Nuevo mensaje")
+                        } else {
+                            "Nuevo mensaje"
+                        }
+                    } else if (com.renea.arete_social.feature.mensajeria.TextoMensaje.esProtocolo(contenido)) {
+                        "Nuevo mensaje"
+                    } else {
+                        contenido
+                    }
+                    val preview = if (descifrado.startsWith("[VOZ_PTT:")) {
+                        "🎙️ Nota de voz"
+                    } else {
+                        descifrado.replace("\n", " ").take(60)
+                    }
+
+                    gestor.mostrarNotificacion(
+                        com.renea.arete_social.domain.model.NotificacionTactica(
+                            tipo = com.renea.arete_social.domain.model.TipoNotificacionTactica.MENSAJE,
+                            titulo = "MENSAJE",
+                            subtitulo = preview,
+                            remitenteId = remitenteId,
+                            remitenteNombre = cachePerfil.recibido(remitenteId)?.nombre ?: remitenteId.take(8),
+                            chatId = chatId,
+                            timestamp = timestamp,
+                            claveDedupe = "msg:$mensajeId"
+                        )
                     )
-                )
+                }
             }
         }
 
@@ -787,7 +801,8 @@ class ContenedorApp(private val context: Context) {
                     titulo = "REGALO PARA TU MASCOTA",
                     subtitulo = texto,
                     remitenteId = regalo.remitenteId,
-                    remitenteNombre = regalo.remitenteNombre
+                    remitenteNombre = regalo.remitenteNombre,
+                    claveDedupe = "regalo:${regalo.regaloId}"
                 )
             )
         }
@@ -821,7 +836,7 @@ class ContenedorApp(private val context: Context) {
             }.getOrDefault(false)
             if (!aLaVista) {
                 com.renea.arete_social.feature.tamagotchi.notification.PetNotificationHelper
-                    .notificarSuperPoderes(context.applicationContext, pet.name)
+                    .notificarSuperPoderes(context.applicationContext, pet.name, pet.superDesdeMillis)
             }
         }
     )

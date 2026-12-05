@@ -79,9 +79,12 @@ class InternetMeshBridge(
 
     private fun emitirAlertaCompatibilidad(clave: String, titulo: String, subtitulo: String) {
         val ahora = System.currentTimeMillis()
-        val previa = ultimasAlertasCompatibilidadMs[clave] ?: 0L
-        if (ahora - previa < 5 * 60 * 1000L) return
+        val previaMem = ultimasAlertasCompatibilidadMs[clave] ?: 0L
+        val previaPrefs = prefsRelay.getLong("compat_alerta_$clave", 0L)
+        val previa = maxOf(previaMem, previaPrefs)
+        if (ahora - previa < 6 * 3_600_000L) return
         ultimasAlertasCompatibilidadMs[clave] = ahora
+        prefsRelay.edit().putLong("compat_alerta_$clave", ahora).apply()
         onCompatibilidadAlerta?.invoke(titulo, subtitulo)
     }
 

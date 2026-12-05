@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,9 +12,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -40,7 +42,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.renea.arete_social.gui.mapa.osm.CapaMapa
-import com.renea.arete_social.gui.theme.LocalRadarColors
 
 /**
  * Botón único de **Mapa**.
@@ -48,8 +49,6 @@ import com.renea.arete_social.gui.theme.LocalRadarColors
  * Al pulsarlo se despliega, justo debajo, un menú con las capas disponibles (cambiar de mapa) y la
  * opción de **descargar el mapa** para usarlo sin internet. Se cierra al elegir una opción o al
  * tocar fuera del menú.
- *
- * No tiene estado de mapa propio: recibe la [capaActual] y delega los cambios al llamador.
  */
 @Composable
 fun SelectorCapaMapa(
@@ -58,28 +57,24 @@ fun SelectorCapaMapa(
     onDescargarMapa: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val radarColors = LocalRadarColors.current
     var abierto by remember { mutableStateOf(false) }
-    val separacionPx = with(LocalDensity.current) { 52.dp.roundToPx() }
+    val colorPrimario = MaterialTheme.colorScheme.primary
+    val colorSuperficie = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+    val colorBorde = if (abierto) colorPrimario.copy(alpha = 0.75f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
 
     Box(modifier = modifier, contentAlignment = Alignment.TopEnd) {
-        // Botón principal: siempre el mismo icono de mapa; se resalta mientras el menú está abierto.
         Box(
             modifier = Modifier
-                .size(44.dp)
-                .shadow(6.dp, CircleShape)
+                .size(42.dp)
+                .shadow(6.dp, CircleShape, spotColor = Color.Black.copy(alpha = 0.16f))
                 .clip(CircleShape)
-                .background(if (abierto) radarColors.verde.copy(alpha = 0.25f) else radarColors.panel)
-                .border(
-                    width = if (abierto) 1.5.dp else 1.dp,
-                    color = if (abierto) radarColors.verdeBrillante else radarColors.verde.copy(alpha = 0.6f),
-                    shape = CircleShape
-                )
+                .background(if (abierto) colorPrimario.copy(alpha = 0.15f) else colorSuperficie)
+                .border(if (abierto) 1.3.dp else 0.8.dp, colorBorde, CircleShape)
                 .clickable { abierto = !abierto }
                 .semantics { contentDescription = "Mapa: cambiar de mapa o descargar" },
             contentAlignment = Alignment.Center
         ) {
-            Text("🗺️", fontSize = 20.sp)
+            Text(capaActual.icono, fontSize = 18.sp)
         }
 
         MenuCapasPopup(
@@ -99,7 +94,7 @@ fun SelectorCapaMapa(
 }
 
 /**
- * Menú desplegable flotante de capas de mapa y descarga offline.
+ * Menú desplegable flotante de capas de mapa, capa decorativa estacional (en diciembre) y descarga offline.
  */
 @Composable
 fun MenuCapasPopup(
@@ -108,9 +103,11 @@ fun MenuCapasPopup(
     capaActual: CapaMapa,
     onCapaSeleccionada: (CapaMapa) -> Unit,
     onDescargarMapa: () -> Unit,
-    offsetY: androidx.compose.ui.unit.Dp = 52.dp
+    offsetY: androidx.compose.ui.unit.Dp = 52.dp,
+    mostrarOpcionDiciembre: Boolean = false,
+    decoracionDiciembreActiva: Boolean = true,
+    onAlternarDecoracionDiciembre: () -> Unit = {}
 ) {
-    val radarColors = LocalRadarColors.current
     val separacionPx = with(LocalDensity.current) { offsetY.roundToPx() }
 
     if (abierto) {
@@ -125,75 +122,143 @@ fun MenuCapasPopup(
                 visibleState = visible,
                 enter = fadeIn() + slideInVertically { -it / 4 }
             ) {
+                val colorPrimario = MaterialTheme.colorScheme.primary
+                val colorBorde = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f)
+
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
                     tonalElevation = 8.dp,
-                    shadowElevation = 12.dp,
-                    modifier = Modifier
-                        .widthIn(min = 180.dp)
-                        .border(1.dp, radarColors.verde.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                    shadowElevation = 16.dp,
+                    border = BorderStroke(0.8.dp, colorBorde),
+                    modifier = Modifier.width(248.dp)
                 ) {
                     Column(
-                        modifier = Modifier.padding(vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(0.dp)
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "MAPA",
-                            color = radarColors.muted,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                            text = "Estilo de mapa",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.4.sp
                         )
-                        CapaMapa.entries.forEach { capa ->
-                            val activa = capa == capaActual
-                            Row(
-                                modifier = Modifier
-                                    .widthIn(min = 180.dp)
-                                    .background(
-                                        if (activa) radarColors.verde.copy(alpha = 0.18f)
-                                        else Color.Transparent
-                                    )
-                                    .clickable {
-                                        onCapaSeleccionada(capa)
+
+                        // Cuadrícula 2×2 minimalista para los 4 estilos de mapa
+                        val filas = remember { CapaMapa.entries.chunked(2) }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            filas.forEach { fila ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    fila.forEach { capa ->
+                                        val activa = capa == capaActual
+                                        val formaTarjeta = RoundedCornerShape(14.dp)
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(formaTarjeta)
+                                                .background(
+                                                    if (activa) colorPrimario.copy(alpha = 0.12f)
+                                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+                                                )
+                                                .border(
+                                                    width = if (activa) 1.2.dp else 0.7.dp,
+                                                    color = if (activa) colorPrimario.copy(alpha = 0.75f)
+                                                    else colorBorde,
+                                                    shape = formaTarjeta
+                                                )
+                                                .clickable { onCapaSeleccionada(capa) }
+                                                .padding(vertical = 10.dp, horizontal = 8.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(capa.icono, fontSize = 19.sp)
+                                            Text(
+                                                text = capa.etiqueta,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = if (activa) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (activa) colorPrimario else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
                                     }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(capa.icono, fontSize = 18.sp)
-                                Text(
-                                    text = capa.etiqueta,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (activa) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (activa) radarColors.verdeBrillante
-                                            else MaterialTheme.colorScheme.onSurface
-                                )
+                                }
                             }
                         }
 
-                        HorizontalDivider(
-                            modifier = Modifier.padding(vertical = 4.dp),
-                            color = radarColors.verde.copy(alpha = 0.25f)
-                        )
+                        if (mostrarOpcionDiciembre) {
+                            HorizontalDivider(color = colorBorde)
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (decoracionDiciembreActiva) colorPrimario.copy(alpha = 0.10f)
+                                        else Color.Transparent
+                                    )
+                                    .clickable { onAlternarDecoracionDiciembre() }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("🎆", fontSize = 16.sp)
+                                    Text(
+                                        text = "Ambiente diciembre",
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                Surface(
+                                    color = if (decoracionDiciembreActiva) colorPrimario.copy(alpha = 0.16f)
+                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                                    shape = RoundedCornerShape(999.dp)
+                                ) {
+                                    Text(
+                                        text = if (decoracionDiciembreActiva) "Activa" else "Oculta",
+                                        color = if (decoracionDiciembreActiva) colorPrimario
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = colorBorde)
 
                         Row(
                             modifier = Modifier
-                                .widthIn(min = 180.dp)
-                                .clickable {
-                                    onDescargarMapa()
-                                }
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f))
+                                .clickable { onDescargarMapa() }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("📥", fontSize = 18.sp)
-                            Text(
-                                text = "Descargar mapa",
-                                fontSize = 13.sp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Text("📥", fontSize = 16.sp)
+                            Column {
+                                Text(
+                                    text = "Descargar zona",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Usar mapa sin conexión",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }

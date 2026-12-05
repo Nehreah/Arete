@@ -142,10 +142,12 @@ fun ChatScreen(
                 }
             }
 
-            // Sintonizar canal de audio con este chat cuando no estemos en hub
-            LaunchedEffect(chatId, esVistaHub) {
+            // Sintonizar canal de audio y limpiar notificaciones pendientes de este chat cuando está abierto
+            LaunchedEffect(chatId, esVistaHub, actual.interlocutor?.id) {
                 if (!esVistaHub && chatId.isNotBlank()) {
                     gestorLlamadas?.sintonizarCanalAudio(chatId, "Chat Activo")
+                    gestorLlamadas?.interlocutorVisibleId = actual.interlocutor?.id
+                    gestorLlamadas?.cancelarNotificacionesDeChat(chatId, actual.interlocutor?.id)
                 }
             }
 

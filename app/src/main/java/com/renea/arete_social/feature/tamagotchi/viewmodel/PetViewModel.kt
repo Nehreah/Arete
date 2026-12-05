@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -343,7 +344,15 @@ class PetViewModel(
             mostrarMensaje(textoCompleto, 7_000L)
             gestorHistorialMichi?.agregarMensaje(mascota, textoCompleto, TipoMensajeMichi.AMIGO)
             if (!isAppForeground) {
-                appContext?.let { PetNotificationHelper.notificarAmigoCercano(it, mascota, amigoNombre, distancia) }
+                appContext?.let {
+                    PetNotificationHelper.notificarAmigoCercano(
+                        context = it,
+                        mascota = mascota,
+                        amigoNombre = amigoNombre,
+                        distanciaMetros = distancia,
+                        amigoId = amigo.usuarioId ?: amigo.id
+                    )
+                }
             }
         }
     }
@@ -367,7 +376,13 @@ class PetViewModel(
                         mostrarMensaje(textoEvento, 8_000L)
                         gestorHistorialMichi?.agregarMensaje(mascota, textoEvento, TipoMensajeMichi.EVENTO)
                         appContext?.let {
-                            PetNotificationHelper.notificarEventoInteres(it, mascota, afin.nombre, afin.descripcion)
+                            PetNotificationHelper.notificarEventoInteres(
+                                context = it,
+                                mascota = mascota,
+                                eventoTitulo = afin.nombre,
+                                detalle = afin.descripcion,
+                                eventoId = afin.id
+                            )
                         }
                     }
                 }
@@ -376,7 +391,10 @@ class PetViewModel(
         }
         // Si la persona cambia sus gustos, los eventos se vuelven a evaluar.
         viewModelScope.launch {
-            GestorInteresesUsuario.intereses.collect { eventosNotificados.clear() }
+            GestorInteresesUsuario.intereses.drop(1).collect {
+                eventosNotificados.clear()
+                appContext?.let { PetNotificationHelper.limpiarEventosNotificados(it) }
+            }
         }
     }
 
@@ -425,7 +443,9 @@ class PetViewModel(
                     val textoLectura = "Alguien está leyendo tu obra en el mapa 📖"
                     mostrarMensaje("¡$mascota te avisa!: $textoLectura", 8_000L)
                     gestorHistorialMichi?.agregarMensaje(mascota, textoLectura, TipoMensajeMichi.LECTURA)
-                    appContext?.let { PetNotificationHelper.notificarAlguienLeyendo(it, mascota) }
+                    if (!isAppForeground) {
+                        appContext?.let { PetNotificationHelper.notificarAlguienLeyendo(it, mascota, obraId = obraId) }
+                    }
                 }
             }
         }

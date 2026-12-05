@@ -413,15 +413,20 @@ fun MapaScreen(
         }
     }
 
-    val chatVisibleActual = remember(pilaSecundaria.lastOrNull(), chatEnFoco, chatActivoId, pagerState.currentPage) {
+    val chatVisibleActual = remember(pilaSecundaria.lastOrNull(), chatEnFoco, chatEnParche, chatActivoId, pagerState.currentPage) {
         val sec = pilaSecundaria.lastOrNull()
         if (sec is PantallaSecundaria.AbrirChat) sec.chatId
         else if (sec is PantallaSecundaria.AbrirChatConUsuario) sec.usuarioId
-        else if ((pagerState.currentPage == TabNavegacion.CHAT.ordinal && chatEnFoco) || chatEnParche) chatActivoId
+        else if ((pagerState.currentPage == TabNavegacion.CHAT.ordinal && chatEnFoco) ||
+            (pagerState.currentPage == TabNavegacion.COMUNIDAD.ordinal && chatEnParche)
+        ) chatActivoId
         else null
     }
     LaunchedEffect(chatVisibleActual) {
         contenedor.gestorLlamadas.chatVisibleId = chatVisibleActual
+        if (chatVisibleActual == null) {
+            contenedor.gestorLlamadas.interlocutorVisibleId = null
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -792,40 +797,44 @@ private fun AvisoBleInactivo(
     onActivarBluetooth: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val radarColors = LocalRadarColors.current
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xE6101410))
-            .border(1.dp, radarColors.verde.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-            .padding(14.dp)
+    androidx.compose.material3.Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        tonalElevation = 8.dp,
+        shadowElevation = 12.dp,
+        border = androidx.compose.foundation.BorderStroke(
+            0.8.dp,
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
+        )
     ) {
-        Text(
-            text = if (faltaPermiso) "📡 Falta permiso de Bluetooth" else "📡 Bluetooth apagado",
-            color = radarColors.verdeBrillante,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = if (faltaPermiso)
-                "Sin este permiso no podés ver ni ser visto por nadie cerca cuando no hay wifi."
-            else
-                "Prendé el Bluetooth para detectar y compartir tu perfil con gente cercana sin wifi.",
-            color = radarColors.texto,
-            fontSize = 12.sp
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-        Button(
-            onClick = if (faltaPermiso) onConcederPermiso else onActivarBluetooth,
-            shape = RoundedCornerShape(10.dp)
-        ) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = if (faltaPermiso) "CONCEDER PERMISO" else "ACTIVAR BLUETOOTH",
-                fontWeight = FontWeight.Bold,
+                text = if (faltaPermiso) "Permiso de Bluetooth pendiente" else "Bluetooth desactivado",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = if (faltaPermiso)
+                    "Necesario para descubrir y conectar con personas cercanas cuando no hay wifi."
+                else
+                    "Activa Bluetooth para detectar y compartir tu perfil con personas cercanas sin wifi.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp
             )
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(
+                onClick = if (faltaPermiso) onConcederPermiso else onActivarBluetooth,
+                shape = RoundedCornerShape(999.dp)
+            ) {
+                Text(
+                    text = if (faltaPermiso) "Conceder permiso" else "Activar Bluetooth",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.5.sp
+                )
+            }
         }
     }
 }
@@ -835,37 +844,41 @@ private fun AvisoGpsInactivo(
     onActivarGps: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val radarColors = LocalRadarColors.current
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xE6101410))
-            .border(1.dp, radarColors.verde.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-            .padding(14.dp)
+    androidx.compose.material3.Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        tonalElevation = 8.dp,
+        shadowElevation = 12.dp,
+        border = androidx.compose.foundation.BorderStroke(
+            0.8.dp,
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
+        )
     ) {
-        Text(
-            text = "📍 Ubicación (GPS) desactivada",
-            color = radarColors.verdeBrillante,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = "El descubrimiento de personas cercanas por Bluetooth funciona sin GPS. Activar la Ubicación mejora la precisión de la distancia mostrada y permite encontrar personas también por coordenadas GPS.",
-            color = radarColors.texto,
-            fontSize = 12.sp
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-        Button(
-            onClick = onActivarGps,
-            shape = RoundedCornerShape(10.dp)
-        ) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "ACTIVAR UBICACIÓN",
-                fontWeight = FontWeight.Bold,
+                text = "Ubicación (GPS) desactivada",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "El radar Bluetooth funciona sin GPS, pero activar la ubicación mejora la precisión de distancia y el mapa.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp
             )
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(
+                onClick = onActivarGps,
+                shape = RoundedCornerShape(999.dp)
+            ) {
+                Text(
+                    text = "Activar ubicación",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.5.sp
+                )
+            }
         }
     }
 }
@@ -937,7 +950,6 @@ private fun RadarLoadingAnimation() {
 
 @Composable
 private fun PantallaCargando() {
-    val radarColors = LocalRadarColors.current
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -946,13 +958,13 @@ private fun PantallaCargando() {
         verticalArrangement = Arrangement.Center
     ) {
         RadarLoadingAnimation()
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(18.dp))
         Text(
-            text = "ESCANEANDO ENTORNO...",
-            color = radarColors.verde,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 2.sp
+            text = "Preparando el mapa…",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.3.sp
         )
     }
 }

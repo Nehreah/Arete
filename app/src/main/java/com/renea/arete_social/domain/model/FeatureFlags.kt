@@ -48,11 +48,23 @@ object ProtocoloCanalesMesh {
     /** Canal técnico de señales de llamadas y alertas: nunca es un chat. */
     const val CANAL_SENALES_MESH = "senales-mesh"
 
+    /** Canal técnico de encuentros cercanos: nunca es un chat. */
+    const val CANAL_ENCUENTROS_MESH = "encuentros-mesh"
+
+    /** Canal técnico de visitas entre casas de mascotas: nunca es un chat. */
+    const val CANAL_VISITA_SYNC = "visita-sync"
+
+    /** Canal técnico de sincronización de ambiente compartido: nunca es un chat. */
+    const val CANAL_AMBIENTE_SYNC = "ambiente-sync"
+
     /**
      * Prefijo de los canales de sincronización de comunidades P2P (community:sync:<communityIdHex>).
      * Son canales dinámicos — no se pueden añadir a un Set fijo.
      */
     const val CANAL_COMMUNITY_SYNC_PREFIX = "community:sync:"
+
+    /** Prefijo de transferencia de archivos de comunidad por Wi-Fi LAN. */
+    const val CANAL_ARCHIVOS_LAN_PREFIX = "com-files-lan:"
 
     /** Conjunto de canales de control P2P que no son mensajes de chat. */
     val CANALES_CONTROL_P2P = setOf(
@@ -64,14 +76,19 @@ object ProtocoloCanalesMesh {
         CANAL_PASE_DESCUBRIMIENTO,
         CANAL_IDENT_SYNC,
         CANAL_MIAUSNAKE_MATCH,
-        CANAL_SENALES_MESH
+        CANAL_SENALES_MESH,
+        CANAL_ENCUENTROS_MESH,
+        CANAL_VISITA_SYNC,
+        CANAL_AMBIENTE_SYNC
     )
 
     /**
      * Devuelve true si el chatId corresponde a un canal de control P2P (nunca chat visible).
-     * Incluye canales fijos y el prefijo dinámico de sincronización de comunidades.
+     * Incluye canales fijos y los prefijos dinámicos de sincronización de comunidades y archivos LAN.
      */
     fun esCanalP2P(chatId: String): Boolean =
-        chatId in CANALES_CONTROL_P2P || chatId.startsWith(CANAL_COMMUNITY_SYNC_PREFIX)
+        chatId in CANALES_CONTROL_P2P ||
+            chatId.startsWith(CANAL_COMMUNITY_SYNC_PREFIX) ||
+            chatId.startsWith(CANAL_ARCHIVOS_LAN_PREFIX)
 }
 

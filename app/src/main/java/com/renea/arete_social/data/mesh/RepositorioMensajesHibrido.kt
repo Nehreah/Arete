@@ -55,7 +55,7 @@ class RepositorioMensajesHibrido(
     private val chatsSeguidos: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     @Volatile
-    var onMensajeNuevoRecibido: ((remitenteId: String, chatId: String, contenido: String) -> Unit)? = null
+    var onMensajeNuevoRecibido: ((remitenteId: String, chatId: String, contenido: String, mensajeId: String, timestamp: Long) -> Unit)? = null
 
     private fun coincidenIds(id1: String?, id2: String?): Boolean {
         if (id1 == null || id2 == null) return false
@@ -213,7 +213,7 @@ class RepositorioMensajesHibrido(
             if (p.chatId != ID_CHAT_GENERAL && p.chatId !in chatsSeguidos) return
         }
 
-        outbox.guardarRecibido(
+        val insertado = outbox.guardarRecibido(
             MensajeOutbox(
                 id = p.id,
                 chatId = chatDestino,
@@ -223,7 +223,11 @@ class RepositorioMensajesHibrido(
                 timestamp = p.timestamp
             )
         )
-        onMensajeNuevoRecibido?.invoke(p.remitenteId, chatDestino, p.contenido)
+        // Solo notificar si es un mensaje genuinamente nuevo (no duplicado en SQLite)
+        // y no es un paquete de protocolo (regalo/solicitud/respuesta ya tienen su propia notificación).
+        if (insertado && !esProtocolo) {
+            onMensajeNuevoRecibido?.invoke(p.remitenteId, chatDestino, p.contenido, p.id, p.timestamp)
+        }
     }
 
     /** Olvida el estado de sesión en memoria (chats seguidos). Se llama al cerrar sesión. */

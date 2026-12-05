@@ -222,7 +222,8 @@ class MapaViewModel(
         }
     }
 
-    private val obrasNotificadasIds = mutableSetOf<String>()
+    private val obrasNotificadasIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private var jobRefrescarObras: Job? = null
 
     private fun refrescarObrasCercanas(personas: List<com.renea.arete_social.domain.model.Dispositivo>) {
         val repo = repositorioLibreria ?: return
@@ -232,7 +233,8 @@ class MapaViewModel(
             actualizar { it.copy(obrasCercanasMapa = emptyList()) }
             return
         }
-        viewModelScope.launch {
+        jobRefrescarObras?.cancel()
+        jobRefrescarObras = viewModelScope.launch {
             val obras = runCatching { repo.listarObrasCercanasMapa(ids) }.getOrDefault(emptyList())
             obrasCercanas = obras
             actualizar { it.copy(obrasCercanasMapa = obras) }
@@ -280,19 +282,37 @@ class MapaViewModel(
         val pet = petRepo.observePet(usuarioId).first() ?: return
         if (pet.isSleeping || pet.energy <= 50) return
 
+        val nuevas = obras.filter { obra ->
+            obra.autorId != usuarioId &&
+                obrasNotificadasIds.add(obra.id) &&
+                !PetNotificationHelper.yaNotificadaObra(ctx, obra.id)
+        }
+        if (nuevas.isEmpty()) return
+
         val gestorHistorial = GestorHistorialMichi(ctx, usuarioId)
-        val nuevas = obras.filter { it.autorId != usuarioId && it.id !in obrasNotificadasIds }
+        val mascota = pet.name
         for (obra in nuevas) {
-            obrasNotificadasIds.add(obra.id)
-            val mascota = pet.name
             val por = if (!obra.autorNombre.isNullOrBlank()) " de ${obra.autorNombre}" else ""
             val texto = "Alguien compartió una obra$por: «${obra.titulo}» 📜"
             gestorHistorial.agregarMensaje(mascota, texto, TipoMensajeMichi.OBRA_COMPARTIDA)
+        }
+
+        if (nuevas.size == 1) {
+            val unica = nuevas.first()
             PetNotificationHelper.notificarAlguienCompartioObra(
                 context = ctx,
                 mascota = mascota,
-                titulo = obra.titulo,
-                autor = obra.autorNombre
+                titulo = unica.titulo,
+                autor = unica.autorNombre,
+                obraId = unica.id
+            )
+        } else {
+            PetNotificationHelper.marcarObrasNotificadas(ctx, nuevas.map { it.id })
+            PetNotificationHelper.notificarAlguienCompartioObrasResumen(
+                context = ctx,
+                mascota = mascota,
+                cantidad = nuevas.size,
+                primerTitulo = nuevas.first().titulo
             )
         }
     }

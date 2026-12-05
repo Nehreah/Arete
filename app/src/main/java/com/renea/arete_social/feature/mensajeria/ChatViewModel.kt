@@ -417,17 +417,6 @@ class ChatViewModel(
         val enviado = runCatching {
             repositorioMensajes.enviarMensaje(chatId, usuarioId, contenidoParaEnviar)
         }.isSuccess
-        if (enviado) {
-            runCatching {
-                gestorLlamadas?.notificarMensajeEnviado(
-                    chatId = chatId,
-                    destinatarioId = destinatarioIdDirecto,
-                    remitenteNombre = nombreDe(usuarioId),
-                    remitenteFoto = null,
-                    contenidoPreview = textoLimpio
-                )
-            }
-        }
         return enviado
     }
 
@@ -517,17 +506,6 @@ class ChatViewModel(
             timestamp = ahora
         )
         pendientes[pendiente.id] = pendiente
-
-        // Notificar en vivo al destinatario a través del módulo táctico
-        viewModelScope.launch {
-            gestorLlamadas?.notificarMensajeEnviado(
-                chatId = chatId,
-                destinatarioId = destinatarioIdDirecto,
-                remitenteNombre = nombreDe(usuarioId),
-                remitenteFoto = null,
-                contenidoPreview = textoLimpio
-            )
-        }
 
         viewModelScope.launch {
             actualizarMensajes(combinarConPendientes(ultimoSnapshotServidor))

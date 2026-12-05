@@ -91,7 +91,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.renea.arete_social.gui.theme.LocalCicloDia
-import com.renea.arete_social.gui.theme.LocalRadarColors
 import kotlin.math.abs
 
 /**
@@ -116,7 +115,6 @@ fun ContenidoRadar(
     onConsumirFocoCoordenadas: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val radarColors = LocalRadarColors.current
     val estadoPerfil by perfilViewModel.estado.collectAsState()
 
     // Chispas y medicina para la mascota de otra persona (gato del mapa o lista de Cercanos).
@@ -182,6 +180,8 @@ fun ContenidoRadar(
     }
 
     val cicloActual = LocalCicloDia.current
+    val enTemporadaDiciembre by rememberTemporadaDiciembreActiva()
+    var decoracionDiciembreActiva by remember { mutableStateOf(true) }
     val esOscuro = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     // Capa de mapa seleccionada por el usuario (Estándar, Oscuro, Terreno, Saturado).
@@ -476,6 +476,11 @@ fun ContenidoRadar(
 
             if (!modoAgregarLugar && seleccionEvento == null) {
                 RadarHud(modifier = Modifier.fillMaxSize())
+                CapaDecorativaDiciembre(
+                    habilitada = enTemporadaDiciembre && decoracionDiciembreActiva,
+                    temaMapa = temaMapa,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
 
             // Atribución obligatoria de OpenStreetMap (Fase 5): siempre visible, también en los modos de
@@ -502,182 +507,248 @@ fun ContenidoRadar(
                 Surface(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = 10.dp, start = 70.dp, end = 16.dp)
+                        .padding(top = 10.dp, start = 14.dp, end = 14.dp)
                         .fillMaxWidth()
                         .clickable {
                             runCatching {
                                 contexto.startActivity(com.renea.arete_social.util.GestorCompatibilidadFabricantes.crearIntentAjustesUbicacion())
                             }
                         },
-                    color = Color(0xFF2A1B00),
-                    shape = RoundedCornerShape(10.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFFB300))
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    shape = RoundedCornerShape(16.dp),
+                    shadowElevation = 6.dp,
+                    border = androidx.compose.foundation.BorderStroke(0.9.dp, Color(0xFFFFB300).copy(alpha = 0.7f))
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("⚠️", fontSize = 15.sp)
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFFFB300).copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("⚠️", fontSize = 14.sp)
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Ubicación (GPS) apagada en el móvil",
-                                color = Color(0xFFFFB300),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
+                                text = "Ubicación (GPS) apagada",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "En Xiaomi y Samsung el radar BLE no encuentra celulares si el GPS está apagado. Toca para activar.",
-                                color = Color.White.copy(alpha = 0.85f),
-                                fontSize = 10.sp
+                                text = "En Xiaomi y Samsung el radar BLE requiere GPS activo. Toca para activar.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
             }
 
-            // Cabecera compacta a la izquierda: perfil, marca y accesos rápidos.
-            Column(
+            // Cabecera minimalista a la izquierda: cápsula translúcida con avatar y marca.
+            Surface(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = 12.dp, top = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                horizontalAlignment = Alignment.Start
+                    .padding(start = 12.dp, top = if (!gpsHabilitado) 68.dp else 12.dp)
+                    .clickable { onIrMiPerfil() },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                shadowElevation = 6.dp,
+                border = androidx.compose.foundation.BorderStroke(
+                    0.8.dp,
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
+                )
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(radarColors.panel)
-                        .border(1.dp, radarColors.verde.copy(alpha = 0.55f), CircleShape)
-                        .clickable { onIrMiPerfil() },
-                    contentAlignment = Alignment.Center
+                Row(
+                    modifier = Modifier.padding(start = 4.dp, end = 11.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (fotoPerfilActual != null) {
-                        AsyncImage(
-                            model = fotoPerfilActual,
-                            contentDescription = "Mi perfil",
-                            modifier = Modifier.fillMaxSize().clip(CircleShape)
-                                .clickable { onIrMiPerfil() }
-                        )
-                    } else {
-                        Text(
-                            text = nombrePerfilActual.take(1).uppercase().ifBlank { "U" },
-                            color = radarColors.verde,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp
-                        )
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), CircleShape),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "Aréte",
-                            color = radarColors.verdeBrillante,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 1.2.sp
-                        )
-                        Surface(
-                            color = Color(0xFFE65100).copy(alpha = 0.35f),
-                            shape = RoundedCornerShape(4.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF9800).copy(alpha = 0.7f))
-                        ) {
+                        if (fotoPerfilActual != null) {
+                            AsyncImage(
+                                model = fotoPerfilActual,
+                                contentDescription = "Mi perfil",
+                                modifier = Modifier.fillMaxSize().clip(CircleShape)
+                            )
+                        } else {
                             Text(
-                                text = "ALPHA",
-                                color = Color(0xFFFFB74D),
-                                fontSize = 8.sp,
+                                text = nombrePerfilActual.take(1).uppercase().ifBlank { "U" },
+                                color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                fontSize = 14.sp
                             )
                         }
                     }
+
                     Text(
-                        text = "Versión alpha · No lanzada",
-                        color = Color.White.copy(alpha = 0.65f),
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Medium
+                        text = "Aréte",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.3.sp
                     )
+
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = "ALPHA",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.5.sp,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                        )
+                    }
                 }
             }
 
             // Panel compacto de personas cercanas.
             panelMapaActivo?.takeIf { it == "personas" }?.let { panel ->
+                val colorBordePanel = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f)
                 Surface(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(end = 12.dp, top = if (!gpsHabilitado) 176.dp else 116.dp)
-                        .width(280.dp)
-                        .heightIn(max = 350.dp),
-                    shape = RoundedCornerShape(18.dp),
+                        .padding(end = 12.dp, top = if (!gpsHabilitado) 176.dp else 120.dp)
+                        .width(292.dp)
+                        .heightIn(max = 370.dp),
+                    shape = RoundedCornerShape(22.dp),
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
                     tonalElevation = 8.dp,
-                    shadowElevation = 12.dp,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, radarColors.verde.copy(alpha = 0.55f))
+                    shadowElevation = 16.dp,
+                    border = androidx.compose.foundation.BorderStroke(0.8.dp, colorBordePanel)
                 ) {
-                    Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "PERSONAS CERCANAS",
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 0.8.sp
+                                    text = "Personas cercanas",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Escríbele o envíale ✦ chispa y 💊 medicina",
+                                    text = "Escribe o envía ✦ chispa y 💊 medicina",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 10.sp
+                                    fontSize = 10.5.sp
                                 )
                             }
-                            Text("✕", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.clickable { panelMapaActivo = null }.padding(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                                    .clickable { panelMapaActivo = null },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("✕", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                            }
                         }
 
                         if (panel == "personas") {
                             if (estado.personasCercanas.isEmpty()) {
-                                Text("Todavía no se detectan personas cercanas.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp))
+                                Text(
+                                    text = "Todavía no se detectan personas cercanas.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(vertical = 14.dp)
+                                )
                             } else {
-                                LazyColumn(modifier = Modifier.heightIn(max = 285.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                LazyColumn(modifier = Modifier.heightIn(max = 285.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     items(estado.personasCercanas, key = { it.id }) { persona ->
                                         Row(
-                                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f))
                                                 .clickable {
                                                     panelMapaActivo = null
                                                     persona.usuarioId?.let { onAbrirPantallaSecundaria(PantallaSecundaria.AbrirChatConUsuario(it, "Chat: ${persona.nombre}")) }
-                                                }.padding(horizontal = 8.dp, vertical = 10.dp),
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 9.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
-                                            Box(modifier = Modifier.size(34.dp).clip(CircleShape).background(radarColors.verde.copy(alpha = 0.18f)).border(1.dp, radarColors.verde.copy(alpha = 0.6f), CircleShape), contentAlignment = Alignment.Center) {
-                                                Text(persona.nombre.take(1).uppercase().ifBlank { "?" }, color = radarColors.verdeBrillante, fontWeight = FontWeight.Bold)
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(34.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = persona.nombre.take(1).uppercase().ifBlank { "?" },
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 13.sp
+                                                )
                                             }
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text(persona.nombre, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                                Text(persona.distanciaMetros?.let { "A ${it.toInt()} m" } ?: "Cerca de ti", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                                                Text(
+                                                    text = persona.nombre,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = persona.distanciaMetros?.let { "A ${it.toInt()} m" } ?: "Cerca de ti",
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    fontSize = 10.5.sp
+                                                )
                                             }
                                             if (persona.usuarioId != null) {
-                                                Text(
-                                                    "✦",
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    fontSize = 17.sp,
+                                                Box(
                                                     modifier = Modifier
-                                                        .clickable { enviarRegalo(persona.usuarioId, persona.nombre, TipoRegalo.CHISPA) }
-                                                        .padding(horizontal = 5.dp, vertical = 4.dp)
-                                                )
-                                                Text(
-                                                    "💊",
-                                                    fontSize = 15.sp,
+                                                        .size(30.dp)
+                                                        .clip(CircleShape)
+                                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
+                                                        .clickable { enviarRegalo(persona.usuarioId, persona.nombre, TipoRegalo.CHISPA) },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text("✦", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                                                }
+                                                Box(
                                                     modifier = Modifier
-                                                        .clickable { enviarRegalo(persona.usuarioId, persona.nombre, TipoRegalo.MEDICINA) }
-                                                        .padding(horizontal = 5.dp, vertical = 4.dp)
-                                                )
+                                                        .size(30.dp)
+                                                        .clip(CircleShape)
+                                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                                                        .clickable { enviarRegalo(persona.usuarioId, persona.nombre, TipoRegalo.MEDICINA) },
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text("💊", fontSize = 13.sp)
+                                                }
                                             }
-                                            Text("✉", color = MaterialTheme.colorScheme.primary, fontSize = 17.sp)
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(30.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text("✉", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                                            }
                                         }
                                     }
                                 }
@@ -705,43 +776,48 @@ fun ContenidoRadar(
             }
 
             if (panelMapaActivo == "libreria") {
+                val colorBordePanel = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f)
                 Surface(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(end = 12.dp, top = if (!gpsHabilitado) 176.dp else 116.dp)
-                        .width(286.dp)
-                        .heightIn(max = 380.dp),
-                    shape = RoundedCornerShape(18.dp),
+                        .padding(end = 12.dp, top = if (!gpsHabilitado) 176.dp else 120.dp)
+                        .width(296.dp)
+                        .heightIn(max = 390.dp),
+                    shape = RoundedCornerShape(22.dp),
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
                     tonalElevation = 8.dp,
-                    shadowElevation = 14.dp,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, radarColors.verde.copy(alpha = 0.55f))
+                    shadowElevation = 16.dp,
+                    border = androidx.compose.foundation.BorderStroke(0.8.dp, colorBordePanel)
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "LIBRERÍA CERCANA",
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 0.8.sp
+                                    text = "Librería cercana",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Obras de cercanos en las últimas 24 h",
+                                    text = "Obras compartidas en las últimas 24 h",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 10.sp
+                                    fontSize = 10.5.sp
                                 )
                             }
-                            Text(
-                                "✕",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.clickable { panelMapaActivo = null }.padding(6.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                                    .clickable { panelMapaActivo = null },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("✕", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                            }
                         }
 
                         if (estado.obrasCercanasMapa.isEmpty()) {
@@ -911,7 +987,12 @@ fun ContenidoRadar(
                     panelMapaActivo = null
                     mostrarDialogoDescarga = true
                 },
-                offsetY = if (!gpsHabilitado) 176.dp else 116.dp
+                offsetY = if (!gpsHabilitado) 176.dp else 116.dp,
+                mostrarOpcionDiciembre = enTemporadaDiciembre,
+                decoracionDiciembreActiva = decoracionDiciembreActiva,
+                onAlternarDecoracionDiciembre = {
+                    decoracionDiciembreActiva = !decoracionDiciembreActiva
+                }
             )
 
             // ====================================================
@@ -937,104 +1018,128 @@ fun ContenidoRadar(
                     com.renea.arete_social.feature.encuentros.GestorEncuentros.calcularTiempoEstimadoMinutos(it, modo)
                 }
 
-                Box(
+                Surface(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(start = 16.dp, bottom = 96.dp, end = 16.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(1.2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(16.dp))
-                        .padding(14.dp)
+                        .padding(start = 14.dp, bottom = 32.dp, end = 14.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    tonalElevation = 8.dp,
+                    shadowElevation = 14.dp,
+                    border = androidx.compose.foundation.BorderStroke(
+                        0.9.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                    )
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = if (activo) "📍 ENCUENTRO: $amigoNombre" else "⏳ INVITACIÓN ENVIADA: $amigoNombre",
-                                color = MaterialTheme.colorScheme.primary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = if (activo) "✕ Terminar" else "✕ Cancelar",
-                                color = MaterialTheme.colorScheme.error,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (activo) Color(0xFF34C759) else Color(0xFFFFB300))
+                                )
+                                Text(
+                                    text = if (activo) "Encuentro · $amigoNombre" else "Invitación · $amigoNombre",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Surface(
+                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
+                                shape = RoundedCornerShape(999.dp),
                                 modifier = Modifier.clickable {
                                     com.renea.arete_social.feature.encuentros.GestorEncuentros.terminarEncuentro()
                                 }
-                            )
+                            ) {
+                                Text(
+                                    text = if (activo) "Finalizar" else "Cancelar",
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
+                            }
                         }
 
                         if (!activo) {
                             Text(
                                 text = "Esperando que $amigoNombre acepte. Hasta entonces no se comparte tu ubicación.",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp
+                                fontSize = 11.5.sp
                             )
                         } else if (distancia != null) {
                             Text(
                                 text = "A ${distancia.toInt()} m · ~${minutos} min (${modo.etiqueta})" +
-                                    if (enLineaRecta) " · en línea recta" else "",
+                                    if (enLineaRecta) " · línea recta" else "",
                                 color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 12.sp
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium
                             )
                             if (minutosSinSenal >= 2) {
                                 Text(
-                                    text = "Última posición de $amigoNombre: hace $minutosSinSenal min",
+                                    text = "Última señal de $amigoNombre hace $minutosSinSenal min",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 10.sp
+                                    fontSize = 10.5.sp
                                 )
                             }
                         } else {
                             Text(
                                 text = "Esperando ubicación de $amigoNombre...",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp
+                                fontSize = 11.5.sp
                             )
                         }
 
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (activo) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(MaterialTheme.colorScheme.primaryContainer)
-                                        .clickable {
-                                            com.renea.arete_social.feature.encuentros.GestorEncuentros.alternarModoRuta()
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                    shape = RoundedCornerShape(999.dp),
+                                    modifier = Modifier.clickable {
+                                        com.renea.arete_social.feature.encuentros.GestorEncuentros.alternarModoRuta()
+                                    }
                                 ) {
                                     Text(
                                         text = "Modo: ${modo.etiqueta}",
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                     )
                                 }
                             }
 
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .clickable {
-                                        onAbrirPantallaSecundaria(
-                                            PantallaSecundaria.AbrirChatConUsuario(sesion.amigoId, "Chat: $amigoNombre")
-                                        )
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.clickable {
+                                    onAbrirPantallaSecundaria(
+                                        PantallaSecundaria.AbrirChatConUsuario(sesion.amigoId, "Chat: $amigoNombre")
+                                    )
+                                }
                             ) {
                                 Text(
-                                    text = "💬 Chat",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
+                                    text = "💬 Abrir chat",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                 )
                             }
                         }
@@ -1057,7 +1162,9 @@ private fun CapaSeleccionLugarEvento(
     onCancelar: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val radarColors = LocalRadarColors.current
+    val colorPrimario = MaterialTheme.colorScheme.primary
+    val colorBorde = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
+
     Box(modifier = modifier) {
         Canvas(
             modifier = Modifier
@@ -1065,69 +1172,98 @@ private fun CapaSeleccionLugarEvento(
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
         ) {
             val centro = Offset(size.width / 2f, size.height / 2f)
-            val radio = 78.dp.toPx()
-            drawRect(Color.Black.copy(alpha = 0.58f))
+            val radio = 76.dp.toPx()
+            drawRect(Color.Black.copy(alpha = 0.50f))
             drawCircle(color = Color.Transparent, radius = radio, center = centro, blendMode = BlendMode.Clear)
-            drawCircle(color = radarColors.verdeBrillante, radius = radio, center = centro, style = Stroke(2.dp.toPx()))
-            val trazo = 2.dp.toPx()
+            drawCircle(color = colorPrimario.copy(alpha = 0.85f), radius = radio, center = centro, style = Stroke(1.6.dp.toPx()))
+            val trazo = 1.8.dp.toPx()
             val hueco = 10.dp.toPx()
-            val largo = 22.dp.toPx()
-            drawLine(radarColors.verdeBrillante, Offset(centro.x, centro.y - hueco - largo), Offset(centro.x, centro.y - hueco), trazo)
-            drawLine(radarColors.verdeBrillante, Offset(centro.x, centro.y + hueco), Offset(centro.x, centro.y + hueco + largo), trazo)
-            drawLine(radarColors.verdeBrillante, Offset(centro.x - hueco - largo, centro.y), Offset(centro.x - hueco, centro.y), trazo)
-            drawLine(radarColors.verdeBrillante, Offset(centro.x + hueco, centro.y), Offset(centro.x + hueco + largo, centro.y), trazo)
-            drawCircle(color = radarColors.verdeBrillante, radius = 3.5.dp.toPx(), center = centro)
+            val largo = 18.dp.toPx()
+            drawLine(colorPrimario, Offset(centro.x, centro.y - hueco - largo), Offset(centro.x, centro.y - hueco), trazo)
+            drawLine(colorPrimario, Offset(centro.x, centro.y + hueco), Offset(centro.x, centro.y + hueco + largo), trazo)
+            drawLine(colorPrimario, Offset(centro.x - hueco - largo, centro.y), Offset(centro.x - hueco, centro.y), trazo)
+            drawLine(colorPrimario, Offset(centro.x + hueco, centro.y), Offset(centro.x + hueco + largo, centro.y), trazo)
+            drawCircle(color = colorPrimario, radius = 4.dp.toPx(), center = centro)
+            drawCircle(color = Color.White, radius = 1.6.dp.toPx(), center = centro)
         }
 
-        Column(
+        Surface(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(start = 16.dp, end = 16.dp, top = 16.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(radarColors.panel.copy(alpha = 0.96f))
-                .border(1.dp, radarColors.verde.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+                .padding(start = 18.dp, end = 18.dp, top = 16.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            tonalElevation = 8.dp,
+            shadowElevation = 12.dp,
+            border = androidx.compose.foundation.BorderStroke(0.8.dp, colorBorde)
         ) {
-            Text("Elige el lugar del evento", color = radarColors.verdeBrillante, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Text(
-                "Mueve el mapa hasta que la mira quede sobre el punto exacto.",
-                color = Color.White.copy(alpha = 0.85f),
-                fontSize = 11.sp,
-                textAlign = TextAlign.Center
-            )
+            Column(
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = "Elige el lugar del evento",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Mueve el mapa hasta situar la mira sobre el punto exacto.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.5.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
 
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(start = 18.dp, end = 18.dp, bottom = 28.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
+            Surface(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(radarColors.panel)
-                    .border(1.dp, radarColors.verde.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
-                    .clickable(onClick = onCancelar)
-                    .padding(vertical = 14.dp),
-                contentAlignment = Alignment.Center
+                    .clickable(onClick = onCancelar),
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                shadowElevation = 6.dp,
+                border = androidx.compose.foundation.BorderStroke(0.8.dp, colorBorde)
             ) {
-                Text("Cancelar", color = radarColors.verdeBrillante, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Box(
+                    modifier = Modifier.padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Cancelar",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
-            Box(
+            Surface(
                 modifier = Modifier
                     .weight(1.4f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(radarColors.verde)
-                    .clickable(onClick = onSeleccionar)
-                    .padding(vertical = 14.dp),
-                contentAlignment = Alignment.Center
+                    .clickable(onClick = onSeleccionar),
+                shape = RoundedCornerShape(999.dp),
+                color = colorPrimario,
+                shadowElevation = 8.dp
             ) {
-                Text("📍  Seleccionar lugar", color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Black)
+                Box(
+                    modifier = Modifier.padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Confirmar lugar",
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }
@@ -1135,41 +1271,29 @@ private fun CapaSeleccionLugarEvento(
 
 @Composable
 private fun RadarHud(modifier: Modifier = Modifier) {
-    val radarColors = LocalRadarColors.current
+    val colorAnillo = MaterialTheme.colorScheme.primary
     Canvas(modifier = modifier) {
         val centro = Offset(size.width / 2f, size.height / 2f)
-        val radioMax = size.minDimension * 0.45f
+        val radioMax = size.minDimension * 0.44f
 
+        // Anillos concéntricos ultraligeros que aportan profundidad sin tapar calles ni etiquetas.
         drawCircle(
-            color = radarColors.verde.copy(alpha = 0.15f),
+            color = colorAnillo.copy(alpha = 0.08f),
             radius = radioMax,
             center = centro,
-            style = Stroke(1.5f)
+            style = Stroke(1.dp.toPx())
         )
         drawCircle(
-            color = radarColors.verde.copy(alpha = 0.10f),
+            color = colorAnillo.copy(alpha = 0.06f),
             radius = radioMax * 0.65f,
             center = centro,
-            style = Stroke(1.2f)
+            style = Stroke(0.9.dp.toPx())
         )
         drawCircle(
-            color = radarColors.verde.copy(alpha = 0.07f),
-            radius = radioMax * 0.35f,
+            color = colorAnillo.copy(alpha = 0.045f),
+            radius = radioMax * 0.34f,
             center = centro,
-            style = Stroke(1.0f)
-        )
-
-        drawLine(
-            color = radarColors.verde.copy(alpha = 0.2f),
-            start = Offset(centro.x - radioMax, centro.y),
-            end = Offset(centro.x + radioMax, centro.y),
-            strokeWidth = 1f
-        )
-        drawLine(
-            color = radarColors.verde.copy(alpha = 0.2f),
-            start = Offset(centro.x, centro.y - radioMax),
-            end = Offset(centro.x, centro.y + radioMax),
-            strokeWidth = 1f
+            style = Stroke(0.8.dp.toPx())
         )
     }
 }
@@ -1189,27 +1313,26 @@ private fun PanelChatGeneral(
     onCerrar: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val radarColors = LocalRadarColors.current
+    val colorBorde = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f)
     Surface(
         modifier = modifier,
-        shape = if (ampliado) RoundedCornerShape(0.dp) else RoundedCornerShape(16.dp),
+        shape = if (ampliado) RoundedCornerShape(0.dp) else RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
         tonalElevation = 8.dp,
-        shadowElevation = if (ampliado) 6.dp else 14.dp,
+        shadowElevation = if (ampliado) 6.dp else 16.dp,
         border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            if (ampliado) radarColors.verde.copy(alpha = 0.35f) else radarColors.verde.copy(alpha = 0.65f)
+            width = if (ampliado) 0.5.dp else 0.8.dp,
+            color = colorBorde
         )
     ) {
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            // Cabecera única y táctica de Sala General
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(radarColors.panel)
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -1222,11 +1345,10 @@ private fun PanelChatGeneral(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(radarColors.verde.copy(alpha = 0.16f))
-                            .border(1.dp, radarColors.verde.copy(alpha = 0.55f), CircleShape),
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("💬", fontSize = 16.sp)
+                        Text("💬", fontSize = 15.sp)
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Row(
@@ -1234,77 +1356,70 @@ private fun PanelChatGeneral(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "SALA GENERAL",
-                                color = radarColors.verdeBrillante,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.8.sp
+                                text = "Sala general",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
                             )
                             Surface(
-                                color = radarColors.verde.copy(alpha = 0.22f),
-                                shape = RoundedCornerShape(4.dp),
-                                border = androidx.compose.foundation.BorderStroke(0.8.dp, radarColors.verde.copy(alpha = 0.55f))
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                shape = RoundedCornerShape(999.dp)
                             ) {
                                 Text(
-                                    text = if (ampliado) "MITAD" else "RADAR",
-                                    color = radarColors.verdeBrillante,
-                                    fontSize = 8.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                    text = if (ampliado) "Mitad" else "Radar",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
                                 )
                             }
                         }
                         Text(
-                            text = if (ampliado) "Chat público · Pantalla dividida a la mitad" else "Chat público · En el mapa",
+                            text = if (ampliado) "Chat público · Pantalla dividida" else "Chat público · En el mapa",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 11.sp
+                            fontSize = 10.5.sp
                         )
                     }
                 }
 
-                // Botones tácticos de control: Ampliar/Reducir y Cerrar
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // Botón para alternar ampliado (50/50) vs flotante
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(30.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
-                            .border(1.dp, radarColors.verde.copy(alpha = 0.4f), CircleShape)
                             .clickable { onAlternarAmpliado() },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = if (ampliado) "⤡" else "⤢",
                             color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 15.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
 
-                    // Botón para cerrar la sala
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(30.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
-                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), CircleShape)
                             .clickable { onCerrar() },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "✕",
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 15.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
-            androidx.compose.material3.HorizontalDivider(color = radarColors.verde.copy(alpha = 0.35f))
+            androidx.compose.material3.HorizontalDivider(color = colorBorde)
 
             // Contenido del chat con sus elementos básicos (mensajes, adjuntos, barra de entrada)
             ChatScreen(
@@ -1318,22 +1433,21 @@ private fun PanelChatGeneral(
                 ocultarBarraSuperior = true
             )
 
-            // Divisor táctico entre el chat y el mapa cuando está ampliado a la mitad
+            // Divisor minimalista entre el chat y el mapa cuando está ampliado a la mitad
             if (ampliado) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(8.dp)
-                        .background(radarColors.panel)
-                        .border(1.dp, radarColors.verde.copy(alpha = 0.45f)),
+                        .height(10.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(44.dp)
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(1.5.dp))
-                            .background(radarColors.verdeBrillante.copy(alpha = 0.85f))
+                            .width(40.dp)
+                            .height(3.5.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
                     )
                 }
             }

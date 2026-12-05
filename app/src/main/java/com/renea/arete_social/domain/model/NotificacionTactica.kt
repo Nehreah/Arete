@@ -21,7 +21,8 @@ data class NotificacionTactica(
     val remitenteNombre: String,
     val remitenteFoto: String? = null,
     val chatId: String? = null,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val claveDedupe: String? = null
 )
 
 data class SolicitudAmistad(

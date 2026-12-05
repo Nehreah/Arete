@@ -196,6 +196,13 @@ class GestorLlamadasYAudio(
         get() = notificationManager.chatVisibleId
         set(value) { notificationManager.chatVisibleId = value }
 
+    var interlocutorVisibleId: String?
+        get() = notificationManager.interlocutorVisibleId
+        set(value) { notificationManager.interlocutorVisibleId = value }
+
+    fun cancelarNotificacionesDeChat(chatId: String?, interlocutorId: String? = null) =
+        notificationManager.cancelarNotificacionesDeChat(chatId, interlocutorId)
+
     fun mostrarNotificacion(notif: NotificacionTactica) = notificationManager.mostrarNotificacion(notif)
 
     fun descartarNotificacion() = notificationManager.descartarNotificacion()
@@ -676,7 +683,6 @@ class GestorLlamadasYAudio(
     val audioChatEstado: StateFlow<EstadoAudioChat> = _audioChatEstado.asStateFlow()
 
     private var observadorAudioJob: Job? = null
-    private var observadorSenalesGeneralJob: Job? = null
 
     init {
         runCatching {
@@ -690,7 +696,6 @@ class GestorLlamadasYAudio(
         iniciarReproductorAudioTrack()
         iniciarServidorUdpWifi()
         iniciarObservadorCanalAudio(ID_CHAT_GENERAL)
-        iniciarObservadorSenalesGeneral()    // VOZ_PTT + fallback NOTIF_MSG
         iniciarObservadorSenalesRespaldo()   // Canal dedicado de señales de control (A3)
     }
 
@@ -748,49 +753,8 @@ class GestorLlamadasYAudio(
                     procesarPaqueteJsonWifi(p.contenido, remitenteVerificado = p.remitenteId)
                     return@collect
                 }
-
-                if (_llamadaActual.value != null) return@collect
-
-                val nombreRemitente = nombreProveedor?.invoke(p.remitenteId)
-                    ?: runCatching { repositorioUsuarios?.obtenerPorId(p.remitenteId)?.nombre }.getOrNull()
-                    ?: p.remitenteId.take(8)
-
-                val esCifrado = runCatching { cifradorE2ee?.esCifrado(p.contenido) == true }.getOrDefault(false)
-                val textoPreview = if (esCifrado) {
-                    val claveRemitente = cifradorE2ee?.obtenerClavePublicaConocida(p.remitenteId)
-                    if (claveRemitente != null) {
-                        runCatching {
-                            cifradorE2ee.descifrar(
-                                textoCifrado = p.contenido,
-                                clavePublicaContraparteBase64 = claveRemitente,
-                                miUsuarioId = miId,
-                                remitenteOriginalId = p.remitenteId,
-                                destinatarioOriginalId = miId
-                            )
-                        }.getOrDefault("Mensaje nuevo [E2EE]")
-                    } else {
-                        "Mensaje nuevo [E2EE]"
-                    }
-                } else {
-                    p.contenido
-                }
-
-                val textoLimpio = if (textoPreview.startsWith("[VOZ_PTT:")) {
-                    "🎙️ Nota de voz"
-                } else {
-                    textoPreview.replace("\n", " ").take(60)
-                }
-
-                mostrarNotificacion(
-                    NotificacionTactica(
-                        tipo = TipoNotificacionTactica.MENSAJE,
-                        titulo = "MENSAJE",
-                        subtitulo = textoLimpio,
-                        remitenteId = p.remitenteId,
-                        remitenteNombre = nombreRemitente,
-                        chatId = p.chatId
-                    )
-                )
+                // Las notificaciones de mensajes regulares las emite RepositorioMensajesHibrido
+                // únicamente cuando el mensaje es nuevo en SQLite, evitando duplicados.
             }
         }
     }
@@ -1503,6 +1467,8 @@ class GestorLlamadasYAudio(
                         val senderNombre = remitenteNombre
                         // Responder con ACK al remitente para que sepa que la solicitud llegó
                         responderAckSolicitudAmistad(senderId)
+                        val yaExistia = com.renea.arete_social.feature.auth.GestorAmistades.esAmigo(senderId) ||
+                            com.renea.arete_social.feature.auth.GestorAmistades.tieneSolicitud(senderId)
                         // H-02: validar que la foto sea de un dominio seguro; ignorar si no lo es
                         val senderFoto = json.optString("remitenteFoto").takeIf { it.isNotBlank() && it.esFotoSegura() }
                         com.renea.arete_social.feature.auth.GestorAmistades.recibirAvisoSolicitud(
@@ -1512,16 +1478,19 @@ class GestorLlamadasYAudio(
                                 remitenteFoto = senderFoto
                             )
                         )
-                        mostrarNotificacion(
-                            NotificacionTactica(
-                                tipo = TipoNotificacionTactica.SOLICITUD_AMISTAD,
-                                titulo = "SOLICITUD DE AMISTAD",
-                                subtitulo = "$senderNombre te envió una solicitud",
-                                remitenteId = senderId,
-                                remitenteNombre = senderNombre,
-                                remitenteFoto = senderFoto
+                        if (!yaExistia) {
+                            mostrarNotificacion(
+                                NotificacionTactica(
+                                    tipo = TipoNotificacionTactica.SOLICITUD_AMISTAD,
+                                    titulo = "SOLICITUD DE AMISTAD",
+                                    subtitulo = "$senderNombre te envió una solicitud",
+                                    remitenteId = senderId,
+                                    remitenteNombre = senderNombre,
+                                    remitenteFoto = senderFoto,
+                                    claveDedupe = "solicitud:$senderId"
+                                )
                             )
-                        )
+                        }
                     }
                 }
                 "ACK_SOLICITUD_AMISTAD" -> {
@@ -1565,8 +1534,9 @@ class GestorLlamadasYAudio(
                         val senderId = remitenteId
                         val senderNombre = remitenteNombre
                         val senderFoto = json.optString("remitenteFoto").takeIf { it.isNotBlank() && it.esFotoSegura() }
+                        val yaEraAmigo = com.renea.arete_social.feature.auth.GestorAmistades.esAmigo(senderId)
                         com.renea.arete_social.feature.auth.GestorAmistades.recibirAvisoRespuesta(senderId, accion == "ACEPTADA")
-                        if (accion == "ACEPTADA") {
+                        if (accion == "ACEPTADA" && !yaEraAmigo) {
                             mostrarNotificacion(
                                 NotificacionTactica(
                                     tipo = TipoNotificacionTactica.AMISTAD_ACEPTADA,
@@ -1574,7 +1544,8 @@ class GestorLlamadasYAudio(
                                     subtitulo = "$senderNombre aceptó tu solicitud",
                                     remitenteId = senderId,
                                     remitenteNombre = senderNombre,
-                                    remitenteFoto = senderFoto
+                                    remitenteFoto = senderFoto,
+                                    claveDedupe = "amistad_aceptada:$senderId"
                                 )
                             )
                         }
@@ -1586,17 +1557,21 @@ class GestorLlamadasYAudio(
                         val senderId = remitenteId
                         val senderNombre = remitenteNombre
                         val senderFoto = json.optString("remitenteFoto").takeIf { it.isNotBlank() && it.esFotoSegura() }
+                        val yaEraAmigo = com.renea.arete_social.feature.auth.GestorAmistades.esAmigo(senderId)
                         com.renea.arete_social.feature.auth.GestorAmistades.recibirAvisoRespuesta(senderId, true)
-                        mostrarNotificacion(
-                            NotificacionTactica(
-                                tipo = TipoNotificacionTactica.AMIGO_AGREGADO,
-                                titulo = "¡NUEVO AMIGO!",
-                                subtitulo = "$senderNombre te agregó",
-                                remitenteId = senderId,
-                                remitenteNombre = senderNombre,
-                                remitenteFoto = senderFoto
+                        if (!yaEraAmigo) {
+                            mostrarNotificacion(
+                                NotificacionTactica(
+                                    tipo = TipoNotificacionTactica.AMIGO_AGREGADO,
+                                    titulo = "¡NUEVO AMIGO!",
+                                    subtitulo = "$senderNombre te agregó",
+                                    remitenteId = senderId,
+                                    remitenteNombre = senderNombre,
+                                    remitenteFoto = senderFoto,
+                                    claveDedupe = "amigo_agregado:$senderId"
+                                )
                             )
-                        )
+                        }
                     }
                 }
                 "NOTIF_MENSAJE" -> {
@@ -1623,7 +1598,8 @@ class GestorLlamadasYAudio(
                                     remitenteId = senderId,
                                     remitenteNombre = senderNombre,
                                     remitenteFoto = senderFoto,
-                                    chatId = chatId
+                                    chatId = chatId,
+                                    claveDedupe = idMsg.takeIf { it.isNotBlank() }?.let { "notif_msg:$senderId:$it" }
                                 )
                             )
                         }
@@ -1778,93 +1754,6 @@ class GestorLlamadasYAudio(
         observadorSenalesJob?.cancel()
     }
 
-    private fun iniciarObservadorSenalesGeneral() {
-        // Mantenido por compatibilidad con el observador de VOZ_PTT del chat general.
-        // Las señales de control ya no se leen aquí — se leen en iniciarObservadorSenalesRespaldo().
-        observadorSenalesGeneralJob?.cancel()
-        val repo = repositorioMensajes ?: return
-
-        observadorSenalesGeneralJob = scope.launch(Dispatchers.IO) {
-            repo.observarMensajes(_audioChatEstado.value.canalActivoId)
-                .catch { /* Resiliente */ }
-                .collect { listaMensajes ->
-                    val miId = usuarioIdActualProveedor()
-
-                    for (m in listaMensajes) {
-                        if (paquetesProcesados.containsKey(m.id)) continue
-                        if (coincidenIds(m.remitenteId, miId)) continue
-
-                        val texto = m.contenido
-                        // Solo VOZ_PTT sigue por este canal; las señales [SENAL_*] ya no se emiten aquí
-                        if (texto.startsWith("[VOZ_PTT:")) {
-                            paquetesProcesados[m.id] = System.currentTimeMillis()
-                            val limpio = texto.removePrefix("[VOZ_PTT:").removeSuffix("]")
-                            val partes = limpio.split(":")
-                            if (partes.size >= 4) {
-                                val canalMsg = partes[1]
-                                val nombreMsg = partes[2]
-                                val b64Msg = partes[3]
-                                val estado = _audioChatEstado.value
-                                if (estado.canalActivoId == canalMsg && estado.chatAudioActivo && !estado.transmitiendoVoz) {
-                                    reproducirAudioWavBase64(m.remitenteId, nombreMsg, b64Msg)
-                                }
-                            }
-                        } else if (texto.startsWith("[NOTIF_MSG:")) {
-                            // Fallback para notificaciones de mensaje por chat general (dispositivos sin señales)
-                            val limpio = texto.removePrefix("[NOTIF_MSG:").removeSuffix("]")
-                            val partes = limpio.split(":", limit = 5)
-                            if (partes.size >= 4) {
-                                val destinatarioId = partes[0]
-                                // H-10: vincular siempre al remitente real autenticado del mensaje (m.remitenteId)
-                                // para evitar que un usuario suplante a otro en notificaciones tácticas
-                                val senderId = m.remitenteId
-                                val senderNombre = repositorioUsuarios?.obtenerPorId(m.remitenteId)?.nombre
-                                    ?: partes[2].takeIf { it.isNotBlank() }
-                                    ?: "Usuario"
-                                val chatId = partes[3]
-                                val rawTexto = if (partes.size >= 5) partes[4] else ""
-                                val mensajeTexto = if (rawTexto.startsWith("ENC:")) "[🔒 Mensaje cifrado]" else rawTexto
-
-                                if (destinatarioId.isBlank() || destinatarioId == "todos" || coincidenIds(destinatarioId, miId)) {
-                                    paquetesProcesados[m.id] = System.currentTimeMillis()
-                                    val esReciente = (System.currentTimeMillis() - m.timestamp) < 180_000L
-                                    if (esReciente && _llamadaActual.value == null) {
-                                        mostrarNotificacion(
-                                            NotificacionTactica(
-                                                tipo = TipoNotificacionTactica.MENSAJE,
-                                                titulo = "MENSAJE",
-                                                subtitulo = mensajeTexto.take(50),
-                                                remitenteId = senderId,
-                                                remitenteNombre = senderNombre,
-                                                chatId = chatId
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        } else if (!texto.startsWith("[") && !texto.endsWith("]")) {
-                            paquetesProcesados[m.id] = System.currentTimeMillis()
-                            val esReciente = (System.currentTimeMillis() - m.timestamp) < 180_000L
-                            if (esReciente && _llamadaActual.value == null) {
-                                val remitenteNombre = repositorioUsuarios?.obtenerPorId(m.remitenteId)?.nombre ?: m.remitenteId.take(8)
-                                val textoVisual = if (texto.startsWith("ENC:")) "[🔒 Mensaje cifrado]" else texto
-                                mostrarNotificacion(
-                                    NotificacionTactica(
-                                        tipo = TipoNotificacionTactica.MENSAJE,
-                                        titulo = "MENSAJE",
-                                        subtitulo = textoVisual.take(50),
-                                        remitenteId = m.remitenteId,
-                                        remitenteNombre = remitenteNombre,
-                                        chatId = m.chatId
-                                    )
-                                )
-                            }
-                        }
-                    }
-                }
-        }
-    }
-
     /**
      * Procesa una señal de la tabla `senales` aplicando la misma lógica de negocio
      * que el antiguo observador del chat general, pero ahora con campos tipados del JsonObject.
@@ -1916,6 +1805,8 @@ class GestorLlamadasYAudio(
 
             "SOLICITUD_AMISTAD" -> {
                 responderAckSolicitudAmistad(senal.remitenteId)
+                val yaExistia = com.renea.arete_social.feature.auth.GestorAmistades.esAmigo(senal.remitenteId) ||
+                    com.renea.arete_social.feature.auth.GestorAmistades.tieneSolicitud(senal.remitenteId)
                 com.renea.arete_social.feature.auth.GestorAmistades.recibirAvisoSolicitud(
                     com.renea.arete_social.domain.model.SolicitudAmistad(
                         remitenteId = senal.remitenteId,
@@ -1923,16 +1814,19 @@ class GestorLlamadasYAudio(
                         remitenteFoto = str("remitenteFoto").takeIf { it.isNotBlank() }
                     )
                 )
-                mostrarNotificacion(
-                    NotificacionTactica(
-                        tipo = TipoNotificacionTactica.SOLICITUD_AMISTAD,
-                        titulo = "SOLICITUD DE AMISTAD",
-                        subtitulo = "${str("remitenteNombre")} te envió una solicitud",
-                        remitenteId = senal.remitenteId,
-                        remitenteNombre = str("remitenteNombre"),
-                        remitenteFoto = str("remitenteFoto").takeIf { it.isNotBlank() }
+                if (!yaExistia) {
+                    mostrarNotificacion(
+                        NotificacionTactica(
+                            tipo = TipoNotificacionTactica.SOLICITUD_AMISTAD,
+                            titulo = "SOLICITUD DE AMISTAD",
+                            subtitulo = "${str("remitenteNombre")} te envió una solicitud",
+                            remitenteId = senal.remitenteId,
+                            remitenteNombre = str("remitenteNombre"),
+                            remitenteFoto = str("remitenteFoto").takeIf { it.isNotBlank() },
+                            claveDedupe = "solicitud:${senal.remitenteId}"
+                        )
                     )
-                )
+                }
             }
 
             "ACK_SOLICITUD_AMISTAD" -> {
@@ -1966,8 +1860,9 @@ class GestorLlamadasYAudio(
 
             "RESPUESTA_AMISTAD" -> {
                 val accion = str("accion")
+                val yaEraAmigo = com.renea.arete_social.feature.auth.GestorAmistades.esAmigo(senal.remitenteId)
                 com.renea.arete_social.feature.auth.GestorAmistades.recibirAvisoRespuesta(senal.remitenteId, accion == "ACEPTADA")
-                if (accion == "ACEPTADA") {
+                if (accion == "ACEPTADA" && !yaEraAmigo) {
                     mostrarNotificacion(
                         NotificacionTactica(
                             tipo = TipoNotificacionTactica.AMISTAD_ACEPTADA,
@@ -1975,7 +1870,8 @@ class GestorLlamadasYAudio(
                             subtitulo = "${str("remitenteNombre")} aceptó tu solicitud",
                             remitenteId = senal.remitenteId,
                             remitenteNombre = str("remitenteNombre"),
-                            remitenteFoto = str("remitenteFoto").takeIf { it.isNotBlank() && it.esFotoSegura() }
+                            remitenteFoto = str("remitenteFoto").takeIf { it.isNotBlank() && it.esFotoSegura() },
+                            claveDedupe = "amistad_aceptada:${senal.remitenteId}"
                         )
                     )
                 }
@@ -1992,7 +1888,8 @@ class GestorLlamadasYAudio(
                                 subtitulo = str("contenido").take(50),
                                 remitenteId = senal.remitenteId,
                                 remitenteNombre = str("remitenteNombre"),
-                                chatId = str("chatId")
+                                chatId = str("chatId"),
+                                claveDedupe = senal.id?.takeIf { it.isNotBlank() }?.let { "notif_msg:${senal.remitenteId}:$it" }
                             )
                         )
                     }
@@ -2456,6 +2353,7 @@ class GestorLlamadasYAudio(
         quitarHablanteActivo()
         watchdogStreamJob?.cancel()
         watchdogStreamJob = null
+        notificationManager.limpiarTodo()
     }
 
     fun toggleMicrofonoLlamada() {
