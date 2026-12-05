@@ -21,6 +21,7 @@ class LevelCatalog(val levels: List<LevelSpec>) {
         when (mode) {
             GameMode.META -> book.medal(spec) == Medal.NONE
             GameMode.INFINITE -> (book.get(spec, mode)?.bestScore ?: 0) <= 0
+            GameMode.COMPETITIVE -> book.medal(spec, GameMode.COMPETITIVE) == Medal.NONE
         }
     }
 }

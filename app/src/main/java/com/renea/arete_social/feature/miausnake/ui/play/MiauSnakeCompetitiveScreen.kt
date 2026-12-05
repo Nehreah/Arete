@@ -1,0 +1,488 @@
+package com.renea.arete_social.feature.miausnake.ui.play
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.renea.arete_social.feature.miausnake.core.CompetitiveStatus
+import com.renea.arete_social.feature.miausnake.core.Direction
+import com.renea.arete_social.feature.miausnake.core.Level
+import com.renea.arete_social.feature.miausnake.core.TurnInput
+import com.renea.arete_social.feature.miausnake.levels.formatTime
+import com.renea.arete_social.feature.miausnake.ui.input.DirectionPad
+import com.renea.arete_social.feature.miausnake.ui.input.swipeControls
+import com.renea.arete_social.feature.miausnake.ui.render.BoardLayout
+import com.renea.arete_social.feature.miausnake.ui.render.RenderModel
+import com.renea.arete_social.feature.miausnake.ui.render.drawCompetitiveGame
+import com.renea.arete_social.feature.miausnake.ui.render.rivalThemeFor
+import com.renea.arete_social.feature.miausnake.ui.theme.GamePalette
+import com.renea.arete_social.feature.miausnake.ui.theme.GameTheme
+import com.renea.arete_social.feature.miausnake.ui.theme.ProgrammaticTheme
+import kotlinx.coroutines.delay
+
+class CompetitiveResult(
+    val score: Int,
+    val bites: Int,
+    val rivalBites: Int,
+    val won: Boolean,
+    val elapsedMs: Long,
+    val seed: Long,
+    val snakeCollision: Boolean,
+    val playerInputs: List<TurnInput>
+)
+
+/**
+ * Pantalla del Modo Competitivo en campaña:
+ * Ambos competidores juegan en el mismo mapa por una sola fruta a la vez hasta alcanzar
+ * la meta de bocados del nivel.
+ */
+@Composable
+fun MiauSnakeCompetitiveScreen(
+    level: Level,
+    settings: PlaySettings,
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier,
+    onResult: (CompetitiveResult) -> Unit = {},
+    onRestart: (() -> Unit)? = null,
+    resultFooter: (@Composable ColumnScope.() -> Unit)? = null,
+    theme: GameTheme = remember { ProgrammaticTheme() },
+    levelTitle: String? = null,
+    prevLevelTitle: String? = null,
+    nextLevelTitle: String? = null,
+    onPrevLevel: (() -> Unit)? = null,
+    onNextLevel: (() -> Unit)? = null,
+    onOpenMaps: (() -> Unit)? = null,
+    autoAdvanceOnWin: Boolean = false,
+    holdAutoAdvance: Boolean = false
+) {
+    val palette = theme.palette
+    val rivalTheme = remember(palette, settings.competitiveCollision) {
+        rivalThemeFor(palette, passThrough = !settings.competitiveCollision)
+    }
+    var runId by remember { mutableIntStateOf(0) }
+    val seed = remember(level, runId) { (System.nanoTime() xor System.currentTimeMillis()) and 0xFFFFFFL }
+    val controller = remember(level, runId, settings.competitiveCollision) {
+        CompetitivePlayController(level, seed, settings.competitiveCollision)
+    }
+    val model = remember(level) { RenderModel(level) }
+
+    val haptic = LocalHapticFeedback.current
+    val vibrate by rememberUpdatedState(settings.vibration)
+    val resultCallback by rememberUpdatedState(onResult)
+    val restartHost by rememberUpdatedState(onRestart)
+    val restart: () -> Unit = {
+        val host = restartHost
+        if (host != null) host() else runId++
+    }
+
+    SideEffect {
+        controller.onEvent = { e ->
+            when (e) {
+                CompetitivePlayEvent.PlayerBite -> if (vibrate) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                CompetitivePlayEvent.PlayerCrash,
+                CompetitivePlayEvent.WonPlayer,
+                CompetitivePlayEvent.WonRival -> {
+                    if (vibrate) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (e == CompetitivePlayEvent.WonPlayer || e == CompetitivePlayEvent.WonRival) {
+                        resultCallback(
+                            CompetitiveResult(
+                                score = controller.playerScore,
+                                bites = controller.playerBites,
+                                rivalBites = controller.rivalBites,
+                                won = e == CompetitivePlayEvent.WonPlayer,
+                                elapsedMs = controller.elapsedMs,
+                                seed = controller.seed,
+                                snakeCollision = controller.snakeCollision,
+                                playerInputs = controller.playerInputs.toList()
+                            )
+                        )
+                    }
+                }
+                CompetitivePlayEvent.RivalBite,
+                CompetitivePlayEvent.RivalCrash -> Unit
+            }
+        }
+    }
+
+    var resumed by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(controller) {
+        resumed = true
+        onPauseOrDispose {
+            resumed = false
+            controller.pause()
+        }
+    }
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    var hadFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(controller, windowFocused) {
+        if (windowFocused) hadFocus = true else if (hadFocus) controller.pause()
+    }
+    LaunchedEffect(controller, resumed) {
+        if (!resumed) return@LaunchedEffect
+        var last = 0L
+        while (true) {
+            withFrameNanos { now ->
+                val dt = if (last == 0L) 0L else now - last
+                last = now
+                controller.onFrame(now, dt)
+            }
+        }
+    }
+    BackHandler(enabled = true) {
+        when (controller.phase) {
+            PlayPhase.Playing, PlayPhase.Countdown -> controller.pause()
+            PlayPhase.Paused -> controller.requestResume()
+            PlayPhase.Finished -> onExit()
+        }
+    }
+
+    val swipeThreshold = with(LocalDensity.current) { 24.dp.toPx() }
+    val onDirection = remember(controller) { { d: Direction -> controller.turn(d) } }
+
+    Column(
+        modifier
+            .fillMaxSize()
+            .background(palette.background)
+            .safeDrawingPadding()
+            .swipeControls(swipeThreshold, enabled = settings.control == ControlMode.SWIPE, onDirection = onDirection)
+    ) {
+        CompetitiveHud(controller, settings, palette, levelTitle)
+
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            Canvas(
+                Modifier.fillMaxSize().semantics {
+                    contentDescription = "Tablero competitivo de Miau Snake"
+                    stateDescription = "Tú ${controller.playerBites}, Rival ${controller.rivalBites} de ${controller.engine.goalBites}"
+                }
+            ) {
+                if (controller.frame < 0L) return@Canvas
+                val layout = BoardLayout.compute(size.width, size.height, level.cols, level.rows)
+                drawCompetitiveGame(
+                    model = model,
+                    state = controller.engine.state,
+                    layout = layout,
+                    playerTheme = theme,
+                    rivalTheme = rivalTheme,
+                    playerAlpha = controller.engine.playerAlpha,
+                    rivalAlpha = controller.engine.rivalAlpha,
+                    prevPlayerTail = controller.prevPlayerTail,
+                    prevRivalTail = controller.prevRivalTail,
+                    playerMood = controller.playerMood,
+                    rivalMood = controller.rivalMood,
+                    interpolate = settings.interpolate && !controller.snapPose
+                )
+            }
+
+            controller.crashBanner?.takeIf { controller.phase == PlayPhase.Playing }?.let { aviso ->
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, palette.food.copy(alpha = 0.85f), RoundedCornerShape(14.dp))
+                        .background(palette.panel.copy(alpha = 0.94f))
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    SnakeText(aviso, palette, size = 12, bold = true)
+                }
+            }
+
+            when (controller.phase) {
+                PlayPhase.Countdown -> Column(
+                    Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    BasicText(
+                        controller.countdown.toString(),
+                        style = TextStyle(color = palette.food, fontSize = 96.sp, fontWeight = FontWeight.Bold)
+                    )
+                    Column(
+                        Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .border(1.dp, palette.wallEdge.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                            .background(palette.panel.copy(alpha = 0.92f))
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        if (!levelTitle.isNullOrBlank()) {
+                            SnakeText(levelTitle, palette, size = 14, bold = true)
+                        }
+                        val regla = if (settings.competitiveCollision) "Chocan entre sí" else "Pueden atravesarse"
+                        SnakeText("Competitivo · Meta ${controller.engine.goalBites} bocados · $regla", palette, size = 12, dim = true)
+                    }
+                }
+
+                PlayPhase.Paused -> CompetitiveScrim(palette) {
+                    SnakeText("PAUSA", palette, size = 24, bold = true)
+                    if (!levelTitle.isNullOrBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        SnakeText(levelTitle, palette, size = 13, dim = true)
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    SnakeButton("Continuar", { controller.requestResume() }, palette, Modifier.fillMaxWidth(), primary = true)
+                    Spacer(Modifier.height(8.dp))
+                    SnakeButton("Reiniciar duelo", restart, palette, Modifier.fillMaxWidth())
+                    if (onPrevLevel != null || onNextLevel != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SnakeButton("← Anterior", { onPrevLevel?.invoke() }, palette, Modifier.weight(1f), enabled = onPrevLevel != null, compact = true)
+                            SnakeButton("Siguiente →", { onNextLevel?.invoke() }, palette, Modifier.weight(1f), enabled = onNextLevel != null, compact = true)
+                        }
+                    }
+                    if (onOpenMaps != null) {
+                        Spacer(Modifier.height(8.dp))
+                        SnakeButton("Explorar mapas", onOpenMaps, palette, Modifier.fillMaxWidth())
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    SnakeButton("Volver al menú", onExit, palette, Modifier.fillMaxWidth())
+                }
+
+                PlayPhase.Finished -> {
+                    val won = controller.engine.state.status == CompetitiveStatus.WonPlayer
+                    val autoAdvancing = won && autoAdvanceOnWin && onNextLevel != null && !holdAutoAdvance
+                    if (autoAdvancing) {
+                        CompetitiveScrim(palette) {
+                            SnakeBadge("¡DUELO GANADO!", palette, highlight = true)
+                            Spacer(Modifier.height(10.dp))
+                            SnakeText("Tú ${controller.playerBites} vs Rival ${controller.rivalBites} · ${formatTime(controller.elapsedMs)}", palette, size = 16, bold = true)
+                            Spacer(Modifier.height(6.dp))
+                            SnakeText(
+                                nextLevelTitle?.let { "Cargando $it…" } ?: "Cargando siguiente nivel…",
+                                palette, size = 13, dim = true
+                            )
+                        }
+                    } else {
+                        val campaignDone = won && onNextLevel == null && !levelTitle.isNullOrBlank()
+                        CompetitiveScrim(palette) {
+                            SnakeBadge(
+                                when {
+                                    campaignDone -> "¡CAMPAÑA COMPETITIVA!"
+                                    won -> "¡GANASTE EL MAPA!"
+                                    else -> "GANÓ EL RIVAL"
+                                },
+                                palette,
+                                highlight = won
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            SnakeText(
+                                when {
+                                    campaignDone -> "¡CAMPEÓN DE LA CAMPAÑA!"
+                                    won -> "Primero en llegar a ${controller.engine.goalBites}"
+                                    else -> "El rival llegó primero a ${controller.engine.goalBites}"
+                                },
+                                palette, size = 19, bold = true
+                            )
+                            if (!levelTitle.isNullOrBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                SnakeText(levelTitle, palette, size = 13, dim = true)
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    SnakeText("${controller.playerBites}/${controller.engine.goalBites}", palette, size = 20, bold = true)
+                                    SnakeText("Tú (${controller.playerCrashes} choques)", palette, size = 12, dim = true)
+                                }
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    SnakeText("${controller.rivalBites}/${controller.engine.goalBites}", palette, size = 20, bold = true)
+                                    SnakeText("Rival (${controller.rivalCrashes} choques)", palette, size = 12, dim = true)
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            SnakeText("Tiempo: ${formatTime(controller.elapsedMs)}", palette, size = 12, dim = true)
+                            resultFooter?.let {
+                                Spacer(Modifier.height(10.dp))
+                                it()
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            if (won && onNextLevel != null) {
+                                SnakeButton(
+                                    nextLevelTitle?.let { "Siguiente: $it →" } ?: "Siguiente nivel →",
+                                    onNextLevel, palette, Modifier.fillMaxWidth(), primary = true
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                SnakeButton("Jugar revancha", restart, palette, Modifier.fillMaxWidth())
+                            } else {
+                                SnakeButton("Reintentar nivel", restart, palette, Modifier.fillMaxWidth(), primary = true)
+                            }
+                            if (onOpenMaps != null) {
+                                Spacer(Modifier.height(8.dp))
+                                SnakeButton("Explorar mapas", onOpenMaps, palette, Modifier.fillMaxWidth())
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            SnakeButton("Volver al menú", onExit, palette, Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+
+                PlayPhase.Playing -> Unit
+            }
+        }
+
+        if (settings.control == ControlMode.DPAD) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                DirectionPad(
+                    onDirection = onDirection,
+                    palette = palette,
+                    modifier = Modifier.align(if (settings.leftHanded) Alignment.CenterStart else Alignment.CenterEnd)
+                )
+            }
+        } else {
+            Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
+                SnakeText("Desliza para girar", palette, size = 12, dim = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompetitiveHud(
+    controller: CompetitivePlayController,
+    settings: PlaySettings,
+    palette: GamePalette,
+    levelTitle: String?
+) {
+    val goal = controller.engine.goalBites
+    val pauseBtn: @Composable () -> Unit = {
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .border(1.dp, palette.wallEdge.copy(alpha = 0.6f), CircleShape)
+                .background(palette.background.copy(alpha = 0.8f))
+                .clickable(onClickLabel = "Pausar") { controller.pause() }
+                .semantics { contentDescription = "Pausa" },
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(Modifier.size(16.dp)) {
+                val w = size.width * 0.28f
+                drawRect(palette.head, Offset(size.width * 0.16f, 0f), Size(w, size.height))
+                drawRect(palette.head, Offset(size.width * 0.56f, 0f), Size(w, size.height))
+            }
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .border(1.dp, palette.wallEdge.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+            .background(palette.panel.copy(alpha = 0.95f))
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                BasicText(
+                    levelTitle.orEmpty(),
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                )
+                SnakeBadge(
+                    if (settings.competitiveCollision) "CHOCAN" else "ATRAVIESAN",
+                    palette,
+                    highlight = true
+                )
+            }
+
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (settings.leftHanded) pauseBtn()
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    SnakeText("TÚ ${controller.playerBites}/$goal", palette, size = 13, bold = true)
+                    SnakeText("Largo ${controller.playerLength} · ${controller.playerTickMs}ms", palette, size = 12, dim = true)
+                    SnakeProgressBar(controller.playerBites.toFloat() / goal.toFloat(), palette)
+                }
+                Box(Modifier.size(1.dp, 32.dp).background(palette.wallEdge.copy(alpha = 0.4f)))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    SnakeText("RIVAL ${controller.rivalBites}/$goal", palette, size = 13, bold = true)
+                    SnakeText("Largo ${controller.rivalLength} · ${controller.rivalTickMs}ms", palette, size = 12, dim = true)
+                    SnakeProgressBar(controller.rivalBites.toFloat() / goal.toFloat(), palette)
+                }
+                if (!settings.leftHanded) pauseBtn()
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompetitiveScrim(
+    palette: GamePalette,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Box(
+        Modifier.fillMaxSize().background(Color(0xD910140E)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier
+                .padding(20.dp)
+                .fillMaxWidth(0.92f)
+                .clip(RoundedCornerShape(22.dp))
+                .border(1.5.dp, palette.wallEdge.copy(alpha = 0.6f), RoundedCornerShape(22.dp))
+                .background(palette.panel)
+                .padding(20.dp)
+                .semantics(mergeDescendants = false) { liveRegion = LiveRegionMode.Polite },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            content = content
+        )
+    }
+}

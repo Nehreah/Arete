@@ -86,6 +86,7 @@ import com.renea.arete_social.feature.miausnake.ui.play.ControlMode
 import com.renea.arete_social.feature.miausnake.ui.play.MenuChoice
 import com.renea.arete_social.feature.miausnake.ui.play.MenuSection
 import com.renea.arete_social.feature.miausnake.ui.play.MenuToggle
+import com.renea.arete_social.feature.miausnake.ui.play.MiauSnakeCompetitiveScreen
 import com.renea.arete_social.feature.miausnake.ui.play.MiauSnakePlayScreen
 import com.renea.arete_social.feature.miausnake.ui.play.PlaySettings
 import com.renea.arete_social.feature.miausnake.ui.play.SnakeButton
@@ -313,11 +314,82 @@ fun MiauSnakeEnMichi(
                         !conMichi -> "PRÁCTICA"
                         !sesionConMichi && estadoActual is SnakeSesionUi.Jugando -> "MODO LIBRE"
                         modo == GameMode.META -> "META"
+                        modo == GameMode.COMPETITIVE -> "COMPETITIVO"
                         else -> "INFINITO"
                     }
                     val tituloNivel = "${specSel.number.toString().padStart(2, '0')}/$totalMapas · ${specSel.name}"
-                    androidx.compose.runtime.key(numPartida, specSel.id) {
-                        MiauSnakePlayScreen(
+                    androidx.compose.runtime.key(numPartida, specSel.id, modo) {
+                        if (modo == GameMode.COMPETITIVE) {
+                            MiauSnakeCompetitiveScreen(
+                                level = level,
+                                settings = ajustes,
+                                onResult = { r ->
+                                    if (!ajustes.relaxed && com.renea.arete_social.feature.miausnake.core.CompetitiveEngine.verify(
+                                            level, r.seed, r.snakeCollision, r.playerInputs, r.score, r.bites, r.won
+                                        )
+                                    ) {
+                                        val (nuevo, cambio) = libro.record(specSel, GameMode.COMPETITIVE, r.score, r.won, r.elapsedMs)
+                                        libro = nuevo
+                                        store.saveProgress(nuevo)
+                                        ultima = cambio
+                                    }
+                                    if (r.won && ajustes.autoNextLevel && nextSpec != null) {
+                                        avanzarAlTerminar = true
+                                    }
+                                    coordinator.partidaTerminada(
+                                        ResultadoSnake.Competitiva(
+                                            level = level,
+                                            seed = r.seed,
+                                            snakeCollision = r.snakeCollision,
+                                            playerInputs = r.playerInputs,
+                                            score = r.score,
+                                            bites = r.bites,
+                                            won = r.won
+                                        )
+                                    )
+                                },
+                                onRestart = {
+                                    ultima = null
+                                    bannerTransicion = null
+                                    avanzarAlTerminar = false
+                                    coordinator.reiniciar(conMichi)
+                                },
+                                resultFooter = {
+                                    PieDeResultado(
+                                        estado, nombreMascota, palette, coordinator,
+                                        resumen = ultima?.summary(GameMode.COMPETITIVE, specSel.parMs),
+                                        relajado = ajustes.relaxed
+                                    )
+                                },
+                                onExit = { volverAlMenu(irAMapas = false) },
+                                theme = tema,
+                                levelTitle = tituloNivel,
+                                prevLevelTitle = prevSpec?.let { "${it.number.toString().padStart(2, '0')}. ${it.name}" },
+                                nextLevelTitle = nextSpec?.let { "${it.number.toString().padStart(2, '0')}. ${it.name}" },
+                                onPrevLevel = prevSpec?.let { prev ->
+                                    {
+                                        avanzarAlTerminar = false
+                                        irANivel(prev, desdeVictoria = false, cambioPrevio = null, cierrePrevio = null)
+                                    }
+                                },
+                                onNextLevel = nextSpec?.let { next ->
+                                    {
+                                        avanzarAlTerminar = false
+                                        val wonNow = (estado as? SnakeSesionUi.Terminada) != null && ultima?.won == true
+                                        irANivel(
+                                            next,
+                                            desdeVictoria = wonNow,
+                                            cambioPrevio = if (wonNow) ultima else null,
+                                            cierrePrevio = (estado as? SnakeSesionUi.Terminada)?.cierre
+                                        )
+                                    }
+                                },
+                                onOpenMaps = { volverAlMenu(irAMapas = true) },
+                                autoAdvanceOnWin = ajustes.autoNextLevel,
+                                holdAutoAdvance = (estado as? SnakeSesionUi.Terminada)?.cierre is CierreSnake.Error
+                            )
+                        } else {
+                            MiauSnakePlayScreen(
                             level = level,
                             settings = ajustes,
                             bestScore = libro.get(specSel, modo)?.bestScore ?: 0,
@@ -384,6 +456,7 @@ fun MiauSnakeEnMichi(
                             holdAutoAdvance = (estado as? SnakeSesionUi.Terminada)?.cierre is CierreSnake.Error,
                             transitionBanner = bannerTransicion
                         )
+                        }
                     }
                 }
             } else if (enCercania && cercania != null) {
@@ -391,7 +464,7 @@ fun MiauSnakeEnMichi(
                     palette = palette, theme = tema, settings = ajustes, coordinator = cercania.first,
                     nearby = cercania.second.peers(), resolver = resolver,
                     selectedMapNo = specSel?.id?.substringAfterLast('_')?.toIntOrNull() ?: 1,
-                    selectedMode = modo.code.toString().first(),
+                    selectedMode = if (modo == GameMode.COMPETITIVE) 'M' else modo.code,
                     onClose = { enCercania = false }
                 )
             } else if (enRetos) {
@@ -399,7 +472,7 @@ fun MiauSnakeEnMichi(
                     palette = palette, theme = tema, settings = ajustes, resolver = resolver, store = socialStore,
                     playerName = nombreMascota,
                     selectedMapNo = specSel?.id?.substringAfterLast('_')?.toIntOrNull() ?: 1,
-                    selectedMode = modo.code.toString().first(),
+                    selectedMode = if (modo == GameMode.COMPETITIVE) 'M' else modo.code,
                     onClose = { enRetos = false }
                 )
             } else {
@@ -509,8 +582,9 @@ private fun MenuSnake(
     val abriendo = estado is SnakeSesionUi.Abriendo
     val cat = catalogo.getOrNull()
     val totalMapas = cat?.levels?.size ?: 20
-    val totalOros = cat?.levels?.count { libro.medal(it) == Medal.GOLD } ?: 0
-    val totalCompletados = cat?.levels?.count { libro.medal(it) != Medal.NONE } ?: 0
+    val modoMedalla = if (modo == GameMode.COMPETITIVE) GameMode.COMPETITIVE else GameMode.META
+    val totalOros = cat?.levels?.count { libro.medal(it, modoMedalla) == Medal.GOLD } ?: 0
+    val totalCompletados = cat?.levels?.count { libro.medal(it, modoMedalla) != Medal.NONE } ?: 0
     val nextPending = cat?.nextPending(libro, modo)
 
     Column(
@@ -563,6 +637,8 @@ private fun MenuSnake(
                     palette = palette,
                     modo = modo,
                     onModo = onModo,
+                    competitiveCollision = ajustes.competitiveCollision,
+                    onCompetitiveCollision = { onAjustes(ajustes.copy(competitiveCollision = it)) },
                     specSel = specSel,
                     prevSpec = prevSpec,
                     nextSpec = nextSpec,
@@ -582,6 +658,8 @@ private fun MenuSnake(
                     libro = libro,
                     modo = modo,
                     onModo = onModo,
+                    competitiveCollision = ajustes.competitiveCollision,
+                    onCompetitiveCollision = { onAjustes(ajustes.copy(competitiveCollision = it)) },
                     specSel = specSel,
                     nextPending = nextPending,
                     palette = palette,
@@ -654,7 +732,15 @@ private fun SnakeTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            SnakeBadge(if (modo == GameMode.META) "META" else "INFINITO", palette, highlight = true)
+            SnakeBadge(
+                when (modo) {
+                    GameMode.META -> "META"
+                    GameMode.INFINITE -> "INFINITO"
+                    GameMode.COMPETITIVE -> "COMPETITIVO"
+                },
+                palette,
+                highlight = true
+            )
             if (oros > 0) {
                 SnakeBadge("★ $oros/$total", palette)
             } else if (completados > 0) {
@@ -670,6 +756,8 @@ private fun TabJugar(
     palette: GamePalette,
     modo: GameMode,
     onModo: (GameMode) -> Unit,
+    competitiveCollision: Boolean,
+    onCompetitiveCollision: (Boolean) -> Unit,
     specSel: LevelSpec?,
     prevSpec: LevelSpec?,
     nextSpec: LevelSpec?,
@@ -711,7 +799,8 @@ private fun TabJugar(
         // Tarjeta Hero del Mapa con selector rápido de nivel
         if (specSel != null) {
             val record = libro.get(specSel, modo)
-            val medal = libro.medal(specSel)
+            val modoMedalla = if (modo == GameMode.COMPETITIVE) GameMode.COMPETITIVE else GameMode.META
+            val medal = libro.medal(specSel, modoMedalla)
             SnakeCard(palette = palette, highlight = true, modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
@@ -776,9 +865,13 @@ private fun TabJugar(
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             SnakeText("${specSel.number.toString().padStart(2, '0')}. ${specSel.name}", palette, size = 18, bold = true)
                             SnakeText(specSel.detail(modo), palette, size = 12, dim = true)
-                            if (modo == GameMode.META) {
+                            if (modo == GameMode.META || modo == GameMode.COMPETITIVE) {
                                 val timePart = record?.bestTimeMs?.let { " · Mejor ${formatTime(it)}" } ?: ""
-                                val statusText = if (medal == Medal.NONE) "Sin medalla" else "Medalla: ${medal.label}$timePart"
+                                val statusText = if (medal == Medal.NONE) {
+                                    if (modo == GameMode.COMPETITIVE) "Sin ganar aún" else "Sin medalla"
+                                } else {
+                                    "Medalla: ${medal.label}$timePart"
+                                }
                                 SnakeText(statusText, palette, size = 12, bold = medal != Medal.NONE)
                             } else {
                                 SnakeText("Récord: ${record?.bestScore ?: 0} pts", palette, size = 12, bold = true)
@@ -798,6 +891,12 @@ private fun TabJugar(
 
                     MenuSection("Modo de Juego", palette)
                     MenuChoice(GameMode.entries.toList(), modo, { it.title }, palette, onModo)
+            if (modo == GameMode.COMPETITIVE) {
+                SelectorColisionCompetitiva(competitiveCollision, palette, onCompetitiveCollision)
+            }
+                    if (modo == GameMode.COMPETITIVE) {
+                        SelectorColisionCompetitiva(competitiveCollision, palette, onCompetitiveCollision)
+                    }
 
                     SnakeButton(
                         "Explorar los $totalMapas mapas →",
@@ -858,6 +957,8 @@ private fun TabMapas(
     libro: ProgressBook,
     modo: GameMode,
     onModo: (GameMode) -> Unit,
+    competitiveCollision: Boolean,
+    onCompetitiveCollision: (Boolean) -> Unit,
     specSel: LevelSpec?,
     nextPending: LevelSpec?,
     palette: GamePalette,
@@ -890,6 +991,9 @@ private fun TabMapas(
             }
 
             MenuChoice(GameMode.entries.toList(), modo, { it.title }, palette, onModo)
+            if (modo == GameMode.COMPETITIVE) {
+                SelectorColisionCompetitiva(competitiveCollision, palette, onCompetitiveCollision)
+            }
 
             val cat = catalogo.getOrNull()
             if (cat == null) {
@@ -1043,6 +1147,11 @@ private fun TabAjustes(
         MenuToggle("Contraste alto", ajustes.highContrast, palette) { onAjustes(ajustes.copy(highContrast = it)) }
         MenuToggle("Ritmo relajado (sin récords)", ajustes.relaxed, palette) { onAjustes(ajustes.copy(relaxed = it)) }
 
+        MenuSection("Modo Competitivo", palette)
+        SelectorColisionCompetitiva(ajustes.competitiveCollision, palette) {
+            onAjustes(ajustes.copy(competitiveCollision = it))
+        }
+
         if (BuildConfig.DEBUG) {
             // Herramientas de depuración: interpolación, FPS y la tabla del spike 16 vs 24 px (Fase 2).
             MenuSection("Prueba (solo debug)", palette)
@@ -1055,6 +1164,34 @@ private fun TabAjustes(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun SelectorColisionCompetitiva(
+    chocanEntreSi: Boolean,
+    palette: GamePalette,
+    onChange: (Boolean) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        MenuSection("Colisión entre serpientes", palette)
+        MenuChoice(
+            options = listOf(true, false),
+            selected = chocanEntreSi,
+            label = { if (it) "Chocar entre sí" else "Atravesarse" },
+            palette = palette,
+            onSelect = onChange
+        )
+        SnakeText(
+            text = if (chocanEntreSi) {
+                "Si tu cabeza choca con el cuerpo rival mueres y pierdes 1 bocado, tamaño y velocidad (igual para el rival)."
+            } else {
+                "Las serpientes se atraviesan libremente; gana quien alcance primero la meta de bocados."
+            },
+            palette = palette,
+            size = 12,
+            dim = true
+        )
     }
 }
 

@@ -86,8 +86,9 @@ fun MapSelector(
                 val activo = p == packSeleccionado
                 val shape = RoundedCornerShape(10.dp)
                 val packSpecs = catalog.pack(p)
-                val goldCount = packSpecs.count { book.medal(it) == Medal.GOLD }
-                val doneCount = packSpecs.count { book.medal(it) != Medal.NONE }
+                val esPorMetas = mode == GameMode.META || mode == GameMode.COMPETITIVE
+                val goldCount = packSpecs.count { book.medal(it, if (mode == GameMode.COMPETITIVE) GameMode.COMPETITIVE else GameMode.META) == Medal.GOLD }
+                val doneCount = packSpecs.count { book.medal(it, if (mode == GameMode.COMPETITIVE) GameMode.COMPETITIVE else GameMode.META) != Medal.NONE }
                 Box(
                     Modifier
                         .weight(1f)
@@ -106,11 +107,11 @@ fun MapSelector(
                             bold = true
                         )
                         val sub = when {
-                            mode == GameMode.META && goldCount == packSpecs.size && packSpecs.isNotEmpty() -> "★ ${packSpecs.size}/${packSpecs.size}"
-                            mode == GameMode.META && doneCount > 0 -> "$doneCount/${packSpecs.size} · ★$goldCount"
+                            esPorMetas && goldCount == packSpecs.size && packSpecs.isNotEmpty() -> "★ ${packSpecs.size}/${packSpecs.size}"
+                            esPorMetas && doneCount > 0 -> "$doneCount/${packSpecs.size} · ★$goldCount"
                             else -> MapPacks.edgeTitle(p)
                         }
-                        CardText(sub, if (mode == GameMode.META && goldCount > 0) palette.food else palette.textDim, 12)
+                        CardText(sub, if (esPorMetas && goldCount > 0) palette.food else palette.textDim, 12)
                     }
                 }
             }
@@ -119,11 +120,13 @@ fun MapSelector(
         val specs = catalog.pack(packSeleccionado)
         val packTitle = MapPacks.title(packSeleccionado).uppercase()
         val edgeTitle = MapPacks.edgeTitle(packSeleccionado)
+        val esPorMetas = mode == GameMode.META || mode == GameMode.COMPETITIVE
+        val modoMedalla = if (mode == GameMode.COMPETITIVE) GameMode.COMPETITIVE else GameMode.META
         val donePack = specs.count {
-            if (mode == GameMode.META) book.medal(it) != Medal.NONE
+            if (esPorMetas) book.medal(it, modoMedalla) != Medal.NONE
             else (book.get(it, mode)?.bestScore ?: 0) > 0
         }
-        val orosPack = specs.count { book.medal(it) == Medal.GOLD }
+        val orosPack = specs.count { book.medal(it, modoMedalla) == Medal.GOLD }
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
@@ -132,7 +135,7 @@ fun MapSelector(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CardText("PACK $packSeleccionado: $packTitle · $edgeTitle", palette.textDim, 12, bold = true)
-                if (mode == GameMode.META) {
+                if (esPorMetas) {
                     CardText("$donePack/${specs.size} · ★ $orosPack", palette.food, 12, bold = true)
                 } else {
                     CardText("$donePack/${specs.size} jugados", palette.food, 12, bold = true)
@@ -150,7 +153,7 @@ fun MapSelector(
                     MapCard(
                         spec = spec,
                         record = book.get(spec, mode),
-                        medal = book.medal(spec),
+                        medal = book.medal(spec, modoMedalla),
                         mode = mode,
                         selected = spec.id == selectedId,
                         isNextPending = spec.id == nextPendingId,
@@ -178,7 +181,7 @@ fun MapCard(
     isNextPending: Boolean = false
 ) {
     val status = when (mode) {
-        GameMode.META -> if (medal == Medal.NONE) "Sin medalla" else medal.label
+        GameMode.META, GameMode.COMPETITIVE -> if (medal == Medal.NONE) "Sin ganar" else medal.label
         GameMode.INFINITE -> "Récord: ${record?.bestScore ?: 0}"
     }
     val description = "Mapa ${spec.number}, ${spec.name}, ${spec.edgeLabel()}, dificultad ${spec.difficulty} de 5, $status"
@@ -209,7 +212,7 @@ fun MapCard(
                 .clip(RoundedCornerShape(8.dp))
         ) {
             LevelThumbnail(spec, palette, Modifier.fillMaxSize())
-            if (mode == GameMode.META && medal != Medal.NONE) {
+            if ((mode == GameMode.META || mode == GameMode.COMPETITIVE) && medal != Medal.NONE) {
                 Box(
                     Modifier
                         .align(Alignment.TopStart)
@@ -272,7 +275,7 @@ fun MapCard(
             val statusColor = if (medal == Medal.GOLD) palette.food else palette.textDim
             CardText(
                 when (mode) {
-                    GameMode.META -> status + (record?.bestTimeMs?.let { " · ${formatTime(it)}" } ?: "")
+                    GameMode.META, GameMode.COMPETITIVE -> status + (record?.bestTimeMs?.let { " · ${formatTime(it)}" } ?: "")
                     GameMode.INFINITE -> status
                 },
                 statusColor,
@@ -351,5 +354,6 @@ fun LevelThumbnail(spec: LevelSpec, palette: GamePalette, modifier: Modifier = M
 fun LevelSpec.detail(mode: GameMode): String = when (mode) {
     GameMode.META -> "Meta: $goalBites bocados · par ${formatTime(parMs)} · ${edgeLabel()}"
     GameMode.INFINITE -> "Sin meta: gana la puntuación · ${edgeLabel()}"
+    GameMode.COMPETITIVE -> "Duelo a $goalBites bocados · ${edgeLabel()}"
 }
 

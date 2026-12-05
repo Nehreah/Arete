@@ -7,7 +7,8 @@ package com.renea.arete_social.feature.miausnake.levels
  */
 enum class GameMode(val code: Char, val title: String) {
     META('M', "Modo Meta"),
-    INFINITE('I', "Modo Infinito");
+    INFINITE('I', "Modo Infinito"),
+    COMPETITIVE('C', "Competitivo");
 
     companion object {
         fun fromCode(c: Char): GameMode? = entries.firstOrNull { it.code == c }

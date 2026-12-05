@@ -38,4 +38,18 @@ fun RecordUpdate.summary(mode: GameMode, parMs: Long): String = when (mode) {
             "Puntos: $score"
         }
     }
+    GameMode.COMPETITIVE -> {
+        if (won) {
+            val tiempo = formatTime(elapsedMs)
+            val medallaTxt = when (newMedal) {
+                Medal.GOLD -> " · ¡Medalla de Oro!"
+                Medal.SILVER -> " · ¡Medalla de Plata!"
+                Medal.BRONZE -> " · ¡Medalla de Bronce!"
+                Medal.NONE -> ""
+            }
+            "¡Ganaste el duelo en $tiempo!$medallaTxt"
+        } else {
+            "El rival ganó el mapa ($score pts)"
+        }
+    }
 }

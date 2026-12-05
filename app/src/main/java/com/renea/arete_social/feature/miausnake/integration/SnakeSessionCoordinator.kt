@@ -53,7 +53,7 @@ class SnakeSessionCoordinator(
     private var generacion = 0
 
     /** Resultado pendiente de cerrarse (para reintentar si el guardado falló). */
-    private var pendiente: Pair<String, ResultadoSnake.Terminada>? = null
+    private var pendiente: Pair<String, ResultadoSnake>? = null
 
     private fun puedeEmpezar(): Boolean = when (_estado.value) {
         SnakeSesionUi.Inactiva, is SnakeSesionUi.Terminada, is SnakeSesionUi.NoDisponible, is SnakeSesionUi.ErrorCarga -> true
@@ -95,7 +95,7 @@ class SnakeSessionCoordinator(
     }
 
     /** La partida llegó a victoria o choque. Se envía al puente UNA vez; repeticiones del evento se ignoran. */
-    fun partidaTerminada(resultado: ResultadoSnake.Terminada) {
+    fun partidaTerminada(resultado: ResultadoSnake) {
         val actual = _estado.value as? SnakeSesionUi.Jugando ?: return
         val id = actual.sesionId
         if (id == null) {

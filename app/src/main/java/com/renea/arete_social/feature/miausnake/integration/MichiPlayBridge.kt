@@ -1,7 +1,9 @@
 package com.renea.arete_social.feature.miausnake.integration
 
+import com.renea.arete_social.feature.miausnake.core.CompetitiveEngine
 import com.renea.arete_social.feature.miausnake.core.Level
 import com.renea.arete_social.feature.miausnake.core.Replay
+import com.renea.arete_social.feature.miausnake.core.TurnInput
 import com.renea.arete_social.feature.miausnake.core.verify
 import com.renea.arete_social.feature.tamagotchi.data.PetRepository
 import com.renea.arete_social.feature.tamagotchi.model.AperturaSesionJuego
@@ -19,6 +21,17 @@ sealed interface ResultadoSnake {
     class Terminada(
         val level: Level,
         val replay: Replay,
+        val score: Int,
+        val bites: Int,
+        val won: Boolean
+    ) : ResultadoSnake
+
+    /** Partida competitiva contra rival en el mismo tablero. */
+    class Competitiva(
+        val level: Level,
+        val seed: Long,
+        val snakeCollision: Boolean,
+        val playerInputs: List<TurnInput>,
         val score: Int,
         val bites: Int,
         val won: Boolean
@@ -121,6 +134,24 @@ class MichiPlayBridgeLocal(
             is ResultadoSnake.Terminada -> {
                 // El puente no se fía de la UI: re-simula la repetición (debe estar TERMINADA y coincidir).
                 val valida = verify(resultado.replay, resultado.level, resultado.score)
+                if (!valida) {
+                    sinRecompensa = CierreSnake.RepeticionInvalida
+                    recompensa = RecompensaJuego.Ninguna
+                } else {
+                    recompensa = SnakeRewardPolicy.decidir(resultado.bites, resultado.won)
+                    sinRecompensa = if (recompensa.aplicarJugar) null else CierreSnake.PartidaCorta
+                }
+            }
+            is ResultadoSnake.Competitiva -> {
+                val valida = CompetitiveEngine.verify(
+                    level = resultado.level,
+                    seed = resultado.seed,
+                    snakeCollision = resultado.snakeCollision,
+                    playerInputs = resultado.playerInputs,
+                    reportedScore = resultado.score,
+                    reportedBites = resultado.bites,
+                    reportedWon = resultado.won
+                )
                 if (!valida) {
                     sinRecompensa = CierreSnake.RepeticionInvalida
                     recompensa = RecompensaJuego.Ninguna

@@ -16,6 +16,8 @@ data class PlaySettings(
     val relaxed: Boolean = false,
     /** Al ganar un nivel en Meta/normal, pasa automáticamente al siguiente nivel. */
     val autoNextLevel: Boolean = true,
+    /** En Modo Competitivo: true = las serpientes chocan entre sí; false = se atraviesan. */
+    val competitiveCollision: Boolean = true,
     /** Interpolación visual entre ticks (apagarla sirve para comparar en el spike). */
     val interpolate: Boolean = true,
     /** Panel con FPS, tirones y tamaño real de la celda en dp. */

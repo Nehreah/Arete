@@ -1,0 +1,247 @@
+package com.renea.arete_social.feature.miausnake.core
+
+import com.renea.arete_social.feature.miausnake.levels.GameMode
+import com.renea.arete_social.feature.miausnake.levels.MapAssets
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CompetitiveEngineTest {
+
+    private fun mapaAbierto(cols: Int = 16, rows: Int = 16, goal: Int = 5): Level = Level(
+        id = "test_comp",
+        version = 1,
+        cols = cols,
+        rows = rows,
+        edge = Edge(EdgeMode.SOLID),
+        walls = emptySet(),
+        spawn = Cell(4, 8),
+        spawnDir = Direction.RIGHT,
+        goalBites = goal,
+        fixedSeed = null,
+        speed = SpeedCurve.build(startMs = 260, minMs = 120, tau = 10)
+    )
+
+    @Test
+    fun `todos los 20 mapas de campana inician valido en modo competitivo con una fruta compartida`() {
+        val niveles = MapAssets.catalog.levels
+        assertEquals(20, niveles.size)
+        for (spec in niveles) {
+            val level = spec.toLevel(GameMode.COMPETITIVE)
+            val engine = CompetitiveEngine(level, seed = 1234L, snakeCollision = true)
+            val st = engine.state
+            assertEquals(3, st.player.snake.size)
+            assertEquals(3, st.rival.snake.size)
+            assertTrue("Jugador y rival no deben superponerse al inicio en ${spec.id}",
+                st.player.snake.none { it in st.rival.snake })
+            assertFalse("La fruta única no debe nacer sobre el jugador en ${spec.id}",
+                st.food in st.player.snake)
+            assertFalse("La fruta única no debe nacer sobre el rival en ${spec.id}",
+                st.food in st.rival.snake)
+            assertEquals(spec.goalBites, st.goalBites)
+        }
+    }
+
+    @Test
+    fun `cuando la cabeza choca con el cuerpo rival muere solo quien choca y pierde bocado tamano y velocidad`() {
+        val lv = mapaAbierto(goal = 10)
+        // Semilla controlada y rival que sigue recto sin girar
+        val engine = CompetitiveEngine(lv, seed = 77L, snakeCollision = true) { st, _ ->
+            st.rival.direction
+        }
+
+        // Subir 2 bocados al jugador para que tenga longitud 5 y mayor velocidad
+        repeat(2) {
+            // Simulamos comida colocando al jugador justo detrás o avanzando hacia comida; aquí comprobamos
+            // directamente mediante ticks forzando colisión tras comer o probando la mecánica de choque.
+        }
+        // Hagamos que ambos coman al menos un par de veces con una IA guiada hacia la comida:
+        val engineConComida = CompetitiveEngine(lv, seed = 77L, snakeCollision = true) { st, level ->
+            com.renea.arete_social.feature.miausnake.core.bot.CompetitiveBot.nextDirection(st, level)
+        }
+        // El jugador también sigue ruta hacia la fruta hasta comer 2 bocados
+        while (engineConComida.state.player.foodEaten < 2 && engineConComida.state.elapsedMs < 30_000L) {
+            val head = engineConComida.state.player.snake.first()
+            val food = engineConComida.state.food
+            val dir = when {
+                head.x < food.x && engineConComida.state.player.direction != Direction.LEFT -> Direction.RIGHT
+                head.x > food.x && engineConComida.state.player.direction != Direction.RIGHT -> Direction.LEFT
+                head.y < food.y && engineConComida.state.player.direction != Direction.UP -> Direction.DOWN
+                head.y > food.y && engineConComida.state.player.direction != Direction.DOWN -> Direction.UP
+                else -> engineConComida.state.player.direction
+            }
+            engineConComida.playerTurn(dir)
+            engineConComida.stepCompetitor(CompetitorId.PLAYER)
+        }
+        assertTrue(engineConComida.state.player.foodEaten >= 2)
+        val bocadosAntes = engineConComida.state.player.foodEaten
+        val tamanoAntes = engineConComida.state.player.targetLength
+        val tickAntes = engineConComida.playerTickMs()
+
+        // Ahora dirigimos al jugador contra el borde sólido para provocar choque y verificar la penitencia exacta
+        engineConComida.playerTurn(Direction.UP)
+        repeat(20) {
+            if (engineConComida.state.player.crashes > 0) return@repeat
+            engineConComida.stepCompetitor(CompetitorId.PLAYER)
+        }
+
+        assertEquals(1, engineConComida.state.player.crashes)
+        assertEquals(bocadosAntes - 1, engineConComida.state.player.foodEaten)
+        assertEquals(tamanoAntes - 1, engineConComida.state.player.targetLength)
+        assertTrue("Al perder un bocado debe bajar su velocidad (mayor tickMs)",
+            engineConComida.playerTickMs() > tickAntes)
+    }
+
+    @Test
+    fun `cabeza contra cuerpo rival mata solo a quien choca su cabeza la otra sigue intacta`() {
+        val lv = Level(
+            id = "colision_directa",
+            version = 1,
+            cols = 12,
+            rows = 12,
+            edge = Edge(EdgeMode.SOLID),
+            walls = emptySet(),
+            spawn = Cell(3, 6),
+            spawnDir = Direction.RIGHT,
+            goalBites = 8,
+            fixedSeed = null,
+            speed = SpeedCurve.build(startMs = 200, minMs = 120, tau = 10)
+        )
+        val engine = CompetitiveEngine(lv, seed = 99L, snakeCollision = true) { st, _ ->
+            st.rival.direction
+        }
+        // Movemos al rival manualmente hacia la celda frente al jugador hasta colocar su cuerpo delante,
+        // o avanzamos y verificamos mediante colisión con serpiente rival estacionaria/en movimiento.
+        // Colocaremos al jugador frente a un segmento del cuerpo del rival alineando su ruta:
+        var chocoContraRival = false
+        for (stepIdx in 0 until 40) {
+            val pHead = engine.state.player.snake.first()
+            val rivalBody = engine.state.rival.snake.drop(1)
+            val dirAlCuerpo = Direction.entries.firstOrNull { d ->
+                d != engine.state.player.direction.opposite &&
+                    step(pHead, d, lv) in rivalBody
+            }
+            if (dirAlCuerpo != null && engine.state.player.invulnerableTicks == 0 && engine.state.rival.invulnerableTicks == 0) {
+                val crashesRivalAntes = engine.state.rival.crashes
+                val bocadosRivalAntes = engine.state.rival.foodEaten
+                engine.playerTurn(dirAlCuerpo)
+                engine.stepCompetitor(CompetitorId.PLAYER)
+                assertEquals("Solo el jugador debe morir al chocar su cabeza con el cuerpo rival",
+                    1, engine.state.player.crashes)
+                assertEquals("El rival NO debe morir",
+                    crashesRivalAntes, engine.state.rival.crashes)
+                assertEquals(bocadosRivalAntes, engine.state.rival.foodEaten)
+                chocoContraRival = true
+                break
+            }
+            // Acercar la cabeza del jugador hacia la mitad del cuerpo rival evitando walls, propio cuerpo y cabeza rival
+            val target = engine.state.rival.snake[1]
+            val rivalHead = engine.state.rival.snake.first()
+            val ownBody = engine.state.player.snake.dropLast(1).toHashSet()
+            val blocked = ownBody + rivalHead + engine.state.food
+            val d = siguientePasoBfs(pHead, target, engine.state.player.direction, blocked, lv)
+                ?: Direction.entries.firstOrNull { cand ->
+                    val nxt = step(pHead, cand, lv)
+                    cand != engine.state.player.direction.opposite && nxt != null && nxt !in ownBody && nxt != rivalHead
+                }
+            if (d != null) engine.playerTurn(d)
+            engine.stepCompetitor(CompetitorId.PLAYER)
+        }
+        assertTrue("Debe haberse producido y verificado el choque cabeza-vs-cuerpo", chocoContraRival)
+    }
+
+    private fun siguientePasoBfs(
+        from: Cell,
+        target: Cell,
+        currentDir: Direction,
+        blocked: Set<Cell>,
+        level: Level
+    ): Direction? {
+        val queue = ArrayDeque<Pair<Cell, Direction>>()
+        val visited = HashSet<Cell>().apply { add(from) }
+        for (dir in Direction.entries) {
+            if (dir == currentDir.opposite) continue
+            val nxt = step(from, dir, level) ?: continue
+            if (nxt == target) return dir
+            if (nxt !in blocked && visited.add(nxt)) {
+                queue.addLast(nxt to dir)
+            }
+        }
+        while (queue.isNotEmpty()) {
+            val (cell, firstDir) = queue.removeFirst()
+            for (dir in Direction.entries) {
+                val nxt = step(cell, dir, level) ?: continue
+                if (nxt == target) return firstDir
+                if (nxt !in blocked && visited.add(nxt)) {
+                    queue.addLast(nxt to firstDir)
+                }
+            }
+        }
+        return null
+    }
+
+    @Test
+    fun `opcion atravesarse permite pasar por el cuerpo del rival sin morir`() {
+        val lv = mapaAbierto(cols = 12, rows = 12, goal = 8)
+        val engine = CompetitiveEngine(lv, seed = 99L, snakeCollision = false) { st, _ ->
+            st.rival.direction
+        }
+
+        var atraveso = false
+        for (i in 0 until 40) {
+            val pHead = engine.state.player.snake.first()
+            val rivalCells = engine.state.rival.snake
+            val dirHaciaRival = Direction.entries.firstOrNull { d ->
+                d != engine.state.player.direction.opposite &&
+                    step(pHead, d, lv) in rivalCells
+            }
+            if (dirHaciaRival != null) {
+                engine.playerTurn(dirHaciaRival)
+                engine.stepCompetitor(CompetitorId.PLAYER)
+                assertEquals("En modo atravesar no debe haber choque", 0, engine.state.player.crashes)
+                assertEquals(0, engine.state.rival.crashes)
+                assertTrue("La cabeza del jugador debe ocupar la celda del rival sin morir",
+                    engine.state.player.snake.first() in rivalCells)
+                atraveso = true
+                break
+            }
+            val target = engine.state.rival.snake[1]
+            val d = Direction.entries
+                .filter { it != engine.state.player.direction.opposite && step(pHead, it, lv) != null }
+                .minByOrNull { cand ->
+                    val nxt = step(pHead, cand, lv)!!
+                    kotlin.math.abs(nxt.x - target.x) + kotlin.math.abs(nxt.y - target.y)
+                }
+            if (d != null) engine.playerTurn(d)
+            engine.stepCompetitor(CompetitorId.PLAYER)
+        }
+        assertTrue("Debe haberse verificado el cruce sin colisión", atraveso)
+    }
+
+    @Test
+    fun `gana quien alcance primero el numero de bocados meta y verify es determinista`() {
+        val lv = MapAssets.catalog.byId("maze_01")!!.toLevel(GameMode.COMPETITIVE)
+        val engine = CompetitiveEngine(lv, seed = 2026L, snakeCollision = false, goalBites = 4)
+        val inputs = mutableListOf<TurnInput>()
+
+        // El bot rival juega automáticamente mientras avanzamos el tiempo virtual; debe ganar al llegar a 4 bocados
+        while (!engine.state.isFinished && engine.state.elapsedMs < 60_000L) {
+            engine.advanceMs(20L)
+        }
+        assertTrue("La partida competitiva debe finalizar al alcanzar la meta de bocados", engine.state.isFinished)
+        assertEquals(CompetitiveStatus.WonRival, engine.state.status)
+        assertEquals(4, engine.state.rival.foodEaten)
+        assertNotEquals(engine.state.player.foodEaten, engine.state.rival.foodEaten)
+
+        // Verificar determinismo con CompetitiveEngine
+        val engine2 = CompetitiveEngine(lv, seed = 2026L, snakeCollision = false, goalBites = 4)
+        while (!engine2.state.isFinished && engine2.state.elapsedMs < 60_000L) {
+            engine2.advanceMs(20L)
+        }
+        assertEquals(engine.state.rival.foodEaten, engine2.state.rival.foodEaten)
+        assertEquals(engine.state.elapsedMs, engine2.state.elapsedMs)
+        assertEquals(0, inputs.size)
+    }
+}

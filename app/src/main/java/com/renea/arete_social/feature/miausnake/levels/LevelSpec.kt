@@ -53,7 +53,7 @@ data class LevelSpec(
         } else {
             speed
         }
-        val goal = if (mode == GameMode.META) goalBites else null
+        val goal = if (mode == GameMode.META || mode == GameMode.COMPETITIVE) goalBites else null
         val fixedSeed = if (forceFixedSeed) seed else null
         return Level(
             id = id,

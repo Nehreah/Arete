@@ -25,7 +25,7 @@ class ProgressBook(
 ) {
     fun get(spec: LevelSpec, mode: GameMode): LevelRecord? = records[key(spec.id, mode)]
 
-    fun medal(spec: LevelSpec): Medal = get(spec, GameMode.META)?.medal ?: Medal.NONE
+    fun medal(spec: LevelSpec, mode: GameMode = GameMode.META): Medal = get(spec, mode)?.medal ?: Medal.NONE
 
     fun record(
         spec: LevelSpec,
@@ -45,7 +45,7 @@ class ProgressBook(
             newBestScore = true
         }
 
-        if (mode == GameMode.META && won) {
+        if ((mode == GameMode.META || mode == GameMode.COMPETITIVE) && won) {
             val par = spec.parMs
             val currentMedal = current.medal
             val candidateMedal = when {
