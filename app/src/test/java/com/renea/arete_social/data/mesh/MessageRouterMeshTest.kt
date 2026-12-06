@@ -582,6 +582,22 @@ class MessageRouterMeshTest {
         testScheduler.runCurrent()
         assertEquals(1, recibidos.size)
 
+        // Ráfaga sostenida de snapshots y giros (>35 paquetes seguidos) no debe ser descartada por rate-limit
+        repeat(45) { i ->
+            val rawSnap = PaqueteMesh(
+                id = "snap-$i",
+                chatId = com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH,
+                remitenteId = "user-a",
+                destinatarioId = "user-b",
+                contenido = "MSM1|miausnake|s1|user-a|s$i|$i|1000|LS|R;100;1,1",
+                ttl = 1,
+                timestamp = System.currentTimeMillis()
+            )
+            routerB.enrutar(routerA.firmarPaquete(rawSnap), origenMac = "AA:BB:CC:11")
+        }
+        testScheduler.runCurrent()
+        assertEquals(46, recibidos.size)
+
         job.cancel()
     }
 }

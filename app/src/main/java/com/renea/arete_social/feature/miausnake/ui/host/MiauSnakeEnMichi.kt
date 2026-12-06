@@ -161,6 +161,7 @@ fun MiauSnakeEnMichi(
                         forceBleConnect = { peerId -> c.gattMensajeria?.forzarConexionConPeer(peerId) },
                         refreshWifi = { runCatching { c.wifiLanMesh.start() } },
                         onRealtimeModeChanged = { peerId, enabled ->
+                            c.gestorPerfilMediaBle.configurarModoTiempoReal(enabled)
                             c.gattMensajeria?.configurarModoTiempoReal(peerId, enabled)
                         }
                     ),
@@ -476,12 +477,13 @@ fun MiauSnakeEnMichi(
                     }
                 }
             } else if (enCercania && cercania != null) {
+                val nearbyPeers = remember(cercania) { cercania.second.peers() }
                 MatchHub(
                     palette = palette,
                     theme = tema,
                     settings = ajustes,
                     coordinator = cercania.first,
-                    nearby = cercania.second.peers(),
+                    nearby = nearbyPeers,
                     offlineFriends = { visibles -> cercania.second.offlineFriends(visibles) },
                     resolver = resolver,
                     selectedMapNo = specSel?.id?.substringAfterLast('_')?.toIntOrNull() ?: 1,
@@ -579,7 +581,7 @@ private fun ColumnScope.PieDeResultado(
 private enum class SnakeNavTab(val label: String) {
     JUGAR("Jugar"),
     MAPAS("Mapas"),
-    RETOS("Retos"),
+    CERCANO("Cercano"),
     AJUSTES("Ajustes")
 }
 
@@ -672,6 +674,7 @@ private fun MenuSnake(
                     totalMapas = totalMapas,
                     onJugarConMichi = onJugarConMichi,
                     onPractica = onPractica,
+                    onCercania = onCercania,
                     onIrAMapas = { onTabSelect(SnakeNavTab.MAPAS) },
                     onIrAAjustes = { onTabSelect(SnakeNavTab.AJUSTES) }
                 )
@@ -686,9 +689,10 @@ private fun MenuSnake(
                     onMapa = onMapa,
                     onJugarConMichi = onJugarConMichi,
                     onPractica = onPractica,
+                    onCercania = onCercania,
                     abriendo = abriendo
                 )
-                SnakeNavTab.RETOS -> TabRetos(
+                SnakeNavTab.CERCANO -> TabCercano(
                     nombre = nombre,
                     palette = palette,
                     abriendo = abriendo,
@@ -705,6 +709,7 @@ private fun MenuSnake(
 
         SnakeBottomNav(
             tabActual = tabActual,
+            tieneCercania = onCercania != null,
             palette = palette,
             onTabSelect = onTabSelect
         )
@@ -791,6 +796,7 @@ private fun TabJugar(
     totalMapas: Int,
     onJugarConMichi: () -> Unit,
     onPractica: () -> Unit,
+    onCercania: (() -> Unit)?,
     onIrAMapas: () -> Unit,
     onIrAAjustes: () -> Unit
 ) {
@@ -823,7 +829,11 @@ private fun TabJugar(
                     when (modo) {
                         GameMode.META -> "Alcanza los bocados objetivo antes del tiempo par para ganar medallas."
                         GameMode.INFINITE -> "Sin límite de bocados: sobrevive, acelera y supera tu mejor puntuación."
-                        GameMode.COMPETITIVE -> "Duelo contra rival en el mismo tablero por una fruta compartida."
+                        GameMode.COMPETITIVE -> if (onCercania != null) {
+                            "Duelo contra bot en el mismo tablero; usa Multijugador para jugar contra un amigo."
+                        } else {
+                            "Duelo contra rival en el mismo tablero por una fruta compartida."
+                        }
                     },
                     palette,
                     size = 12,
@@ -958,7 +968,7 @@ private fun TabJugar(
             }
         }
 
-        // 3. Zona fija de lanzamiento: distingue claramente jugar con Michi vs práctica
+        // 3. Zona fija de lanzamiento: distingue claramente jugar con Michi, práctica y multijugador
         Column(
             Modifier
                 .fillMaxWidth()
@@ -974,13 +984,25 @@ private fun TabJugar(
                 primary = true,
                 leadingIcon = { color -> SnakeIcons.Play(color, Modifier.size(16.dp)) }
             )
-            SnakeButton(
-                text = "Práctica libre (sin recompensa)",
-                onClick = { if (!abriendo) onPractica() },
-                palette = palette,
-                modifier = Modifier.fillMaxWidth(),
-                compact = true
-            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SnakeButton(
+                    text = if (onCercania != null) "Práctica" else "Práctica libre (sin recompensa)",
+                    onClick = { if (!abriendo) onPractica() },
+                    palette = palette,
+                    modifier = Modifier.weight(1f),
+                    compact = true
+                )
+                if (onCercania != null) {
+                    SnakeButton(
+                        text = "Multijugador",
+                        onClick = { if (!abriendo) onCercania() },
+                        palette = palette,
+                        modifier = Modifier.weight(1.25f),
+                        compact = true,
+                        leadingIcon = { color -> SnakeIcons.Signal(color, Modifier.size(16.dp)) }
+                    )
+                }
+            }
         }
     }
 }
@@ -997,6 +1019,7 @@ private fun TabMapas(
     onMapa: (LevelSpec) -> Unit,
     onJugarConMichi: () -> Unit,
     onPractica: () -> Unit,
+    onCercania: (() -> Unit)?,
     abriendo: Boolean
 ) {
     Column(Modifier.fillMaxSize()) {
@@ -1064,6 +1087,15 @@ private fun TabMapas(
                         Modifier.weight(1f),
                         compact = true
                     )
+                    if (onCercania != null) {
+                        SnakeIconButton(
+                            onClick = { if (!abriendo) onCercania() },
+                            label = "Multijugador en nivel ${specSel.number}",
+                            palette = palette
+                        ) {
+                            SnakeIcons.Signal(palette.food)
+                        }
+                    }
                     SnakeButton(
                         if (abriendo) "Preparando…" else "Jugar nivel ${specSel.number}",
                         { if (!abriendo) onJugarConMichi() },
@@ -1079,7 +1111,7 @@ private fun TabMapas(
 }
 
 @Composable
-private fun TabRetos(
+private fun TabCercano(
     nombre: String,
     palette: GamePalette,
     abriendo: Boolean,
@@ -1093,7 +1125,11 @@ private fun TabRetos(
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        MenuSection("Modos sociales y competitivos", palette, subtitle = "Solo por diversión: no alteran récords ni recompensas de $nombre.")
+        MenuSection(
+            "Multijugador cercano",
+            palette,
+            subtitle = "Juega con teléfonos cercanos por Bluetooth o Wi‑Fi, o comparte retos por QR. Solo por diversión: no alteran récords ni recompensas de $nombre."
+        )
 
         if (onCercania != null) {
             SnakeCard(palette = palette, highlight = true, modifier = Modifier.fillMaxWidth()) {
@@ -1114,14 +1150,14 @@ private fun TabRetos(
                                 SnakeIcons.Signal(palette.food)
                             }
                             Column {
-                                SnakeText("Duelo cercano en vivo", palette, size = 16, bold = true)
+                                SnakeText("Multijugador en vivo", palette, size = 16, bold = true)
                                 SnakeText("Bluetooth o Wi‑Fi local", palette, size = 12, dim = true)
                             }
                         }
                         SnakeBadge("TIEMPO REAL", palette, highlight = true)
                     }
                     SnakeText(
-                        "Juega en el mismo tablero por una sola fruta compartida o compite con la misma semilla contra alguien cerca.",
+                        "Juega en el mismo tablero por una sola fruta compartida (Competitivo) o compite con la misma semilla (Meta o Infinito) contra alguien cerca.",
                         palette,
                         size = 13,
                         dim = true
@@ -1131,7 +1167,8 @@ private fun TabRetos(
                         { if (!abriendo) onCercania() },
                         palette,
                         Modifier.fillMaxWidth(),
-                        primary = true
+                        primary = true,
+                        leadingIcon = { color -> SnakeIcons.Signal(color, Modifier.size(16.dp)) }
                     )
                 }
             }
@@ -1311,6 +1348,7 @@ private fun SelectorColisionCompetitiva(
 @Composable
 private fun SnakeBottomNav(
     tabActual: SnakeNavTab,
+    tieneCercania: Boolean,
     palette: GamePalette,
     onTabSelect: (SnakeNavTab) -> Unit
 ) {
@@ -1326,12 +1364,13 @@ private fun SnakeBottomNav(
         for (tab in SnakeNavTab.entries) {
             val activa = tab == tabActual
             val colorContenido = if (activa) palette.food else palette.textDim
+            val tituloTab = if (tab == SnakeNavTab.CERCANO && !tieneCercania) "Retos" else tab.label
             Column(
                 Modifier
                     .weight(1f)
                     .height(54.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable(role = Role.Tab, onClickLabel = tab.label) { onTabSelect(tab) },
+                    .clickable(role = Role.Tab, onClickLabel = tituloTab) { onTabSelect(tab) },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
@@ -1345,13 +1384,19 @@ private fun SnakeBottomNav(
                     when (tab) {
                         SnakeNavTab.JUGAR -> SnakeIcons.Play(colorContenido, Modifier.size(18.dp))
                         SnakeNavTab.MAPAS -> SnakeIcons.MapGrid(colorContenido, Modifier.size(18.dp))
-                        SnakeNavTab.RETOS -> SnakeIcons.Trophy(colorContenido, Modifier.size(18.dp))
+                        SnakeNavTab.CERCANO -> if (tieneCercania) {
+                            SnakeIcons.Signal(colorContenido, Modifier.size(18.dp))
+                        } else {
+                            SnakeIcons.Trophy(colorContenido, Modifier.size(18.dp))
+                        }
                         SnakeNavTab.AJUSTES -> SnakeIcons.Sliders(colorContenido, Modifier.size(18.dp))
                     }
                 }
                 Spacer(Modifier.height(2.dp))
                 BasicText(
-                    tab.label,
+                    tituloTab,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
                         color = colorContenido,
                         fontSize = 12.sp,

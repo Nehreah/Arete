@@ -221,7 +221,7 @@ class MatchMachine private constructor(
     }
 
     fun acceptsLiveEnvelope(env: MatchEnvelope): Boolean =
-        phase == MatchPhase.PLAYING &&
+        (phase == MatchPhase.PLAYING || (liveCompetitive && role == MatchRole.GUEST && phase == MatchPhase.COUNTDOWN)) &&
             env.sessionId == sessionId &&
             mismoId(env.senderPeerId, peer) &&
             env.sequence > lastPeerSeq
@@ -239,7 +239,14 @@ class MatchMachine private constructor(
             MatchType.CHALLENGE_RESULT -> onResult(env.payload, now)
             MatchType.GAME_END -> onEnd(env.payload)
             MatchType.LIVE_RESULT -> onLiveResult(env.payload, now)
-            MatchType.LIVE_TURN, MatchType.LIVE_STATE -> emptyList()
+            MatchType.LIVE_TURN, MatchType.LIVE_STATE -> {
+                if (liveCompetitive && role == MatchRole.GUEST && phase == MatchPhase.COUNTDOWN) {
+                    enter(MatchPhase.PLAYING, now)
+                    listOf(MatchEffect.StartPlay(challenge))
+                } else {
+                    emptyList()
+                }
+            }
             else -> emptyList() // INV duplicada, PING/PONG: no cambian la partida
         }
     }

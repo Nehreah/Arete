@@ -235,4 +235,101 @@ class LiveCompetitiveMatchTest {
         assertTrue("Debe activar realtimeMode para host-1 al iniciar cuenta atrás", cambios.contains("host-1" to true))
         assertTrue("Debe desactivar realtimeMode al detener coordinador", cambios.contains(null to false))
     }
+
+    @Test
+    fun `prioriza giros sobre snapshots conflacionados con secuencia monotona y despierta countdown del invitado`() = runBlocking {
+        val flujoEntrante = MutableSharedFlow<InboundMatch>()
+        val enviados = mutableListOf<MatchEnvelope>()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var bloquearPrimerEnvio = false
+
+        val transport = object : MatchTransport {
+            override val incoming: Flow<InboundMatch> = flujoEntrante
+            override val linkedPeers: StateFlow<Int> = MutableStateFlow(1)
+            override suspend fun send(peerId: String, envelope: MatchEnvelope): Boolean {
+                if (bloquearPrimerEnvio) {
+                    bloquearPrimerEnvio = false
+                    gate.await()
+                }
+                synchronized(enviados) { enviados += envelope }
+                return true
+            }
+            override fun activeChannelsFor(peerId: String): Set<String> = setOf("wifi")
+        }
+        val resolver = com.renea.arete_social.feature.miausnake.social.LevelResolver { _, _ ->
+            com.renea.arete_social.feature.miausnake.core.TestLevels.open(12, 12)
+        }
+        val nowMs = System.currentTimeMillis()
+        val hostCoord = MatchCoordinator(
+            transport = transport,
+            meProvider = { "host-1" },
+            nameProvider = { "Host" },
+            resolver = resolver,
+            store = com.renea.arete_social.feature.miausnake.data.InMemorySocialStore(),
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default),
+            wallMs = { nowMs }
+        )
+        hostCoord.start()
+        val cfg = LobbyConfig(Challenge(1, 5, 'M', 777L), "Host", liveCompetitive = true, snakeCollision = true)
+        hostCoord.invite(NearbyPeer("guest-1", "Guest", isFriend = true, viaBluetooth = false, viaWifi = true), cfg.challenge, liveCompetitive = true, snakeCollision = true)
+        kotlinx.coroutines.delay(40L)
+        val sessId = hostCoord.session.value!!.sessionId
+        flujoEntrante.emit(InboundMatch(MatchEnvelope(1, MATCH_GAME_ID, sessId, "guest-1", "a1", 0, nowMs, MatchType.LOBBY_ACCEPT, "Guest"), "guest-1", true))
+        flujoEntrante.emit(InboundMatch(MatchEnvelope(1, MATCH_GAME_ID, sessId, "guest-1", "r1", 1, nowMs, MatchType.LOBBY_READY, "Guest"), "guest-1", true))
+        kotlinx.coroutines.delay(30L)
+        hostCoord.ready()
+        // Esperar a que termine el countdown (3s) o probar estado en PLAYING cuando corresponda:
+        // Simulamos un invitado en COUNTDOWN que recibe LIVE_STATE temprano del anfitrión
+        val guestFlujo = MutableSharedFlow<InboundMatch>()
+        val guestCoord = MatchCoordinator(
+            transport = object : MatchTransport {
+                override val incoming: Flow<InboundMatch> = guestFlujo
+                override val linkedPeers: StateFlow<Int> = MutableStateFlow(1)
+                override suspend fun send(peerId: String, envelope: MatchEnvelope): Boolean = true
+            },
+            meProvider = { "guest-1" },
+            nameProvider = { "Guest" },
+            resolver = resolver,
+            store = com.renea.arete_social.feature.miausnake.data.InMemorySocialStore(),
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Unconfined),
+            wallMs = { nowMs }
+        )
+        guestCoord.start()
+        guestFlujo.emit(InboundMatch(MatchEnvelope(1, MATCH_GAME_ID, "sess99", "host-1", "i1", 0, nowMs, MatchType.LOBBY_INVITE, cfg.encode()), "host-1", true))
+        guestCoord.accept()
+        guestCoord.ready()
+        guestFlujo.emit(InboundMatch(MatchEnvelope(1, MATCH_GAME_ID, "sess99", "host-1", "g1", 1, nowMs, MatchType.GAME_START, GameStart(777L, 0, 3000).encode()), "host-1", true))
+        assertEquals(MatchPhase.COUNTDOWN, guestCoord.session.value?.phase)
+
+        val eng = com.renea.arete_social.feature.miausnake.core.CompetitiveEngine(
+            com.renea.arete_social.feature.miausnake.core.TestLevels.open(12, 12), 777L, true
+        )
+        val snapWire = LiveCompetitiveSnapshot.fromState(eng.state).encode()
+        guestFlujo.emit(InboundMatch(MatchEnvelope(1, MATCH_GAME_ID, "sess99", "host-1", "ls1", 2, nowMs, MatchType.LIVE_STATE, snapWire), "host-1", true))
+        assertEquals(MatchPhase.PLAYING, guestCoord.session.value?.phase)
+        assertNotNull(guestCoord.liveSnapshots.value)
+
+        // Secuencia monotónica tras esperar countdown en hostCoord
+        kotlinx.coroutines.delay(3_150L)
+        assertEquals(MatchPhase.PLAYING, hostCoord.session.value?.phase)
+        synchronized(enviados) { enviados.clear() }
+        bloquearPrimerEnvio = true
+        hostCoord.broadcastLiveState(LiveCompetitiveSnapshot.fromState(eng.state), important = true)
+        kotlinx.coroutines.delay(20L)
+        // Mientras el primer envío está retenido, encolar otro snapshot y un giro:
+        hostCoord.broadcastLiveState(LiveCompetitiveSnapshot.fromState(eng.state), important = true)
+        hostCoord.sendLiveTurn(Direction.UP)
+        kotlinx.coroutines.delay(20L)
+        gate.complete(Unit)
+        kotlinx.coroutines.delay(80L)
+
+        val liveSeqs = synchronized(enviados) { enviados.map { it.type to it.sequence } }
+        assertTrue("Debe haberse enviado el giro LIVE_TURN", liveSeqs.any { it.first == MatchType.LIVE_TURN })
+        assertEquals("Las secuencias en el cable deben crecer estrictamente sin inversiones",
+            liveSeqs.map { it.second }, liveSeqs.map { it.second }.sorted())
+        assertTrue(liveSeqs.map { it.second }.distinct().size == liveSeqs.size)
+
+        hostCoord.stop()
+        guestCoord.stop()
+    }
 }

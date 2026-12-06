@@ -56,6 +56,7 @@ import com.renea.arete_social.feature.miausnake.core.Replay
 import com.renea.arete_social.feature.miausnake.levels.formatTime
 import com.renea.arete_social.feature.miausnake.ui.input.DirectionPad
 import com.renea.arete_social.feature.miausnake.ui.input.swipeControls
+import com.renea.arete_social.feature.miausnake.ui.render.BoardBackdropCache
 import com.renea.arete_social.feature.miausnake.ui.render.BoardLayout
 import com.renea.arete_social.feature.miausnake.ui.render.GhostDraw
 import com.renea.arete_social.feature.miausnake.ui.render.RenderModel
@@ -103,6 +104,7 @@ fun MiauSnakePlayScreen(
         ghost?.let { GhostDraw(it, palette.ghost, IntArray(level.cols * level.rows)) }
     }
     val model = remember(level) { RenderModel(level) }
+    val backdropCache = remember(model, theme) { BoardBackdropCache() }
     val bestAtStart = remember(controller) { bestScore }
 
     val haptic = LocalHapticFeedback.current
@@ -208,7 +210,7 @@ fun MiauSnakePlayScreen(
                 }
             ) {
                 if (controller.frame < 0L) return@Canvas
-                val layout = BoardLayout.compute(size.width, size.height, level.cols, level.rows)
+                val layout = backdropCache.layoutFor(size.width, size.height, level.cols, level.rows)
                 lastCellPx[0] = layout.cellPx
                 ghostDraw?.let { gd ->
                     val st = controller.session.state
@@ -223,7 +225,8 @@ fun MiauSnakePlayScreen(
                     model = model, state = controller.session.state, layout = layout, theme = theme,
                     alpha = controller.alpha, prevTail = controller.prevTail, mood = controller.mood,
                     interpolate = settings.interpolate && !controller.snapPose,
-                    ghost = ghostDraw
+                    ghost = ghostDraw,
+                    backdropCache = backdropCache
                 )
             }
 

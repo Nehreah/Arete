@@ -60,8 +60,11 @@ class MessageRouterMesh(
 
     private class TokenBucket(var tokens: Double, var ultimo: Long)
     private val buckets = ConcurrentHashMap<String, TokenBucket>()
-    private val RATE_TOKENS_POR_SEG = 10.0
-    private val BURST_TOKENS        = 30.0
+    private val gameBuckets = ConcurrentHashMap<String, TokenBucket>()
+    private val RATE_TOKENS_POR_SEG = 15.0
+    private val BURST_TOKENS        = 40.0
+    private val RATE_TOKENS_JUEGO_POR_SEG = 60.0
+    private val BURST_TOKENS_JUEGO        = 120.0
 
     private val ecoMulaVentana = ConcurrentHashMap<String, Long>()
     private val VENTANA_SUPRESION_MULA_MS = 10_000L // 10 segundos para supresión anti-mula
@@ -69,16 +72,19 @@ class MessageRouterMesh(
     private val MAX_OUTBOX_PROPIOS = 300
     private val MAX_OUTBOX_AJENOS  = 200
 
-    private fun permitir(origen: String): Boolean {
+    private fun permitir(origen: String, esJuegoRapidoHmac: Boolean = false): Boolean {
         val ahora = System.nanoTime()
+        val tabla = if (esJuegoRapidoHmac) gameBuckets else buckets
+        val tasa = if (esJuegoRapidoHmac) RATE_TOKENS_JUEGO_POR_SEG else RATE_TOKENS_POR_SEG
+        val burst = if (esJuegoRapidoHmac) BURST_TOKENS_JUEGO else BURST_TOKENS
         // H-13: Podar buckets antiguos si la tabla crece demasiado
-        if (buckets.size > 150) {
+        if (tabla.size > 150) {
             val limiteNano = ahora - 60_000_000_000L
-            buckets.entries.removeIf { it.value.ultimo < limiteNano }
+            tabla.entries.removeIf { it.value.ultimo < limiteNano }
         }
-        val b = buckets.getOrPut(origen) { TokenBucket(BURST_TOKENS, ahora) }
+        val b = tabla.getOrPut(origen) { TokenBucket(burst, ahora) }
         synchronized(b) {
-            b.tokens = minOf(BURST_TOKENS, b.tokens + (ahora - b.ultimo) / 1e9 * RATE_TOKENS_POR_SEG)
+            b.tokens = minOf(burst, b.tokens + (ahora - b.ultimo) / 1e9 * tasa)
             b.ultimo = ahora
             if (b.tokens < 1.0) return false
             b.tokens -= 1.0
@@ -158,8 +164,9 @@ class MessageRouterMesh(
         val miId = usuarioIdProveedor()
         val esPropio = coincidenIds(paquete.remitenteId, miId)
 
+        val esJuegoRapidoHmac = paquete.firma?.startsWith("HMAC1:") == true && esPaqueteRapidoJuego(paquete)
         // M-02: Rate limit por origen para mitigar inundación y DoS de verificación ECDSA
-        if (origenMac != null && !permitir(origenMac)) {
+        if (origenMac != null && !permitir(origenMac, esJuegoRapidoHmac)) {
             Log.w(TAG, "Rate-limit superado para peer ${anonimizarMac(origenMac)}. Paquete descartado.")
             return
         }
@@ -229,46 +236,50 @@ class MessageRouterMesh(
                     return
                 }
 
-                // TOFU: verificación contra PinesIdentidad local
-                val pin = pinesIdentidad.obtener(paquete.remitenteId)
-                val aceptar = when {
-                    pin != null -> {
-                        val estadoActual = pinesIdentidad.obtenerEstado(paquete.remitenteId)
-                        if (pin == clavePublica) {
-                            if (estadoActual == EstadoVerificacionIdentidad.ALERTA_CONFLICTO) {
-                                // La clave coincide con el pin almacenado; restablecer estado para limpiar conflicto previo
-                                pinesIdentidad.actualizarEstado(paquete.remitenteId, EstadoVerificacionIdentidad.NO_VERIFICADO)
-                            }
-                            val remota = resolverClaveRemota?.invoke(paquete.remitenteId)
-                            if (remota != null && remota == clavePublica) {
-                                pinesIdentidad.actualizarEstado(paquete.remitenteId, EstadoVerificacionIdentidad.VERIFICADO)
-                            }
-                            true
-                        } else {
-                            // S-02: La clave no coincide con el pin almacenado.
-                            // NUNCA sobreescribir el pin automáticamente, ni para identidades NO_VERIFICADO ni VERIFICADO.
-                            // Un cambio de clave requiere confirmación explícita del usuario vía confiarEnNuevaIdentidad.
-                            Log.w(TAG, "Conflicto TOFU: Clave de ${anonimizarId(paquete.remitenteId)} discordante con pin fijado. Paquete rechazado.")
-                            false
-                        }
-                    }
-                    else -> {
-                        // Primer contacto
-                        val remota = resolverClaveRemota?.invoke(paquete.remitenteId)
-                        if (remota != null) {
-                            if (remota == clavePublica) {
-                                pinesIdentidad.fijar(paquete.remitenteId, clavePublica, EstadoVerificacionIdentidad.VERIFICADO)
+                // TOFU: verificación contra PinesIdentidad local (si HMAC ya validó contra pinHmac, ya está verificado)
+                val aceptar = if (aceptaHmac) {
+                    true
+                } else {
+                    val pin = pinesIdentidad.obtener(paquete.remitenteId)
+                    when {
+                        pin != null -> {
+                            val estadoActual = pinesIdentidad.obtenerEstado(paquete.remitenteId)
+                            if (pin == clavePublica) {
+                                if (estadoActual == EstadoVerificacionIdentidad.ALERTA_CONFLICTO) {
+                                    // La clave coincide con el pin almacenado; restablecer estado para limpiar conflicto previo
+                                    pinesIdentidad.actualizarEstado(paquete.remitenteId, EstadoVerificacionIdentidad.NO_VERIFICADO)
+                                }
+                                val remota = resolverClaveRemota?.invoke(paquete.remitenteId)
+                                if (remota != null && remota == clavePublica) {
+                                    pinesIdentidad.actualizarEstado(paquete.remitenteId, EstadoVerificacionIdentidad.VERIFICADO)
+                                }
                                 true
                             } else {
-                                // Conflicto directo: clave ilegítima.
-                                pinesIdentidad.fijar(paquete.remitenteId, remota, EstadoVerificacionIdentidad.VERIFICADO)
-                                Log.w(TAG, "Conflicto TOFU primer contacto: paquete con clave atacante para ${anonimizarId(paquete.remitenteId)}. Fijando clave verificada.")
+                                // S-02: La clave no coincide con el pin almacenado.
+                                // NUNCA sobreescribir el pin automáticamente, ni para identidades NO_VERIFICADO ni VERIFICADO.
+                                // Un cambio de clave requiere confirmación explícita del usuario vía confiarEnNuevaIdentidad.
+                                Log.w(TAG, "Conflicto TOFU: Clave de ${anonimizarId(paquete.remitenteId)} discordante con pin fijado. Paquete rechazado.")
                                 false
                             }
-                        } else {
-                            // Primer contacto offline: aceptar provisionalmente como NO_VERIFICADO
-                            pinesIdentidad.fijar(paquete.remitenteId, clavePublica, EstadoVerificacionIdentidad.NO_VERIFICADO)
-                            true
+                        }
+                        else -> {
+                            // Primer contacto
+                            val remota = resolverClaveRemota?.invoke(paquete.remitenteId)
+                            if (remota != null) {
+                                if (remota == clavePublica) {
+                                    pinesIdentidad.fijar(paquete.remitenteId, clavePublica, EstadoVerificacionIdentidad.VERIFICADO)
+                                    true
+                                } else {
+                                    // Conflicto directo: clave ilegítima.
+                                    pinesIdentidad.fijar(paquete.remitenteId, remota, EstadoVerificacionIdentidad.VERIFICADO)
+                                    Log.w(TAG, "Conflicto TOFU primer contacto: paquete con clave atacante para ${anonimizarId(paquete.remitenteId)}. Fijando clave verificada.")
+                                    false
+                                }
+                            } else {
+                                // Primer contacto offline: aceptar provisionalmente como NO_VERIFICADO
+                                pinesIdentidad.fijar(paquete.remitenteId, clavePublica, EstadoVerificacionIdentidad.NO_VERIFICADO)
+                                true
+                            }
                         }
                     }
                 }
@@ -311,17 +322,17 @@ class MessageRouterMesh(
         if (paquetesVistos.putIfAbsent(claveDedupe, System.currentTimeMillis()) != null) return
         if (!esEfimeroDirecto) {
             gestorOutboxLocal?.marcarPaqueteVisto(claveDedupe, System.currentTimeMillis())
-        }
 
-        // R-01: Supresión de eco anti-mula (si este paquete ya fue visto recientemente por BLE, no retransmitir por internet)
-        val ahoraMsActual = System.currentTimeMillis()
-        val claveEco = "${paqueteProcesado.id}:$origenMac"
-        val tiempoVisto = ecoMulaVentana[claveEco]
-        if (tiempoVisto != null && (ahoraMsActual - tiempoVisto) < VENTANA_SUPRESION_MULA_MS) {
-            Log.d(TAG, "Paquete ${paqueteProcesado.id.take(8)} suprimido por ventana anti-mula ($origenMac)")
-            return
+            // R-01: Supresión de eco anti-mula (si este paquete ya fue visto recientemente por BLE, no retransmitir por internet)
+            val ahoraMsActual = System.currentTimeMillis()
+            val claveEco = "${paqueteProcesado.id}:$origenMac"
+            val tiempoVisto = ecoMulaVentana[claveEco]
+            if (tiempoVisto != null && (ahoraMsActual - tiempoVisto) < VENTANA_SUPRESION_MULA_MS) {
+                Log.d(TAG, "Paquete ${paqueteProcesado.id.take(8)} suprimido por ventana anti-mula ($origenMac)")
+                return
+            }
+            ecoMulaVentana[claveEco] = ahoraMsActual
         }
-        ecoMulaVentana[claveEco] = ahoraMsActual
 
         // 2. Entrega local: para mí, o difusión (grupal/lugar/evento).
         val esParaMi = paqueteProcesado.destinatarioId == null || coincidenIds(paqueteProcesado.destinatarioId, miId)
@@ -633,6 +644,7 @@ class MessageRouterMesh(
         actualizarConteoPeers()
         macParaUsuario.clear()
         buckets.clear()
+        gameBuckets.clear()
         ecoMulaVentana.clear()
         clavesSospechosasRecientes.clear()
     }

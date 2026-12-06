@@ -24,6 +24,12 @@ class ProgrammaticTheme(override val palette: GamePalette = GamePalette.Olive) :
 
     // Grosor del cuerpo (fracción de la celda).
     private val bodyW = 0.76f
+    private val wallDotColor = palette.wallEdge.copy(alpha = 0.45f)
+    private val tunnelBgColor = palette.panel.copy(alpha = 0.55f)
+    private val tunnelPath = Path()
+    private val earPath = Path()
+    private var cachedDashCell = -1f
+    private var cachedDashEffect: PathEffect? = null
 
     private fun angleOf(d: Direction): Float = when (d) {
         Direction.UP -> 0f
@@ -53,7 +59,7 @@ class ProgrammaticTheme(override val palette: GamePalette = GamePalette.Olive) :
         if (edges.left) drawRect(palette.wallEdge, cell.topLeft, Size(t, cell.height))
         if (edges.right) drawRect(palette.wallEdge, Offset(cell.right - t, cell.top), Size(t, cell.height))
         val c = (w * 0.2f).toInt().toFloat()
-        drawRect(palette.wallEdge.copy(alpha = 0.45f), Offset(cell.center.x - c / 2f, cell.center.y - c / 2f), Size(c, c))
+        drawRect(wallDotColor, Offset(cell.center.x - c / 2f, cell.center.y - c / 2f), Size(c, c))
     }
 
     override fun DrawScope.food(cell: Rect) {
@@ -65,15 +71,14 @@ class ProgrammaticTheme(override val palette: GamePalette = GamePalette.Olive) :
 
     override fun DrawScope.tunnel(cell: Rect, dir: Direction) {
         val s = cell.width
-        drawRect(palette.panel.copy(alpha = 0.55f), cell.topLeft, cell.size)
+        drawRect(tunnelBgColor, cell.topLeft, cell.size)
         rotate(angleOf(dir), pivot = cell.center) {
-            val path = Path().apply {
-                moveTo(cell.left + 0.50f * s, cell.top + 0.16f * s)
-                lineTo(cell.left + 0.80f * s, cell.top + 0.64f * s)
-                lineTo(cell.left + 0.20f * s, cell.top + 0.64f * s)
-                close()
-            }
-            drawPath(path, palette.tunnel)
+            tunnelPath.rewind()
+            tunnelPath.moveTo(cell.left + 0.50f * s, cell.top + 0.16f * s)
+            tunnelPath.lineTo(cell.left + 0.80f * s, cell.top + 0.64f * s)
+            tunnelPath.lineTo(cell.left + 0.20f * s, cell.top + 0.64f * s)
+            tunnelPath.close()
+            drawPath(tunnelPath, palette.tunnel)
         }
     }
 
@@ -162,11 +167,13 @@ class ProgrammaticTheme(override val palette: GamePalette = GamePalette.Olive) :
     }
 
     /** Oreja: base en el lado de la cabeza [bx] y punta hacia arriba. [tipX] y [innerX] en fracción de s. */
-    private fun ear(ox: Float, oy: Float, s: Float, bx: Float, tipX: Float, innerX: Float) = Path().apply {
-        moveTo(ox + bx * s, oy + 0.30f * s)
-        lineTo(ox + tipX * s, oy + 0.04f * s)
-        lineTo(ox + innerX * s, oy + 0.24f * s)
-        close()
+    private fun ear(ox: Float, oy: Float, s: Float, bx: Float, tipX: Float, innerX: Float): Path {
+        earPath.rewind()
+        earPath.moveTo(ox + bx * s, oy + 0.30f * s)
+        earPath.lineTo(ox + tipX * s, oy + 0.04f * s)
+        earPath.lineTo(ox + innerX * s, oy + 0.24f * s)
+        earPath.close()
+        return earPath
     }
 
     override fun DrawScope.boardFrame(board: Rect, solid: Boolean, cell: Float) {
@@ -177,9 +184,17 @@ class ProgrammaticTheme(override val palette: GamePalette = GamePalette.Olive) :
         if (solid) {
             drawRect(palette.frameSolid, tl, sz, style = Stroke(width = w))
         } else {
+            val effect = if (cachedDashCell == cell && cachedDashEffect != null) {
+                cachedDashEffect!!
+            } else {
+                PathEffect.dashPathEffect(floatArrayOf(cell * 0.5f, cell * 0.5f)).also {
+                    cachedDashCell = cell
+                    cachedDashEffect = it
+                }
+            }
             drawRect(
                 palette.frameWrap, tl, sz,
-                style = Stroke(width = w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(cell * 0.5f, cell * 0.5f)))
+                style = Stroke(width = w, pathEffect = effect)
             )
         }
     }

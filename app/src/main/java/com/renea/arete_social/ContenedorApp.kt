@@ -605,7 +605,11 @@ class ContenedorApp(private val context: Context) {
                         }
                     }
                 }
-            )
+            ).also { gatt ->
+                gatt.onModoTiempoRealCambiado = { activo ->
+                    gestorPerfilMediaBle.configurarModoTiempoReal(activo)
+                }
+            }
         }
     // ─────────────────────────────────────────────────────────────────────────
 

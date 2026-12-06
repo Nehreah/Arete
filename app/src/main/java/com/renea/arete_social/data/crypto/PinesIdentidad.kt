@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import java.util.concurrent.ConcurrentHashMap
 
 private const val PREFS_NAME_CIFRADO = "antired_pines_cifrado"
 private const val TAG = "PinesIdentidad"
@@ -33,6 +34,12 @@ class PinesIdentidad(
             context ?: error("Context o prefsOverride requerido para inicializar PinesIdentidad")
         )
     }
+
+    private val pinCache = ConcurrentHashMap<String, String>()
+    private val estadoCache = ConcurrentHashMap<String, EstadoVerificacionIdentidad>()
+
+    private fun claveCache(usuarioId: String): String =
+        usuarioId.trim().replace("-", "").lowercase()
 
     private fun abrirPrefsCifradas(ctx: Context): SharedPreferences {
         return runCatching {
@@ -64,18 +71,31 @@ class PinesIdentidad(
     }
 
     fun obtener(usuarioId: String): String? {
+        val k = claveCache(usuarioId)
+        if (k.isEmpty()) return null
+        pinCache[k]?.let { return it }
         for (c in clavesCandidatas(usuarioId)) {
             val p = prefs.getString("pin_$c", null) ?: prefs.getString(c, null)
-            if (p != null) return p
+            if (p != null) {
+                if (pinCache.size > 512) pinCache.clear()
+                pinCache[k] = p
+                return p
+            }
         }
         return null
     }
 
     fun obtenerEstado(usuarioId: String): EstadoVerificacionIdentidad {
+        val k = claveCache(usuarioId)
+        if (k.isEmpty()) return EstadoVerificacionIdentidad.NO_VERIFICADO
+        estadoCache[k]?.let { return it }
         for (c in clavesCandidatas(usuarioId)) {
             val str = prefs.getString("estado_$c", null)
             if (str != null) {
-                return runCatching { EstadoVerificacionIdentidad.valueOf(str) }.getOrDefault(EstadoVerificacionIdentidad.NO_VERIFICADO)
+                val est = runCatching { EstadoVerificacionIdentidad.valueOf(str) }.getOrDefault(EstadoVerificacionIdentidad.NO_VERIFICADO)
+                if (estadoCache.size > 512) estadoCache.clear()
+                estadoCache[k] = est
+                return est
             }
         }
         return EstadoVerificacionIdentidad.NO_VERIFICADO
@@ -111,6 +131,13 @@ class PinesIdentidad(
             editor.remove(c)
         }
         editor.commit()
+        val k = claveCache(usuarioId)
+        if (k.isNotEmpty()) {
+            if (pinCache.size > 512) pinCache.clear()
+            if (estadoCache.size > 512) estadoCache.clear()
+            pinCache[k] = clave
+            estadoCache[k] = estado
+        }
     }
 
     fun actualizarEstado(usuarioId: String, estado: EstadoVerificacionIdentidad) {
@@ -119,6 +146,11 @@ class PinesIdentidad(
             editor.putString("estado_$c", estado.name)
         }
         editor.commit()
+        val k = claveCache(usuarioId)
+        if (k.isNotEmpty()) {
+            if (estadoCache.size > 512) estadoCache.clear()
+            estadoCache[k] = estado
+        }
     }
 
     /**
@@ -134,5 +166,10 @@ class PinesIdentidad(
             editor.remove(c)
         }
         editor.commit()
+        val k = claveCache(usuarioId)
+        if (k.isNotEmpty()) {
+            pinCache.remove(k)
+            estadoCache.remove(k)
+        }
     }
 }

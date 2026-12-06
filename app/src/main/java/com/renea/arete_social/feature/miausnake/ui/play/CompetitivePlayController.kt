@@ -82,10 +82,10 @@ class CompetitivePlayController(
     var rivalMood: Mood = Mood.NORMAL
         private set
 
-    var prevPlayerTail: Cell? = null
-        private set
-    var prevRivalTail: Cell? = null
-        private set
+    val prevPlayerTail: Cell?
+        get() = engine.prevPlayerTail
+    val prevRivalTail: Cell?
+        get() = engine.prevRivalTail
 
     var snapPose: Boolean = true
         private set
@@ -192,12 +192,8 @@ class CompetitivePlayController(
 
         snapPose = false
         val before = engine.state
-        prevPlayerTail = before.player.snake.lastOrNull()
-        prevRivalTail = before.rival.snake.lastOrNull()
-
         val stepped = engine.advanceMs(ms)
         if (stepped.isEmpty() && !engine.state.isFinished) {
-            elapsedMs = engine.state.elapsedMs
             return
         }
         val after = engine.state
@@ -231,12 +227,15 @@ class CompetitivePlayController(
             onEvent(CompetitivePlayEvent.RivalBite)
         }
 
-        val crashedOrAte = after.player.crashes != before.player.crashes ||
-            after.rival.crashes != before.rival.crashes ||
-            after.player.foodEaten != before.player.foodEaten ||
-            after.rival.foodEaten != before.rival.foodEaten ||
-            after.status != CompetitiveStatus.Running
-        onSnapshotStep?.invoke(LiveCompetitiveSnapshot.fromState(after), crashedOrAte)
+        val snapshotListener = onSnapshotStep
+        if (snapshotListener != null) {
+            val crashedOrAte = after.player.crashes != before.player.crashes ||
+                after.rival.crashes != before.rival.crashes ||
+                after.player.foodEaten != before.player.foodEaten ||
+                after.rival.foodEaten != before.rival.foodEaten ||
+                after.status != CompetitiveStatus.Running
+            snapshotListener(LiveCompetitiveSnapshot.fromState(after), crashedOrAte)
+        }
 
         when (after.status) {
             CompetitiveStatus.WonPlayer -> finish(CompetitivePlayEvent.WonPlayer)

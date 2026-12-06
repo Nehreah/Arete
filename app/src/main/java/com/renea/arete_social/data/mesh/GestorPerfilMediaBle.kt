@@ -52,6 +52,11 @@ class GestorPerfilMediaBle(
     private val totalEsperado = ConcurrentHashMap<String, Int>()
     private val duenoPorHash = ConcurrentHashMap<String, String>()
     private val ultimoMensajeChatMs = AtomicLong(0L)
+    @Volatile private var modoTiempoRealActivo = false
+
+    fun configurarModoTiempoReal(activo: Boolean) {
+        modoTiempoRealActivo = activo
+    }
 
     fun iniciar() {
         if (observadorJob?.isActive == true) return
@@ -159,8 +164,8 @@ class GestorPerfilMediaBle(
         if (total > ProtocoloPerfilMediaBle.MAX_CHUNKS) return
 
         for (i in 0 until total) {
-            // Pausa preventiva si el canal de chat está activo
-            while (System.currentTimeMillis() - ultimoMensajeChatMs.get() < PAUSA_CHAT_ACTIVO_MS) {
+            // Pausa preventiva si el canal de chat o juego en tiempo real está activo
+            while (modoTiempoRealActivo || System.currentTimeMillis() - ultimoMensajeChatMs.get() < PAUSA_CHAT_ACTIVO_MS) {
                 delay(400)
             }
 
@@ -203,7 +208,7 @@ class GestorPerfilMediaBle(
 
         for (i in indices) {
             if (i !in 0 until total) continue
-            while (System.currentTimeMillis() - ultimoMensajeChatMs.get() < PAUSA_CHAT_ACTIVO_MS) {
+            while (modoTiempoRealActivo || System.currentTimeMillis() - ultimoMensajeChatMs.get() < PAUSA_CHAT_ACTIVO_MS) {
                 delay(400)
             }
             val desde = i * chunkSize

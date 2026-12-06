@@ -15,6 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -51,6 +53,12 @@ class WifiLanMeshBridge(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val flows = ConcurrentHashMap<String, MutableSharedFlow<PaqueteMesh>>()
     private val peers = ConcurrentHashMap<String, PeerLanInfo>()
+    private val consecutiveSendFailures = ConcurrentHashMap<String, Int>()
+    private val inboundChannel = Channel<Pair<PaqueteMesh, String>>(
+        capacity = 512,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    private var inboundJob: Job? = null
     private val _dispositivos = MutableStateFlow<List<Dispositivo>>(emptyList())
     val dispositivos: StateFlow<List<Dispositivo>> = _dispositivos.asStateFlow()
     @Volatile private var transport: WifiLanTransport? = null
@@ -58,9 +66,19 @@ class WifiLanMeshBridge(
     private var watchdogJob: Job? = null
 
     private fun estaEnWifi(): Boolean {
-        val activeNet = cm?.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(activeNet) ?: return false
-        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+        val allNets = cm?.allNetworks.orEmpty()
+        if (allNets.any { net ->
+            cm?.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        }) return true
+        return runCatching {
+            java.net.NetworkInterface.getNetworkInterfaces()?.asSequence().orEmpty().any { ni ->
+                val name = ni.name.lowercase()
+                val esInterfazWifi = name.startsWith("wlan") || name.startsWith("ap") ||
+                    name.startsWith("swlan") || name.startsWith("softap") || name.startsWith("p2p")
+                esInterfazWifi && ni.isUp && !ni.isLoopback &&
+                    ni.inetAddresses.asSequence().any { !it.isLoopbackAddress }
+            }
+        }.getOrDefault(false)
     }
 
     private fun actualizarDispositivos() {
@@ -84,6 +102,13 @@ class WifiLanMeshBridge(
         if (transport != null) return
         val id = peerIdProvider()?.takeIf { it.isNotBlank() }
         if (id == null) { onState("Wi-Fi local: esperando identidad de usuario"); return }
+        if (inboundJob?.isActive != true) {
+            inboundJob = scope.launch {
+                for ((packet, origin) in inboundChannel) {
+                    runCatching { router.enrutar(packet, origin) }
+                }
+            }
+        }
 
         // Monitoreo de conectividad Wi-Fi: purgar peers si se sale de la red local
         try {
@@ -127,7 +152,7 @@ class WifiLanMeshBridge(
                 try {
                     val packet = json.decodeFromString<PaqueteMesh>(payload.toString(Charsets.UTF_8))
                     flows.getOrPut(peer.id) { MutableSharedFlow(extraBufferCapacity = 128) }.tryEmit(packet)
-                    scope.launch { router.enrutar(packet, "wifi:${peer.id}") }
+                    inboundChannel.trySend(packet to "wifi:${peer.id}")
                 } catch (e: Exception) {
                     Log.w(TAG, "Paquete LAN inválido descartado", e)
                 }
@@ -187,10 +212,15 @@ class WifiLanMeshBridge(
         }
         return if (res.isSuccess) {
             peerInfo.lastSeen = System.currentTimeMillis()
+            consecutiveSendFailures.remove(peerId)
             true
         } else {
-            Log.w(TAG, "Envío LAN a $peerId falló (${res.exceptionOrNull()?.message}): removiendo")
-            remove(peerId)
+            val fails = (consecutiveSendFailures[peerId] ?: 0) + 1
+            consecutiveSendFailures[peerId] = fails
+            if (!estaEnWifi() || fails >= 3) {
+                Log.w(TAG, "Envío LAN a $peerId falló $fails veces (${res.exceptionOrNull()?.message}): removiendo")
+                remove(peerId)
+            }
             false
         }
     }
@@ -198,6 +228,7 @@ class WifiLanMeshBridge(
     private fun remove(peerId: String) {
         router.removerPeer("wifi:$peerId")
         peers.remove(peerId)
+        consecutiveSendFailures.remove(peerId)
         flows.remove(peerId)
         actualizarDispositivos()
     }
@@ -205,6 +236,9 @@ class WifiLanMeshBridge(
     override fun close() {
         watchdogJob?.cancel()
         watchdogJob = null
+        inboundJob?.cancel()
+        inboundJob = null
+        while (inboundChannel.tryReceive().isSuccess) {}
         scope.coroutineContext.cancelChildren()
         runCatching { networkCallback?.let { cm?.unregisterNetworkCallback(it) } }
         networkCallback = null

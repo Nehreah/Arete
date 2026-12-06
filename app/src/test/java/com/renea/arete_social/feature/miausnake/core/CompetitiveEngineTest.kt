@@ -282,4 +282,45 @@ class CompetitiveEngineTest {
         assertEquals(1, guestPred.state.player.crashes)
         assertEquals(Cell(1, 1), guestPred.state.food)
     }
+
+    @Test
+    fun `prevTail por serpiente no se borra cuando avanza la otra y respeta giro local en reconcile`() {
+        val lv = mapaAbierto(cols = 14, rows = 14, goal = 6)
+        val engine = CompetitiveEngine(lv, seed = 77L, snakeCollision = false) { st, _ -> st.rival.direction }
+
+        val pTail0 = engine.state.player.snake.last()
+        val rTail0 = engine.state.rival.snake.last()
+        // Forzar un paso solo del jugador
+        engine.stepCompetitor(CompetitorId.PLAYER)
+        assertEquals(pTail0, engine.prevPlayerTail)
+        assertEquals(null, engine.prevRivalTail)
+
+        // Forzar un paso solo del rival: no debe sobrescribir prevPlayerTail
+        engine.stepCompetitor(CompetitorId.RIVAL)
+        assertEquals(pTail0, engine.prevPlayerTail)
+        assertEquals(rTail0, engine.prevRivalTail)
+
+        // Si el invitado gira localmente antes de que el snapshot del anfitrión refleje el giro, no retrocede
+        val auth = CompetitiveEngine(lv, seed = 77L, snakeCollision = false) { st, _ -> st.rival.direction }
+        val guest = CompetitiveEngine(lv, seed = 77L, snakeCollision = false) { st, _ -> st.rival.direction }
+        val rDir = guest.state.rival.direction
+        val turnDir = if (rDir == Direction.UP || rDir == Direction.DOWN) Direction.LEFT else Direction.UP
+        assertTrue(guest.rivalTurnAccepted(turnDir))
+        guest.advanceMs(guest.rivalTickMs().toLong())
+        val expectedLocalHead = guest.state.rival.snake.first()
+
+        // El snapshot aún viene sin el giro del invitado pero con el jugador sincronizado
+        val snapViejo = auth.state
+        guest.reconcileAuthoritative(
+            authStatus = snapViejo.status,
+            authElapsedMs = snapViejo.elapsedMs,
+            authFood = snapViejo.food,
+            authPlayer = snapViejo.player.copy(ticksMoved = 0L),
+            authRival = snapViejo.rival.copy(ticksMoved = 0L),
+            maxDriftMs = 450L
+        )
+        assertEquals(expectedLocalHead, guest.state.rival.snake.first())
+        assertTrue("ticksMoved no debe caer a 0 tras reconciliar", guest.state.player.ticksMoved > 0L)
+        assertTrue("ticksMoved del invitado no debe caer a 0", guest.state.rival.ticksMoved > 0L)
+    }
 }

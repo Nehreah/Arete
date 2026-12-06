@@ -227,8 +227,12 @@ class WifiLanTransport(
                     val host = info.host
                     if (host != null && id != peerId && info.port in 1..65535) {
                         idPorServicio[info.serviceName] = id
+                        val oldPeer = peers[id]
                         val peer = WifiLanPeer(id, host, info.port)
                         peers[id] = peer
+                        if (oldPeer != null && (oldPeer.host != host || oldPeer.port != info.port)) {
+                            cerrarSocket(id)
+                        }
                         onPeerFound(peer)
                     }
                     resolviendoNsd.set(false)
@@ -250,20 +254,20 @@ class WifiLanTransport(
                 Log.w(TAG, "Rechazada conexión LAN desde dirección no local: ${s.inetAddress}")
                 return
             }
-            // M-01: Watchdog por inactividad entre frames (15s) para permitir transferencias largas activas
+            // M-01: Watchdog por inactividad entre frames (15s en control; 120s en stream rápido en vivo)
             val watchdogRef = java.util.concurrent.atomic.AtomicReference<java.util.concurrent.ScheduledFuture<*>?>(null)
-            fun reprogramarWatchdogInactividad() {
+            fun reprogramarWatchdogInactividad(timeoutSec: Long = 15L) {
                 watchdogRef.getAndSet(
-                    watchdog?.schedule({ runCatching { s.close() } }, 15, java.util.concurrent.TimeUnit.SECONDS)
+                    watchdog?.schedule({ runCatching { s.close() } }, timeoutSec, java.util.concurrent.TimeUnit.SECONDS)
                 )?.cancel(false)
             }
-            reprogramarWatchdogInactividad()
+            reprogramarWatchdogInactividad(15L)
             try {
                 s.soTimeout = IO_TIMEOUT_MS
                 val input = DataInputStream(BufferedInputStream(s.getInputStream()))
                 val output = DataOutputStream(BufferedOutputStream(s.getOutputStream()))
                 while (running.get() && !s.isClosed) {
-                    reprogramarWatchdogInactividad()
+                    reprogramarWatchdogInactividad(15L)
                     val primerToken = try {
                         input.readUTF()
                     } catch (e: java.io.EOFException) {
@@ -344,7 +348,7 @@ class WifiLanTransport(
         s: Socket,
         input: DataInputStream,
         output: DataOutputStream,
-        reprogramarWatchdog: () -> Unit
+        reprogramarWatchdog: (Long) -> Unit
     ) {
         val remoteId = input.readUTF()
         if (remoteId.isBlank() || remoteId.length > 132 || remoteId == peerId) return
@@ -372,11 +376,12 @@ class WifiLanTransport(
             onPeerFound(peer)
         }
         s.tcpNoDelay = true
+        s.soTimeout = FAST_STREAM_IDLE_MS
         output.writeBoolean(true)
         output.flush()
 
         while (running.get() && !s.isClosed) {
-            reprogramarWatchdog()
+            reprogramarWatchdog(FAST_STREAM_IDLE_SEC)
             val length = try {
                 input.readInt()
             } catch (_: java.io.EOFException) {
@@ -394,7 +399,7 @@ class WifiLanTransport(
     private val fastSocketsPersistentes = ConcurrentHashMap<String, Socket>()
     private val fastOutputsPersistentes = ConcurrentHashMap<String, DataOutputStream>()
     private val fastSocketLocks = ConcurrentHashMap<String, Mutex>()
-    private val fastUnsupportedPeers = ConcurrentHashMap.newKeySet<String>()
+    private val fastUnsupportedPeersUntil = ConcurrentHashMap<String, Long>()
     @Volatile private var cacheHandshakeTs: Long = 0L
     @Volatile private var cacheHandshakePub: String = ""
     @Volatile private var cacheHandshakeSig: String = ""
@@ -479,8 +484,12 @@ class WifiLanTransport(
         if (payload.isEmpty() || payload.size > MAX_FRAME_BYTES) {
             return@withContext Result.failure(IllegalArgumentException("El mensaje debe tener entre 1 y $MAX_FRAME_BYTES bytes"))
         }
-        if (peer.id in fastUnsupportedPeers) {
-            return@withContext send(peer, payload)
+        val until = fastUnsupportedPeersUntil[peer.id]
+        if (until != null) {
+            if (System.currentTimeMillis() < until) {
+                return@withContext send(peer, payload)
+            }
+            fastUnsupportedPeersUntil.remove(peer.id)
         }
         val lock = fastSocketLocks.computeIfAbsent(peer.id) { Mutex() }
         val resFast = lock.withLock {
@@ -500,7 +509,9 @@ class WifiLanTransport(
             }
         }
         if (resFast.isSuccess) return@withContext resFast
-        fastUnsupportedPeers.add(peer.id)
+        if (resFast.exceptionOrNull() is IllegalStateException) {
+            fastUnsupportedPeersUntil[peer.id] = System.currentTimeMillis() + FAST_UNSUPPORTED_COOLDOWN_MS
+        }
         send(peer, payload)
     }
 
@@ -533,6 +544,7 @@ class WifiLanTransport(
             out.writeInt(sPort)
             out.flush()
             check(input.readBoolean()) { "El par rechazó stream rápido" }
+            nuevo.soTimeout = 0
             fastSocketsPersistentes[peer.id] = nuevo
             fastOutputsPersistentes[peer.id] = out
             out
@@ -579,7 +591,7 @@ class WifiLanTransport(
             fastSocketsPersistentes.clear()
             fastOutputsPersistentes.clear()
             fastSocketLocks.clear()
-            fastUnsupportedPeers.clear()
+            fastUnsupportedPeersUntil.clear()
         }
         runCatching { peerExecutor?.shutdownNow() }
         runCatching { watchdog?.shutdownNow() }
@@ -608,5 +620,8 @@ class WifiLanTransport(
         private const val MAX_FRAME_BYTES = 1024 * 1024
         private const val CONNECT_TIMEOUT_MS = 5_000
         private const val IO_TIMEOUT_MS = 10_000
+        private const val FAST_STREAM_IDLE_MS = 120_000
+        private const val FAST_STREAM_IDLE_SEC = 120L
+        private const val FAST_UNSUPPORTED_COOLDOWN_MS = 30_000L
     }
 }

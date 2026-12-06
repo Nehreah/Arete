@@ -105,6 +105,29 @@ class GattMensajeriaManager(
     private val mtuPorCentral = ConcurrentHashMap<String, Int>()
     private val notifAck = ConcurrentHashMap<String, CompletableDeferred<Int>>()
     private val notifMutex = ConcurrentHashMap<String, Mutex>()
+    private val ultimoLiveStateServidor = ConcurrentHashMap<String, String>()
+    private val inboundChannel = Channel<Pair<PaqueteMesh, String?>>(
+        capacity = 512,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
+    )
+    private var jobInbound: Job? = null
+    @Volatile var onModoTiempoRealCambiado: ((Boolean) -> Unit)? = null
+
+    private fun esJuegoLiveState(p: PaqueteMesh): Boolean =
+        p.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH &&
+            p.contenido.contains("|LS|")
+
+    private fun esJuegoLiveTurn(p: PaqueteMesh): Boolean =
+        p.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH &&
+            p.contenido.contains("|LT|")
+
+    private fun encolarEntrante(paquete: PaqueteMesh, origenMac: String) {
+        if (iniciado.get() && jobInbound?.isActive == true) {
+            inboundChannel.trySend(paquete to origenMac)
+        } else {
+            scope.launch { messageRouter.enrutar(paquete, origenMac = origenMac) }
+        }
+    }
 
     private fun tienePermisoConnect(): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -126,6 +149,13 @@ class GattMensajeriaManager(
             managerJob = SupervisorJob()
             scope = CoroutineScope(Dispatchers.IO + managerJob)
         }
+        if (jobInbound?.isActive != true) {
+            jobInbound = scope.launch {
+                for ((pkt, mac) in inboundChannel) {
+                    runCatching { messageRouter.enrutar(pkt, origenMac = mac) }
+                }
+            }
+        }
         ContextCompat.registerReceiver(
             context,
             receptorBluetooth,
@@ -140,6 +170,9 @@ class GattMensajeriaManager(
         if (!iniciado.compareAndSet(true, false)) return
         Log.d(TAG, "Deteniendo GattMensajeriaManager")
         runCatching { context.unregisterReceiver(receptorBluetooth) }
+        jobInbound?.cancel()
+        jobInbound = null
+        while (inboundChannel.tryReceive().isSuccess) {}
         cerrarClientes()
         cerrarServidor()
         ultimosDispositivos.clear()
@@ -227,6 +260,7 @@ class GattMensajeriaManager(
         notifAck.values.forEach { it.complete(-1) }
         notifAck.clear()
         notifMutex.clear()
+        ultimoLiveStateServidor.clear()
         caracteristicaMensajesServidor = null
         runCatching { gattServer?.close() }
         gattServer = null
@@ -331,7 +365,7 @@ class GattMensajeriaManager(
                         json.decodeFromString<PaqueteMesh>(String(payloadCompleto, Charsets.UTF_8))
                     }.getOrNull()
                     if (paquete != null) {
-                        scope.launch { messageRouter.enrutar(paquete, origenMac = device.address) }
+                        encolarEntrante(paquete, device.address)
                         // Registrar este cliente conectado en el Servidor como peer de retorno inmediato
                         // sin abrir una segunda conexión ClienteGatt inversa (evita colisiones status=133).
                         registrarClienteComoPeer(device, paquete.remitenteId)
@@ -371,6 +405,7 @@ class GattMensajeriaManager(
                 mtuPorCentral.remove(device.address)
                 notifAck.remove(device.address)?.complete(-1)
                 notifMutex.remove(device.address)
+                ultimoLiveStateServidor.remove(device.address)
                 servidoresPeers.remove(peerId)?.let {
                     messageRouter.removerPeer(peerId)
                 }
@@ -442,8 +477,16 @@ class GattMensajeriaManager(
             json.encodeToString(paquete).toByteArray(Charsets.UTF_8)
         }.getOrNull() ?: return false
 
+        val esSnap = esJuegoLiveState(paquete)
+        if (esSnap) {
+            ultimoLiveStateServidor[device.address] = paquete.id
+        }
+
         val mutex = notifMutex.computeIfAbsent(device.address) { Mutex() }
         return mutex.withLock {
+            if (esSnap && ultimoLiveStateServidor[device.address] != paquete.id) {
+                return@withLock true
+            }
             val mtu = mtuPorCentral[device.address] ?: 23
             val tamanoFragmento = (mtu - 3).coerceIn(20, 512)
             val trozos = GattFramer.fragmentar(jsonBytes, mtu = tamanoFragmento)
@@ -497,6 +540,7 @@ class GattMensajeriaManager(
         val targetNorm = peerId?.trim()?.lowercase()?.replace("-", "")?.takeIf { it.isNotEmpty() }
         modoTiempoRealActivo = activo
         peerTiempoRealNorm = if (activo) targetNorm else null
+        onModoTiempoRealCambiado?.invoke(activo)
         clientes.values.forEach { cli ->
             if (!activo || targetNorm == null || cli.coincideCon(targetNorm)) {
                 cli.solicitarPrioridadTiempoReal(activo)
@@ -507,6 +551,7 @@ class GattMensajeriaManager(
     private fun cerrarClientes() {
         modoTiempoRealActivo = false
         peerTiempoRealNorm = null
+        onModoTiempoRealCambiado?.invoke(false)
         clientes.values.forEach { it.cerrar() }
         clientes.clear()
     }
@@ -673,7 +718,8 @@ class GattMensajeriaManager(
             val uidNorm = dispositivo.usuarioId?.trim()?.lowercase()?.replace("-", "")
             val idNorm = dispositivo.id.trim().lowercase().replace("-", "")
             val macNorm = mac.trim().lowercase().replace("-", "")
-            return uidNorm == targetNorm || idNorm == targetNorm || macNorm == targetNorm
+            val authNorm = messageRouter.usuarioAutenticadoDe(mac)?.trim()?.lowercase()?.replace("-", "")
+            return uidNorm == targetNorm || idNorm == targetNorm || macNorm == targetNorm || authNorm == targetNorm
         }
 
         fun solicitarPrioridadTiempoReal(activo: Boolean) {
@@ -822,7 +868,7 @@ class GattMensajeriaManager(
                             while (isActive && estaListo() && intentoId == secuenciaConexion.get()) {
                                 val caracteristica = if (paso % 2 == 0) charLoc else charEstado
                                 val inactivoReciente = System.currentTimeMillis() - ultimoEnvioMs >= 2_000L
-                                if (caracteristica != null && inactivoReciente && synchronized(cola) { cola.isEmpty() }) {
+                                if (!modoTiempoRealActivo && caracteristica != null && inactivoReciente && synchronized(cola) { cola.isEmpty() }) {
                                     if (gattOpMutex.tryLock()) {
                                         try {
                                             if (estaListo() && synchronized(cola) { cola.isEmpty() }) {
@@ -948,7 +994,7 @@ class GattMensajeriaManager(
                     json.decodeFromString<PaqueteMesh>(String(payloadCompleto, Charsets.UTF_8))
                 }.getOrNull()
                 if (paquete != null) {
-                    scope.launch { messageRouter.enrutar(paquete, origenMac = origenMac) }
+                    encolarEntrante(paquete, origenMac)
                 }
             }
         }
@@ -1018,8 +1064,29 @@ class GattMensajeriaManager(
         fun encolar(paquete: PaqueteMesh): Boolean {
             if (cerrado) return false
             synchronized(cola) {
+                if (esJuegoLiveState(paquete)) {
+                    val it = cola.iterator()
+                    while (it.hasNext()) {
+                        if (esJuegoLiveState(it.next())) it.remove()
+                    }
+                }
                 if (cola.size >= MAX_COLA_POR_PEER) cola.removeFirst()   // descarta el más antiguo
-                cola.addLast(paquete)
+                if (esJuegoLiveTurn(paquete)) {
+                    var turnsEnFrente = 0
+                    for (item in cola) {
+                        if (esJuegoLiveTurn(item)) turnsEnFrente++ else break
+                    }
+                    if (turnsEnFrente == 0) {
+                        cola.addFirst(paquete)
+                    } else {
+                        val prefijo = ArrayList<PaqueteMesh>(turnsEnFrente)
+                        repeat(turnsEnFrente) { prefijo.add(cola.removeFirst()) }
+                        cola.addFirst(paquete)
+                        for (i in prefijo.indices.reversed()) cola.addFirst(prefijo[i])
+                    }
+                } else {
+                    cola.addLast(paquete)
+                }
             }
             if (!estaListo()) {
                 conectar()

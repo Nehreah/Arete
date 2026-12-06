@@ -94,7 +94,6 @@ fun MatchHub(
     val spike by coordinator.spike.collectAsState()
     val notice by coordinator.notice.collectAsState()
     val ledger by coordinator.ledger.collectAsState()
-    val liveSnapshot by coordinator.liveSnapshots.collectAsState()
 
     var mapNoChoice by remember(selectedMapNo) { mutableIntStateOf(selectedMapNo.coerceIn(1, totalMaps.coerceAtLeast(1))) }
     var modeChoice by remember(selectedMode) { mutableStateOf(selectedMode) }
@@ -160,7 +159,6 @@ fun MatchHub(
                             snakeCollision = v.snakeCollision,
                             seed = v.challenge.seed,
                             hostName = v.peerName,
-                            snapshot = liveSnapshot,
                             onSendTurn = { dir -> coordinator.sendLiveTurn(dir) },
                             onFinished = { wonByGuest, guestBites, hostBites, elapsedMs ->
                                 coordinator.liveMatchFinished(wonByGuest, guestBites, hostBites, elapsedMs)
@@ -168,7 +166,8 @@ fun MatchHub(
                             onExit = { coordinator.leave() },
                             theme = theme,
                             levelTitle = title,
-                            remoteHostTurns = coordinator.liveTurns
+                            remoteHostTurns = coordinator.liveTurns,
+                            liveSnapshots = coordinator.liveSnapshots
                         )
                     }
                 }

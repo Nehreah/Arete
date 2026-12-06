@@ -50,4 +50,19 @@ class PinesIdentidadTest {
         // Se debe levantar alerta de conflicto sin destruir ciegamente el estado
         assertEquals(EstadoVerificacionIdentidad.ALERTA_CONFLICTO, pines.obtenerEstado(usuarioId))
     }
+
+    @Test
+    fun cacheEnMemoria_mantieneConsistenciaTrasFijarActualizarYBorrar() {
+        val id = "abcd-1234"
+        pines.fijar(id, "CLAVE_1", EstadoVerificacionIdentidad.NO_VERIFICADO)
+        assertEquals("CLAVE_1", pines.obtener("abcd1234"))
+        assertEquals(EstadoVerificacionIdentidad.NO_VERIFICADO, pines.obtenerEstado("abcd1234"))
+
+        pines.actualizarEstado(id, EstadoVerificacionIdentidad.VERIFICADO)
+        assertEquals(EstadoVerificacionIdentidad.VERIFICADO, pines.obtenerEstado("abcd1234"))
+
+        pines.borrar(id)
+        assertEquals(null, pines.obtener(id))
+        assertEquals(EstadoVerificacionIdentidad.NO_VERIFICADO, pines.obtenerEstado(id))
+    }
 }

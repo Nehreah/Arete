@@ -34,6 +34,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
 sealed interface SpikeState {
     data object Idle : SpikeState
@@ -74,8 +75,9 @@ class MatchCoordinator(
     private val lastPongAt = HashMap<String, Long>()
     private var pongSeq = 0L
     private val outbox = Channel<Pair<String, MatchEnvelope>>(Channel.UNLIMITED)
-    private val liveTurnOutbox = Channel<Pair<String, MatchEnvelope>>(capacity = 32)
-    private val liveStateOutbox = Channel<Pair<String, MatchEnvelope>>(Channel.CONFLATED)
+    private val liveTurnOutbox = Channel<Pair<String, MatchEnvelope>>(capacity = 64)
+    private val latestLiveState = AtomicReference<Pair<String, MatchEnvelope>?>(null)
+    private val txWakeup = Channel<Unit>(Channel.CONFLATED)
     private var jobs: List<Job> = emptyList()
     private var stopJob: Job? = null
     private var lifeEpoch = 0L
@@ -125,6 +127,21 @@ class MatchCoordinator(
 
     // ---------------- ciclo de vida ----------------
 
+    private fun enqueueControl(peer: String, env: MatchEnvelope) {
+        outbox.trySend(peer to env)
+        txWakeup.trySend(Unit)
+    }
+
+    private fun enqueueLiveTurn(peer: String, env: MatchEnvelope) {
+        liveTurnOutbox.trySend(peer to env)
+        txWakeup.trySend(Unit)
+    }
+
+    private fun enqueueLiveState(peer: String, env: MatchEnvelope) {
+        latestLiveState.set(peer to env)
+        txWakeup.trySend(Unit)
+    }
+
     fun start() {
         stopJob?.cancel()
         stopJob = null
@@ -132,15 +149,54 @@ class MatchCoordinator(
         lifeEpoch++
         while (outbox.tryReceive().isSuccess) { /* descartar sobres de sesión anterior */ }
         while (liveTurnOutbox.tryReceive().isSuccess) { /* descartar giros previos */ }
-        while (liveStateOutbox.tryReceive().isSuccess) { /* descartar estados en vivo previos */ }
+        latestLiveState.set(null)
+        while (txWakeup.tryReceive().isSuccess) { /* limpiar señal previa */ }
         jobs = listOf(
             scope.launch { transport.incoming.collect { m -> runCatching { onInbound(m) } } },
-            scope.launch { for ((peer, env) in outbox) runCatching { transport.send(peer, env) } },
-            scope.launch { for ((peer, env) in liveTurnOutbox) runCatching { transport.send(peer, env) } },
-            scope.launch { for ((peer, env) in liveStateOutbox) runCatching { transport.send(peer, env) } },
+            scope.launch {
+                val seqBySession = HashMap<String, Long>(4)
+                suspend fun transmit(pair: Pair<String, MatchEnvelope>) {
+                    val (peer, rawEnv) = pair
+                    val envToSend = if (rawEnv.type == MatchType.PING || rawEnv.type == MatchType.PONG) {
+                        rawEnv
+                    } else {
+                        if (seqBySession.size > 16) seqBySession.clear()
+                        val nextSeq = seqBySession[rawEnv.sessionId] ?: 0L
+                        seqBySession[rawEnv.sessionId] = nextSeq + 1L
+                        rawEnv.copy(sequence = nextSeq)
+                    }
+                    runCatching { transport.send(peer, envToSend) }
+                }
+                while (isActive) {
+                    var sentAny = false
+                    while (true) {
+                        val turn = liveTurnOutbox.tryReceive().getOrNull() ?: break
+                        transmit(turn)
+                        sentAny = true
+                    }
+                    val ctrl = outbox.tryReceive().getOrNull()
+                    if (ctrl != null) {
+                        transmit(ctrl)
+                        sentAny = true
+                        continue
+                    }
+                    val stateSnap = latestLiveState.getAndSet(null)
+                    if (stateSnap != null) {
+                        transmit(stateSnap)
+                        sentAny = true
+                        continue
+                    }
+                    if (!sentAny) {
+                        txWakeup.receive()
+                    }
+                }
+            },
             scope.launch {
                 while (isActive) {
-                    delay(TICK_MS)
+                    val stepDelay = lock.withLock {
+                        if (machine?.phase == MatchPhase.COUNTDOWN) COUNTDOWN_TICK_MS else TICK_MS
+                    }
+                    delay(stepDelay)
                     lock.withLock { machine?.let { run(it, it.tick(monoMs())); publish(it) } }
                 }
             }
@@ -161,7 +217,8 @@ class MatchCoordinator(
             jobs = emptyList()
             while (outbox.tryReceive().isSuccess) {}
             while (liveTurnOutbox.tryReceive().isSuccess) {}
-            while (liveStateOutbox.tryReceive().isSuccess) {}
+            latestLiveState.set(null)
+            while (txWakeup.tryReceive().isSuccess) {}
             lock.withLock {
                 if (epoch == lifeEpoch) {
                     machine = null
@@ -234,7 +291,7 @@ class MatchCoordinator(
                     "t" + newId().take(30), seq++, wallMs(),
                     MatchType.LIVE_TURN, LiveTurnCodec.encode(dir)
                 )
-                liveTurnOutbox.trySend(m.peer to env)
+                enqueueLiveTurn(m.peer, env)
             }
         }
     }
@@ -250,10 +307,9 @@ class MatchCoordinator(
                 val now = monoMs()
                 val channels = transport.activeChannelsFor(m.peer)
                 val normalGap = if ("wifi" in channels) LIVE_STATE_WIFI_MIN_GAP_MS else LIVE_STATE_BLE_MIN_GAP_MS
+                val isFinal = snapshot.status != com.renea.arete_social.feature.miausnake.core.CompetitiveStatus.Running
                 if (important) {
-                    if (snapshot.status == com.renea.arete_social.feature.miausnake.core.CompetitiveStatus.Running &&
-                        now - lastImportantLiveStateSentAt < LIVE_IMPORTANT_MIN_GAP_MS
-                    ) {
+                    if (!isFinal && now - lastImportantLiveStateSentAt < LIVE_IMPORTANT_MIN_GAP_MS) {
                         return@withLock
                     }
                     lastImportantLiveStateSentAt = now
@@ -268,7 +324,7 @@ class MatchCoordinator(
                     "s" + newId().take(30), seq++, wallMs(),
                     MatchType.LIVE_STATE, payload
                 )
-                liveStateOutbox.trySend(m.peer to env)
+                enqueueLiveState(m.peer, env)
             }
         }
     }
@@ -356,7 +412,9 @@ class MatchCoordinator(
                 lock.withLock {
                     val mach = machine
                     if (mach != null && mach.acceptsLiveEnvelope(e)) {
+                        val prevPhase = mach.phase
                         run(mach, mach.onEnvelope(e, monoMs()))
+                        if (mach.phase != prevPhase) publish(mach)
                         aceptado = true
                     }
                 }
@@ -364,15 +422,15 @@ class MatchCoordinator(
             }
             MatchType.LIVE_STATE -> {
                 val snap = LiveCompetitiveSnapshot.parse(e.payload) ?: return
-                var aceptado = false
                 lock.withLock {
                     val mach = machine
                     if (mach != null && mach.acceptsLiveEnvelope(e)) {
+                        val prevPhase = mach.phase
                         run(mach, mach.onEnvelope(e, monoMs()))
-                        aceptado = true
+                        _liveSnapshots.value = snap
+                        if (mach.phase != prevPhase) publish(mach)
                     }
                 }
-                if (aceptado) _liveSnapshots.value = snap
             }
             else -> lock.withLock { machine?.let { run(it, it.onEnvelope(e, monoMs())); publish(it) } }
         }
@@ -393,7 +451,7 @@ class MatchCoordinator(
         lastPongAt[e.senderPeerId] = now
         if (lastPongAt.size > 32) lastPongAt.keys.take(16).forEach { lastPongAt.remove(it) }
         val pong = MatchEnvelope(MATCH_PROTOCOL_VERSION, MATCH_GAME_ID, e.sessionId, me, "q" + newId().take(30), pongSeq++, wallMs(), MatchType.PONG, e.payload)
-        outbox.trySend(e.senderPeerId to pong)
+        enqueueControl(e.senderPeerId, pong)
     }
 
     private suspend fun onInvite(e: MatchEnvelope, me: String) {
@@ -411,7 +469,7 @@ class MatchCoordinator(
             val known = cfg.challenge.rules == RULES_VERSION &&
                 runCatching { resolver.resolve(cfg.challenge.mapNo, cfg.challenge.mode) }.getOrNull() != null
             if (!known) {
-                outbox.trySend(e.senderPeerId to reply(e.sessionId, me, MatchType.PLAYER_LEFT, LeftReason.ERROR.wire))
+                enqueueControl(e.senderPeerId, reply(e.sessionId, me, MatchType.PLAYER_LEFT, LeftReason.ERROR.wire))
                 remember(e.sessionId)
                 return@withLock
             }
@@ -430,7 +488,7 @@ class MatchCoordinator(
         if (prev != null && now - prev < BUSY_MIN_GAP_MS) return
         lastBusyReplyAt[e.senderPeerId] = now
         if (lastBusyReplyAt.size > 32) lastBusyReplyAt.keys.take(16).forEach { lastBusyReplyAt.remove(it) }
-        outbox.trySend(e.senderPeerId to reply(e.sessionId, me, MatchType.PLAYER_LEFT, LeftReason.BUSY.wire))
+        enqueueControl(e.senderPeerId, reply(e.sessionId, me, MatchType.PLAYER_LEFT, LeftReason.BUSY.wire))
     }
 
     private fun reply(session: String, me: String, type: MatchType, payload: String) =
@@ -443,7 +501,7 @@ class MatchCoordinator(
         for (f in effects) when (f) {
             is MatchEffect.Send -> {
                 val env = MatchEnvelope(MATCH_PROTOCOL_VERSION, MATCH_GAME_ID, m.sessionId, me, "m" + newId().take(30), seq++, wallMs(), f.type, f.payload)
-                if (MatchCodec.validEnvelope(env) && MatchCodec.validPayload(env.type, env.payload)) outbox.trySend(m.peer to env)
+                if (MatchCodec.validEnvelope(env) && MatchCodec.validPayload(env.type, env.payload)) enqueueControl(m.peer, env)
             }
             is MatchEffect.VerifyPeerResult -> verifyPeer(m, f.packet)
             is MatchEffect.StartPlay -> Unit // la pantalla arranca la partida al ver phase == PLAYING
@@ -523,10 +581,11 @@ class MatchCoordinator(
 
     private companion object {
         const val TICK_MS = 500L
+        const val COUNTDOWN_TICK_MS = 50L
         const val PONG_MIN_GAP_MS = 100L
         const val BUSY_MIN_GAP_MS = 10_000L
-        const val LIVE_STATE_WIFI_MIN_GAP_MS = 80L
-        const val LIVE_STATE_BLE_MIN_GAP_MS = 350L
-        const val LIVE_IMPORTANT_MIN_GAP_MS = 40L
+        const val LIVE_STATE_WIFI_MIN_GAP_MS = 65L
+        const val LIVE_STATE_BLE_MIN_GAP_MS = 220L
+        const val LIVE_IMPORTANT_MIN_GAP_MS = 35L
     }
 }

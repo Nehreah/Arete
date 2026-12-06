@@ -1,6 +1,10 @@
 package com.renea.arete_social.feature.miausnake.ui.render
 
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import com.renea.arete_social.feature.miausnake.core.Cell
@@ -15,6 +19,75 @@ import com.renea.arete_social.feature.miausnake.ui.theme.GameTheme
 import com.renea.arete_social.feature.miausnake.ui.theme.ProgrammaticTheme
 
 /**
+ * Caché de fondo estático del tablero (fondo, damero, paredes y túneles) en un [ImageBitmap]
+ * para reducir de ~700 llamadas Canvas/frame a 1 `drawImage`, manteniendo 60–120 FPS estables.
+ */
+class BoardBackdropCache {
+    private var cachedBitmap: ImageBitmap? = null
+    private var cachedLayout: BoardLayout? = null
+    private var keyWidth: Int = -1
+    private var keyHeight: Int = -1
+    private var keyCols: Int = -1
+    private var keyRows: Int = -1
+    private var keyModel: RenderModel? = null
+    private var keyPalette: GamePalette? = null
+    private var canvasDrawScope: CanvasDrawScope? = null
+
+    fun layoutFor(availWidth: Float, availHeight: Float, cols: Int, rows: Int): BoardLayout {
+        val w = availWidth.toInt()
+        val h = availHeight.toInt()
+        val prev = cachedLayout
+        if (prev != null && w == keyWidth && h == keyHeight && cols == keyCols && rows == keyRows) {
+            return prev
+        }
+        return BoardLayout.compute(availWidth, availHeight, cols, rows)
+    }
+
+    fun getOrRender(
+        drawScope: DrawScope,
+        model: RenderModel,
+        layout: BoardLayout,
+        theme: GameTheme
+    ): ImageBitmap? {
+        val w = drawScope.size.width.toInt()
+        val h = drawScope.size.height.toInt()
+        if (w <= 0 || h <= 0) return null
+        val existing = cachedBitmap
+        if (existing != null &&
+            w == keyWidth &&
+            h == keyHeight &&
+            model === keyModel &&
+            theme.palette == keyPalette
+        ) {
+            return existing
+        }
+        val bmp = ImageBitmap(w, h)
+        val canvas = Canvas(bmp)
+        val scope = canvasDrawScope ?: CanvasDrawScope().also { canvasDrawScope = it }
+        val lv = model.level
+        val cell = layout.cellPx.toFloat()
+        val board = layout.boardRect()
+        scope.draw(drawScope, drawScope.layoutDirection, canvas, Size(w.toFloat(), h.toFloat())) {
+            drawRect(theme.palette.background)
+            with(theme) {
+                floor(board, lv.cols, lv.rows, cell)
+                for (wCell in model.walls) wall(layout.cellRect(wCell.cell), wCell.edges)
+                for (tCell in model.tunnels) tunnel(layout.cellRect(tCell.cell), tCell.dir)
+            }
+        }
+        keyWidth = w
+        keyHeight = h
+        keyCols = lv.cols
+        keyRows = lv.rows
+        keyModel = model
+        keyPalette = theme.palette
+        cachedLayout = layout
+        cachedBitmap = bmp
+        return bmp
+    }
+}
+
+/**
  * Dibuja un snapshot del [GameState]. No modifica ninguna regla y solo habla con [GameTheme].
  * Orden de capas: fondo → suelo → paredes → túneles → comida → sombra del rival (retos) → cuerpo → cola → cabeza → marco.
  */
@@ -27,18 +100,26 @@ fun DrawScope.drawGame(
     prevTail: Cell?,
     mood: Mood,
     interpolate: Boolean,
-    ghost: GhostDraw? = null
+    ghost: GhostDraw? = null,
+    backdropCache: BoardBackdropCache? = null
 ) {
     val lv = model.level
     val cell = layout.cellPx.toFloat()
     val board = layout.boardRect()
 
-    drawRect(theme.palette.background)
+    val cached = backdropCache?.getOrRender(this, model, layout, theme)
+    if (cached != null) {
+        drawImage(cached)
+    } else {
+        drawRect(theme.palette.background)
+        with(theme) {
+            floor(board, lv.cols, lv.rows, cell)
+            for (w in model.walls) wall(layout.cellRect(w.cell), w.edges)
+            for (t in model.tunnels) tunnel(layout.cellRect(t.cell), t.dir)
+        }
+    }
 
     with(theme) {
-        floor(board, lv.cols, lv.rows, cell)
-        for (w in model.walls) wall(layout.cellRect(w.cell), w.edges)
-        for (t in model.tunnels) tunnel(layout.cellRect(t.cell), t.dir)
         food(layout.cellRect(state.food))
         if (ghost != null) drawGhost(ghost, layout)
 
@@ -76,18 +157,26 @@ fun DrawScope.drawCompetitiveGame(
     prevRivalTail: Cell?,
     playerMood: Mood,
     rivalMood: Mood,
-    interpolate: Boolean
+    interpolate: Boolean,
+    backdropCache: BoardBackdropCache? = null
 ) {
     val lv = model.level
     val cell = layout.cellPx.toFloat()
     val board = layout.boardRect()
 
-    drawRect(playerTheme.palette.background)
+    val cached = backdropCache?.getOrRender(this, model, layout, playerTheme)
+    if (cached != null) {
+        drawImage(cached)
+    } else {
+        drawRect(playerTheme.palette.background)
+        with(playerTheme) {
+            floor(board, lv.cols, lv.rows, cell)
+            for (w in model.walls) wall(layout.cellRect(w.cell), w.edges)
+            for (t in model.tunnels) tunnel(layout.cellRect(t.cell), t.dir)
+        }
+    }
 
     with(playerTheme) {
-        floor(board, lv.cols, lv.rows, cell)
-        for (w in model.walls) wall(layout.cellRect(w.cell), w.edges)
-        for (t in model.tunnels) tunnel(layout.cellRect(t.cell), t.dir)
         food(layout.cellRect(state.food))
     }
 
