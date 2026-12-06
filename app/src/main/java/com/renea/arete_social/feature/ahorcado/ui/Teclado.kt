@@ -1,10 +1,11 @@
 package com.renea.arete_social.feature.ahorcado.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,8 +37,7 @@ const val TECLA_MIN_DP = 48f
 private const val SEPARACION_DP = 4f
 
 /**
- * Cuántas teclas caben por fila sin bajar de [TECLA_MIN_DP] de ancho (entre 4 y 9). Con 360 dp
- * salen 6 columnas (5 filas); en pantallas anchas hasta 9 (3 filas exactas).
+ * Cuántas teclas caben por fila sin bajar de [TECLA_MIN_DP] de ancho (entre 4 y 9).
  */
 fun columnasTeclado(anchoDisponibleDp: Float): Int =
     ((anchoDisponibleDp + SEPARACION_DP) / (TECLA_MIN_DP + SEPARACION_DP)).toInt().coerceIn(4, 9)
@@ -45,9 +45,7 @@ fun columnasTeclado(anchoDisponibleDp: Float): Int =
 private enum class EstadoTecla { Libre, Acertada, Fallada }
 
 /**
- * Teclado propio con Ñ. Una letra ya jugada queda inactiva y se distingue SIN depender del color:
- * las acertadas van subrayadas y en negrita, las falladas tachadas, y el lector de pantalla
- * anuncia «acertada» o «fallada». [habilitado] = false desactiva todo (pausa o partida terminada).
+ * Teclado propio con Ñ y teclas limpias y modernas.
  */
 @Composable
 fun Teclado(
@@ -85,15 +83,21 @@ fun Teclado(
 @Composable
 private fun Tecla(letra: Char, estado: EstadoTecla, activa: Boolean, ancho: Dp, onClick: () -> Unit) {
     val esquema = MaterialTheme.colorScheme
+    val forma = RoundedCornerShape(12.dp)
     val fondo: Color = when (estado) {
-        EstadoTecla.Libre -> esquema.primaryContainer
-        EstadoTecla.Acertada -> esquema.tertiaryContainer
-        EstadoTecla.Fallada -> esquema.surfaceVariant
+        EstadoTecla.Libre -> if (activa) esquema.surface else esquema.surface.copy(alpha = 0.5f)
+        EstadoTecla.Acertada -> esquema.primary.copy(alpha = 0.16f)
+        EstadoTecla.Fallada -> esquema.surfaceVariant.copy(alpha = 0.42f)
+    }
+    val borde: Color = when (estado) {
+        EstadoTecla.Libre -> esquema.outline.copy(alpha = if (activa) 0.55f else 0.25f)
+        EstadoTecla.Acertada -> esquema.primary.copy(alpha = 0.7f)
+        EstadoTecla.Fallada -> esquema.outline.copy(alpha = 0.18f)
     }
     val textoColor: Color = when (estado) {
-        EstadoTecla.Libre -> esquema.onPrimaryContainer
-        EstadoTecla.Acertada -> esquema.onTertiaryContainer
-        EstadoTecla.Fallada -> esquema.onSurfaceVariant.copy(alpha = 0.6f)
+        EstadoTecla.Libre -> if (activa) esquema.onSurface else esquema.onSurface.copy(alpha = 0.45f)
+        EstadoTecla.Acertada -> esquema.primary
+        EstadoTecla.Fallada -> esquema.onSurfaceVariant.copy(alpha = 0.45f)
     }
     val descripcion = when (estado) {
         EstadoTecla.Libre -> "Letra $letra"
@@ -104,8 +108,9 @@ private fun Tecla(letra: Char, estado: EstadoTecla, activa: Boolean, ancho: Dp, 
         modifier = Modifier
             .width(ancho)
             .height(TECLA_MIN_DP.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (activa || estado != EstadoTecla.Libre) fondo else fondo.copy(alpha = 0.5f))
+            .clip(forma)
+            .background(fondo)
+            .border(1.dp, borde, forma)
             .semantics {
                 contentDescription = descripcion
                 if (!activa) disabled()
@@ -115,7 +120,7 @@ private fun Tecla(letra: Char, estado: EstadoTecla, activa: Boolean, ancho: Dp, 
     ) {
         Text(
             text = letra.toString(),
-            fontSize = 20.sp,
+            fontSize = 19.sp,
             fontWeight = if (estado == EstadoTecla.Fallada) FontWeight.Normal else FontWeight.Bold,
             color = textoColor,
             textDecoration = when (estado) {

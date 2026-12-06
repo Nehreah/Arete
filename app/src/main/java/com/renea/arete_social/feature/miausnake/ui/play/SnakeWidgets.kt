@@ -3,7 +3,9 @@ package com.renea.arete_social.feature.miausnake.ui.play
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
@@ -26,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.renea.arete_social.feature.miausnake.ui.theme.GamePalette
 
-/** Botón del juego: ≥ 48 dp de alto, rol Button y texto (no depende solo del color). */
+/** Botón minimalista del juego: ≥ 48 dp de alto, rol Button y texto legible. */
 @Composable
 fun SnakeButton(
     text: String,
@@ -35,37 +38,56 @@ fun SnakeButton(
     modifier: Modifier = Modifier,
     primary: Boolean = false,
     enabled: Boolean = true,
-    compact: Boolean = false
+    compact: Boolean = false,
+    leadingIcon: (@Composable (Color) -> Unit)? = null
 ) {
     val shape = RoundedCornerShape(14.dp)
-    val bg = if (primary) palette.food else palette.panel
-    val borderModifier = if (primary) Modifier else Modifier.border(1.dp, palette.wallEdge.copy(alpha = 0.5f), shape)
+    val bg = when {
+        !enabled && primary -> palette.food.copy(alpha = 0.35f)
+        !enabled -> palette.panel.copy(alpha = 0.45f)
+        primary -> palette.food
+        else -> palette.surfaceSubtle
+    }
+    val fg = when {
+        !enabled -> palette.textDim.copy(alpha = 0.65f)
+        primary -> palette.onAccent
+        else -> palette.text
+    }
+    val borderModifier = if (primary) {
+        Modifier
+    } else {
+        Modifier.border(1.dp, palette.borderSubtle, shape)
+    }
+
     Box(
         modifier
             .defaultMinSize(minWidth = if (compact) 84.dp else 120.dp, minHeight = 48.dp)
             .clip(shape)
             .then(borderModifier)
-            .background(if (enabled) bg else palette.panel.copy(alpha = 0.45f))
-            // Fase 7: el lector de pantalla anuncia «<texto>, botón» y, si está inactivo, «desactivado».
+            .background(bg)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = text, onClick = onClick)
             .semantics { if (!enabled) disabled() }
-            .padding(horizontal = if (compact) 12.dp else 20.dp, vertical = if (compact) 10.dp else 12.dp),
+            .padding(horizontal = if (compact) 14.dp else 20.dp, vertical = if (compact) 10.dp else 13.dp),
         contentAlignment = Alignment.Center
     ) {
-        BasicText(
-            text,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = TextStyle(
-                color = when {
-                    !enabled -> palette.textDim.copy(alpha = 0.7f)
-                    primary -> palette.background
-                    else -> palette.text
-                },
-                fontSize = if (compact) 14.sp else 15.sp,
-                fontWeight = FontWeight.Bold
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (leadingIcon != null) {
+                leadingIcon(fg)
+            }
+            BasicText(
+                text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(
+                    color = fg,
+                    fontSize = if (compact) 14.sp else 15.sp,
+                    fontWeight = if (primary) FontWeight.Bold else FontWeight.SemiBold
+                )
             )
-        )
+        }
     }
 }
 
@@ -78,7 +100,6 @@ fun SnakeText(
     bold: Boolean = false,
     dim: Boolean = false
 ) {
-    // Fase 7: los títulos (negrita y ≥ 20 sp) se anuncian como encabezado para navegar por TalkBack.
     val titulo = bold && size >= 20
     BasicText(
         text,
@@ -86,12 +107,13 @@ fun SnakeText(
         style = TextStyle(
             color = if (dim) palette.textDim else palette.text,
             fontSize = size.sp,
-            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+            lineHeight = (size + 5).sp
         )
     )
 }
 
-/** Tarjeta con estilo retro-moderno y bordes suaves. */
+/** Tarjeta moderna con bordes sutiles y espaciado limpio. */
 @Composable
 fun SnakeCard(
     palette: GamePalette,
@@ -100,8 +122,8 @@ fun SnakeCard(
     highlight: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val shape = RoundedCornerShape(16.dp)
-    val borderCol = if (highlight) palette.food else palette.wallEdge.copy(alpha = 0.6f)
+    val shape = RoundedCornerShape(18.dp)
+    val borderCol = if (highlight) palette.food.copy(alpha = 0.7f) else palette.borderSubtle
     val clickModifier = if (onClick != null) {
         Modifier.clickable(role = Role.Button, onClickLabel = "Tarjeta", onClick = onClick)
     } else Modifier
@@ -109,16 +131,16 @@ fun SnakeCard(
     Box(
         modifier
             .clip(shape)
-            .border(if (highlight) 2.dp else 1.dp, borderCol, shape)
+            .border(if (highlight) 1.5.dp else 1.dp, borderCol, shape)
             .background(palette.panel)
             .then(clickModifier)
-            .padding(14.dp)
+            .padding(16.dp)
     ) {
         content()
     }
 }
 
-/** Píldora o etiqueta compacta informativa (ej. META, INFINITO, ORO). */
+/** Etiqueta compacta informativa tipo pill (ej. META, INFINITO, ORO). */
 @Composable
 fun SnakeBadge(
     text: String,
@@ -126,23 +148,27 @@ fun SnakeBadge(
     modifier: Modifier = Modifier,
     highlight: Boolean = false
 ) {
-    val bg = if (highlight) palette.food else palette.wallEdge.copy(alpha = 0.35f)
-    val fg = if (highlight) palette.background else palette.text
+    val bg = if (highlight) palette.accentSoft else palette.surfaceSubtle
+    val fg = if (highlight) palette.food else palette.textDim
+    val borderCol = if (highlight) palette.food.copy(alpha = 0.45f) else palette.borderSubtle
     Box(
         modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(99.dp))
             .background(bg)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .border(1.dp, borderCol, RoundedCornerShape(99.dp))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         BasicText(
             text,
-            style = TextStyle(color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         )
     }
 }
 
-/** Botón de icono cuadrado con accesibilidad mínima de 48 dp. */
+/** Botón de icono cuadrado/circular con accesibilidad mínima de 48 dp. */
 @Composable
 fun SnakeIconButton(
     onClick: () -> Unit,
@@ -157,8 +183,8 @@ fun SnakeIconButton(
         modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clip(shape)
-            .background(if (enabled) palette.panel else palette.panel.copy(alpha = 0.4f))
-            .border(1.dp, palette.wallEdge.copy(alpha = if (enabled) 0.5f else 0.25f), shape)
+            .background(if (enabled) palette.surfaceSubtle else palette.panel.copy(alpha = 0.4f))
+            .border(1.dp, if (enabled) palette.borderSubtle else palette.borderSubtle.copy(alpha = 0.4f), shape)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
             .semantics { if (!enabled) disabled() },
         contentAlignment = Alignment.Center
@@ -167,7 +193,7 @@ fun SnakeIconButton(
     }
 }
 
-/** Barra de progreso estilizada con la paleta del juego. */
+/** Barra de progreso estilizada y minimalista. */
 @Composable
 fun SnakeProgressBar(
     progress: Float,
@@ -181,8 +207,7 @@ fun SnakeProgressBar(
             .fillMaxWidth()
             .height(6.dp)
             .clip(shape)
-            .background(palette.background.copy(alpha = 0.7f))
-            .border(1.dp, palette.wallEdge.copy(alpha = 0.35f), shape)
+            .background(palette.surfaceSubtle)
     ) {
         if (clamped > 0f) {
             Box(

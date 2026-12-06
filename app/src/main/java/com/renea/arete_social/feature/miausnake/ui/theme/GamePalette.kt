@@ -3,9 +3,8 @@ package com.renea.arete_social.feature.miausnake.ui.theme
 import androidx.compose.ui.graphics.Color
 
 /**
- * Colores del tema programático. Los cinco de la paleta oliva del plan (#171B14, #35432A,
- * #A6B77A, #D8E69B, #E6C85F) más unos pocos derivados para legibilidad: ningún estado se
- * comunica solo con el color (la comida es un círculo, la pared lleva borde claro, el túnel una flecha).
+ * Paleta visual del juego y su interfaz. Ningún estado se comunica solo con el color
+ * (la comida es circular, los muros tienen borde marcado, los túneles muestran flechas).
  */
 class GamePalette(
     val background: Color,
@@ -26,35 +25,48 @@ class GamePalette(
     val text: Color,
     val textDim: Color,
     /** Sombra del rival en los retos (cian; magenta en contraste alto). */
-    val ghost: Color = Color(0xFF6FD3E8)
+    val ghost: Color = Color(0xFF6FD3E8),
+    val surfaceSubtle: Color = panel,
+    val borderSubtle: Color = wallEdge.copy(alpha = 0.28f),
+    val accentSoft: Color = food.copy(alpha = 0.14f),
+    val onAccent: Color = background,
+    val danger: Color = Color(0xFFF87171),
+    val success: Color = Color(0xFF4ADE80)
 ) {
     companion object {
         val Olive = GamePalette(
-            background = Color(0xFF171B14),
-            floorA = Color(0xFF1B2117),
-            floorB = Color(0xFF20281B),
-            wall = Color(0xFF35432A),
-            wallEdge = Color(0xFF6E8253),
-            body = Color(0xFFA6B77A),
-            bodyShade = Color(0xFF8A9C5F),
-            head = Color(0xFFD8E69B),
-            eye = Color(0xFF171B14),
-            food = Color(0xFFE6C85F),
-            foodHighlight = Color(0xFFF6EBB0),
-            frameSolid = Color(0xFFA6B77A),
-            frameWrap = Color(0xFF4A5C3A),
-            tunnel = Color(0xFFE6C85F),
-            panel = Color(0xFF35432A),
-            text = Color(0xFFD8E69B),
-            textDim = Color(0xFFA6B77A)
+            background = Color(0xFF0E1310),
+            floorA = Color(0xFF141B16),
+            floorB = Color(0xFF19221C),
+            wall = Color(0xFF28362C),
+            wallEdge = Color(0xFF53705B),
+            body = Color(0xFF74C69D),
+            bodyShade = Color(0xFF52B788),
+            head = Color(0xFFB7E4C7),
+            eye = Color(0xFF0E1310),
+            food = Color(0xFFF4C44E),
+            foodHighlight = Color(0xFFFFF3C4),
+            frameSolid = Color(0xFF6B8E74),
+            frameWrap = Color(0xFF394D3F),
+            tunnel = Color(0xFFF4C44E),
+            panel = Color(0xFF171E1A),
+            text = Color(0xFFF1F5F2),
+            textDim = Color(0xFF93A599),
+            ghost = Color(0xFF6FD3E8),
+            surfaceSubtle = Color(0xFF202A24),
+            borderSubtle = Color(0xFF2D3A31),
+            accentSoft = Color(0x26F4C44E),
+            onAccent = Color(0xFF0E1310),
+            danger = Color(0xFFF87171),
+            success = Color(0xFF4ADE80)
         )
 
         /** Contraste alto (ajustes): fondo negro, trazos blancos y comida amarilla. */
         val HighContrast = GamePalette(
             background = Color(0xFF000000),
-            floorA = Color(0xFF0A0A0A),
-            floorB = Color(0xFF151515),
-            wall = Color(0xFF555555),
+            floorA = Color(0xFF080808),
+            floorB = Color(0xFF141414),
+            wall = Color(0xFF4A4A4A),
             wallEdge = Color(0xFFFFFFFF),
             body = Color(0xFF00E676),
             bodyShade = Color(0xFF00B85C),
@@ -65,10 +77,16 @@ class GamePalette(
             frameSolid = Color(0xFFFFFFFF),
             frameWrap = Color(0xFFB0B0B0),
             tunnel = Color(0xFFFFEB3B),
-            panel = Color(0xFF2B2B2B),
+            panel = Color(0xFF181818),
             text = Color(0xFFFFFFFF),
             textDim = Color(0xFFD0D0D0),
-            ghost = Color(0xFFFF4DFF)
+            ghost = Color(0xFFFF4DFF),
+            surfaceSubtle = Color(0xFF242424),
+            borderSubtle = Color(0xFF6E6E6E),
+            accentSoft = Color(0x29FFEB3B),
+            onAccent = Color(0xFF000000),
+            danger = Color(0xFFFF5252),
+            success = Color(0xFF00E676)
         )
     }
 }

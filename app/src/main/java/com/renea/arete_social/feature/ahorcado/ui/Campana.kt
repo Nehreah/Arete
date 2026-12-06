@@ -4,14 +4,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -44,15 +48,8 @@ import com.renea.arete_social.feature.ahorcado.integration.AhorcadoBalance
 private const val CASILLA_MIN_DP = 64
 
 /**
- * Mapa de la campaña: cuatro mundos de cinco niveles con candados y estrellas, y debajo el detalle del
- * nivel elegido con sus dos formas de jugarlo («con Michi» o práctica). Solo dibuja y reenvía acciones:
- * el progreso y la partida los lleva quien lo aloja.
- *
- * Nada depende solo del color: el candado, las estrellas llenas (★) o vacías (☆) y el texto de cada
- * casilla dicen el estado, y el lector de pantalla recibe una descripción completa.
- *
- * @param avisos mensajes de la sesión (Michi no puede jugar, error de carga…), los pone quien aloja.
- * @param habilitado false mientras se abre una sesión o falta el contenido: no se puede empezar nada.
+ * Mapa de la campaña: mundos de cinco niveles con candados y estrellas, y debajo el detalle del
+ * nivel elegido con sus dos formas de jugarlo («con Michi» o práctica).
  */
 @Composable
 fun PantallaCampana(
@@ -64,32 +61,74 @@ fun PantallaCampana(
     onSeleccionar: (NivelSpec) -> Unit,
     onJugarConMichi: (NivelSpec) -> Unit,
     onPractica: (NivelSpec) -> Unit,
-    onVolver: () -> Unit
+    onVolver: () -> Unit,
+    mostrarCabecera: Boolean = true,
+    modifier: Modifier = Modifier
 ) {
     val esquema = MaterialTheme.colorScheme
     val maximo = CatalogoCampana.niveles.size * AhorcadoBalance.MAX_ESTRELLAS
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            BotonAhorcado("← Menú", onVolver)
-            Column {
-                Text("CAMPAÑA", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
-                Text(
-                    "${progreso.totalEstrellas} de $maximo estrellas",
-                    fontSize = 13.sp,
-                    color = esquema.onSurfaceVariant
-                )
-            }
+    val totalNiveles = CatalogoCampana.niveles.size
+
+    Column(modifier.fillMaxSize().then(if (mostrarCabecera) Modifier.safeDrawingPadding() else Modifier)) {
+        if (mostrarCabecera) {
+            EncabezadoAhorcado(
+                titulo = "Campaña",
+                subtitulo = "${progreso.nivelesSuperados}/$totalNiveles niveles · ${progreso.totalEstrellas}/$maximo estrellas",
+                onCerrar = onVolver,
+                iconoAtras = true,
+                descripcionCerrar = "Volver al menú",
+                trailing = {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(esquema.primary.copy(alpha = 0.12f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        AhorcadoIcons.Star(esquema.primary, Modifier.size(14.dp))
+                        Text("${progreso.totalEstrellas}/$maximo", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = esquema.primary)
+                    }
+                }
+            )
         }
 
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Barra de progreso general de campaña
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Progreso total", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = esquema.onSurfaceVariant)
+                    Text("${progreso.nivelesSuperados}/$totalNiveles · ★ ${progreso.totalEstrellas}/$maximo", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                val fraccion = if (maximo > 0) (progreso.totalEstrellas.toFloat() / maximo.toFloat()).coerceIn(0f, 1f) else 0f
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(esquema.surfaceVariant)
+                ) {
+                    if (fraccion > 0f) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(fraccion)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(esquema.primary)
+                        )
+                    }
+                }
+            }
+
             avisos()
+
             for (mundo in Mundo.entries) {
                 FilaMundo(mundo, progreso, seleccionado, onSeleccionar)
             }
@@ -126,21 +165,23 @@ private fun FilaMundo(
     val esquema = MaterialTheme.colorScheme
     val niveles = CatalogoCampana.delMundo(mundo.numero)
     val maximoMundo = niveles.size * AhorcadoBalance.MAX_ESTRELLAS
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+    val estrellasMundo = progreso.estrellasDelMundo(mundo.numero)
+
+    TarjetaAhorcado {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
                 "Mundo ${mundo.numero} · ${mundo.titulo}",
-                fontSize = 16.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.semantics { heading() }
             )
-            Text(
-                "${progreso.estrellasDelMundo(mundo.numero)}/$maximoMundo ★",
-                fontSize = 13.sp,
-                color = esquema.onSurfaceVariant
-            )
+            EtiquetaAhorcado("$estrellasMundo/$maximoMundo ★", destacada = estrellasMundo == maximoMundo)
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (n in niveles) {
                 CasillaNivel(
                     nivel = n,
@@ -165,24 +206,31 @@ private fun CasillaNivel(
     modifier: Modifier
 ) {
     val esquema = MaterialTheme.colorScheme
-    val forma = RoundedCornerShape(12.dp)
+    val forma = RoundedCornerShape(14.dp)
     val descripcion = nivel.etiqueta() + when {
         bloqueado -> ". Bloqueado: supera el nivel anterior para abrirlo."
         estrellas > 0 -> ". Superado con $estrellas de ${AhorcadoBalance.MAX_ESTRELLAS} estrellas."
         else -> ". Disponible."
     } + if (elegido) " Elegido." else ""
+
+    val fondo = when {
+        bloqueado -> esquema.surfaceVariant.copy(alpha = 0.45f)
+        elegido -> esquema.primary.copy(alpha = 0.14f)
+        estrellas > 0 -> esquema.surfaceVariant.copy(alpha = 0.7f)
+        else -> esquema.surface
+    }
+    val borde = when {
+        elegido -> esquema.primary
+        bloqueado -> esquema.outline.copy(alpha = 0.25f)
+        else -> esquema.outline.copy(alpha = 0.55f)
+    }
+
     Column(
         modifier = modifier
             .defaultMinSize(minHeight = CASILLA_MIN_DP.dp)
             .clip(forma)
-            .background(
-                when {
-                    bloqueado -> esquema.surfaceVariant
-                    elegido -> esquema.primaryContainer
-                    else -> esquema.secondaryContainer
-                }
-            )
-            .border(if (elegido) 3.dp else 1.dp, if (elegido) esquema.primary else esquema.outline, forma)
+            .background(fondo)
+            .border(if (elegido) 2.dp else 1.dp, borde, forma)
             .semantics {
                 contentDescription = descripcion
                 selected = elegido
@@ -192,19 +240,22 @@ private fun CasillaNivel(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
     ) {
-        val colorTexto = if (bloqueado) esquema.onSurfaceVariant else esquema.onSecondaryContainer
-        // Lo visible es decorativo para el lector de pantalla: la casilla ya trae su descripción completa.
+        val colorTexto = when {
+            bloqueado -> esquema.onSurfaceVariant.copy(alpha = 0.55f)
+            elegido -> esquema.primary
+            else -> esquema.onSurface
+        }
         Text(
             if (nivel.esJefe) "Jefe" else "${nivel.numero}",
-            fontSize = if (nivel.esJefe) 14.sp else 18.sp,
+            fontSize = if (nivel.esJefe) 13.sp else 17.sp,
             fontWeight = FontWeight.Bold,
             color = colorTexto,
             modifier = Modifier.clearAndSetSemantics { }
         )
         Text(
             if (bloqueado) "🔒" else textoEstrellas(estrellas),
-            fontSize = 14.sp,
-            color = colorTexto,
+            fontSize = 12.sp,
+            color = if (!bloqueado && estrellas > 0) esquema.primary else colorTexto,
             modifier = Modifier.clearAndSetSemantics { }
         )
     }
@@ -223,30 +274,41 @@ private fun DetalleNivel(
     Column(
         Modifier
             .fillMaxWidth()
-            .background(esquema.surfaceVariant)
+            .background(esquema.surface)
+            .border(1.dp, esquema.outline.copy(alpha = 0.4f))
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(nivel.etiqueta(), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = esquema.onSurfaceVariant)
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(nivel.etiqueta(), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = esquema.onSurface)
+            EtiquetaAhorcado(
+                if (estrellas > 0) textoEstrellas(estrellas) else "Sin superar",
+                destacada = estrellas > 0
+            )
+        }
         Text(
-            "${nivel.maxErrores} errores · ${formatoTiempo(nivel.tiempoMs)} · " +
-                if (estrellas > 0) "Mejor: ${textoEstrellas(estrellas)}" else "Sin superar",
-            fontSize = 14.sp,
+            "${nivel.maxErrores} errores · ${formatoTiempo(nivel.tiempoMs)} · ${ReglaEstrellas.descripcion(nivel.maxErrores)}",
+            fontSize = 12.sp,
             color = esquema.onSurfaceVariant
         )
-        Text(ReglaEstrellas.descripcion(nivel.maxErrores), fontSize = 12.sp, color = esquema.onSurfaceVariant)
-        BotonAhorcado(
-            texto = "JUGAR CON ${nombre.uppercase()}",
-            onClick = onJugarConMichi,
-            modifier = Modifier.fillMaxWidth(),
-            principal = true,
-            habilitado = habilitado
-        )
-        BotonAhorcado(
-            texto = "Jugar sin recompensa (práctica)",
-            onClick = onPractica,
-            modifier = Modifier.fillMaxWidth(),
-            habilitado = habilitado
-        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BotonAhorcado(
+                texto = "Práctica",
+                onClick = onPractica,
+                modifier = Modifier.weight(1f),
+                habilitado = habilitado
+            )
+            BotonAhorcado(
+                texto = "Jugar con $nombre",
+                onClick = onJugarConMichi,
+                modifier = Modifier.weight(1.6f),
+                principal = true,
+                habilitado = habilitado
+            )
+        }
     }
 }

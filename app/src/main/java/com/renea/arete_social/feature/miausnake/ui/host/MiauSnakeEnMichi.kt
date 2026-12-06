@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
@@ -43,25 +43,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import com.renea.arete_social.feature.miausnake.levels.Medal
-import com.renea.arete_social.feature.miausnake.levels.formatTime
-import com.renea.arete_social.feature.miausnake.ui.maps.LevelThumbnail
-import com.renea.arete_social.feature.miausnake.ui.play.SnakeBadge
-import com.renea.arete_social.feature.miausnake.ui.play.SnakeCard
-import com.renea.arete_social.feature.miausnake.ui.play.SnakeIconButton
-import com.renea.arete_social.feature.miausnake.ui.play.SnakeProgressBar
-import com.renea.arete_social.BuildConfig
 import com.renea.arete_social.AreteApp
+import com.renea.arete_social.BuildConfig
 import com.renea.arete_social.domain.model.FeatureFlags
-import com.renea.arete_social.feature.miausnake.integration.mesh.AreteMatchTransport
-import com.renea.arete_social.feature.miausnake.integration.mesh.AreteNearby
-import com.renea.arete_social.feature.miausnake.match.MatchCoordinator
-import com.renea.arete_social.feature.miausnake.ui.match.MatchHub
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import com.renea.arete_social.feature.miausnake.core.Level
 import com.renea.arete_social.feature.miausnake.core.resimulate
 import com.renea.arete_social.feature.miausnake.core.verify
@@ -77,13 +61,18 @@ import com.renea.arete_social.feature.miausnake.levels.AssetLevels
 import com.renea.arete_social.feature.miausnake.levels.GameMode
 import com.renea.arete_social.feature.miausnake.levels.LevelCatalog
 import com.renea.arete_social.feature.miausnake.levels.LevelSpec
+import com.renea.arete_social.feature.miausnake.levels.Medal
 import com.renea.arete_social.feature.miausnake.levels.ProgressBook
 import com.renea.arete_social.feature.miausnake.levels.RecordUpdate
+import com.renea.arete_social.feature.miausnake.levels.formatTime
 import com.renea.arete_social.feature.miausnake.levels.summary
+import com.renea.arete_social.feature.miausnake.match.MatchCoordinator
 import com.renea.arete_social.feature.miausnake.social.LevelResolver
 import com.renea.arete_social.feature.miausnake.ui.challenge.ChallengeHub
+import com.renea.arete_social.feature.miausnake.ui.maps.LevelThumbnail
 import com.renea.arete_social.feature.miausnake.ui.maps.MapSelector
 import com.renea.arete_social.feature.miausnake.ui.maps.detail
+import com.renea.arete_social.feature.miausnake.ui.match.MatchHub
 import com.renea.arete_social.feature.miausnake.ui.play.ControlMode
 import com.renea.arete_social.feature.miausnake.ui.play.MenuChoice
 import com.renea.arete_social.feature.miausnake.ui.play.MenuSection
@@ -91,26 +80,32 @@ import com.renea.arete_social.feature.miausnake.ui.play.MenuToggle
 import com.renea.arete_social.feature.miausnake.ui.play.MiauSnakeCompetitiveScreen
 import com.renea.arete_social.feature.miausnake.ui.play.MiauSnakePlayScreen
 import com.renea.arete_social.feature.miausnake.ui.play.PlaySettings
+import com.renea.arete_social.feature.miausnake.ui.play.SnakeBadge
 import com.renea.arete_social.feature.miausnake.ui.play.SnakeButton
+import com.renea.arete_social.feature.miausnake.ui.play.SnakeCard
+import com.renea.arete_social.feature.miausnake.ui.play.SnakeIconButton
+import com.renea.arete_social.feature.miausnake.ui.play.SnakeIcons
+import com.renea.arete_social.feature.miausnake.ui.play.SnakeProgressBar
 import com.renea.arete_social.feature.miausnake.ui.play.SnakeText
 import com.renea.arete_social.feature.miausnake.ui.spike.CellSizeSpike
 import com.renea.arete_social.feature.miausnake.ui.theme.GamePalette
 import com.renea.arete_social.feature.miausnake.ui.theme.ProgrammaticTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Miau Snake dentro de Michi: pantalla completa abierta desde COMER → «Miau Snake».
  *
- *  - Menú previo: elegir modo (Meta / Infinito), mapa de los 20 y controles. Los récords, medallas y
- *    ajustes se guardan en el teléfono (Fase 4). Salir de aquí NO consume nada ni crea ninguna sesión.
+ *  - Menú previo con 4 pestañas claras: Jugar (modos + nivel activo), Mapas (20 niveles por packs),
+ *    Retos (duelo cercano BT/Wi‑Fi y retos asíncronos/QR) y Ajustes (controles, ritmo, accesibilidad).
  *  - «Jugar con Michi»: abre una sesión (si Michi puede jugar) y al terminar la partida el puente
- *    aplica como mucho una recompensa. Si Michi no puede jugar se explica el motivo y se ofrece
- *    la práctica. Un error de carga muestra un aviso con «Volver»: jamás se ejecuta «Automático».
- *  - «Jugar sin recompensa»: práctica; no toca a Michi.
- *  - «Partida cercana» (Fase 6, tras el flag MIAUSNAKE_CERCANIA): duelo por resultados con un teléfono cercano; ver [MatchHub].
- *  - «Retos» (Fase 5): retos por código/QR/archivo y reto del día. Nunca dan recompensa a Michi ni tocan
- *    los récords del mapa; ver [ChallengeHub].
- *
- * @param onCerrar se llama al salir. Trae el último resultado guardado (si lo hubo) para que Michi lo celebre.
+ *    aplica como mucho una recompensa.
+ *  - «Práctica»: sin recompensa; no toca a Michi.
+ *  - «Partida cercana» (Fase 6, tras el flag MIAUSNAKE_CERCANIA): duelo con un teléfono cercano.
+ *  - «Retos» (Fase 5): retos por código/QR/archivo y reto del día.
  */
 @Composable
 fun MiauSnakeEnMichi(
@@ -142,7 +137,6 @@ fun MiauSnakeEnMichi(
     var bannerTransicion by remember { mutableStateOf<String?>(null) }
     var ultimoCierreRecompensado by remember { mutableStateOf<CierreSnake.Recompensado?>(null) }
 
-    // Retos (Fase 5): número de mapa + modo ('I'/'M') → Level. Siempre a ritmo normal (el relajado es solo práctica).
     val resolver = remember(catalogo) {
         LevelResolver { mapNo, modeChar ->
             val cat = catalogo.getOrNull() ?: return@LevelResolver null
@@ -152,8 +146,6 @@ fun MiauSnakeEnMichi(
         }
     }
 
-    // Fase 6 (partida cercana): solo existe con el flag encendido y con la malla de Aréte disponible.
-    // Se arma aquí, pero no escucha nada hasta que se abre la pantalla (MatchHub.start/stop).
     val cercaniaScopeJob = remember(resolver) { SupervisorJob() }
     val cercania = remember(resolver) {
         val c = (contexto.applicationContext as? AreteApp)?.contenedor
@@ -163,7 +155,7 @@ fun MiauSnakeEnMichi(
             val yo: () -> String? = { runCatching { c.usuarioIdActual() }.getOrNull() }
             Triple(
                 MatchCoordinator(
-                    transport = AreteMatchTransport(
+                    transport = com.renea.arete_social.feature.miausnake.integration.mesh.AreteMatchTransport(
                         router = c.messageRouter,
                         miIdProveedor = yo,
                         forceBleConnect = { peerId -> c.gattMensajeria?.forzarConexionConPeer(peerId) },
@@ -178,7 +170,7 @@ fun MiauSnakeEnMichi(
                     store = socialStore,
                     scope = CoroutineScope(cercaniaScopeJob + Dispatchers.Default)
                 ),
-                AreteNearby(
+                com.renea.arete_social.feature.miausnake.integration.mesh.AreteNearby(
                     bleDevices = c.flujoBleDispositivos,
                     wifiDevices = c.flujoWifiDispositivos,
                     friendsIds = com.renea.arete_social.feature.auth.GestorAmistades.amigosIds,
@@ -193,7 +185,7 @@ fun MiauSnakeEnMichi(
     DisposableEffect(cercaniaScopeJob) {
         onDispose {
             cercania?.first?.stop()
-            kotlinx.coroutines.CoroutineScope(Dispatchers.Default).launch {
+            CoroutineScope(Dispatchers.Default).launch {
                 delay(450L)
                 cercaniaScopeJob.cancel()
             }
@@ -215,12 +207,10 @@ fun MiauSnakeEnMichi(
         }
     }
 
-    // Los ajustes y la última elección sobreviven al cierre de la app.
     LaunchedEffect(ajustes, modo, specSel?.id) {
         store.savePrefs(SnakePrefs(ajustes, modo, specSel?.id))
     }
 
-    // Entrar siempre con la máquina limpia (p. ej. si quedó un resultado viejo de otra vez).
     LaunchedEffect(Unit) { coordinator.volver() }
 
     fun irANivel(destino: LevelSpec, desdeVictoria: Boolean, cambioPrevio: RecordUpdate?, cierrePrevio: CierreSnake?) {
@@ -285,14 +275,14 @@ fun MiauSnakeEnMichi(
         avanzarAlTerminar = false
         enTransicionNivel = false
         val cierre = (coordinator.estado.value as? SnakeSesionUi.Terminada)?.cierre ?: ultimoCierreRecompensado
-        coordinator.volver() // jugando → abandona sin recompensa; en el menú no hace nada a Michi
+        coordinator.volver()
         onCerrar(cierre)
     }
 
     Dialog(
         onDismissRequest = { salir() },
         properties = DialogProperties(
-            dismissOnBackPress = false, // «atrás» lo gestiona BackHandler (la partida lo pausa antes de salir)
+            dismissOnBackPress = false,
             dismissOnClickOutside = false,
             usePlatformDefaultWidth = false
         )
@@ -320,9 +310,9 @@ fun MiauSnakeEnMichi(
                 if (estado is SnakeSesionUi.Abriendo && enTransicionNivel) {
                     BackHandler(enabled = true) { volverAlMenu() }
                     Box(Modifier.fillMaxSize().background(palette.background), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SnakeBadge("NIVEL ${specSel.number.toString().padStart(2, '0')}", palette, highlight = true)
-                            SnakeText(specSel.name, palette, size = 20, bold = true)
+                            SnakeText(specSel.name, palette, size = 22, bold = true)
                             SnakeText("Preparando siguiente nivel…", palette, size = 13, dim = true)
                         }
                     }
@@ -417,72 +407,71 @@ fun MiauSnakeEnMichi(
                             )
                         } else {
                             MiauSnakePlayScreen(
-                            level = level,
-                            settings = ajustes,
-                            bestScore = libro.get(specSel, modo)?.bestScore ?: 0,
-                            onResult = { r ->
-                                // Récords y medallas: solo con ritmo normal y repetición verificada.
-                                val fin = if (!ajustes.relaxed && verify(r.replay, level, r.score)) {
-                                    resimulate(r.replay, level)
-                                } else {
-                                    null
-                                }
-                                if (fin != null) {
-                                    val (nuevo, cambio) = libro.record(specSel, modo, r.score, r.won, fin.elapsedMs)
-                                    libro = nuevo
-                                    store.saveProgress(nuevo)
-                                    ultima = cambio
-                                }
-                                if (r.won && ajustes.autoNextLevel && nextSpec != null) {
-                                    avanzarAlTerminar = true
-                                }
-                                coordinator.partidaTerminada(
-                                    ResultadoSnake.Terminada(level, r.replay, r.score, r.bites, r.won)
-                                )
-                            },
-                            onRestart = {
-                                ultima = null
-                                bannerTransicion = null
-                                avanzarAlTerminar = false
-                                coordinator.reiniciar(conMichi)
-                            },
-                            resultFooter = {
-                                PieDeResultado(
-                                    estado, nombreMascota, palette, coordinator,
-                                    resumen = ultima?.summary(modo, specSel.parMs),
-                                    relajado = ajustes.relaxed
-                                )
-                            },
-                            onExit = { volverAlMenu(irAMapas = false) },
-                            theme = tema,
-                            levelTitle = tituloNivel,
-                            modeLabel = etiquetaModo,
-                            parMs = if (modo == GameMode.META) specSel.parMs else null,
-                            prevLevelTitle = prevSpec?.let { "${it.number.toString().padStart(2, '0')}. ${it.name}" },
-                            nextLevelTitle = nextSpec?.let { "${it.number.toString().padStart(2, '0')}. ${it.name}" },
-                            onPrevLevel = prevSpec?.let { prev ->
-                                {
-                                    avanzarAlTerminar = false
-                                    irANivel(prev, desdeVictoria = false, cambioPrevio = null, cierrePrevio = null)
-                                }
-                            },
-                            onNextLevel = nextSpec?.let { next ->
-                                {
-                                    avanzarAlTerminar = false
-                                    val wonNow = (estado as? SnakeSesionUi.Terminada) != null && ultima?.won == true
-                                    irANivel(
-                                        next,
-                                        desdeVictoria = wonNow,
-                                        cambioPrevio = if (wonNow) ultima else null,
-                                        cierrePrevio = (estado as? SnakeSesionUi.Terminada)?.cierre
+                                level = level,
+                                settings = ajustes,
+                                bestScore = libro.get(specSel, modo)?.bestScore ?: 0,
+                                onResult = { r ->
+                                    val fin = if (!ajustes.relaxed && verify(r.replay, level, r.score)) {
+                                        resimulate(r.replay, level)
+                                    } else {
+                                        null
+                                    }
+                                    if (fin != null) {
+                                        val (nuevo, cambio) = libro.record(specSel, modo, r.score, r.won, fin.elapsedMs)
+                                        libro = nuevo
+                                        store.saveProgress(nuevo)
+                                        ultima = cambio
+                                    }
+                                    if (r.won && ajustes.autoNextLevel && nextSpec != null) {
+                                        avanzarAlTerminar = true
+                                    }
+                                    coordinator.partidaTerminada(
+                                        ResultadoSnake.Terminada(level, r.replay, r.score, r.bites, r.won)
                                     )
-                                }
-                            },
-                            onOpenMaps = { volverAlMenu(irAMapas = true) },
-                            autoAdvanceOnWin = ajustes.autoNextLevel,
-                            holdAutoAdvance = (estado as? SnakeSesionUi.Terminada)?.cierre is CierreSnake.Error,
-                            transitionBanner = bannerTransicion
-                        )
+                                },
+                                onRestart = {
+                                    ultima = null
+                                    bannerTransicion = null
+                                    avanzarAlTerminar = false
+                                    coordinator.reiniciar(conMichi)
+                                },
+                                resultFooter = {
+                                    PieDeResultado(
+                                        estado, nombreMascota, palette, coordinator,
+                                        resumen = ultima?.summary(modo, specSel.parMs),
+                                        relajado = ajustes.relaxed
+                                    )
+                                },
+                                onExit = { volverAlMenu(irAMapas = false) },
+                                theme = tema,
+                                levelTitle = tituloNivel,
+                                modeLabel = etiquetaModo,
+                                parMs = if (modo == GameMode.META) specSel.parMs else null,
+                                prevLevelTitle = prevSpec?.let { "${it.number.toString().padStart(2, '0')}. ${it.name}" },
+                                nextLevelTitle = nextSpec?.let { "${it.number.toString().padStart(2, '0')}. ${it.name}" },
+                                onPrevLevel = prevSpec?.let { prev ->
+                                    {
+                                        avanzarAlTerminar = false
+                                        irANivel(prev, desdeVictoria = false, cambioPrevio = null, cierrePrevio = null)
+                                    }
+                                },
+                                onNextLevel = nextSpec?.let { next ->
+                                    {
+                                        avanzarAlTerminar = false
+                                        val wonNow = (estado as? SnakeSesionUi.Terminada) != null && ultima?.won == true
+                                        irANivel(
+                                            next,
+                                            desdeVictoria = wonNow,
+                                            cambioPrevio = if (wonNow) ultima else null,
+                                            cierrePrevio = (estado as? SnakeSesionUi.Terminada)?.cierre
+                                        )
+                                    }
+                                },
+                                onOpenMaps = { volverAlMenu(irAMapas = true) },
+                                autoAdvanceOnWin = ajustes.autoNextLevel,
+                                holdAutoAdvance = (estado as? SnakeSesionUi.Terminada)?.cierre is CierreSnake.Error,
+                                transitionBanner = bannerTransicion
+                            )
                         }
                     }
                 }
@@ -566,15 +555,15 @@ private fun ColumnScope.PieDeResultado(
         SnakeText(resumen, palette, size = 13, bold = true)
         Spacer(Modifier.height(6.dp))
     } else if (relajado && estado is SnakeSesionUi.Terminada) {
-        SnakeText("Ritmo relajado: no cuenta para récords ni medallas.", palette, size = 13, dim = true)
+        SnakeText("Ritmo relajado: no cuenta para récords ni medallas.", palette, size = 12, dim = true)
         Spacer(Modifier.height(6.dp))
     }
     when (estado) {
-        is SnakeSesionUi.Cerrando -> SnakeText("Guardando el resultado…", palette, size = 13, dim = true)
+        is SnakeSesionUi.Cerrando -> SnakeText("Guardando el resultado…", palette, size = 12, dim = true)
         is SnakeSesionUi.Terminada -> {
             val cierre = estado.cierre
             if (cierre == null) {
-                SnakeText("Partida de práctica: sin recompensa.", palette, size = 13, dim = true)
+                SnakeText("Partida de práctica: sin recompensa para $nombre.", palette, size = 12, dim = true)
             } else {
                 SnakeText(cierre.texto(nombre), palette, size = 13, bold = cierre.recompensado)
                 if (cierre is CierreSnake.Error) {
@@ -587,11 +576,11 @@ private fun ColumnScope.PieDeResultado(
     }
 }
 
-private enum class SnakeNavTab(val label: String, val icon: String) {
-    JUGAR("Jugar", "🎮"),
-    MAPAS("Mapas", "🗺️"),
-    RETOS("Retos", "🏆"),
-    AJUSTES("Ajustes", "⚙️")
+private enum class SnakeNavTab(val label: String) {
+    JUGAR("Jugar"),
+    MAPAS("Mapas"),
+    RETOS("Retos"),
+    AJUSTES("Ajustes")
 }
 
 @Composable
@@ -628,22 +617,19 @@ private fun MenuSnake(
             .safeDrawingPadding()
             .background(palette.background)
     ) {
-        // Barra superior moderna
         SnakeTopBar(
             nombre = nombre,
             palette = palette,
-            modo = modo,
             oros = totalOros,
             completados = totalCompletados,
             total = totalMapas,
             onVolver = onVolver
         )
 
-        // Avisos de estado si la sesión tiene alguna alerta
         when (estado) {
             is SnakeSesionUi.NoDisponible -> Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Aviso(
-                    estado.motivo.texto(nombre) + " Puedes jugar sin recompensa: esa partida no cuenta como comida.",
+                    estado.motivo.texto(nombre) + " Puedes jugar en modo práctica sin recompensa.",
                     palette
                 )
             }
@@ -660,7 +646,6 @@ private fun MenuSnake(
             else -> Unit
         }
 
-        // Vista de la pestaña activa
         Box(
             Modifier
                 .weight(1f)
@@ -674,6 +659,7 @@ private fun MenuSnake(
                     onModo = onModo,
                     competitiveCollision = ajustes.competitiveCollision,
                     onCompetitiveCollision = { onAjustes(ajustes.copy(competitiveCollision = it)) },
+                    relaxed = ajustes.relaxed,
                     specSel = specSel,
                     prevSpec = prevSpec,
                     nextSpec = nextSpec,
@@ -687,15 +673,13 @@ private fun MenuSnake(
                     onJugarConMichi = onJugarConMichi,
                     onPractica = onPractica,
                     onIrAMapas = { onTabSelect(SnakeNavTab.MAPAS) },
-                    onCercania = onCercania
+                    onIrAAjustes = { onTabSelect(SnakeNavTab.AJUSTES) }
                 )
                 SnakeNavTab.MAPAS -> TabMapas(
                     catalogo = catalogo,
                     libro = libro,
                     modo = modo,
                     onModo = onModo,
-                    competitiveCollision = ajustes.competitiveCollision,
-                    onCompetitiveCollision = { onAjustes(ajustes.copy(competitiveCollision = it)) },
                     specSel = specSel,
                     nextPending = nextPending,
                     palette = palette,
@@ -719,7 +703,6 @@ private fun MenuSnake(
             }
         }
 
-        // Barra inferior de navegación
         SnakeBottomNav(
             tabActual = tabActual,
             palette = palette,
@@ -732,7 +715,6 @@ private fun MenuSnake(
 private fun SnakeTopBar(
     nombre: String,
     palette: GamePalette,
-    modo: GameMode,
     oros: Int,
     completados: Int,
     total: Int,
@@ -741,47 +723,49 @@ private fun SnakeTopBar(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             SnakeIconButton(
                 onClick = onVolver,
                 label = "Volver a $nombre",
                 palette = palette
             ) {
-                BasicText(
-                    "✕",
-                    style = TextStyle(color = palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                )
+                SnakeIcons.Close(palette.text)
             }
             Column {
-                SnakeText("MIAU SNAKE", palette, size = 18, bold = true)
-                SnakeText("Compañero: $nombre", palette, size = 12, dim = true)
+                SnakeText("Miau Snake", palette, size = 20, bold = true)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    SnakeIcons.Cat(palette.textDim, Modifier.size(14.dp))
+                    SnakeText("Con $nombre", palette, size = 12, dim = true)
+                }
             }
         }
+
         Row(
+            Modifier
+                .clip(RoundedCornerShape(99.dp))
+                .background(palette.panel)
+                .border(1.dp, palette.borderSubtle, RoundedCornerShape(99.dp))
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            SnakeBadge(
-                when (modo) {
-                    GameMode.META -> "META"
-                    GameMode.INFINITE -> "INFINITO"
-                    GameMode.COMPETITIVE -> "COMPETITIVO"
-                },
+            SnakeIcons.Star(if (oros > 0) palette.food else palette.textDim, Modifier.size(14.dp))
+            SnakeText(
+                if (oros > 0) "$oros/$total oros" else "$completados/$total",
                 palette,
-                highlight = true
+                size = 12,
+                bold = true
             )
-            if (oros > 0) {
-                SnakeBadge("★ $oros/$total", palette)
-            } else if (completados > 0) {
-                SnakeBadge("$completados/$total", palette)
-            }
         }
     }
 }
@@ -794,6 +778,7 @@ private fun TabJugar(
     onModo: (GameMode) -> Unit,
     competitiveCollision: Boolean,
     onCompetitiveCollision: (Boolean) -> Unit,
+    relaxed: Boolean,
     specSel: LevelSpec?,
     prevSpec: LevelSpec?,
     nextSpec: LevelSpec?,
@@ -807,187 +792,194 @@ private fun TabJugar(
     onJugarConMichi: () -> Unit,
     onPractica: () -> Unit,
     onIrAMapas: () -> Unit,
-    onCercania: (() -> Unit)?
+    onIrAAjustes: () -> Unit
 ) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // Resumen de progreso de campaña
-        if (totalMapas > 0) {
-            SnakeCard(palette = palette, modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SnakeText("Progreso en campaña", palette, size = 12, bold = true, dim = true)
-                        SnakeText("$totalCompletados/$totalMapas superados · ★ $totalOros oros", palette, size = 12, bold = true)
-                    }
-                    SnakeProgressBar(totalCompletados.toFloat() / totalMapas.toFloat(), palette)
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // 1. Selección clara de Modo de Juego
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MenuSection("Modo de juego", palette)
+                MenuChoice(
+                    options = GameMode.entries.toList(),
+                    selected = modo,
+                    label = {
+                        when (it) {
+                            GameMode.META -> "Meta"
+                            GameMode.INFINITE -> "Infinito"
+                            GameMode.COMPETITIVE -> "Competitivo"
+                        }
+                    },
+                    palette = palette,
+                    onSelect = onModo
+                )
+                SnakeText(
+                    when (modo) {
+                        GameMode.META -> "Alcanza los bocados objetivo antes del tiempo par para ganar medallas."
+                        GameMode.INFINITE -> "Sin límite de bocados: sobrevive, acelera y supera tu mejor puntuación."
+                        GameMode.COMPETITIVE -> "Duelo contra rival en el mismo tablero por una fruta compartida."
+                    },
+                    palette,
+                    size = 12,
+                    dim = true
+                )
+                if (modo == GameMode.COMPETITIVE) {
+                    SelectorColisionCompacto(competitiveCollision, palette, onCompetitiveCollision)
                 }
             }
-        }
 
-        // Tarjeta Hero del Mapa con selector rápido de nivel
-        if (specSel != null) {
-            val record = libro.get(specSel, modo)
-            val modoMedalla = if (modo == GameMode.COMPETITIVE) GameMode.COMPETITIVE else GameMode.META
-            val medal = libro.medal(specSel, modoMedalla)
-            SnakeCard(palette = palette, highlight = true, modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+            // 2. Mapa / Nivel seleccionado (tarjeta limpia con acceso directo al explorador)
+            if (specSel != null) {
+                val record = libro.get(specSel, modo)
+                val modoMedalla = if (modo == GameMode.COMPETITIVE) GameMode.COMPETITIVE else GameMode.META
+                val medal = libro.medal(specSel, modoMedalla)
+
+                SnakeCard(palette = palette, modifier = Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            SnakeBadge("NIVEL ${specSel.number.toString().padStart(2, '0')}/$totalMapas", palette, highlight = true)
-                            SnakeText("★".repeat(specSel.difficulty), palette, size = 13, bold = true)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            SnakeIconButton(
-                                onClick = { prevSpec?.let(onMapa) },
-                                label = "Nivel anterior",
-                                palette = palette,
-                                enabled = prevSpec != null
-                            ) {
-                                BasicText(
-                                    "‹",
-                                    style = TextStyle(
-                                        color = if (prevSpec != null) palette.text else palette.textDim.copy(alpha = 0.4f),
-                                        fontSize = 22.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                )
-                            }
-                            SnakeIconButton(
-                                onClick = { nextSpec?.let(onMapa) },
-                                label = "Siguiente nivel",
-                                palette = palette,
-                                enabled = nextSpec != null
-                            ) {
-                                BasicText(
-                                    "›",
-                                    style = TextStyle(
-                                        color = if (nextSpec != null) palette.text else palette.textDim.copy(alpha = 0.4f),
-                                        fontSize = 22.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            Modifier
-                                .size(96.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .border(1.dp, palette.wallEdge.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                        ) {
-                            LevelThumbnail(specSel, palette, Modifier.fillMaxSize())
-                        }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            SnakeText("${specSel.number.toString().padStart(2, '0')}. ${specSel.name}", palette, size = 18, bold = true)
-                            SnakeText(specSel.detail(modo), palette, size = 12, dim = true)
-                            if (modo == GameMode.META || modo == GameMode.COMPETITIVE) {
-                                val timePart = record?.bestTimeMs?.let { " · Mejor ${formatTime(it)}" } ?: ""
-                                val statusText = if (medal == Medal.NONE) {
-                                    if (modo == GameMode.COMPETITIVE) "Sin ganar aún" else "Sin medalla"
-                                } else {
-                                    "Medalla: ${medal.label}$timePart"
-                                }
-                                SnakeText(statusText, palette, size = 12, bold = medal != Medal.NONE)
-                            } else {
-                                SnakeText("Récord: ${record?.bestScore ?: 0} pts", palette, size = 12, bold = true)
-                            }
-                        }
-                    }
-
-                    if (nextPending != null && nextPending.id != specSel.id) {
-                        SnakeButton(
-                            "Ir al siguiente pendiente (N.${nextPending.number.toString().padStart(2, '0')})",
-                            { onMapa(nextPending) },
-                            palette,
                             Modifier.fillMaxWidth(),
-                            compact = true
-                        )
-                    }
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SnakeBadge("NIVEL ${specSel.number.toString().padStart(2, '0')}/$totalMapas", palette, highlight = true)
+                                SnakeText("★".repeat(specSel.difficulty), palette, size = 12, bold = true)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                SnakeIconButton(
+                                    onClick = { prevSpec?.let(onMapa) },
+                                    label = "Nivel anterior",
+                                    palette = palette,
+                                    enabled = prevSpec != null
+                                ) {
+                                    SnakeIcons.ChevronLeft(
+                                        if (prevSpec != null) palette.text else palette.textDim.copy(alpha = 0.35f)
+                                    )
+                                }
+                                SnakeIconButton(
+                                    onClick = { nextSpec?.let(onMapa) },
+                                    label = "Siguiente nivel",
+                                    palette = palette,
+                                    enabled = nextSpec != null
+                                ) {
+                                    SnakeIcons.ChevronRight(
+                                        if (nextSpec != null) palette.text else palette.textDim.copy(alpha = 0.35f)
+                                    )
+                                }
+                            }
+                        }
 
-                    MenuSection("Modo de Juego", palette)
-                    MenuChoice(GameMode.entries.toList(), modo, { it.title }, palette, onModo)
-                    if (modo == GameMode.COMPETITIVE) {
-                        SelectorColisionCompetitiva(competitiveCollision, palette, onCompetitiveCollision)
-                    }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(88.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(12.dp))
+                            ) {
+                                LevelThumbnail(specSel, palette, Modifier.fillMaxSize())
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                SnakeText(specSel.name, palette, size = 18, bold = true)
+                                SnakeText(specSel.detail(modo), palette, size = 12, dim = true)
+                                val recordTxt = if (modo == GameMode.META || modo == GameMode.COMPETITIVE) {
+                                    val timePart = record?.bestTimeMs?.let { " · ${formatTime(it)}" } ?: ""
+                                    if (medal == Medal.NONE) {
+                                        if (modo == GameMode.COMPETITIVE) "Sin victoria aún" else "Sin medalla aún"
+                                    } else {
+                                        "${medal.label}$timePart"
+                                    }
+                                } else {
+                                    "Récord: ${record?.bestScore ?: 0} pts"
+                                }
+                                SnakeText(recordTxt, palette, size = 13, bold = medal != Medal.NONE || (record?.bestScore ?: 0) > 0)
+                            }
+                        }
 
-                    SnakeButton(
-                        "Explorar los $totalMapas mapas →",
-                        onIrAMapas,
-                        palette,
-                        Modifier.fillMaxWidth()
-                    )
+                        if (totalMapas > 0) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    SnakeText("Progreso en campaña", palette, size = 12, dim = true)
+                                    SnakeText("$totalCompletados/$totalMapas · ★ $totalOros", palette, size = 12, bold = true)
+                                }
+                                SnakeProgressBar(totalCompletados.toFloat() / totalMapas.toFloat(), palette)
+                            }
+                        }
+
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (nextPending != null && nextPending.id != specSel.id) {
+                                SnakeButton(
+                                    "Ir a N.${nextPending.number.toString().padStart(2, '0')}",
+                                    { onMapa(nextPending) },
+                                    palette,
+                                    Modifier.weight(1f),
+                                    compact = true
+                                )
+                            }
+                            SnakeButton(
+                                "Cambiar mapa",
+                                onIrAMapas,
+                                palette,
+                                Modifier.weight(1f),
+                                compact = true
+                            )
+                        }
+                    }
                 }
             }
-        }
 
-        // Tarjeta de acompañamiento con Michi
-        SnakeCard(palette = palette, modifier = Modifier.fillMaxWidth()) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
+            if (relaxed) {
+                Row(
                     Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(palette.background)
-                        .border(1.dp, palette.wallEdge.copy(alpha = 0.5f), RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.accentSoft)
+                        .border(1.dp, palette.food.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                        .clickable(role = Role.Button) { onIrAAjustes() }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    BasicText("🐱", style = TextStyle(fontSize = 22.sp))
-                }
-                Column(Modifier.weight(1f)) {
-                    SnakeText("$nombre está listo", palette, size = 14, bold = true)
-                    SnakeText("Al ganar un nivel pasarás al siguiente de inmediato.", palette, size = 12, dim = true)
+                    SnakeText("Ritmo relajado activo (sin récords)", palette, size = 12, bold = true)
+                    SnakeText("Ajustes →", palette, size = 12, dim = true)
                 }
             }
         }
 
-        Spacer(Modifier.height(4.dp))
-
-        // Botones de acción principales
-        SnakeButton(
-            if (abriendo) "Preparando…" else "JUGAR CON ${nombre.uppercase()}",
-            { if (!abriendo) onJugarConMichi() },
-            palette,
-            Modifier.fillMaxWidth(),
-            primary = true
-        )
-        SnakeButton(
-            "Jugar sin recompensa (práctica)",
-            { if (!abriendo) onPractica() },
-            palette,
-            Modifier.fillMaxWidth()
-        )
-        if (onCercania != null) {
+        // 3. Zona fija de lanzamiento: distingue claramente jugar con Michi vs práctica
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(palette.background)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             SnakeButton(
-                "Retar a un amigo (Bluetooth / Wi‑Fi)",
-                { if (!abriendo) onCercania() },
-                palette,
-                Modifier.fillMaxWidth()
+                text = if (abriendo) "Preparando…" else "Jugar con $nombre",
+                onClick = { if (!abriendo) onJugarConMichi() },
+                palette = palette,
+                modifier = Modifier.fillMaxWidth(),
+                primary = true,
+                leadingIcon = { color -> SnakeIcons.Play(color, Modifier.size(16.dp)) }
+            )
+            SnakeButton(
+                text = "Práctica libre (sin recompensa)",
+                onClick = { if (!abriendo) onPractica() },
+                palette = palette,
+                modifier = Modifier.fillMaxWidth(),
+                compact = true
             )
         }
     }
@@ -999,8 +991,6 @@ private fun TabMapas(
     libro: ProgressBook,
     modo: GameMode,
     onModo: (GameMode) -> Unit,
-    competitiveCollision: Boolean,
-    onCompetitiveCollision: (Boolean) -> Unit,
     specSel: LevelSpec?,
     nextPending: LevelSpec?,
     palette: GamePalette,
@@ -1015,27 +1005,22 @@ private fun TabMapas(
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    SnakeText("EXPLORADOR DE MAPAS", palette, size = 16, bold = true)
-                    SnakeText("20 mapas oficiales agrupados por paquetes", palette, size = 12, dim = true)
-                }
-                specSel?.let {
-                    SnakeBadge("Mapa ${it.number}", palette, highlight = true)
-                }
-            }
-
-            MenuChoice(GameMode.entries.toList(), modo, { it.title }, palette, onModo)
-            if (modo == GameMode.COMPETITIVE) {
-                SelectorColisionCompetitiva(competitiveCollision, palette, onCompetitiveCollision)
-            }
+            MenuChoice(
+                options = GameMode.entries.toList(),
+                selected = modo,
+                label = {
+                    when (it) {
+                        GameMode.META -> "Meta"
+                        GameMode.INFINITE -> "Infinito"
+                        GameMode.COMPETITIVE -> "Competitivo"
+                    }
+                },
+                palette = palette,
+                onSelect = onModo
+            )
 
             val cat = catalogo.getOrNull()
             if (cat == null) {
@@ -1048,13 +1033,12 @@ private fun TabMapas(
             }
         }
 
-        // Barra fija inferior para jugar el mapa elegido sin tener que hacer scroll
         if (specSel != null) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .background(palette.panel.copy(alpha = 0.96f))
-                    .border(1.dp, palette.wallEdge.copy(alpha = 0.45f))
+                    .background(palette.panel)
+                    .border(1.dp, palette.borderSubtle)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -1106,57 +1090,89 @@ private fun TabRetos(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        SnakeText("RETOS Y COMUNIDAD", palette, size = 16, bold = true)
-        SnakeText("Desafía a otros jugadores y compite con fantasmas de repetición", palette, size = 12, dim = true)
-
-        SnakeCard(palette = palette, modifier = Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BasicText("⭐", style = TextStyle(fontSize = 18.sp))
-                    SnakeText("RETO DEL DÍA & RETOS QR", palette, size = 15, bold = true)
-                }
-                SnakeText(
-                    "Juega el mapa diario con la misma semilla global para competir en igualdad, o escanea un código QR para jugar contra la sombra de un amigo.",
-                    palette,
-                    size = 12,
-                    dim = true
-                )
-                Spacer(Modifier.height(4.dp))
-                SnakeButton(
-                    "Abrir Retos y Códigos QR",
-                    { if (!abriendo) onRetos() },
-                    palette,
-                    Modifier.fillMaxWidth(),
-                    primary = true
-                )
-            }
-        }
+        MenuSection("Modos sociales y competitivos", palette, subtitle = "Solo por diversión: no alteran récords ni recompensas de $nombre.")
 
         if (onCercania != null) {
             SnakeCard(palette = palette, highlight = true, modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BasicText("📡", style = TextStyle(fontSize = 18.sp))
-                        SnakeText("RETAR A UN AMIGO (BT / WI‑FI)", palette, size = 15, bold = true)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(
+                                Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(palette.accentSoft),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                SnakeIcons.Signal(palette.food)
+                            }
+                            Column {
+                                SnakeText("Duelo cercano en vivo", palette, size = 16, bold = true)
+                                SnakeText("Bluetooth o Wi‑Fi local", palette, size = 12, dim = true)
+                            }
+                        }
+                        SnakeBadge("TIEMPO REAL", palette, highlight = true)
                     }
                     SnakeText(
-                        "Juega en directo por Bluetooth, por la misma red Wi‑Fi o usando ambos a la vez en el mismo tablero competitivo.",
+                        "Juega en el mismo tablero por una sola fruta compartida o compite con la misma semilla contra alguien cerca.",
                         palette,
-                        size = 12,
+                        size = 13,
                         dim = true
                     )
-                    Spacer(Modifier.height(4.dp))
                     SnakeButton(
-                        "Retar amigo por Bluetooth / Wi‑Fi",
+                        "Buscar jugadores cercanos",
                         { if (!abriendo) onCercania() },
                         palette,
                         Modifier.fillMaxWidth(),
                         primary = true
                     )
                 }
+            }
+        }
+
+        SnakeCard(palette = palette, modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(
+                            Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(palette.surfaceSubtle),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            SnakeIcons.QrBadge(palette.text)
+                        }
+                        Column {
+                            SnakeText("Reto del día y QR", palette, size = 16, bold = true)
+                            SnakeText("Asíncrono · por semilla", palette, size = 12, dim = true)
+                        }
+                    }
+                    SnakeBadge("OFFLINE", palette)
+                }
+                SnakeText(
+                    "Juega el mapa diario global o comparte códigos QR y repeticiones para competir contra la sombra de tus amigos.",
+                    palette,
+                    size = 13,
+                    dim = true
+                )
+                SnakeButton(
+                    "Abrir Retos y Códigos QR",
+                    { if (!abriendo) onRetos() },
+                    palette,
+                    Modifier.fillMaxWidth()
+                )
             }
         }
     }
@@ -1172,32 +1188,56 @@ private fun TabAjustes(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        SnakeText("AJUSTES Y PREFERENCIAS", palette, size = 16, bold = true)
-
-        MenuSection("Modo de Control", palette)
+        MenuSection("Controles", palette)
         MenuChoice(
-            ControlMode.entries.toList(), ajustes.control,
-            { if (it == ControlMode.SWIPE) "Swipe (Deslizar)" else "Cruceta táctil" }, palette
+            ControlMode.entries.toList(),
+            ajustes.control,
+            { if (it == ControlMode.SWIPE) "Deslizar (Swipe)" else "Cruceta táctil" },
+            palette
         ) { onAjustes(ajustes.copy(control = it)) }
-        MenuToggle("Modo zurdo", ajustes.leftHanded, palette) { onAjustes(ajustes.copy(leftHanded = it)) }
-        MenuToggle("Vibración háptica", ajustes.vibration, palette) { onAjustes(ajustes.copy(vibration = it)) }
+        MenuToggle(
+            text = "Modo zurdo",
+            value = ajustes.leftHanded,
+            palette = palette,
+            subtitle = "Invierte la posición del botón de pausa y la cruceta"
+        ) { onAjustes(ajustes.copy(leftHanded = it)) }
+        MenuToggle(
+            text = "Vibración háptica",
+            value = ajustes.vibration,
+            palette = palette,
+            subtitle = "Respuesta táctil al comer o chocar"
+        ) { onAjustes(ajustes.copy(vibration = it)) }
 
-        MenuSection("Navegación, Accesibilidad y Ritmo", palette)
-        MenuToggle("Seguir al siguiente nivel al ganar", ajustes.autoNextLevel, palette) { onAjustes(ajustes.copy(autoNextLevel = it)) }
-        MenuToggle("Contraste alto", ajustes.highContrast, palette) { onAjustes(ajustes.copy(highContrast = it)) }
-        MenuToggle("Ritmo relajado (sin récords)", ajustes.relaxed, palette) { onAjustes(ajustes.copy(relaxed = it)) }
-
-        MenuSection("Modo Competitivo", palette)
+        MenuSection("Reglas y ritmo", palette)
+        MenuToggle(
+            text = "Avanzar al siguiente nivel al ganar",
+            value = ajustes.autoNextLevel,
+            palette = palette,
+            subtitle = "Salta automáticamente al próximo mapa tras una victoria"
+        ) { onAjustes(ajustes.copy(autoNextLevel = it)) }
         SelectorColisionCompetitiva(ajustes.competitiveCollision, palette) {
             onAjustes(ajustes.copy(competitiveCollision = it))
         }
+        MenuToggle(
+            text = "Ritmo relajado",
+            value = ajustes.relaxed,
+            palette = palette,
+            subtitle = "30 % más lento para practicar · no guarda récords ni medallas"
+        ) { onAjustes(ajustes.copy(relaxed = it)) }
+
+        MenuSection("Accesibilidad", palette)
+        MenuToggle(
+            text = "Contraste alto",
+            value = ajustes.highContrast,
+            palette = palette,
+            subtitle = "Fondo negro puro y trazos de máximo contraste"
+        ) { onAjustes(ajustes.copy(highContrast = it)) }
 
         if (BuildConfig.DEBUG) {
-            // Herramientas de depuración: interpolación, FPS y la tabla del spike 16 vs 24 px (Fase 2).
-            MenuSection("Prueba (solo debug)", palette)
+            MenuSection("Depuración (solo debug)", palette)
             MenuToggle("Interpolación entre ticks", ajustes.interpolate, palette) { onAjustes(ajustes.copy(interpolate = it)) }
             MenuToggle("Panel de FPS y tamaño de celda", ajustes.showDebug, palette) { onAjustes(ajustes.copy(showDebug = it)) }
             for (r in CellSizeSpike.table().filter { it.device.name.startsWith("Típico") }) {
@@ -1211,13 +1251,43 @@ private fun TabAjustes(
 }
 
 @Composable
+private fun SelectorColisionCompacto(
+    chocanEntreSi: Boolean,
+    palette: GamePalette,
+    onChange: (Boolean) -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.panel)
+            .border(1.dp, palette.borderSubtle, RoundedCornerShape(12.dp))
+            .clickable(role = Role.Switch) { onChange(!chocanEntreSi) }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            SnakeText("Regla de choque", palette, size = 13, bold = true)
+            SnakeText(
+                if (chocanEntreSi) "Las serpientes chocan entre sí (-1 bocado)" else "Las serpientes se atraviesan libremente",
+                palette,
+                size = 12,
+                dim = true
+            )
+        }
+        SnakeBadge(if (chocanEntreSi) "CHOCAN" else "ATRAVIESAN", palette, highlight = true)
+    }
+}
+
+@Composable
 private fun SelectorColisionCompetitiva(
     chocanEntreSi: Boolean,
     palette: GamePalette,
     onChange: (Boolean) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        MenuSection("Colisión entre serpientes", palette)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SnakeText("Colisión en modo competitivo", palette, size = 13, bold = true)
         MenuChoice(
             options = listOf(true, false),
             selected = chocanEntreSi,
@@ -1227,9 +1297,9 @@ private fun SelectorColisionCompetitiva(
         )
         SnakeText(
             text = if (chocanEntreSi) {
-                "Si tu cabeza choca con el cuerpo rival mueres y pierdes 1 bocado, tamaño y velocidad (igual para el rival)."
+                "Si tu cabeza toca el cuerpo rival pierdes 1 bocado, tamaño y velocidad."
             } else {
-                "Las serpientes se atraviesan libremente; gana quien alcance primero la meta de bocados."
+                "Las serpientes se atraviesan libremente; gana quien alcance antes la meta."
             },
             palette = palette,
             size = 12,
@@ -1248,40 +1318,46 @@ private fun SnakeBottomNav(
         Modifier
             .fillMaxWidth()
             .background(palette.panel)
-            .border(1.dp, palette.wallEdge.copy(alpha = 0.45f))
+            .border(1.dp, palette.borderSubtle)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically
     ) {
         for (tab in SnakeNavTab.entries) {
             val activa = tab == tabActual
-            val shape = RoundedCornerShape(12.dp)
-            Box(
+            val colorContenido = if (activa) palette.food else palette.textDim
+            Column(
                 Modifier
                     .weight(1f)
-                    .height(48.dp)
-                    .clip(shape)
-                    .background(if (activa) palette.food else Color.Transparent)
+                    .height(54.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .clickable(role = Role.Tab, onClickLabel = tab.label) { onTabSelect(tab) },
-                contentAlignment = Alignment.Center
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(if (activa) palette.accentSoft else Color.Transparent)
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    BasicText(
-                        tab.icon,
-                        style = TextStyle(fontSize = 14.sp)
-                    )
-                    BasicText(
-                        tab.label,
-                        style = TextStyle(
-                            color = if (activa) palette.background else palette.textDim,
-                            fontSize = 13.sp,
-                            fontWeight = if (activa) FontWeight.Bold else FontWeight.Medium
-                        )
-                    )
+                    when (tab) {
+                        SnakeNavTab.JUGAR -> SnakeIcons.Play(colorContenido, Modifier.size(18.dp))
+                        SnakeNavTab.MAPAS -> SnakeIcons.MapGrid(colorContenido, Modifier.size(18.dp))
+                        SnakeNavTab.RETOS -> SnakeIcons.Trophy(colorContenido, Modifier.size(18.dp))
+                        SnakeNavTab.AJUSTES -> SnakeIcons.Sliders(colorContenido, Modifier.size(18.dp))
+                    }
                 }
+                Spacer(Modifier.height(2.dp))
+                BasicText(
+                    tab.label,
+                    style = TextStyle(
+                        color = colorContenido,
+                        fontSize = 12.sp,
+                        fontWeight = if (activa) FontWeight.Bold else FontWeight.Medium
+                    )
+                )
             }
         }
     }
@@ -1292,9 +1368,9 @@ private fun Aviso(texto: String, palette: GamePalette) {
     Box(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, palette.wallEdge.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-            .background(palette.panel)
+            .clip(RoundedCornerShape(14.dp))
+            .border(1.dp, palette.food.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+            .background(palette.accentSoft)
             .padding(12.dp),
         contentAlignment = Alignment.CenterStart
     ) {

@@ -5,7 +5,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -21,30 +23,40 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.renea.arete_social.feature.miausnake.ui.theme.GamePalette
 
-/** Piezas del menú previo a la partida (antes vivían en la pantalla de prueba de la Fase 2). */
+/** Encabezado de sección limpio y minimalista. */
 @Composable
-internal fun MenuSection(text: String, palette: GamePalette) {
-    Row(
+internal fun MenuSection(
+    text: String,
+    palette: GamePalette,
+    subtitle: String? = null
+) {
+    Column(
         Modifier
             .fillMaxWidth()
-            .padding(top = 10.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(top = 6.dp, bottom = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Box(
-            Modifier
-                .size(4.dp, 14.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(palette.food)
+        BasicText(
+            text.uppercase(),
+            style = TextStyle(
+                color = palette.textDim,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp
+            )
         )
-        SnakeText(text.uppercase(), palette, size = 12, bold = true, dim = true)
+        if (!subtitle.isNullOrBlank()) {
+            SnakeText(subtitle, palette, size = 12, dim = true)
+        }
     }
 }
 
+/** Control segmentado moderno para elegir una opción (modo, control, colisión). */
 @Composable
 internal fun <T> MenuChoice(
     options: List<T>,
@@ -58,10 +70,10 @@ internal fun <T> MenuChoice(
         Modifier
             .fillMaxWidth()
             .clip(outerShape)
-            .background(palette.background.copy(alpha = 0.5f))
-            .border(1.dp, palette.wallEdge.copy(alpha = 0.35f), outerShape)
+            .background(palette.surfaceSubtle)
+            .border(1.dp, palette.borderSubtle, outerShape)
             .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         for (o in options) {
             val on = o == selected
@@ -69,17 +81,20 @@ internal fun <T> MenuChoice(
             Box(
                 Modifier
                     .weight(1f)
-                    .height(48.dp)
+                    .height(44.dp)
                     .clip(itemShape)
-                    .background(if (on) palette.food else palette.panel.copy(alpha = 0.4f))
-                    .clickable(role = Role.RadioButton) { onSelect(o) },
+                    .background(if (on) palette.food else palette.surfaceSubtle)
+                    .clickable(role = Role.RadioButton) { onSelect(o) }
+                    .padding(horizontal = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
                 BasicText(
                     label(o),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     style = TextStyle(
-                        color = if (on) palette.background else palette.text,
-                        fontSize = 14.sp,
+                        color = if (on) palette.onAccent else palette.text,
+                        fontSize = 13.sp,
                         fontWeight = if (on) FontWeight.Bold else FontWeight.Medium
                     )
                 )
@@ -88,30 +103,63 @@ internal fun <T> MenuChoice(
     }
 }
 
+/** Interruptor moderno con título y descripción opcional. */
 @Composable
-internal fun MenuToggle(text: String, value: Boolean, palette: GamePalette, onChange: (Boolean) -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
+internal fun MenuToggle(
+    text: String,
+    value: Boolean,
+    palette: GamePalette,
+    subtitle: String? = null,
+    onChange: (Boolean) -> Unit
+) {
+    val shape = RoundedCornerShape(16.dp)
     Row(
         Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .defaultMinSize(minHeight = 56.dp)
             .clip(shape)
             .background(palette.panel)
-            .border(1.dp, palette.wallEdge.copy(alpha = 0.45f), shape)
+            .border(1.dp, palette.borderSubtle, shape)
             .clickable(role = Role.Switch) { onChange(!value) }
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        SnakeText(text, palette, size = 14)
-        // Switch indicador visual
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            BasicText(
+                text,
+                style = TextStyle(
+                    color = palette.text,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            )
+            if (!subtitle.isNullOrBlank()) {
+                BasicText(
+                    subtitle,
+                    style = TextStyle(
+                        color = palette.textDim,
+                        fontSize = 12.sp
+                    )
+                )
+            }
+        }
         Box(
             Modifier
                 .width(46.dp)
                 .height(26.dp)
                 .clip(RoundedCornerShape(13.dp))
-                .background(if (value) palette.food else palette.background)
-                .border(1.dp, palette.wallEdge.copy(alpha = 0.6f), RoundedCornerShape(13.dp))
+                .background(if (value) palette.food else palette.surfaceSubtle)
+                .border(
+                    1.dp,
+                    if (value) palette.food else palette.borderSubtle,
+                    RoundedCornerShape(13.dp)
+                )
                 .padding(horizontal = 3.dp),
             contentAlignment = if (value) Alignment.CenterEnd else Alignment.CenterStart
         ) {
@@ -119,7 +167,7 @@ internal fun MenuToggle(text: String, value: Boolean, palette: GamePalette, onCh
                 Modifier
                     .size(20.dp)
                     .clip(CircleShape)
-                    .background(if (value) palette.background else palette.wallEdge)
+                    .background(if (value) palette.onAccent else palette.textDim)
             )
         }
     }

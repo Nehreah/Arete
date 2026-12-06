@@ -2,6 +2,7 @@ package com.renea.arete_social.feature.ahorcado.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,8 +50,7 @@ import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * Cooperativo cercano (Fase 6): tablero compartido de una frase entre dos teléfonos por Bluetooth o Wi‑Fi.
- * Turnos alternados de 20 s y 4 errores por persona. Quien agota sus errores sigue viendo el tablero y el
- * compañero juega todos los turnos siguientes. Nunca abre ni recompensa sesiones de Michi.
+ * Turnos alternados de 20 s y 4 errores por persona. Nunca abre ni recompensa sesiones de Michi.
  */
 @Composable
 fun CoopHub(
@@ -84,26 +84,41 @@ fun CoopHub(
         if (v != null && (v.fase == FaseCoop.JUGANDO || v.fase == FaseCoop.TERMINADO)) {
             TableroCoop(v, coordinator)
         } else {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .safeDrawingPadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                aviso?.let { CajaAviso(it, onEntendido = { coordinator.clearNotice() }) }
-                if (v == null) {
-                    InicioCoop(
-                        peers = peers,
-                        enlazados = enlazados,
-                        dificultad = dificultad,
-                        onDificultad = { dificultad = it },
-                        onInvitar = { coordinator.invitar(it, dificultad) },
-                        onClose = onClose
-                    )
-                } else {
-                    SalaCoop(v, coordinator)
+            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                EncabezadoAhorcado(
+                    titulo = "Cooperativo cercano",
+                    subtitulo = "Una frase compartida por turnos",
+                    onCerrar = {
+                        when {
+                            v == null -> onClose()
+                            v.fase == FaseCoop.INVITADO -> coordinator.rechazar()
+                            v.fase == FaseCoop.CERRADO -> coordinator.cerrarPantalla()
+                            else -> coordinator.salir()
+                        }
+                    },
+                    iconoAtras = true,
+                    descripcionCerrar = "Volver"
+                )
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    aviso?.let { CajaAviso(it, onEntendido = { coordinator.clearNotice() }) }
+                    if (v == null) {
+                        InicioCoop(
+                            peers = peers,
+                            enlazados = enlazados,
+                            dificultad = dificultad,
+                            onDificultad = { dificultad = it },
+                            onInvitar = { coordinator.invitar(it, dificultad) }
+                        )
+                    } else {
+                        SalaCoop(v, coordinator)
+                    }
                 }
             }
         }
@@ -119,25 +134,17 @@ private fun InicioCoop(
     enlazados: Int,
     dificultad: DificultadCoop,
     onDificultad: (DificultadCoop) -> Unit,
-    onInvitar: (AhorcadoPeer) -> Unit,
-    onClose: () -> Unit
+    onInvitar: (AhorcadoPeer) -> Unit
 ) {
     val esquema = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        BotonAhorcado("✕ Volver", onClose)
-        Column {
-            Text("COOPERATIVO CERCANO", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
-            Text("Dos teléfonos, una frase en equipo", fontSize = 12.sp, color = esquema.onSurfaceVariant)
-        }
+    TarjetaAhorcado {
+        EtiquetaAhorcado("SIN RECOMPENSA PARA MICHI")
+        Text(
+            "Resuelvan una frase por turnos (${AhorcadoBalance.COOP_ERRORES_POR_JUGADOR} errores por persona y ${formatoTiempo(AhorcadoBalance.COOP_TIEMPO_TURNO_MS)} por turno). Si uno agota sus errores, el compañero continúa.",
+            fontSize = 13.sp,
+            color = esquema.onSurfaceVariant
+        )
     }
-
-    Text(
-        "Resuelvan una frase por turnos alternados: ${AhorcadoBalance.COOP_ERRORES_POR_JUGADOR} errores por persona y " +
-            "${formatoTiempo(AhorcadoBalance.COOP_TIEMPO_TURNO_MS)} por turno. Quien agote sus errores sigue viendo el tablero " +
-            "mientras el compañero juega. No da recompensa a Michi.",
-        fontSize = 13.sp,
-        color = esquema.onSurfaceVariant
-    )
 
     Text("Nivel de frase", fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
     for (d in DificultadCoop.entries) {
@@ -148,9 +155,8 @@ private fun InicioCoop(
     ListaParesCercanos(
         peers = peers,
         enlazados = enlazados,
-        sinEnlaceTexto = "No hay teléfonos conectados por Bluetooth o Wi‑Fi ahora mismo. Acerca el otro teléfono y " +
-            "abre allí también el cooperativo cercano.",
-        buscandoTexto = "Buscando teléfonos cercanos… La otra persona debe tener abierta esta misma pantalla.",
+        sinEnlaceTexto = "No hay teléfonos conectados por Bluetooth o Wi‑Fi ahora mismo. Acerca el otro teléfono y abre allí también Cooperativo cercano.",
+        buscandoTexto = "Buscando teléfonos cercanos… La otra persona debe abrir Cooperativo cercano.",
         accionEtiqueta = { "Jugar con $it" },
         onElegir = onInvitar
     )
@@ -161,59 +167,61 @@ private fun SalaCoop(v: VistaCoop, c: CoopCoordinator) {
     val esquema = MaterialTheme.colorScheme
     val companero = v.peerName
     val nivel = dificultadDe(v).titulo
-    Text("COOPERATIVO CERCANO", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
-    when (v.fase) {
-        FaseCoop.INVITANDO -> {
-            Text("Esperando a que $companero acepte…", fontSize = 16.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            Text("Nivel: $nivel", fontSize = 14.sp, color = esquema.onSurfaceVariant)
-            BotonAhorcado("Cancelar", { c.salir() }, Modifier.fillMaxWidth())
-        }
-        FaseCoop.INVITADO -> {
-            Text("$companero te invita a jugar en equipo", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            Text("Nivel: $nivel", fontSize = 14.sp, color = esquema.onSurfaceVariant)
-            Text("No hay recompensa para Michi. Nada empieza hasta que los dos estén listos.", fontSize = 13.sp, color = esquema.onSurfaceVariant)
-            BotonAhorcado("Aceptar", { c.aceptar() }, Modifier.fillMaxWidth(), principal = true)
-            BotonAhorcado("Rechazar", { c.rechazar() }, Modifier.fillMaxWidth())
-        }
-        FaseCoop.SALA -> {
-            Text("Nivel: $nivel", fontSize = 14.sp, color = esquema.onSurfaceVariant)
-            if (v.rol == RolDuelo.INVITADO) {
-                if (!v.yoListo) {
-                    Text("Pulsa «Estoy listo» cuando quieras empezar.", fontSize = 16.sp)
-                    BotonAhorcado("Estoy listo", { c.listo() }, Modifier.fillMaxWidth(), principal = true)
+    TarjetaAhorcado(destacada = true) {
+        EtiquetaAhorcado("NIVEL: ${nivel.uppercase()}", destacada = true)
+        when (v.fase) {
+            FaseCoop.INVITANDO -> {
+                Text("Esperando a que $companero acepte…", fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                BotonAhorcado("Cancelar", { c.salir() }, Modifier.fillMaxWidth())
+            }
+            FaseCoop.INVITADO -> {
+                Text("$companero te invita a jugar en equipo", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                Text("Sin recompensa para Michi. Nada empieza hasta que ambos estén listos.", fontSize = 13.sp, color = esquema.onSurfaceVariant)
+                BotonAhorcado("Aceptar", { c.aceptar() }, Modifier.fillMaxWidth(), principal = true)
+                BotonAhorcado("Rechazar", { c.rechazar() }, Modifier.fillMaxWidth())
+            }
+            FaseCoop.SALA -> {
+                if (v.rol == RolDuelo.INVITADO) {
+                    if (!v.yoListo) {
+                        Text("Pulsa «Estoy listo» cuando quieras empezar.", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        BotonAhorcado("Estoy listo", { c.listo() }, Modifier.fillMaxWidth(), principal = true)
+                    } else {
+                        Text("Listo. Esperando a que $companero empiece…", fontSize = 16.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    }
                 } else {
-                    Text("Listo. Esperando a que $companero empiece…", fontSize = 16.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    if (v.puedeEmpezar) {
+                        Text("$companero está listo.", fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        BotonAhorcado("Empezar cooperativo", { c.listo() }, Modifier.fillMaxWidth(), principal = true)
+                    } else {
+                        Text("Esperando a que $companero esté listo…", fontSize = 16.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    }
                 }
-            } else {
-                if (v.puedeEmpezar) {
-                    Text("$companero está listo.", fontSize = 16.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    BotonAhorcado("Empezar cooperativo", { c.listo() }, Modifier.fillMaxWidth(), principal = true)
-                } else {
-                    Text("Esperando a que $companero esté listo…", fontSize = 16.sp, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                BotonAhorcado("Salir", { c.salir() }, Modifier.fillMaxWidth())
+            }
+            FaseCoop.CUENTA_ATRAS -> {
+                val segundos = ((v.cuentaAtrasMs + 999) / 1000).coerceAtLeast(1)
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("¡Prepárate!", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "$segundos",
+                        fontSize = 48.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = esquema.primary,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
                 }
             }
-            BotonAhorcado("Salir", { c.salir() }, Modifier.fillMaxWidth())
+            FaseCoop.CERRADO -> {
+                Text(
+                    textoCierreCercano(v.motivoCierre, companero, nombreModo = "cooperativo", textoContenido = "las frases"),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                )
+                BotonAhorcado("Cerrar", { c.cerrarPantalla() }, Modifier.fillMaxWidth(), principal = true)
+            }
+            else -> Unit
         }
-        FaseCoop.CUENTA_ATRAS -> {
-            val segundos = ((v.cuentaAtrasMs + 999) / 1000).coerceAtLeast(1)
-            Text("¡Prepárate!", fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-            Text(
-                "Empieza en $segundos",
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
-            )
-        }
-        FaseCoop.CERRADO -> {
-            Text(
-                textoCierreCercano(v.motivoCierre, companero, nombreModo = "cooperativo", textoContenido = "las frases"),
-                fontSize = 16.sp,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-            )
-            BotonAhorcado("Cerrar", { c.cerrarPantalla() }, Modifier.fillMaxWidth(), principal = true)
-        }
-        else -> Unit
     }
 }
 
@@ -232,20 +240,25 @@ private fun TableroCoop(v: VistaCoop, c: CoopCoordinator) {
             .safeDrawingPadding()
             .background(esquema.background)
     ) {
-        // Cabecera con tiempo total, tiempo del turno y errores de cada jugador
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(esquema.surface)
+                .border(1.dp, esquema.outline.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
-                    Text("COOPERATIVO", fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
+                Column(Modifier.weight(1f)) {
+                    Text("Cooperativo", fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
                     Text("Con ${v.peerName} · ${dificultadDe(v).titulo}", fontSize = 12.sp, color = esquema.onSurfaceVariant)
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         formatoTiempo(v.restanteTotalMs),
-                        fontSize = 22.sp,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.semantics { contentDescription = "Tiempo total restante ${formatoTiempo(v.restanteTotalMs)}" }
                     )
@@ -256,7 +269,7 @@ private fun TableroCoop(v: VistaCoop, c: CoopCoordinator) {
                     }
                     Text(
                         etiquetaTurno,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         fontWeight = if (v.soyTurno) FontWeight.Bold else FontWeight.Medium,
                         color = if (v.soyTurno) esquema.primary else esquema.onSurfaceVariant,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
@@ -267,8 +280,8 @@ private fun TableroCoop(v: VistaCoop, c: CoopCoordinator) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 val yoTag = "Tú: ${v.erroresMios}/${v.reglas.erroresPorJugador}" + if (v.yoEliminado) " (eliminado)" else ""
                 val parTag = "${v.peerName}: ${v.erroresRival}/${v.reglas.erroresPorJugador}" + if (v.rivalEliminado) " (eliminado)" else ""
-                Text(yoTag, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                Text(parTag, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                EtiquetaAhorcado(yoTag, destacada = !v.yoEliminado && v.soyTurno)
+                EtiquetaAhorcado(parTag, destacada = !v.rivalEliminado && !v.soyTurno)
             }
         }
 
@@ -277,24 +290,34 @@ private fun TableroCoop(v: VistaCoop, c: CoopCoordinator) {
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Muneco(
-                etapa = etapa,
-                colorHorca = esquema.outline,
-                colorFigura = esquema.onSurface,
-                descripcion = "Muñeco del equipo: $etapa de $ETAPAS_MUNECO partes. Tú ${v.erroresMios} errores, ${v.peerName} ${v.erroresRival} errores.",
-                modifier = Modifier.fillMaxWidth(0.40f).widthIn(max = 160.dp)
-            )
-            Text("Pista: ${v.entrada.categoria}", fontSize = 14.sp, color = esquema.onSurfaceVariant)
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(esquema.surface)
+                    .border(1.dp, esquema.outline.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                    .padding(12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Muneco(
+                    etapa = etapa,
+                    colorHorca = esquema.outline,
+                    colorFigura = esquema.onSurface,
+                    descripcion = "Muñeco del equipo: $etapa de $ETAPAS_MUNECO partes. Tú ${v.erroresMios} errores, ${v.peerName} ${v.erroresRival} errores.",
+                    modifier = Modifier.fillMaxWidth(0.36f).widthIn(max = 148.dp)
+                )
+            }
+
+            EtiquetaAhorcado("Pista: ${v.entrada.categoria}")
             TextoConHuecos(v.entrada, base.acertadas, revelarTodo = terminada)
 
             val falladas = letrasFalladas(base)
             Text(
                 if (falladas.isEmpty()) "Sin letras falladas" else "Falladas: $falladas",
-                fontSize = 14.sp,
+                fontSize = 13.sp,
                 color = esquema.onSurfaceVariant
             )
 
@@ -306,7 +329,7 @@ private fun TableroCoop(v: VistaCoop, c: CoopCoordinator) {
 
             Text(
                 v.aviso,
-                fontSize = 14.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
@@ -322,7 +345,7 @@ private fun TableroCoop(v: VistaCoop, c: CoopCoordinator) {
 
         if (!terminada) {
             Column(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -375,10 +398,10 @@ private fun ResultadoCoopPanel(v: VistaCoop) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(if (resuelto) esquema.primaryContainer else esquema.errorContainer)
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         val colorTexto = if (resuelto) esquema.onPrimaryContainer else esquema.onErrorContainer
@@ -397,7 +420,7 @@ private fun ResultadoCoopPanel(v: VistaCoop) {
             textAlign = TextAlign.Center
         )
         if (!resuelto) {
-            Text("La respuesta era: ${v.entrada.texto}", fontSize = 14.sp, color = colorTexto, textAlign = TextAlign.Center)
+            Text("La respuesta era: ${v.entrada.texto}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colorTexto, textAlign = TextAlign.Center)
         }
         Text("Fuente: ${v.entrada.fuente}", fontSize = 12.sp, color = colorTexto, textAlign = TextAlign.Center)
     }

@@ -34,8 +34,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
@@ -84,9 +82,7 @@ class CompetitiveResult(
 )
 
 /**
- * Pantalla del Modo Competitivo en campaña:
- * Ambos competidores juegan en el mismo mapa por una sola fruta a la vez hasta alcanzar
- * la meta de bocados del nivel.
+ * Pantalla del Modo Competitivo (campaña contra IA o duelo en vivo).
  */
 @Composable
 fun MiauSnakeCompetitiveScreen(
@@ -271,10 +267,10 @@ fun MiauSnakeCompetitiveScreen(
                     Modifier
                         .align(Alignment.TopCenter)
                         .padding(horizontal = 16.dp, vertical = 10.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .border(1.dp, palette.food.copy(alpha = 0.85f), RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(99.dp))
+                        .border(1.dp, palette.food.copy(alpha = 0.7f), RoundedCornerShape(99.dp))
                         .background(palette.panel.copy(alpha = 0.94f))
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
                     SnakeText(aviso, palette, size = 12, bold = true)
                 }
@@ -284,7 +280,7 @@ fun MiauSnakeCompetitiveScreen(
                 PlayPhase.Countdown -> Column(
                     Modifier.align(Alignment.Center).padding(horizontal = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     BasicText(
                         controller.countdown.toString(),
@@ -292,10 +288,10 @@ fun MiauSnakeCompetitiveScreen(
                     )
                     Column(
                         Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .border(1.dp, palette.wallEdge.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
-                            .background(palette.panel.copy(alpha = 0.92f))
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                            .clip(RoundedCornerShape(16.dp))
+                            .border(1.dp, palette.borderSubtle, RoundedCornerShape(16.dp))
+                            .background(palette.panel.copy(alpha = 0.94f))
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
@@ -303,17 +299,19 @@ fun MiauSnakeCompetitiveScreen(
                             SnakeText(levelTitle, palette, size = 14, bold = true)
                         }
                         val regla = if (effectiveCollision) "Chocan entre sí" else "Pueden atravesarse"
-                        SnakeText("Competitivo · Meta ${controller.engine.goalBites} bocados · $regla", palette, size = 12, dim = true)
+                        SnakeText("Competitivo · Meta ${controller.engine.goalBites} · $regla", palette, size = 12, dim = true)
                     }
                 }
 
                 PlayPhase.Paused -> CompetitiveScrim(palette) {
-                    SnakeText("PAUSA", palette, size = 24, bold = true)
+                    SnakeBadge("EN PAUSA", palette)
+                    Spacer(Modifier.height(8.dp))
+                    SnakeText("Duelo pausado", palette, size = 22, bold = true)
                     if (!levelTitle.isNullOrBlank()) {
                         Spacer(Modifier.height(4.dp))
                         SnakeText(levelTitle, palette, size = 13, dim = true)
                     }
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(16.dp))
                     SnakeButton("Continuar", { controller.requestResume() }, palette, Modifier.fillMaxWidth(), primary = true)
                     Spacer(Modifier.height(8.dp))
                     SnakeButton("Reiniciar duelo", restart, palette, Modifier.fillMaxWidth())
@@ -337,7 +335,7 @@ fun MiauSnakeCompetitiveScreen(
                     val autoAdvancing = won && autoAdvanceOnWin && onNextLevel != null && !holdAutoAdvance
                     if (autoAdvancing) {
                         CompetitiveScrim(palette) {
-                            SnakeBadge("¡DUELO GANADO!", palette, highlight = true)
+                            SnakeBadge("DUELO GANADO", palette, highlight = true)
                             Spacer(Modifier.height(10.dp))
                             SnakeText("Tú ${controller.playerBites} vs Rival ${controller.rivalBites} · ${formatTime(controller.elapsedMs)}", palette, size = 16, bold = true)
                             Spacer(Modifier.height(6.dp))
@@ -351,9 +349,9 @@ fun MiauSnakeCompetitiveScreen(
                         CompetitiveScrim(palette) {
                             SnakeBadge(
                                 when {
-                                    campaignDone -> "¡CAMPAÑA COMPETITIVA!"
-                                    won -> "¡GANASTE EL MAPA!"
-                                    else -> "GANÓ EL RIVAL"
+                                    campaignDone -> "CAMPAÑA COMPETITIVA"
+                                    won -> "VICTORIA"
+                                    else -> "DERROTA"
                                 },
                                 palette,
                                 highlight = won
@@ -361,18 +359,26 @@ fun MiauSnakeCompetitiveScreen(
                             Spacer(Modifier.height(8.dp))
                             SnakeText(
                                 when {
-                                    campaignDone -> "¡CAMPEÓN DE LA CAMPAÑA!"
+                                    campaignDone -> "¡Campeón de la campaña!"
                                     won -> "Primero en llegar a ${controller.engine.goalBites}"
                                     else -> "El rival llegó primero a ${controller.engine.goalBites}"
                                 },
                                 palette, size = 19, bold = true
                             )
                             if (!levelTitle.isNullOrBlank()) {
-                                Spacer(Modifier.height(4.dp))
+                                Spacer(Modifier.height(2.dp))
                                 SnakeText(levelTitle, palette, size = 13, dim = true)
                             }
                             Spacer(Modifier.height(12.dp))
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(palette.surfaceSubtle)
+                                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(14.dp))
+                                    .padding(vertical = 12.dp, horizontal = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     SnakeText("${controller.playerBites}/${controller.engine.goalBites}", palette, size = 20, bold = true)
                                     SnakeText("Tú (${controller.playerCrashes} choques)", palette, size = 12, dim = true)
@@ -382,11 +388,20 @@ fun MiauSnakeCompetitiveScreen(
                                     SnakeText("$rivalLabel (${controller.rivalCrashes} choques)", palette, size = 12, dim = true)
                                 }
                             }
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(8.dp))
                             SnakeText("Tiempo: ${formatTime(controller.elapsedMs)}", palette, size = 12, dim = true)
                             resultFooter?.let {
                                 Spacer(Modifier.height(10.dp))
-                                it()
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(palette.surfaceSubtle)
+                                        .padding(12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    it()
+                                }
                             }
                             Spacer(Modifier.height(14.dp))
                             if (won && onNextLevel != null) {
@@ -422,8 +437,8 @@ fun MiauSnakeCompetitiveScreen(
                 )
             }
         } else {
-            Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
-                SnakeText("Desliza para girar", palette, size = 12, dim = true)
+            Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
+                SnakeText("Desliza sobre el tablero para girar", palette, size = 12, dim = true)
             }
         }
     }
@@ -448,8 +463,6 @@ fun MiauSnakeLiveGuestScreen(
     val rivalTheme = remember(palette, snakeCollision) {
         rivalThemeFor(palette, passThrough = !snakeCollision)
     }
-    // Motor determinista local en el invitado: predice sus propios giros al instante a 60 FPS
-    // y se reconcilia suavemente con cada instantánea autoritativa del anfitrión.
     val guestEngine = remember(level, seed, snakeCollision) {
         CompetitiveEngine(level, seed, snakeCollision) { st, _ -> st.rival.direction }
     }
@@ -618,10 +631,10 @@ fun MiauSnakeLiveGuestScreen(
                     Modifier
                         .align(Alignment.TopCenter)
                         .padding(16.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .border(1.dp, palette.wallEdge.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
-                        .background(palette.panel.copy(alpha = 0.92f))
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(99.dp))
+                        .background(palette.panel.copy(alpha = 0.94f))
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
                     SnakeText("Sincronizando tablero con $hostName…", palette, size = 12, bold = true)
                 }
@@ -632,10 +645,10 @@ fun MiauSnakeLiveGuestScreen(
                     Modifier
                         .align(Alignment.TopCenter)
                         .padding(horizontal = 16.dp, vertical = 10.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .border(1.dp, palette.food.copy(alpha = 0.85f), RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(99.dp))
+                        .border(1.dp, palette.food.copy(alpha = 0.7f), RoundedCornerShape(99.dp))
                         .background(palette.panel.copy(alpha = 0.94f))
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
                     SnakeText(aviso, palette, size = 12, bold = true)
                 }
@@ -651,8 +664,8 @@ fun MiauSnakeLiveGuestScreen(
                 )
             }
         } else {
-            Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
-                SnakeText("Desliza para girar", palette, size = 12, dim = true)
+            Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
+                SnakeText("Desliza sobre el tablero para girar", palette, size = 12, dim = true)
             }
         }
     }
@@ -678,22 +691,18 @@ private fun CompetitiveHudBox(
     val actionBtn: @Composable () -> Unit = {
         Box(
             Modifier
-                .size(44.dp)
+                .size(48.dp)
                 .clip(CircleShape)
-                .border(1.dp, palette.wallEdge.copy(alpha = 0.6f), CircleShape)
-                .background(palette.background.copy(alpha = 0.8f))
+                .border(1.dp, palette.borderSubtle, CircleShape)
+                .background(palette.surfaceSubtle)
                 .clickable(onClickLabel = if (actionIsExit) "Salir" else "Pausar") { onAction() }
                 .semantics { contentDescription = if (actionIsExit) "Salir" else "Pausa" },
             contentAlignment = Alignment.Center
         ) {
             if (actionIsExit) {
-                SnakeText("✕", palette, size = 14, bold = true)
+                SnakeIcons.Close(palette.text)
             } else {
-                Canvas(Modifier.size(16.dp)) {
-                    val w = size.width * 0.28f
-                    drawRect(palette.head, Offset(size.width * 0.16f, 0f), Size(w, size.height))
-                    drawRect(palette.head, Offset(size.width * 0.56f, 0f), Size(w, size.height))
-                }
+                SnakeIcons.Pause(palette.text)
             }
         }
     }
@@ -702,12 +711,12 @@ private fun CompetitiveHudBox(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, palette.wallEdge.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-            .background(palette.panel.copy(alpha = 0.95f))
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .border(1.dp, palette.borderSubtle, RoundedCornerShape(18.dp))
+            .background(palette.panel)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -718,7 +727,7 @@ private fun CompetitiveHudBox(
                     modifier = Modifier.weight(1f).padding(end = 8.dp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    style = TextStyle(color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 )
                 SnakeBadge(
                     if (collisionEnabled) "CHOCAN" else "ATRAVIESAN",
@@ -730,16 +739,16 @@ private fun CompetitiveHudBox(
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (settings.leftHanded) actionBtn()
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     SnakeText("TÚ $playerBites/$goal", palette, size = 13, bold = true)
                     SnakeText("Largo $playerLength · ${playerTickMs}ms", palette, size = 12, dim = true)
                     SnakeProgressBar(playerBites.toFloat() / goal.toFloat(), palette)
                 }
-                Box(Modifier.size(1.dp, 32.dp).background(palette.wallEdge.copy(alpha = 0.4f)))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Box(Modifier.size(1.dp, 34.dp).background(palette.borderSubtle))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     BasicText(
                         "${rivalLabel.take(10)} $rivalBites/$goal",
                         maxLines = 1,
@@ -761,17 +770,17 @@ private fun CompetitiveScrim(
     content: @Composable ColumnScope.() -> Unit
 ) {
     Box(
-        Modifier.fillMaxSize().background(Color(0xD910140E)),
+        Modifier.fillMaxSize().background(Color(0xD90A0D0B)),
         contentAlignment = Alignment.Center
     ) {
         Column(
             Modifier
                 .padding(20.dp)
                 .fillMaxWidth(0.92f)
-                .clip(RoundedCornerShape(22.dp))
-                .border(1.5.dp, palette.wallEdge.copy(alpha = 0.6f), RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(24.dp))
+                .border(1.dp, palette.borderSubtle, RoundedCornerShape(24.dp))
                 .background(palette.panel)
-                .padding(20.dp)
+                .padding(22.dp)
                 .semantics(mergeDescendants = false) { liveRegion = LiveRegionMode.Polite },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,

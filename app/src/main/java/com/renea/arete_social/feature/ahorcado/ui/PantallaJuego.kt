@@ -2,6 +2,7 @@ package com.renea.arete_social.feature.ahorcado.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,8 +15,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -57,19 +60,10 @@ import com.renea.arete_social.feature.ahorcado.integration.AhorcadoBalance
 import com.renea.arete_social.feature.ahorcado.integration.ResultadoAhorcado
 import kotlinx.coroutines.delay
 
-/** Cada cuánto se actualiza el reloj en pantalla. */
 private const val TICK_MS = 250L
 
 /**
- * Pantalla de una partida individual: muñeco, texto con huecos, teclado propio con Ñ, temporizador
- * y, al terminar, el resultado. Solo dibuja y reenvía acciones al [controlador]; no conoce a Michi.
- *
- *  - Al pasar a segundo plano la partida se pausa y NO reanuda sola: el jugador pulsa «Continuar».
- *  - «Atrás» pausa; en pausa, vuelve a la partida. Salir exige el botón explícito de la pausa.
- *  - [onResultado] se llama cuando la partida termina (también si se retomó ya terminada). Trae las
- *    estrellas ganadas (campaña) o 0 (partida libre, sin XP extra).
- *
- * @param pie contenido extra bajo el resultado (mensaje de Michi y botones), lo pone quien aloja.
+ * Pantalla de partida individual o de campaña.
  */
 @Composable
 fun PantallaJuego(
@@ -83,7 +77,6 @@ fun PantallaJuego(
     val fase = controlador.fase
     val estado = controlador.estado
 
-    // El reloj late solo mientras se juega; al cambiar la fase este efecto se relanza o se cancela.
     LaunchedEffect(controlador, fase) {
         if (fase != FasePartida.Jugando) return@LaunchedEffect
         while (true) {
@@ -92,12 +85,10 @@ fun PantallaJuego(
         }
     }
 
-    // Segundo plano o salida de la pantalla: pausa (y guarda, vía onCambio).
     LifecycleResumeEffect(controlador) {
         onPauseOrDispose { controlador.pausar() }
     }
 
-    // El resultado se informa una sola vez por partida (el coordinador además ignora repeticiones).
     LaunchedEffect(controlador, fase) {
         if (fase == FasePartida.Terminada) {
             onResultado(
@@ -106,7 +97,7 @@ fun PantallaJuego(
                     reglas = controlador.reglas,
                     jugadas = controlador.jugadas,
                     resultado = controlador.resultado,
-                    estrellas = controlador.estrellasGanadas() // 0 en partida libre: sin XP extra
+                    estrellas = controlador.estrellasGanadas()
                 )
             )
         }
@@ -131,7 +122,6 @@ fun PantallaJuego(
         Cabecera(controlador, etiquetaModo)
 
         if (fase == FasePartida.Pausada) {
-            // La palabra queda oculta en pausa: pausar no sirve para pensar sin gastar tiempo.
             PanelPausa(
                 onContinuar = controlador::reanudar,
                 onAbandonar = onAbandonar,
@@ -141,7 +131,9 @@ fun PantallaJuego(
             Cuerpo(controlador, pie, Modifier.weight(1f))
             if (fase == FasePartida.Jugando) {
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -177,29 +169,75 @@ private fun Cabecera(controlador: AhorcadoPlayController, etiquetaModo: String) 
     val esquema = MaterialTheme.colorScheme
     val restante = controlador.restanteMs
     val total = controlador.reglas.tiempoTotalMs
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Column {
-                Text(
-                    "AHORCADO",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.semantics { heading() }
-                )
-                Text(etiquetaModo, fontSize = 12.sp, color = esquema.onSurfaceVariant)
+    val maxErr = controlador.reglas.maxErrores
+    val errores = controlador.estado.errores
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(esquema.surface)
+            .border(1.dp, esquema.outline.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (controlador.fase == FasePartida.Jugando) {
+                    BotonIconoAhorcado(
+                        onClick = controlador::pausar,
+                        descripcion = "Pausar partida"
+                    ) {
+                        AhorcadoIcons.Pause(esquema.onSurface)
+                    }
+                }
+                Column {
+                    Text(
+                        "Ahorcado",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Text(etiquetaModo, fontSize = 12.sp, color = esquema.onSurfaceVariant)
+                }
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(
                     formatoTiempo(restante),
-                    fontSize = 24.sp,
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.semantics { contentDescription = "Tiempo restante ${formatoTiempo(restante)}" }
                 )
-                Text(
-                    "Errores ${controlador.estado.errores} de ${controlador.reglas.maxErrores}",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        "Errores $errores/$maxErr",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (errores >= maxErr - 1) esquema.error else esquema.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.clearAndSetSemantics { }) {
+                        for (i in 0 until maxErr) {
+                            Box(
+                                Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(if (i < errores) esquema.error else esquema.outline.copy(alpha = 0.4f))
+                            )
+                        }
+                    }
+                }
             }
         }
         BarraTiempo(restante, total)
@@ -210,12 +248,11 @@ private fun Cabecera(controlador: AhorcadoPlayController, etiquetaModo: String) 
 internal fun BarraTiempo(restanteMs: Long, totalMs: Long) {
     val esquema = MaterialTheme.colorScheme
     val fraccion = (restanteMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
-    // Decorativa: el tiempo ya se lee en texto, así que se oculta al lector de pantalla.
     Box(
         Modifier
             .fillMaxWidth()
-            .height(8.dp)
-            .clip(RoundedCornerShape(4.dp))
+            .height(6.dp)
+            .clip(RoundedCornerShape(99.dp))
             .background(esquema.surfaceVariant)
             .clearAndSetSemantics { }
     ) {
@@ -223,6 +260,7 @@ internal fun BarraTiempo(restanteMs: Long, totalMs: Long) {
             Modifier
                 .fillMaxWidth(fraccion)
                 .fillMaxHeight()
+                .clip(RoundedCornerShape(99.dp))
                 .background(if (fraccion < 0.25f) esquema.error else esquema.primary)
         )
     }
@@ -244,34 +282,41 @@ private fun Cuerpo(
         modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Muneco(
-            etapa = etapa,
-            colorHorca = esquema.outline,
-            colorFigura = esquema.onSurface,
-            descripcion = "Muñeco: $etapa de $ETAPAS_MUNECO partes dibujadas. Errores ${estado.errores} de $maxErrores.",
-            modifier = Modifier.fillMaxWidth(0.45f).widthIn(max = 170.dp)
-        )
-        Text(
-            "Pista: ${controlador.entrada.categoria}",
-            fontSize = 14.sp,
-            color = esquema.onSurfaceVariant
-        )
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(20.dp))
+                .background(esquema.surface)
+                .border(1.dp, esquema.outline.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
+                .padding(12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Muneco(
+                etapa = etapa,
+                colorHorca = esquema.outline,
+                colorFigura = esquema.onSurface,
+                descripcion = "Muñeco: $etapa de $ETAPAS_MUNECO partes dibujadas. Errores ${estado.errores} de $maxErrores.",
+                modifier = Modifier.fillMaxWidth(0.38f).widthIn(max = 156.dp)
+            )
+        }
+
+        EtiquetaAhorcado("Pista: ${controlador.entrada.categoria}")
+
         TextoConHuecos(controlador.entrada, estado.acertadas, revelarTodo = terminada)
 
         val falladas = letrasFalladas(estado)
         Text(
             if (falladas.isEmpty()) "Sin letras falladas" else "Falladas: $falladas",
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             color = esquema.onSurfaceVariant
         )
-        // Región «en vivo»: el lector de pantalla anuncia si la letra estaba o no.
+
         Text(
             controlador.aviso,
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center,
             modifier = Modifier
@@ -321,10 +366,10 @@ private fun ResultadoPanel(controlador: AhorcadoPlayController) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(if (resuelto) esquema.primaryContainer else esquema.errorContainer)
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         val colorTexto = if (resuelto) esquema.onPrimaryContainer else esquema.onErrorContainer
@@ -337,13 +382,18 @@ private fun ResultadoPanel(controlador: AhorcadoPlayController) {
         )
         Text("Turnos: ${estado.turnos} · Errores: ${estado.errores}", fontSize = 14.sp, color = colorTexto)
         if (!resuelto) {
-            Text("La respuesta era: ${controlador.entrada.texto}", fontSize = 14.sp, color = colorTexto, textAlign = TextAlign.Center)
+            Text(
+                "La respuesta era: ${controlador.entrada.texto}",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colorTexto,
+                textAlign = TextAlign.Center
+            )
         }
         if (controlador.nivel != null) {
             if (resuelto) {
                 val ganadas = controlador.estrellasGanadas()
                 val max = AhorcadoBalance.MAX_ESTRELLAS
-                // Los glifos son decorativos: el lector de pantalla lee la línea de texto de abajo.
                 Text(
                     textoEstrellas(ganadas),
                     fontSize = 30.sp,
@@ -354,13 +404,12 @@ private fun ResultadoPanel(controlador: AhorcadoPlayController) {
             } else {
                 Text(
                     "Inténtalo de nuevo: lo que ya superaste no se pierde.",
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     color = colorTexto,
                     textAlign = TextAlign.Center
                 )
             }
         }
-        // Las palabras sueltas citan un léxico genérico; las frases revelan su fuente al terminar.
         if (!controlador.entrada.bolsa.esPalabra) {
             Text("Fuente: ${controlador.entrada.fuente}", fontSize = 12.sp, color = colorTexto, textAlign = TextAlign.Center)
         }
@@ -369,30 +418,41 @@ private fun ResultadoPanel(controlador: AhorcadoPlayController) {
 
 @Composable
 private fun PanelPausa(onContinuar: () -> Unit, onAbandonar: () -> Unit, modifier: Modifier) {
-    Column(
-        modifier.fillMaxWidth().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally
+    val esquema = MaterialTheme.colorScheme
+    Box(
+        modifier
+            .fillMaxWidth()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Text(
-            "Partida en pausa",
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.semantics { heading() }
-        )
-        Text(
-            "El tiempo está detenido y la palabra se oculta hasta que continúes.",
-            fontSize = 14.sp,
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        BotonAhorcado("Continuar", onContinuar, Modifier.fillMaxWidth(), principal = true)
-        BotonAhorcado("Salir y abandonar", onAbandonar, Modifier.fillMaxWidth())
-        Text(
-            "Abandonar no cuenta para analizar.",
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        TarjetaAhorcado(destacada = true) {
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                EtiquetaAhorcado("EN PAUSA")
+                Text(
+                    "Partida en pausa",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() }
+                )
+                Text(
+                    "El reloj está detenido y la palabra se oculta hasta que continúes.",
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                    color = esquema.onSurfaceVariant
+                )
+                BotonAhorcado("Continuar", onContinuar, Modifier.fillMaxWidth(), principal = true)
+                BotonAhorcado("Salir y abandonar", onAbandonar, Modifier.fillMaxWidth())
+                Text(
+                    "Abandonar no cuenta para analizar.",
+                    fontSize = 12.sp,
+                    color = esquema.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 

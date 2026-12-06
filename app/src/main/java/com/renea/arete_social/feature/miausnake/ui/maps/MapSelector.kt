@@ -52,8 +52,8 @@ import com.renea.arete_social.feature.miausnake.ui.theme.GamePalette
 private const val COLUMNS = 2
 
 /**
- * Selector de mapas por packs: interfaz moderna con filtro por paquetes y tarjetas estilizadas.
- * Los 20 mapas están disponibles desde el principio..
+ * Selector de mapas por packs: navegación limpia por paquetes y tarjetas minimalistas.
+ * Los 20 mapas están disponibles desde el principio.
  */
 @Composable
 fun MapSelector(
@@ -76,49 +76,55 @@ fun MapSelector(
         mutableIntStateOf(initialPack.coerceIn(1, MapPacks.COUNT))
     }
 
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Selector de packs en fila horizontal
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Selector de packs compacto y claro
         Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(palette.surfaceSubtle)
+                .border(1.dp, palette.borderSubtle, RoundedCornerShape(14.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             for (p in 1..MapPacks.COUNT) {
                 val activo = p == packSeleccionado
                 val shape = RoundedCornerShape(10.dp)
                 val packSpecs = catalog.pack(p)
                 val esPorMetas = mode == GameMode.META || mode == GameMode.COMPETITIVE
-                val goldCount = packSpecs.count { book.medal(it, if (mode == GameMode.COMPETITIVE) GameMode.COMPETITIVE else GameMode.META) == Medal.GOLD }
-                val doneCount = packSpecs.count { book.medal(it, if (mode == GameMode.COMPETITIVE) GameMode.COMPETITIVE else GameMode.META) != Medal.NONE }
+                val modoMedalla = if (mode == GameMode.COMPETITIVE) GameMode.COMPETITIVE else GameMode.META
+                val doneCount = packSpecs.count {
+                    if (esPorMetas) book.medal(it, modoMedalla) != Medal.NONE
+                    else (book.get(it, mode)?.bestScore ?: 0) > 0
+                }
                 Box(
                     Modifier
                         .weight(1f)
-                        .height(50.dp)
+                        .height(48.dp)
                         .clip(shape)
-                        .border(if (activo) 1.5.dp else 1.dp, if (activo) palette.food else palette.wallEdge.copy(alpha = 0.4f), shape)
-                        .background(if (activo) palette.panel else palette.background.copy(alpha = 0.4f))
+                        .background(if (activo) palette.food else Color.Transparent)
                         .clickable(role = Role.Tab, onClickLabel = "Pack $p") { packSeleccionado = p },
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CardText(
-                            "PACK $p",
-                            if (activo) palette.food else palette.text,
+                            "Pack $p",
+                            if (activo) palette.onAccent else palette.text,
                             12,
                             bold = true
                         )
-                        val sub = when {
-                            esPorMetas && goldCount == packSpecs.size && packSpecs.isNotEmpty() -> "★ ${packSpecs.size}/${packSpecs.size}"
-                            esPorMetas && doneCount > 0 -> "$doneCount/${packSpecs.size} · ★$goldCount"
-                            else -> MapPacks.edgeTitle(p)
-                        }
-                        CardText(sub, if (esPorMetas && goldCount > 0) palette.food else palette.textDim, 12)
+                        CardText(
+                            "$doneCount/${packSpecs.size}",
+                            if (activo) palette.onAccent.copy(alpha = 0.8f) else palette.textDim,
+                            12
+                        )
                     }
                 }
             }
         }
 
         val specs = catalog.pack(packSeleccionado)
-        val packTitle = MapPacks.title(packSeleccionado).uppercase()
+        val packTitle = MapPacks.title(packSeleccionado)
         val edgeTitle = MapPacks.edgeTitle(packSeleccionado)
         val esPorMetas = mode == GameMode.META || mode == GameMode.COMPETITIVE
         val modoMedalla = if (mode == GameMode.COMPETITIVE) GameMode.COMPETITIVE else GameMode.META
@@ -128,13 +134,13 @@ fun MapSelector(
         }
         val orosPack = specs.count { book.medal(it, modoMedalla) == Medal.GOLD }
 
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CardText("PACK $packSeleccionado: $packTitle · $edgeTitle", palette.textDim, 12, bold = true)
+                CardText("$packTitle · $edgeTitle", palette.text, 13, bold = true)
                 if (esPorMetas) {
                     CardText("$donePack/${specs.size} · ★ $orosPack", palette.food, 12, bold = true)
                 } else {
@@ -146,7 +152,6 @@ fun MapSelector(
             }
         }
 
-        // Cuadrícula de 2 columnas para que las miniaturas sean grandes y nítidas
         for (row in specs.chunked(COLUMNS)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (spec in row) {
@@ -185,18 +190,18 @@ fun MapCard(
         GameMode.INFINITE -> "Récord: ${record?.bestScore ?: 0}"
     }
     val description = "Mapa ${spec.number}, ${spec.name}, ${spec.edgeLabel()}, dificultad ${spec.difficulty} de 5, $status"
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(16.dp)
     val borderModifier = if (selected) {
         Modifier.border(2.dp, palette.food, shape)
     } else {
-        Modifier.border(1.dp, palette.wallEdge.copy(alpha = 0.45f), shape)
+        Modifier.border(1.dp, palette.borderSubtle, shape)
     }
 
     Column(
         modifier
             .clip(shape)
             .then(borderModifier)
-            .background(if (selected) palette.panel else palette.panel.copy(alpha = 0.7f))
+            .background(if (selected) palette.panel else palette.panel.copy(alpha = 0.72f))
             .clickable(role = Role.RadioButton, onClick = onClick)
             .semantics {
                 contentDescription = description
@@ -209,21 +214,22 @@ fun MapCard(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(spec.cols.toFloat() / spec.rows.toFloat())
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(10.dp))
+                .border(1.dp, palette.borderSubtle, RoundedCornerShape(10.dp))
         ) {
             LevelThumbnail(spec, palette, Modifier.fillMaxSize())
             if ((mode == GameMode.META || mode == GameMode.COMPETITIVE) && medal != Medal.NONE) {
                 Box(
                     Modifier
                         .align(Alignment.TopStart)
-                        .padding(4.dp)
+                        .padding(5.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(palette.background.copy(alpha = 0.85f))
-                        .border(1.dp, if (medal == Medal.GOLD) palette.food else palette.wallEdge, RoundedCornerShape(6.dp))
+                        .background(palette.background.copy(alpha = 0.88f))
+                        .border(1.dp, if (medal == Medal.GOLD) palette.food else palette.borderSubtle, RoundedCornerShape(6.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     CardText(
-                        medal.label.uppercase(),
+                        medal.label,
                         if (medal == Medal.GOLD) palette.food else palette.text,
                         12,
                         bold = true
@@ -233,29 +239,29 @@ fun MapCard(
                 Box(
                     Modifier
                         .align(Alignment.TopStart)
-                        .padding(4.dp)
+                        .padding(5.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(palette.background.copy(alpha = 0.85f))
-                        .border(1.dp, palette.food.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                        .background(palette.background.copy(alpha = 0.88f))
+                        .border(1.dp, palette.food.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
-                    CardText("SIGUIENTE", palette.food, 12, bold = true)
+                    CardText("Siguiente", palette.food, 12, bold = true)
                 }
             }
             if (selected) {
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
-                        .padding(4.dp)
+                        .padding(5.dp)
                         .clip(RoundedCornerShape(6.dp))
                         .background(palette.food)
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
-                    CardText("ELEGIDO", palette.background, 12, bold = true)
+                    CardText("Activo", palette.onAccent, 12, bold = true)
                 }
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -296,8 +302,7 @@ private fun CardText(text: String, color: Color, size: Int, bold: Boolean = fals
 }
 
 /**
- * Miniatura dibujada con los DATOS del mapa (paredes, bordes, túneles y spawn): nunca hay que
- * mantener una imagen aparte. Borde continuo = mata; punteado = envuelve; marca amarilla = túnel.
+ * Miniatura dibujada con los DATOS del mapa (paredes, bordes, túneles y spawn).
  */
 @Composable
 fun LevelThumbnail(spec: LevelSpec, palette: GamePalette, modifier: Modifier = Modifier) {
@@ -327,7 +332,6 @@ fun LevelThumbnail(spec: LevelSpec, palette: GamePalette, modifier: Modifier = M
         sideLine(Side.LEFT, Offset(ox, oy), Offset(ox, oy + bh))
         sideLine(Side.RIGHT, Offset(ox + bw, oy), Offset(ox + bw, oy + bh))
 
-        // Túneles: una marca en cada extremo.
         for (g in spec.edge.gaps) {
             val horizontal = g.side == Side.TOP || g.side == Side.BOTTOM
             for (p in g.from..g.to) {
@@ -341,7 +345,6 @@ fun LevelThumbnail(spec: LevelSpec, palette: GamePalette, modifier: Modifier = M
             }
         }
 
-        // Spawn.
         drawCircle(
             palette.head,
             radius = maxOf(2f, cell * 1.1f),
@@ -353,7 +356,6 @@ fun LevelThumbnail(spec: LevelSpec, palette: GamePalette, modifier: Modifier = M
 /** Ayuda para el menú: texto de detalle del mapa seleccionado. */
 fun LevelSpec.detail(mode: GameMode): String = when (mode) {
     GameMode.META -> "Meta: $goalBites bocados · par ${formatTime(parMs)} · ${edgeLabel()}"
-    GameMode.INFINITE -> "Sin meta: gana la puntuación · ${edgeLabel()}"
+    GameMode.INFINITE -> "Sin meta · ${edgeLabel()}"
     GameMode.COMPETITIVE -> "Duelo a $goalBites bocados · ${edgeLabel()}"
 }
-

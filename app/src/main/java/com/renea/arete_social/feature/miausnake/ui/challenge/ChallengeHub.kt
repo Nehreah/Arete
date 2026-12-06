@@ -4,10 +4,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -28,6 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -62,7 +66,11 @@ import com.renea.arete_social.feature.miausnake.ui.play.MenuSection
 import com.renea.arete_social.feature.miausnake.ui.play.MiauSnakePlayScreen
 import com.renea.arete_social.feature.miausnake.ui.play.PlayResult
 import com.renea.arete_social.feature.miausnake.ui.play.PlaySettings
+import com.renea.arete_social.feature.miausnake.ui.play.SnakeBadge
 import com.renea.arete_social.feature.miausnake.ui.play.SnakeButton
+import com.renea.arete_social.feature.miausnake.ui.play.SnakeCard
+import com.renea.arete_social.feature.miausnake.ui.play.SnakeIconButton
+import com.renea.arete_social.feature.miausnake.ui.play.SnakeIcons
 import com.renea.arete_social.feature.miausnake.ui.play.SnakeText
 import com.renea.arete_social.feature.miausnake.ui.theme.GamePalette
 import com.renea.arete_social.feature.miausnake.ui.theme.GameTheme
@@ -80,21 +88,15 @@ private sealed interface Vista {
     data class Resultado(val plan: Plan) : Vista
 }
 
-/** Lo que se va a jugar: el reto, su mapa y, si hay, la sombra del rival. */
 private class Plan(val challenge: Challenge, val level: Level, val diario: Boolean, val rival: Rival?)
 
 private class Rival(val name: String, val outcome: RunOutcome, val ghost: GhostTrack, val entryId: String)
 
-/** Una partida propia YA verificada por re-simulación, con su paquete listo para compartir. */
 private class Intento(val outcome: RunOutcome, val result: ChallengeResult, val packet: String)
 
 /**
- * Retos asíncronos (Fase 5). Todo ocurre aquí, aparte de la sesión con Michi: **jugar un reto nunca
- * da recompensa a Michi ni toca los récords del mapa** (los retos usan semillas ajenas; tienen su
- * propio libro). Lo recibido jamás se cree: se re-simula en segundo plano antes de enseñarlo.
- *
- * Entradas de un reto: pegar texto, abrir un archivo o leer un QR. Salidas: texto, archivo o QR.
- * El envío diferido por la malla de Aréte va por [com.renea.arete_social.feature.miausnake.social.ChallengeTransport].
+ * Retos asíncronos (Fase 5): reto del día, crear reto propio, importar código/archivo/QR y competir
+ * contra la sombra verificada del rival. Nunca da recompensa a Michi ni altera los récords del mapa.
  */
 @Composable
 fun ChallengeHub(
@@ -116,7 +118,7 @@ fun ChallengeHub(
     var mejor by remember { mutableStateOf<Intento?>(null) }
     var aviso by remember { mutableStateOf<String?>(null) }
     var texto by remember { mutableStateOf("") }
-    var generacion by remember { mutableIntStateOf(0) } // invalida trabajos en segundo plano al salir
+    var generacion by remember { mutableIntStateOf(0) }
     val nombre = remember(playerName) { ChallengeText.playerName(playerName).ifBlank { "Jugador" } }
 
     fun hoy(): Long = utcDay(System.currentTimeMillis())
@@ -179,7 +181,7 @@ fun ChallengeHub(
         scope.launch {
             val res = ChallengeResult(plan.challenge, plan.level.version, nombre, r.score, r.replay.inputs)
             val veredicto = withContext(Dispatchers.Default) { verifyChallengeResult(res, plan.level) }
-            if (veredicto !is Verdict.Valid) return@launch // no debería pasar: la partida salió del propio motor
+            if (veredicto !is Verdict.Valid) return@launch
             val packet = runCatching { ChallengePacket.encode(res) }.getOrNull() ?: return@launch
             val intento = Intento(veredicto.outcome, res, packet)
             val previo = mejor
@@ -219,61 +221,118 @@ fun ChallengeHub(
                 onExit = { vista = if (mejor != null) Vista.Resultado(v.plan) else Vista.Inicio },
                 seed = v.plan.challenge.seed,
                 ghost = v.plan.rival?.ghost,
+                levelTitle = "Mapa ${v.plan.challenge.mapNo} · ${if (v.plan.diario) "Reto del día" else "Reto"}",
+                modeLabel = ChallengeText.modeName(v.plan.challenge.mode).uppercase(),
                 onResult = { r -> resultadoPropio(v.plan, r) },
                 resultFooter = {
                     val m = mejor
                     if (m == null) {
                         SnakeText("Verificando tu partida…", palette, size = 13, dim = true)
                     } else {
-                        SnakeText("Verificada ✔ · tu mejor intento: ${m.outcome.score} pts", palette, size = 13, bold = true)
+                        SnakeText("Verificada · Mejor intento: ${m.outcome.score} pts", palette, size = 13, bold = true)
                         v.plan.rival?.let { SnakeText(comparacion(v.plan.challenge.mode, m.outcome, it), palette, size = 13) }
                         Spacer(Modifier.height(8.dp))
-                        SnakeButton("Compartir mi resultado", { vista = Vista.Resultado(v.plan) }, palette)
+                        SnakeButton("Compartir resultado", { vista = Vista.Resultado(v.plan) }, palette, Modifier.fillMaxWidth())
                     }
                 },
                 theme = theme
             )
 
-            else -> Column(
-                Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                aviso?.let { Caja(it, palette) }
-                when (val p = vista) {
-                    Vista.Inicio -> Inicio(
-                        palette = palette, libro = libro, hoy = hoy(), mejorHoy = diario.best(hoy()),
-                        diario = dailyChallengeFor(System.currentTimeMillis()),
-                        selectedMapNo = selectedMapNo, selectedMode = selectedMode,
-                        texto = texto, onTexto = { if (it.length <= FIELD_MAX_CHARS) texto = it },
-                        onDiario = { jugarReto(dailyChallengeFor(System.currentTimeMillis()), true) },
-                        onCrear = {
-                            val semilla = (System.nanoTime() xor System.currentTimeMillis()) and 0xFFFFFFL
-                            jugarReto(Challenge(RULES_VERSION, selectedMapNo, selectedMode, semilla), false)
-                        },
-                        onImportarTexto = { importar(texto) },
-                        onArchivo = { abrirArchivo.launch(arrayOf("text/*", "application/octet-stream")) },
-                        onQr = { scanQr(context, { t -> if (t != null) importar(t) }, { e -> aviso = e }) },
-                        onAbrirGuardado = { importar(it) },
-                        onVolver = onClose
-                    )
-                    Vista.Trabajando -> SnakeText("Comprobando el reto en tu teléfono…", palette, size = 14, dim = true)
-                    is Vista.Recibido -> Recibido(
-                        palette = palette, salida = p.salida,
-                        onSombra = { contraSombra(it) },
-                        onJugar = { c, lv -> jugar(Plan(c, lv, false, null), false) },
-                        onAviso = { aviso = it },
-                        onVolver = { vista = Vista.Inicio }
-                    )
-                    is Vista.Resultado -> ResultadoPropio(
-                        palette = palette, plan = p.plan, intento = mejor,
-                        onCompartido = { i -> guardarEnLibro(ChallengeRole.SENT, i.result, i.outcome.score) },
-                        onAviso = { aviso = it },
-                        onReintentar = { jugar(p.plan, true) },
-                        onVolver = { vista = Vista.Inicio }
-                    )
-                    is Vista.Jugando -> Unit
+            else -> Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                CabeceraRetos(
+                    titulo = when (vista) {
+                        Vista.Inicio -> "Retos y QR"
+                        Vista.Trabajando -> "Verificando"
+                        is Vista.Recibido -> "Reto recibido"
+                        is Vista.Resultado -> "Tu resultado"
+                        is Vista.Jugando -> ""
+                    },
+                    subtitulo = "Misma semilla · sin conexión simultánea",
+                    palette = palette,
+                    onBack = {
+                        generacion++
+                        if (vista == Vista.Inicio) onClose() else vista = Vista.Inicio
+                    }
+                )
+
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    aviso?.let { CajaAviso(it, palette) }
+                    when (val p = vista) {
+                        Vista.Inicio -> Inicio(
+                            palette = palette,
+                            libro = libro,
+                            hoy = hoy(),
+                            mejorHoy = diario.best(hoy()),
+                            diario = dailyChallengeFor(System.currentTimeMillis()),
+                            selectedMapNo = selectedMapNo,
+                            selectedMode = selectedMode,
+                            texto = texto,
+                            onTexto = { if (it.length <= FIELD_MAX_CHARS) texto = it },
+                            onDiario = { jugarReto(dailyChallengeFor(System.currentTimeMillis()), true) },
+                            onCrear = {
+                                val semilla = (System.nanoTime() xor System.currentTimeMillis()) and 0xFFFFFFL
+                                jugarReto(Challenge(RULES_VERSION, selectedMapNo, selectedMode, semilla), false)
+                            },
+                            onImportarTexto = { importar(texto) },
+                            onArchivo = { abrirArchivo.launch(arrayOf("text/*", "application/octet-stream")) },
+                            onQr = { scanQr(context, { t -> if (t != null) importar(t) }, { e -> aviso = e }) },
+                            onAbrirGuardado = { importar(it) }
+                        )
+                        Vista.Trabajando -> SnakeCard(palette = palette, modifier = Modifier.fillMaxWidth()) {
+                            SnakeText("Comprobando el reto en tu teléfono…", palette, size = 14, dim = true)
+                        }
+                        is Vista.Recibido -> Recibido(
+                            palette = palette,
+                            salida = p.salida,
+                            onSombra = { contraSombra(it) },
+                            onJugar = { c, lv -> jugar(Plan(c, lv, false, null), false) },
+                            onAviso = { aviso = it },
+                            onVolver = { vista = Vista.Inicio }
+                        )
+                        is Vista.Resultado -> ResultadoPropio(
+                            palette = palette,
+                            plan = p.plan,
+                            intento = mejor,
+                            onCompartido = { i -> guardarEnLibro(ChallengeRole.SENT, i.result, i.outcome.score) },
+                            onAviso = { aviso = it },
+                            onReintentar = { jugar(p.plan, true) },
+                            onVolver = { vista = Vista.Inicio }
+                        )
+                        is Vista.Jugando -> Unit
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CabeceraRetos(
+    titulo: String,
+    subtitulo: String,
+    palette: GamePalette,
+    onBack: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        SnakeIconButton(onClick = onBack, label = "Volver", palette = palette) {
+            SnakeIcons.Back(palette.text)
+        }
+        Column {
+            SnakeText(titulo, palette, size = 20, bold = true)
+            SnakeText(subtitulo, palette, size = 12, dim = true)
         }
     }
 }
@@ -289,8 +348,16 @@ private fun comparacion(mode: Char, mine: RunOutcome, rival: Rival): String {
 }
 
 @Composable
-private fun Caja(texto: String, palette: GamePalette) {
-    Box(Modifier.fillMaxWidth().background(palette.panel).padding(12.dp), contentAlignment = Alignment.CenterStart) {
+private fun CajaAviso(texto: String, palette: GamePalette) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.accentSoft)
+            .border(1.dp, palette.food.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+            .padding(12.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
         SnakeText(texto, palette, size = 13)
     }
 }
@@ -311,53 +378,74 @@ private fun Inicio(
     onImportarTexto: () -> Unit,
     onArchivo: () -> Unit,
     onQr: () -> Unit,
-    onAbrirGuardado: (String) -> Unit,
-    onVolver: () -> Unit
+    onAbrirGuardado: (String) -> Unit
 ) {
-    SnakeText("RETOS", palette, size = 24, bold = true)
-    SnakeText(
-        "Juega el mismo mapa y la misma semilla que un amigo, cada uno cuando pueda. Se comparan repeticiones: no hace falta conexión a la vez.",
-        palette, size = 13, dim = true
-    )
-
-    MenuSection("Reto del día", palette)
-    SnakeText(
-        "${formatUtcDay(hoy)} (UTC) · Mapa ${diario.mapNo} · Infinito" +
-            (mejorHoy?.let { " · tu mejor de hoy: $it pts" } ?: ""),
-        palette, size = 13
-    )
-    SnakeButton("Jugar el reto del día", onDiario, palette, Modifier.fillMaxWidth(), primary = true)
-
-    MenuSection("Crear un reto", palette)
-    SnakeText(
-        "Mapa $selectedMapNo · ${ChallengeText.modeName(selectedMode)} (se eligen en el menú anterior). Juegas tú primero y compartes tu resultado.",
-        palette, size = 13
-    )
-    SnakeButton("Crear reto y jugar", onCrear, palette, Modifier.fillMaxWidth())
-
-    MenuSection("Recibir un reto", palette)
-    BasicTextField(
-        value = texto,
-        onValueChange = onTexto,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 96.dp, max = 160.dp)
-            .background(palette.panel)
-            .padding(12.dp)
-            .semantics { contentDescription = "Pega aquí un reto o un resultado" },
-        textStyle = TextStyle(color = palette.text, fontSize = 13.sp),
-        cursorBrush = SolidColor(palette.text),
-        decorationBox = { campo ->
-            if (texto.isEmpty()) SnakeText("Pega aquí un código MIAU… o un resultado MIAUR1:…", palette, size = 13, dim = true)
-            campo()
+    SnakeCard(palette = palette, highlight = true, modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SnakeText("Reto del día", palette, size = 16, bold = true)
+                SnakeBadge("${formatUtcDay(hoy)} UTC", palette, highlight = true)
+            }
+            SnakeText(
+                "Mapa ${diario.mapNo} · Infinito" + (mejorHoy?.let { " · Tu récord hoy: $it pts" } ?: ""),
+                palette,
+                size = 13,
+                dim = true
+            )
+            SnakeButton("Jugar el reto del día", onDiario, palette, Modifier.fillMaxWidth(), primary = true)
         }
-    )
-    SnakeButton("Comprobar el texto", onImportarTexto, palette, Modifier.fillMaxWidth(), primary = true)
-    SnakeButton("Abrir un archivo", onArchivo, palette, Modifier.fillMaxWidth())
-    SnakeButton("Leer un QR", onQr, palette, Modifier.fillMaxWidth())
+    }
+
+    SnakeCard(palette = palette, modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SnakeText("Crear un reto", palette, size = 16, bold = true)
+            SnakeText(
+                "Usa Mapa $selectedMapNo · ${ChallengeText.modeName(selectedMode)}. Juega primero y comparte tu resultado o código.",
+                palette,
+                size = 13,
+                dim = true
+            )
+            SnakeButton("Crear reto y jugar", onCrear, palette, Modifier.fillMaxWidth())
+        }
+    }
+
+    SnakeCard(palette = palette, modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SnakeText("Recibir un reto", palette, size = 16, bold = true)
+            BasicTextField(
+                value = texto,
+                onValueChange = onTexto,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 88.dp, max = 150.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.surfaceSubtle)
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(12.dp))
+                    .padding(12.dp)
+                    .semantics { contentDescription = "Pega aquí un reto o un resultado" },
+                textStyle = TextStyle(color = palette.text, fontSize = 13.sp),
+                cursorBrush = SolidColor(palette.food),
+                decorationBox = { campo ->
+                    if (texto.isEmpty()) {
+                        SnakeText("Pega aquí un código MIAU… o resultado MIAUR1:…", palette, size = 13, dim = true)
+                    }
+                    campo()
+                }
+            )
+            SnakeButton("Comprobar texto", onImportarTexto, palette, Modifier.fillMaxWidth(), primary = true)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SnakeButton("Archivo", onArchivo, palette, Modifier.weight(1f), compact = true)
+                SnakeButton("Leer QR", onQr, palette, Modifier.weight(1f), compact = true)
+            }
+        }
+    }
 
     if (libro.entries.isNotEmpty()) {
-        MenuSection("Mis retos", palette)
+        MenuSection("Mis retos guardados", palette)
         val resumenes = remember(libro) {
             libro.entries.map { e -> e to (ChallengePacket.decode(e.packet) as? PacketDecode.Ok)?.result }
         }
@@ -367,16 +455,20 @@ private fun Inicio(
                     "${ChallengeText.modeName(r.challenge.mode)} · ${r.claimedScore} pts"
             val tuyo = e.myScore?.let { " · tú: $it" } ?: ""
             Box(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).background(palette.panel)
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.panel)
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(14.dp))
                     .clickable(role = Role.Button, onClickLabel = "Abrir reto") { onAbrirGuardado(e.packet) }
-                    .padding(12.dp),
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 contentAlignment = Alignment.CenterStart
-            ) { SnakeText(titulo + tuyo, palette, size = 13) }
+            ) {
+                SnakeText(titulo + tuyo, palette, size = 13)
+            }
         }
     }
-
-    Spacer(Modifier.height(8.dp))
-    SnakeButton("Volver", onVolver, palette, Modifier.fillMaxWidth())
 }
 
 @Composable
@@ -388,51 +480,53 @@ private fun Recibido(
     onAviso: (String) -> Unit,
     onVolver: () -> Unit
 ) {
-    when (salida) {
-        is ImportOutcome.Verified -> {
-            val r = salida.result
-            SnakeText("RESULTADO VERIFICADO ✔", palette, size = 20, bold = true)
-            SnakeText("${r.player.ifBlank { "Rival" }} · ${ChallengeText.summary(r.challenge, salida.outcome)}", palette, size = 14)
-            SnakeText(
-                "Tu teléfono repitió la partida paso a paso: esta puntuación no es solo lo que dice el mensaje. " +
-                    "(Prueba que la repetición es legal, no que la jugó una persona.)",
-                palette, size = 12, dim = true
-            )
-            SnakeButton("Jugar contra su sombra", { onSombra(salida) }, palette, Modifier.fillMaxWidth(), primary = true)
-            val packet = runCatching { ChallengePacket.encode(r) }.getOrNull()
-            if (packet != null) {
-                CompartirBotones(palette, packet, ChallengeText.shareResult(r, salida.outcome, packet), onCompartido = {}, onAviso = onAviso)
+    SnakeCard(palette = palette, modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            when (salida) {
+                is ImportOutcome.Verified -> {
+                    val r = salida.result
+                    SnakeBadge("VERIFICADO", palette, highlight = true)
+                    SnakeText("${r.player.ifBlank { "Rival" }} · ${ChallengeText.summary(r.challenge, salida.outcome)}", palette, size = 15, bold = true)
+                    SnakeText(
+                        "Tu teléfono repitió la partida paso a paso para confirmar que la puntuación es legítima.",
+                        palette, size = 12, dim = true
+                    )
+                    SnakeButton("Jugar contra su sombra", { onSombra(salida) }, palette, Modifier.fillMaxWidth(), primary = true)
+                    val packet = runCatching { ChallengePacket.encode(r) }.getOrNull()
+                    if (packet != null) {
+                        CompartirBotones(palette, packet, ChallengeText.shareResult(r, salida.outcome, packet), onCompartido = {}, onAviso = onAviso)
+                    }
+                }
+                is ImportOutcome.Invitation -> {
+                    SnakeBadge("INVITACIÓN", palette, highlight = true)
+                    SnakeText("Mapa ${salida.challenge.mapNo} · ${ChallengeText.modeName(salida.challenge.mode)}", palette, size = 16, bold = true)
+                    SnakeText("Código: ${salida.challenge.toCode()}", palette, size = 12, dim = true)
+                    SnakeButton("Jugar este reto", { onJugar(salida.challenge, salida.level) }, palette, Modifier.fillMaxWidth(), primary = true)
+                }
+                is ImportOutcome.Invalid -> {
+                    SnakeText("Resultado rechazado", palette, size = 18, bold = true)
+                    SnakeText(ChallengeText.rejection(salida.reason), palette, size = 14)
+                }
+                is ImportOutcome.Unreadable -> {
+                    SnakeText("No se pudo leer", palette, size = 18, bold = true)
+                    SnakeText(ChallengeText.packetError(salida.error), palette, size = 14)
+                }
+                is ImportOutcome.UnsupportedRules -> {
+                    SnakeText("Otra versión", palette, size = 18, bold = true)
+                    SnakeText("Este reto usa las reglas ${salida.rules}. Actualiza la app para jugarlo.", palette, size = 14)
+                }
+                is ImportOutcome.UnknownMap -> {
+                    SnakeText("Mapa no disponible", palette, size = 18, bold = true)
+                    SnakeText("El mapa ${salida.mapNo} no está en este teléfono.", palette, size = 14)
+                }
+                ImportOutcome.NothingFound -> {
+                    SnakeText("Sin reto detectado", palette, size = 18, bold = true)
+                    SnakeText("No se encontró ningún código MIAU… ni resultado MIAUR1:… en el texto.", palette, size = 14)
+                }
             }
         }
-        is ImportOutcome.Invitation -> {
-            SnakeText("RETO", palette, size = 20, bold = true)
-            SnakeText("Mapa ${salida.challenge.mapNo} · ${ChallengeText.modeName(salida.challenge.mode)}", palette, size = 14)
-            SnakeText("Código: ${salida.challenge.toCode()}", palette, size = 12, dim = true)
-            SnakeButton("Jugar este reto", { onJugar(salida.challenge, salida.level) }, palette, Modifier.fillMaxWidth(), primary = true)
-        }
-        is ImportOutcome.Invalid -> {
-            SnakeText("RESULTADO RECHAZADO", palette, size = 20, bold = true)
-            SnakeText(ChallengeText.rejection(salida.reason), palette, size = 14)
-        }
-        is ImportOutcome.Unreadable -> {
-            SnakeText("NO SE PUDO LEER", palette, size = 20, bold = true)
-            SnakeText(ChallengeText.packetError(salida.error), palette, size = 14)
-        }
-        is ImportOutcome.UnsupportedRules -> {
-            SnakeText("OTRA VERSIÓN", palette, size = 20, bold = true)
-            SnakeText("Este reto usa las reglas ${salida.rules}. Actualiza la app para jugarlo.", palette, size = 14)
-        }
-        is ImportOutcome.UnknownMap -> {
-            SnakeText("MAPA NO DISPONIBLE", palette, size = 20, bold = true)
-            SnakeText("El mapa ${salida.mapNo} no está en este teléfono.", palette, size = 14)
-        }
-        ImportOutcome.NothingFound -> {
-            SnakeText("SIN RETO", palette, size = 20, bold = true)
-            SnakeText("No encontré ningún código de reto (MIAU…) ni resultado (MIAUR1:…) en ese texto.", palette, size = 14)
-        }
     }
-    Spacer(Modifier.height(8.dp))
-    SnakeButton("Volver", onVolver, palette, Modifier.fillMaxWidth())
+    SnakeButton("Volver a Retos", onVolver, palette, Modifier.fillMaxWidth())
 }
 
 @Composable
@@ -445,34 +539,37 @@ private fun ResultadoPropio(
     onReintentar: () -> Unit,
     onVolver: () -> Unit
 ) {
-    SnakeText("TU RESULTADO", palette, size = 20, bold = true)
-    if (intento == null) {
-        SnakeText("Todavía no hay una partida terminada y verificada.", palette, size = 14)
-    } else {
-        SnakeText(ChallengeText.summary(plan.challenge, intento.outcome), palette, size = 14)
-        plan.rival?.let { SnakeText(comparacion(plan.challenge.mode, intento.outcome, it), palette, size = 14, bold = true) }
-        SnakeText("Verificado por re-simulación en tu teléfono.", palette, size = 12, dim = true)
-        CompartirBotones(
-            palette = palette,
-            packet = intento.packet,
-            textoCompartir = ChallengeText.shareResult(intento.result, intento.outcome, intento.packet),
-            onCompartido = { onCompartido(intento) },
-            onAviso = onAviso
-        )
-        if (plan.rival == null) {
-            SnakeText("¿Solo quieres retar sin resultado? Comparte el código:", palette, size = 12, dim = true)
-            val ctx = LocalContext.current
-            SnakeButton("Compartir solo el código del reto", {
-                if (!shareText(ctx, "Compartir reto", ChallengeText.shareInvitation(plan.challenge))) onAviso("No se pudo abrir el selector de compartir.")
-            }, palette, Modifier.fillMaxWidth())
+    SnakeCard(palette = palette, highlight = intento != null, modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (intento == null) {
+                SnakeText("Todavía no hay una partida terminada y verificada.", palette, size = 14)
+            } else {
+                SnakeBadge("VERIFICADO", palette, highlight = true)
+                SnakeText(ChallengeText.summary(plan.challenge, intento.outcome), palette, size = 16, bold = true)
+                plan.rival?.let { SnakeText(comparacion(plan.challenge.mode, intento.outcome, it), palette, size = 14, bold = true) }
+                SnakeText("Verificado por re-simulación en tu teléfono.", palette, size = 12, dim = true)
+                CompartirBotones(
+                    palette = palette,
+                    packet = intento.packet,
+                    textoCompartir = ChallengeText.shareResult(intento.result, intento.outcome, intento.packet),
+                    onCompartido = { onCompartido(intento) },
+                    onAviso = onAviso
+                )
+                if (plan.rival == null) {
+                    val ctx = LocalContext.current
+                    SnakeButton("Compartir solo el código", {
+                        if (!shareText(ctx, "Compartir reto", ChallengeText.shareInvitation(plan.challenge))) {
+                            onAviso("No se pudo abrir el selector de compartir.")
+                        }
+                    }, palette, Modifier.fillMaxWidth())
+                }
+            }
         }
     }
-    Spacer(Modifier.height(8.dp))
-    SnakeButton("Reintentar el reto", onReintentar, palette, Modifier.fillMaxWidth())
+    SnakeButton("Reintentar reto", onReintentar, palette, Modifier.fillMaxWidth())
     SnakeButton("Volver a Retos", onVolver, palette, Modifier.fillMaxWidth())
 }
 
-/** Texto, archivo y QR: tres salidas para el mismo paquete (el QR solo si cabe). */
 @Composable
 private fun CompartirBotones(
     palette: GamePalette,
@@ -497,17 +594,25 @@ private fun CompartirBotones(
         if (shareText(context, "Compartir resultado", textoCompartir)) onCompartido()
         else onAviso("No se pudo abrir el selector de compartir.")
     }, palette, Modifier.fillMaxWidth(), primary = true)
-    SnakeButton("Guardar como archivo", { guardar.launch("reto_miausnake.txt") }, palette, Modifier.fillMaxWidth())
-    if (QrSupport.fits(packet)) {
-        SnakeButton(if (verQr) "Ocultar QR" else "Mostrar QR", {
-            verQr = !verQr
-            if (verQr) onCompartido()
-        }, palette, Modifier.fillMaxWidth())
-        if (verQr) {
-            QrImage(packet, "Código QR del resultado", Modifier.fillMaxWidth().widthIn(max = 320.dp))
-            SnakeText("Quien lo lea desde Retos → Leer un QR recibe el resultado.", palette, size = 12, dim = true)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SnakeButton("Guardar archivo", { guardar.launch("reto_miausnake.txt") }, palette, Modifier.weight(1f), compact = true)
+        if (QrSupport.fits(packet)) {
+            SnakeButton(
+                if (verQr) "Ocultar QR" else "Mostrar QR",
+                {
+                    verQr = !verQr
+                    if (verQr) onCompartido()
+                },
+                palette,
+                Modifier.weight(1f),
+                compact = true
+            )
         }
-    } else {
-        SnakeText("Tu partida es demasiado larga para un QR legible: usa el texto o el archivo.", palette, size = 12, dim = true)
+    }
+    if (QrSupport.fits(packet) && verQr) {
+        QrImage(packet, "Código QR del resultado", Modifier.fillMaxWidth().widthIn(max = 320.dp))
+        SnakeText("Quien lo lea desde Retos → Leer QR recibe el resultado.", palette, size = 12, dim = true)
+    } else if (!QrSupport.fits(packet)) {
+        SnakeText("Partida demasiado larga para QR legible: compártela por texto o archivo.", palette, size = 12, dim = true)
     }
 }
