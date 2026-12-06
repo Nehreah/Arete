@@ -486,8 +486,27 @@ class GattMensajeriaManager(
 
     private val clientes = ConcurrentHashMap<String, ClienteGatt>()
     private val ultimosDispositivos = ConcurrentHashMap<String, Dispositivo>()
+    @Volatile private var modoTiempoRealActivo = false
+    @Volatile private var peerTiempoRealNorm: String? = null
+
+    /**
+     * Activa o desactiva CONNECTION_PRIORITY_HIGH (11.25–15 ms) en los enlaces BLE GATT
+     * durante partidas o interacciones en vivo para reducir ping y jitter.
+     */
+    fun configurarModoTiempoReal(peerId: String?, activo: Boolean) {
+        val targetNorm = peerId?.trim()?.lowercase()?.replace("-", "")?.takeIf { it.isNotEmpty() }
+        modoTiempoRealActivo = activo
+        peerTiempoRealNorm = if (activo) targetNorm else null
+        clientes.values.forEach { cli ->
+            if (!activo || targetNorm == null || cli.coincideCon(targetNorm)) {
+                cli.solicitarPrioridadTiempoReal(activo)
+            }
+        }
+    }
 
     private fun cerrarClientes() {
+        modoTiempoRealActivo = false
+        peerTiempoRealNorm = null
         clientes.values.forEach { it.cerrar() }
         clientes.clear()
     }
@@ -650,6 +669,24 @@ class GattMensajeriaManager(
 
         fun estaListo() = listo.get() && !cerrado
 
+        fun coincideCon(targetNorm: String): Boolean {
+            val uidNorm = dispositivo.usuarioId?.trim()?.lowercase()?.replace("-", "")
+            val idNorm = dispositivo.id.trim().lowercase().replace("-", "")
+            val macNorm = mac.trim().lowercase().replace("-", "")
+            return uidNorm == targetNorm || idNorm == targetNorm || macNorm == targetNorm
+        }
+
+        fun solicitarPrioridadTiempoReal(activo: Boolean) {
+            if (cerrado || !tienePermisoConnect()) return
+            val gActual = gatt ?: return
+            val prio = if (activo) {
+                BluetoothGatt.CONNECTION_PRIORITY_HIGH
+            } else {
+                BluetoothGatt.CONNECTION_PRIORITY_BALANCED
+            }
+            runCatching { gActual.requestConnectionPriority(prio) }
+        }
+
         fun debeReintentar(): Boolean {
             val ahora = System.currentTimeMillis()
             val bloqueoColgado = conectando.get() && (ahora - ultimoIntentoConexion > 15_000L)
@@ -726,6 +763,12 @@ class GattMensajeriaManager(
                     fallosSeguidos = 0
                     conectando.set(false)
                     listo.set(true)
+                    if (modoTiempoRealActivo) {
+                        val target = peerTiempoRealNorm
+                        if (target == null || coincideCon(target)) {
+                            solicitarPrioridadTiempoReal(true)
+                        }
+                    }
                     val self = this@ClienteGatt
                     val idPeerCli = "cli-$mac"
                     val dispCli = self.dispositivo.copy(id = idPeerCli)

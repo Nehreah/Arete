@@ -74,10 +74,12 @@ class MatchCoordinator(
     private val lastPongAt = HashMap<String, Long>()
     private var pongSeq = 0L
     private val outbox = Channel<Pair<String, MatchEnvelope>>(Channel.UNLIMITED)
+    private val liveTurnOutbox = Channel<Pair<String, MatchEnvelope>>(capacity = 32)
     private val liveStateOutbox = Channel<Pair<String, MatchEnvelope>>(Channel.CONFLATED)
     private var jobs: List<Job> = emptyList()
     private var stopJob: Job? = null
     private var lifeEpoch = 0L
+    @Volatile private var realtimeBoostPeer: String? = null
 
     private val _session = MutableStateFlow<MatchView?>(null)
     val session: StateFlow<MatchView?> = _session.asStateFlow()
@@ -129,10 +131,12 @@ class MatchCoordinator(
         if (jobs.any { it.isActive }) return
         lifeEpoch++
         while (outbox.tryReceive().isSuccess) { /* descartar sobres de sesión anterior */ }
+        while (liveTurnOutbox.tryReceive().isSuccess) { /* descartar giros previos */ }
         while (liveStateOutbox.tryReceive().isSuccess) { /* descartar estados en vivo previos */ }
         jobs = listOf(
             scope.launch { transport.incoming.collect { m -> runCatching { onInbound(m) } } },
             scope.launch { for ((peer, env) in outbox) runCatching { transport.send(peer, env) } },
+            scope.launch { for ((peer, env) in liveTurnOutbox) runCatching { transport.send(peer, env) } },
             scope.launch { for ((peer, env) in liveStateOutbox) runCatching { transport.send(peer, env) } },
             scope.launch {
                 while (isActive) {
@@ -146,6 +150,7 @@ class MatchCoordinator(
     /** Cierra la pantalla: cancela lo pendiente y avisa al rival si había un duelo en marcha. */
     fun stop() {
         val epoch = lifeEpoch
+        setRealtimeBoost(null)
         stopJob?.cancel()
         stopJob = scope.launch {
             lock.withLock { machine?.let { m -> if (!m.isClosed) run(m, m.leave(monoMs())); finalizeIfNeeded(m) } }
@@ -155,6 +160,7 @@ class MatchCoordinator(
             jobs.forEach { it.cancel() }
             jobs = emptyList()
             while (outbox.tryReceive().isSuccess) {}
+            while (liveTurnOutbox.tryReceive().isSuccess) {}
             while (liveStateOutbox.tryReceive().isSuccess) {}
             lock.withLock {
                 if (epoch == lifeEpoch) {
@@ -162,6 +168,17 @@ class MatchCoordinator(
                     _session.value = null
                 }
             }
+        }
+    }
+
+    private fun setRealtimeBoost(peerId: String?) {
+        if (peerId == realtimeBoostPeer) return
+        if (peerId == null) {
+            realtimeBoostPeer = null
+            transport.setRealtimeMode(null, false)
+        } else {
+            realtimeBoostPeer = peerId
+            transport.setRealtimeMode(peerId, true)
         }
     }
 
@@ -205,7 +222,7 @@ class MatchCoordinator(
         }
     }
 
-    /** Envía un giro del jugador invitado durante un duelo competitivo en vivo. */
+    /** Envía un giro del jugador (anfitrión o invitado) por el carril prioritario de baja latencia. */
     fun sendLiveTurn(dir: Direction) {
         scope.launch {
             val me = meProvider() ?: return@launch
@@ -217,31 +234,33 @@ class MatchCoordinator(
                     "t" + newId().take(30), seq++, wallMs(),
                     MatchType.LIVE_TURN, LiveTurnCodec.encode(dir)
                 )
-                outbox.trySend(m.peer to env)
+                liveTurnOutbox.trySend(m.peer to env)
             }
         }
     }
 
-    /** Difunde la instantánea autoritativa del tablero compartido (coalescida y sin bloquear mensajes de control). */
+    /** Difunde la instantánea autoritativa con cadencia adaptada al transporte activo (Wi-Fi vs BLE). */
     fun broadcastLiveState(snapshot: LiveCompetitiveSnapshot, important: Boolean = false) {
-        val now = monoMs()
-        if (important) {
-            if (snapshot.status == com.renea.arete_social.feature.miausnake.core.CompetitiveStatus.Running &&
-                now - lastImportantLiveStateSentAt < LIVE_IMPORTANT_MIN_GAP_MS
-            ) {
-                return
-            }
-            lastImportantLiveStateSentAt = now
-        } else {
-            if (now - lastLiveStateSentAt < LIVE_STATE_MIN_GAP_MS) return
-        }
-        lastLiveStateSentAt = now
         scope.launch {
             val me = meProvider() ?: return@launch
             lock.withLock {
                 val m = machine ?: return@withLock
                 if (!m.liveCompetitive || m.role != MatchRole.HOST) return@withLock
                 if (m.phase != MatchPhase.PLAYING && m.phase != MatchPhase.COUNTDOWN && m.phase != MatchPhase.WAITING_PEER) return@withLock
+                val now = monoMs()
+                val channels = transport.activeChannelsFor(m.peer)
+                val normalGap = if ("wifi" in channels) LIVE_STATE_WIFI_MIN_GAP_MS else LIVE_STATE_BLE_MIN_GAP_MS
+                if (important) {
+                    if (snapshot.status == com.renea.arete_social.feature.miausnake.core.CompetitiveStatus.Running &&
+                        now - lastImportantLiveStateSentAt < LIVE_IMPORTANT_MIN_GAP_MS
+                    ) {
+                        return@withLock
+                    }
+                    lastImportantLiveStateSentAt = now
+                } else {
+                    if (now - lastLiveStateSentAt < normalGap) return@withLock
+                }
+                lastLiveStateSentAt = now
                 val payload = snapshot.encode()
                 if (payload.length > MatchLimits.MAX_RESULT_PAYLOAD) return@withLock
                 val env = MatchEnvelope(
@@ -452,6 +471,11 @@ class MatchCoordinator(
 
     private fun publish(m: MatchMachine) {
         _session.value = m.view(monoMs())
+        if (m.liveCompetitive && (m.phase == MatchPhase.COUNTDOWN || m.phase == MatchPhase.PLAYING)) {
+            setRealtimeBoost(m.peer)
+        } else if (m.phase == MatchPhase.FINISHED || m.phase == MatchPhase.CLOSED) {
+            setRealtimeBoost(null)
+        }
         if (m.phase == MatchPhase.FINISHED || m.phase == MatchPhase.CLOSED) finalizeIfNeeded(m)
     }
 
@@ -501,7 +525,8 @@ class MatchCoordinator(
         const val TICK_MS = 500L
         const val PONG_MIN_GAP_MS = 100L
         const val BUSY_MIN_GAP_MS = 10_000L
-        const val LIVE_STATE_MIN_GAP_MS = 135L
-        const val LIVE_IMPORTANT_MIN_GAP_MS = 65L
+        const val LIVE_STATE_WIFI_MIN_GAP_MS = 80L
+        const val LIVE_STATE_BLE_MIN_GAP_MS = 350L
+        const val LIVE_IMPORTANT_MIN_GAP_MS = 40L
     }
 }

@@ -115,6 +115,84 @@ class CompetitiveEngine(
         }
     }
 
+    /**
+     * Reconcilia suavemente la simulación local del invitado con la instantánea autoritativa del anfitrión:
+     * si ambas cabezas, fruta, bocados, choques y estado siguen alineados dentro de [maxDriftMs] (0..2 pasos
+     * en la misma dirección), preserva la interpolación a 60 FPS sin saltos hacia atrás; de lo contrario
+     * corrige al estado autoritativo exacto. Devuelve true si hubo resincronización forzada.
+     */
+    fun reconcileAuthoritative(
+        authStatus: CompetitiveStatus,
+        authElapsedMs: Long,
+        authFood: Cell,
+        authPlayer: SnakeCompetitor,
+        authRival: SnakeCompetitor,
+        maxDriftMs: Long = 220L
+    ): Boolean {
+        val local = state
+        val metasCoinciden =
+            local.status == authStatus &&
+                local.food == authFood &&
+                local.player.foodEaten == authPlayer.foodEaten &&
+                local.rival.foodEaten == authRival.foodEaten &&
+                local.player.crashes == authPlayer.crashes &&
+                local.rival.crashes == authRival.crashes &&
+                abs(local.elapsedMs - authElapsedMs) <= maxDriftMs
+
+        if (metasCoinciden &&
+            cabezaCercana(local.player, authPlayer) &&
+            cabezaCercana(local.rival, authRival)
+        ) {
+            return false
+        }
+
+        val pNext = if (local.player.queue.isNotEmpty() &&
+            authPlayer.crashes == local.player.crashes &&
+            abs(local.elapsedMs - authElapsedMs) <= maxDriftMs
+        ) {
+            authPlayer.copy(queue = local.player.queue)
+        } else {
+            authPlayer
+        }
+        val rNext = if (local.rival.queue.isNotEmpty() &&
+            authRival.crashes == local.rival.crashes &&
+            abs(local.elapsedMs - authElapsedMs) <= maxDriftMs
+        ) {
+            authRival.copy(queue = local.rival.queue)
+        } else {
+            authRival
+        }
+
+        state = CompetitiveState(
+            player = pNext,
+            rival = rNext,
+            food = authFood,
+            goalBites = goalBites,
+            snakeCollision = snakeCollision,
+            elapsedMs = authElapsedMs,
+            rng = local.rng,
+            status = authStatus
+        )
+        playerAccMs = 0L
+        rivalAccMs = 0L
+        return true
+    }
+
+    private fun cabezaCercana(local: SnakeCompetitor, auth: SnakeCompetitor): Boolean {
+        val lh = local.snake.firstOrNull() ?: return false
+        val ah = auth.snake.firstOrNull() ?: return false
+        if (lh == ah) return true
+        // Tolerar hasta 2 pasos por delante en la predicción en la misma dirección que el snapshot
+        var probe: Cell? = ah
+        repeat(2) {
+            val cur = probe ?: return false
+            val nxt = step(cur, auth.direction, level) ?: return false
+            if (nxt == lh) return true
+            probe = nxt
+        }
+        return false
+    }
+
     fun playerTickMs(): Int = level.speed.tickMs(state.player.foodEaten)
     fun rivalTickMs(): Int = level.speed.tickMs(state.rival.foodEaten)
 

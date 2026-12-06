@@ -264,16 +264,21 @@ class WifiLanTransport(
                 val output = DataOutputStream(BufferedOutputStream(s.getOutputStream()))
                 while (running.get() && !s.isClosed) {
                     reprogramarWatchdogInactividad()
-                    val remoteId = try {
+                    val primerToken = try {
                         input.readUTF()
                     } catch (e: java.io.EOFException) {
                         break
                     }
-                    if (remoteId == "__PING__") {
+                    if (primerToken == "__PING__") {
                         output.writeBoolean(true)
                         output.flush()
                         break
                     }
+                    if (primerToken == "__FAST_STREAM__") {
+                        manejarStreamRapido(s, input, output, ::reprogramarWatchdogInactividad)
+                        break
+                    }
+                    val remoteId = primerToken
                     if (remoteId.isBlank() || remoteId.length > 132 || remoteId == peerId) break
 
                     val timestamp = input.readLong()
@@ -331,8 +336,65 @@ class WifiLanTransport(
         }
     }
 
+    /**
+     * Canal TCP persistente de baja latencia para tiempo real: valida el handshake criptográfico
+     * y TOFU UNA sola vez al abrir el stream y luego ingiere tramas `[len][payload]` sin ACK bloqueante.
+     */
+    private fun manejarStreamRapido(
+        s: Socket,
+        input: DataInputStream,
+        output: DataOutputStream,
+        reprogramarWatchdog: () -> Unit
+    ) {
+        val remoteId = input.readUTF()
+        if (remoteId.isBlank() || remoteId.length > 132 || remoteId == peerId) return
+        val timestamp = input.readLong()
+        val pubKey = input.readUTF()
+        if (pubKey.length > 1024) return
+        val sig = input.readUTF()
+        if (sig.length > 512) return
+        val remoteServerPort = input.readInt()
+
+        val ahora = System.currentTimeMillis()
+        if (kotlin.math.abs(ahora - timestamp) > 300_000L) return
+        if (verificarFirma != null) {
+            if (pubKey.isBlank() || sig.isBlank()) return
+            val datos = "$remoteId|$timestamp".toByteArray(Charsets.UTF_8)
+            if (!verificarFirma.invoke(datos, sig, pubKey)) return
+        }
+        if (validarClavePeer != null && pubKey.isNotBlank()) {
+            if (validarClavePeer.invoke(remoteId, pubKey) == false) return
+        }
+
+        val peerPort = if (remoteServerPort in 1..65535) remoteServerPort else s.port
+        val peer = WifiLanPeer(remoteId, s.inetAddress, peerPort)
+        if (remoteServerPort in 1..65535 && peers.putIfAbsent(remoteId, peer) == null) {
+            onPeerFound(peer)
+        }
+        s.tcpNoDelay = true
+        output.writeBoolean(true)
+        output.flush()
+
+        while (running.get() && !s.isClosed) {
+            reprogramarWatchdog()
+            val length = try {
+                input.readInt()
+            } catch (_: java.io.EOFException) {
+                break
+            }
+            if (length !in 1..MAX_FRAME_BYTES) break
+            val payload = ByteArray(length)
+            input.readFully(payload)
+            onPayload(peer, payload)
+        }
+    }
+
     private val socketsPersistentes = ConcurrentHashMap<String, Socket>()
     private val socketLocks = ConcurrentHashMap<String, Mutex>()
+    private val fastSocketsPersistentes = ConcurrentHashMap<String, Socket>()
+    private val fastOutputsPersistentes = ConcurrentHashMap<String, DataOutputStream>()
+    private val fastSocketLocks = ConcurrentHashMap<String, Mutex>()
+    private val fastUnsupportedPeers = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var cacheHandshakeTs: Long = 0L
     @Volatile private var cacheHandshakePub: String = ""
     @Volatile private var cacheHandshakeSig: String = ""
@@ -409,8 +471,85 @@ class WifiLanTransport(
         check(input.readBoolean()) { "El par no confirmó recepción" }
     }
 
+    /**
+     * Envío rápido sin ACK bloqueante por paquete para tráfico en tiempo real (juegos).
+     * Hace handshake una vez por stream y cae automáticamente a [send] si el par no lo soporta.
+     */
+    suspend fun sendFast(peer: WifiLanPeer, payload: ByteArray): Result<Unit> = withContext(Dispatchers.IO) {
+        if (payload.isEmpty() || payload.size > MAX_FRAME_BYTES) {
+            return@withContext Result.failure(IllegalArgumentException("El mensaje debe tener entre 1 y $MAX_FRAME_BYTES bytes"))
+        }
+        if (peer.id in fastUnsupportedPeers) {
+            return@withContext send(peer, payload)
+        }
+        val lock = fastSocketLocks.computeIfAbsent(peer.id) { Mutex() }
+        val resFast = lock.withLock {
+            runCatching {
+                val out = obtenerOCrearFastStream(peer)
+                try {
+                    out.writeInt(payload.size)
+                    out.write(payload)
+                    out.flush()
+                } catch (e: Exception) {
+                    cerrarFastSocket(peer.id)
+                    val nuevoOut = obtenerOCrearFastStream(peer)
+                    nuevoOut.writeInt(payload.size)
+                    nuevoOut.write(payload)
+                    nuevoOut.flush()
+                }
+            }
+        }
+        if (resFast.isSuccess) return@withContext resFast
+        fastUnsupportedPeers.add(peer.id)
+        send(peer, payload)
+    }
+
+    private fun obtenerOCrearFastStream(peer: WifiLanPeer): DataOutputStream {
+        val existenteSock = fastSocketsPersistentes[peer.id]
+        val existenteOut = fastOutputsPersistentes[peer.id]
+        if (existenteSock != null && existenteOut != null && existenteSock.isConnected && !existenteSock.isClosed) {
+            return existenteOut
+        }
+        cerrarFastSocket(peer.id)
+        val nuevo = Socket().apply {
+            connect(InetSocketAddress(peer.host, peer.port), CONNECT_TIMEOUT_MS)
+            soTimeout = IO_TIMEOUT_MS
+            keepAlive = true
+            tcpNoDelay = true
+        }
+        return try {
+            val out = DataOutputStream(BufferedOutputStream(nuevo.getOutputStream()))
+            val input = DataInputStream(BufferedInputStream(nuevo.getInputStream()))
+            val timestamp = System.currentTimeMillis()
+            val pub = miClavePublica?.invoke() ?: ""
+            val datos = "$peerId|$timestamp".toByteArray(Charsets.UTF_8)
+            val sig = firmarHandshake?.invoke(datos) ?: ""
+            val sPort = server?.localPort ?: 0
+            out.writeUTF("__FAST_STREAM__")
+            out.writeUTF(peerId)
+            out.writeLong(timestamp)
+            out.writeUTF(pub)
+            out.writeUTF(sig)
+            out.writeInt(sPort)
+            out.flush()
+            check(input.readBoolean()) { "El par rechazó stream rápido" }
+            fastSocketsPersistentes[peer.id] = nuevo
+            fastOutputsPersistentes[peer.id] = out
+            out
+        } catch (e: Exception) {
+            runCatching { nuevo.close() }
+            throw e
+        }
+    }
+
+    private fun cerrarFastSocket(peerId: String) {
+        fastOutputsPersistentes.remove(peerId)
+        fastSocketsPersistentes.remove(peerId)?.let { runCatching { it.close() } }
+    }
+
     private fun cerrarSocket(peerId: String) {
         socketsPersistentes.remove(peerId)?.let { runCatching { it.close() } }
+        cerrarFastSocket(peerId)
     }
 
     suspend fun ping(peer: WifiLanPeer): Boolean = withContext(Dispatchers.IO) {
@@ -436,6 +575,11 @@ class WifiLanTransport(
             socketsPersistentes.values.forEach { runCatching { it.close() } }
             socketsPersistentes.clear()
             socketLocks.clear()
+            fastSocketsPersistentes.values.forEach { runCatching { it.close() } }
+            fastSocketsPersistentes.clear()
+            fastOutputsPersistentes.clear()
+            fastSocketLocks.clear()
+            fastUnsupportedPeers.clear()
         }
         runCatching { peerExecutor?.shutdownNow() }
         runCatching { watchdog?.shutdownNow() }

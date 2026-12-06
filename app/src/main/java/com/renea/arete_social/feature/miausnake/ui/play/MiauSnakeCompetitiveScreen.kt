@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -110,6 +111,7 @@ fun MiauSnakeCompetitiveScreen(
     snakeCollisionOverride: Boolean? = null,
     remoteControlledRival: Boolean = false,
     remoteRivalTurns: Flow<Direction>? = null,
+    onLocalTurn: ((Direction) -> Unit)? = null,
     onPublishSnapshot: ((LiveCompetitiveSnapshot, Boolean) -> Unit)? = null,
     allowPause: Boolean = true
 ) {
@@ -141,7 +143,14 @@ fun MiauSnakeCompetitiveScreen(
         }
     }
 
+    LaunchedEffect(controller, remoteControlledRival) {
+        if (remoteControlledRival) {
+            publishSnapshotCallback?.invoke(LiveCompetitiveSnapshot.fromState(controller.engine.state), true)
+        }
+    }
+
     SideEffect {
+        controller.onLocalTurn = onLocalTurn
         controller.onSnapshotStep = { snap, important ->
             publishSnapshotCallback?.invoke(snap, important)
         }
@@ -432,23 +441,19 @@ fun MiauSnakeLiveGuestScreen(
     onFinished: (wonByGuest: Boolean, guestBites: Int, hostBites: Int, elapsedMs: Long) -> Unit,
     onExit: () -> Unit,
     theme: GameTheme = remember { ProgrammaticTheme() },
-    levelTitle: String? = null
+    levelTitle: String? = null,
+    remoteHostTurns: Flow<Direction>? = null
 ) {
     val palette = theme.palette
     val rivalTheme = remember(palette, snakeCollision) {
         rivalThemeFor(palette, passThrough = !snakeCollision)
     }
-    val fallbackEngine = remember(level, seed, snakeCollision) {
+    // Motor determinista local en el invitado: predice sus propios giros al instante a 60 FPS
+    // y se reconcilia suavemente con cada instantánea autoritativa del anfitrión.
+    val guestEngine = remember(level, seed, snakeCollision) {
         CompetitiveEngine(level, seed, snakeCollision) { st, _ -> st.rival.direction }
     }
-    val goal = fallbackEngine.goalBites
-    val effectiveSnap = snapshot ?: LiveCompetitiveSnapshot.fromState(fallbackEngine.state)
-    // En la vista del invitado, su serpiente (guest) se dibuja como jugador principal y la del anfitrión como rival.
-    val viewState = remember(effectiveSnap, goal, snakeCollision) {
-        effectiveSnap.toState(goal, snakeCollision).let { st ->
-            st.copy(player = effectiveSnap.guest, rival = effectiveSnap.host)
-        }
-    }
+    val goal = guestEngine.goalBites
     val model = remember(level) { RenderModel(level) }
     val haptic = LocalHapticFeedback.current
     val vibrate by rememberUpdatedState(settings.vibration)
@@ -459,19 +464,80 @@ fun MiauSnakeLiveGuestScreen(
     var prevGuestBites by remember { mutableIntStateOf(0) }
     var banner by remember { mutableStateOf<String?>(null) }
     var reportedFinish by remember { mutableStateOf(false) }
+    var frameNanos by remember { mutableLongStateOf(0L) }
+    var snapPose by remember { mutableStateOf(true) }
+    var prevHostTail by remember { mutableStateOf<com.renea.arete_social.feature.miausnake.core.Cell?>(null) }
+    var prevGuestTail by remember { mutableStateOf<com.renea.arete_social.feature.miausnake.core.Cell?>(null) }
+    var accSubMsNs by remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(effectiveSnap.guest.crashes, effectiveSnap.host.crashes, effectiveSnap.guest.foodEaten) {
-        if (effectiveSnap.guest.crashes > prevGuestCrashes) {
-            prevGuestCrashes = effectiveSnap.guest.crashes
+    LaunchedEffect(guestEngine, snapshot) {
+        val snap = snapshot ?: return@LaunchedEffect
+        val resynced = guestEngine.reconcileAuthoritative(
+            authStatus = snap.status,
+            authElapsedMs = snap.elapsedMs,
+            authFood = snap.food,
+            authPlayer = snap.host,
+            authRival = snap.guest
+        )
+        if (resynced) {
+            snapPose = true
+            prevHostTail = null
+            prevGuestTail = null
+        }
+
+        if (snap.guest.crashes > prevGuestCrashes) {
+            prevGuestCrashes = snap.guest.crashes
             banner = "¡Chocaste! -1 bocado · pierdes tamaño y velocidad"
             if (vibrate) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        } else if (effectiveSnap.host.crashes > prevHostCrashes) {
-            prevHostCrashes = effectiveSnap.host.crashes
+        } else if (snap.host.crashes > prevHostCrashes) {
+            prevHostCrashes = snap.host.crashes
             banner = "¡$hostName chocó! -1 bocado · perdió tamaño y velocidad"
         }
-        if (effectiveSnap.guest.foodEaten > prevGuestBites) {
-            prevGuestBites = effectiveSnap.guest.foodEaten
+        if (snap.guest.foodEaten > prevGuestBites) {
+            prevGuestBites = snap.guest.foodEaten
             if (vibrate) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        if (!reportedFinish &&
+            (snap.status == CompetitiveStatus.WonRival || snap.status == CompetitiveStatus.WonPlayer)
+        ) {
+            reportedFinish = true
+            if (vibrate) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            finishedCallback(
+                snap.status == CompetitiveStatus.WonRival,
+                snap.guest.foodEaten,
+                snap.host.foodEaten,
+                snap.elapsedMs
+            )
+        }
+    }
+
+    LaunchedEffect(guestEngine, remoteHostTurns) {
+        remoteHostTurns?.collect { dir ->
+            guestEngine.playerTurn(dir)
+        }
+    }
+
+    LaunchedEffect(guestEngine, snapshot != null) {
+        if (snapshot == null) return@LaunchedEffect
+        var last = 0L
+        while (true) {
+            withFrameNanos { now ->
+                val dt = if (last == 0L) 0L else minOf((now - last).coerceAtLeast(0L), 100_000_000L)
+                last = now
+                if (dt > 0L && guestEngine.state.status == CompetitiveStatus.Running) {
+                    accSubMsNs += dt
+                    val ms = accSubMsNs / 1_000_000L
+                    if (ms > 0L) {
+                        accSubMsNs %= 1_000_000L
+                        snapPose = false
+                        val before = guestEngine.state
+                        prevHostTail = before.player.snake.lastOrNull()
+                        prevGuestTail = before.rival.snake.lastOrNull()
+                        guestEngine.advanceMs(ms)
+                    }
+                }
+                frameNanos = now
+            }
         }
     }
 
@@ -482,26 +548,21 @@ fun MiauSnakeLiveGuestScreen(
         }
     }
 
-    LaunchedEffect(effectiveSnap.status) {
-        if (!reportedFinish &&
-            (effectiveSnap.status == CompetitiveStatus.WonRival || effectiveSnap.status == CompetitiveStatus.WonPlayer)
-        ) {
-            reportedFinish = true
-            if (vibrate) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            finishedCallback(
-                effectiveSnap.status == CompetitiveStatus.WonRival,
-                effectiveSnap.guest.foodEaten,
-                effectiveSnap.host.foodEaten,
-                effectiveSnap.elapsedMs
-            )
-        }
-    }
-
     BackHandler(enabled = true) { onExit() }
+
+    val stLocal = guestEngine.state
+    val currentGuest = snapshot?.takeIf { it.status != CompetitiveStatus.Running }?.guest ?: stLocal.rival
+    val currentHost = snapshot?.takeIf { it.status != CompetitiveStatus.Running }?.host ?: stLocal.player
+    val viewState = stLocal.copy(player = currentGuest, rival = currentHost)
 
     val swipeThreshold = with(LocalDensity.current) { 24.dp.toPx() }
     val sendTurn by rememberUpdatedState(onSendTurn)
-    val onDirection = remember { { d: Direction -> sendTurn(d) } }
+    val onDirection = remember(guestEngine) {
+        { d: Direction ->
+            guestEngine.rivalTurn(d)
+            sendTurn(d)
+        }
+    }
 
     Column(
         Modifier
@@ -512,13 +573,13 @@ fun MiauSnakeLiveGuestScreen(
     ) {
         CompetitiveHudBox(
             goal = goal,
-            playerBites = effectiveSnap.guest.foodEaten,
-            playerLength = effectiveSnap.guest.targetLength,
-            playerTickMs = level.speed.tickMs(effectiveSnap.guest.foodEaten),
+            playerBites = currentGuest.foodEaten,
+            playerLength = currentGuest.targetLength,
+            playerTickMs = level.speed.tickMs(currentGuest.foodEaten),
             rivalLabel = hostName,
-            rivalBites = effectiveSnap.host.foodEaten,
-            rivalLength = effectiveSnap.host.targetLength,
-            rivalTickMs = level.speed.tickMs(effectiveSnap.host.foodEaten),
+            rivalBites = currentHost.foodEaten,
+            rivalLength = currentHost.targetLength,
+            rivalTickMs = level.speed.tickMs(currentHost.foodEaten),
             collisionEnabled = snakeCollision,
             settings = settings,
             palette = palette,
@@ -531,9 +592,10 @@ fun MiauSnakeLiveGuestScreen(
             Canvas(
                 Modifier.fillMaxSize().semantics {
                     contentDescription = "Tablero competitivo en vivo de Miau Snake"
-                    stateDescription = "Tú ${effectiveSnap.guest.foodEaten}, $hostName ${effectiveSnap.host.foodEaten} de $goal"
+                    stateDescription = "Tú ${currentGuest.foodEaten}, $hostName ${currentHost.foodEaten} de $goal"
                 }
             ) {
+                if (frameNanos < 0L) return@Canvas
                 val layout = BoardLayout.compute(size.width, size.height, level.cols, level.rows)
                 drawCompetitiveGame(
                     model = model,
@@ -541,13 +603,13 @@ fun MiauSnakeLiveGuestScreen(
                     layout = layout,
                     playerTheme = theme,
                     rivalTheme = rivalTheme,
-                    playerAlpha = 0f,
-                    rivalAlpha = 0f,
-                    prevPlayerTail = null,
-                    prevRivalTail = null,
-                    playerMood = if (effectiveSnap.guest.crashFlashTicks > 0) Mood.DEAD else Mood.NORMAL,
-                    rivalMood = if (effectiveSnap.host.crashFlashTicks > 0) Mood.DEAD else Mood.NORMAL,
-                    interpolate = false
+                    playerAlpha = guestEngine.rivalAlpha,
+                    rivalAlpha = guestEngine.playerAlpha,
+                    prevPlayerTail = prevGuestTail,
+                    prevRivalTail = prevHostTail,
+                    playerMood = if (currentGuest.crashFlashTicks > 0) Mood.DEAD else Mood.NORMAL,
+                    rivalMood = if (currentHost.crashFlashTicks > 0) Mood.DEAD else Mood.NORMAL,
+                    interpolate = settings.interpolate && !snapPose && snapshot != null
                 )
             }
 

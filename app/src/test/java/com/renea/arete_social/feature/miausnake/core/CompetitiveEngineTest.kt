@@ -244,4 +244,42 @@ class CompetitiveEngineTest {
         assertEquals(engine.state.elapsedMs, engine2.state.elapsedMs)
         assertEquals(0, inputs.size)
     }
+
+    @Test
+    fun `reconcileAuthoritative preserva prediccion local adelantada y corrige si cambia fruta o choque`() {
+        val lv = mapaAbierto(cols = 14, rows = 14, goal = 6)
+        val auth = CompetitiveEngine(lv, seed = 77L, snakeCollision = false) { st, _ -> st.rival.direction }
+        val guestPred = CompetitiveEngine(lv, seed = 77L, snakeCollision = false) { st, _ -> st.rival.direction }
+
+        // El invitado predice 1 paso por delante del último snapshot conocido
+        val tickMs = guestPred.playerTickMs().toLong()
+        guestPred.advanceMs(tickMs)
+        val snapAtrasado = auth.state
+
+        val resyncSuave = guestPred.reconcileAuthoritative(
+            authStatus = snapAtrasado.status,
+            authElapsedMs = snapAtrasado.elapsedMs,
+            authFood = snapAtrasado.food,
+            authPlayer = snapAtrasado.player,
+            authRival = snapAtrasado.rival,
+            maxDriftMs = 400L
+        )
+        assertFalse("1 paso de ventaja dentro de tolerancia no debe forzar retroceso visual", resyncSuave)
+
+        // Si el snapshot autoritativo reporta un choque distinto, sí debe resincronizar
+        val snapChoque = snapAtrasado.copy(
+            player = snapAtrasado.player.copy(crashes = 1),
+            food = Cell(1, 1)
+        )
+        val resyncForzado = guestPred.reconcileAuthoritative(
+            authStatus = snapChoque.status,
+            authElapsedMs = snapChoque.elapsedMs,
+            authFood = snapChoque.food,
+            authPlayer = snapChoque.player,
+            authRival = snapChoque.rival
+        )
+        assertTrue("Cambio de choques o fruta debe resincronizar inmediatamente", resyncForzado)
+        assertEquals(1, guestPred.state.player.crashes)
+        assertEquals(Cell(1, 1), guestPred.state.food)
+    }
 }

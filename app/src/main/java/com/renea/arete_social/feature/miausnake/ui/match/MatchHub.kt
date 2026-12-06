@@ -149,6 +149,7 @@ fun MatchHub(
                             snakeCollisionOverride = v.snakeCollision,
                             remoteControlledRival = true,
                             remoteRivalTurns = coordinator.liveTurns,
+                            onLocalTurn = { dir -> coordinator.sendLiveTurn(dir) },
                             onPublishSnapshot = { snap, imp -> coordinator.broadcastLiveState(snap, imp) },
                             allowPause = false
                         )
@@ -166,7 +167,8 @@ fun MatchHub(
                             },
                             onExit = { coordinator.leave() },
                             theme = theme,
-                            levelTitle = title
+                            levelTitle = title,
+                            remoteHostTurns = coordinator.liveTurns
                         )
                     }
                 }

@@ -173,8 +173,10 @@ class MessageRouterMesh(
             return
         }
 
-        // 0b. Consulta persistente SQLite (anti-replay ante reinicios y más allá de 5 min)
-        if (gestorOutboxLocal?.esPaqueteVisto(claveDedupe) == true) {
+        val esEfimeroDirecto = paquete.ttl <= 1 && esCanalEfimero(paquete.chatId)
+
+        // 0b. Consulta persistente SQLite (omitida en canales efímeros TTL 1 para evitar latencia de disco por tick)
+        if (!esEfimeroDirecto && gestorOutboxLocal?.esPaqueteVisto(claveDedupe) == true) {
             Log.d(TAG, "[dedup-sqlite] Paquete $claveDedupe ya visto en historial persistente, descartado")
             return
         }
@@ -200,14 +202,29 @@ class MessageRouterMesh(
                 }
             } else {
                 val firma = paquete.firma
-                val clavePublica = paquete.clavePublicaRemitente
-                val valida = firma != null && clavePublica != null &&
-                    gestorIdentidad.verificarFirma(
-                        datos = paquete.datosFirmados(),
-                        firmaBase64 = firma,
-                        clavePublicaBase64 = clavePublica
-                    )
-                if (!valida) {
+                val clavePublicaMsg = paquete.clavePublicaRemitente
+                var clavePublica = clavePublicaMsg
+                val aceptaHmac = firma != null && firma.startsWith("HMAC1:") && esPaqueteRapidoJuego(paquete)
+                val valida = if (aceptaHmac) {
+                    val pinHmac = pinesIdentidad.obtener(paquete.remitenteId)
+                    val estadoHmac = pinesIdentidad.obtenerEstado(paquete.remitenteId)
+                    if (pinHmac != null && estadoHmac != EstadoVerificacionIdentidad.ALERTA_CONFLICTO &&
+                        gestorIdentidad.verificarHmac(paquete.datosFirmados(), firma!!, pinHmac)
+                    ) {
+                        clavePublica = pinHmac
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    firma != null && clavePublicaMsg != null &&
+                        gestorIdentidad.verificarFirma(
+                            datos = paquete.datosFirmados(),
+                            firmaBase64 = firma,
+                            clavePublicaBase64 = clavePublicaMsg
+                        )
+                }
+                if (!valida || clavePublica == null) {
                     Log.w(TAG, "⚠️ Paquete ${paquete.id.take(8)} de ${anonimizarId(paquete.remitenteId)} sin firma válida. Descartado por seguridad.")
                     return
                 }
@@ -292,7 +309,9 @@ class MessageRouterMesh(
             }
         }
         if (paquetesVistos.putIfAbsent(claveDedupe, System.currentTimeMillis()) != null) return
-        gestorOutboxLocal?.marcarPaqueteVisto(claveDedupe, System.currentTimeMillis())
+        if (!esEfimeroDirecto) {
+            gestorOutboxLocal?.marcarPaqueteVisto(claveDedupe, System.currentTimeMillis())
+        }
 
         // R-01: Supresión de eco anti-mula (si este paquete ya fue visto recientemente por BLE, no retransmitir por internet)
         val ahoraMsActual = System.currentTimeMillis()
@@ -339,8 +358,25 @@ class MessageRouterMesh(
 
     override fun firmarPaquete(paquete: PaqueteMesh): PaqueteMesh = firmarPropio(paquete)
 
+    private fun esPaqueteRapidoJuego(paquete: PaqueteMesh): Boolean =
+        paquete.ttl == 1 &&
+            paquete.destinatarioId != null &&
+            paquete.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH &&
+            (paquete.contenido.contains("|LT|") || paquete.contenido.contains("|LS|"))
+
     private fun firmarPropio(paquete: PaqueteMesh): PaqueteMesh {
         val gi = gestorIdentidad ?: return paquete
+        val destino = paquete.destinatarioId
+        if (destino != null && esPaqueteRapidoJuego(paquete)) {
+            val pinDestino = pinesIdentidad.obtener(destino)
+            val estadoDestino = pinesIdentidad.obtenerEstado(destino)
+            if (pinDestino != null && estadoDestino != EstadoVerificacionIdentidad.ALERTA_CONFLICTO) {
+                val hmac = gi.autenticarHmac(paquete.datosFirmados(), pinDestino)
+                if (hmac != null) {
+                    return paquete.copy(firma = hmac, clavePublicaRemitente = "hmac1")
+                }
+            }
+        }
         val firma = gi.firmar(paquete.datosFirmados())
         val pub = gi.obtenerClavePublicaBase64()
         return if (firma != null && pub != null) {

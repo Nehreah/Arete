@@ -177,7 +177,14 @@ class WifiLanMeshBridge(
         val peerInfo = peers[peerId] ?: return false
         val t = transport ?: return false
         val bytes = json.encodeToString(packet).toByteArray(Charsets.UTF_8)
-        val res = t.send(peerInfo.peer, bytes)
+        val esJuegoTiempoReal =
+            packet.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH ||
+                packet.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_AHORCADO_MATCH
+        val res = if (esJuegoTiempoReal) {
+            t.sendFast(peerInfo.peer, bytes)
+        } else {
+            t.send(peerInfo.peer, bytes)
+        }
         return if (res.isSuccess) {
             peerInfo.lastSeen = System.currentTimeMillis()
             true

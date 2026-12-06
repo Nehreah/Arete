@@ -27,7 +27,8 @@ class AreteMatchTransport(
     private val router: MessageRouter,
     private val miIdProveedor: () -> String?,
     private val forceBleConnect: (String) -> Unit = {},
-    private val refreshWifi: () -> Unit = {}
+    private val refreshWifi: () -> Unit = {},
+    private val onRealtimeModeChanged: (peerId: String?, enabled: Boolean) -> Unit = { _, _ -> }
 ) : MatchTransport {
 
     private val _preference = MutableStateFlow(MatchLinkPreference.AUTO)
@@ -44,6 +45,10 @@ class AreteMatchTransport(
     }
 
     override fun activeChannelsFor(peerId: String): Set<String> = router.canalesDePeer(peerId)
+
+    override fun setRealtimeMode(peerId: String?, enabled: Boolean) {
+        onRealtimeModeChanged(peerId, enabled)
+    }
 
     override fun ensurePeerLink(peerId: String) {
         val pref = _preference.value

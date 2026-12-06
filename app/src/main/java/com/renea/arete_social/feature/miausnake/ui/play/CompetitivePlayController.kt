@@ -30,7 +30,7 @@ class CompetitivePlayController(
     val remoteControlledRival: Boolean = false,
     private val countdownStepNs: Long = SnakePlayController.COUNTDOWN_STEP_NS,
     private val eatingMoodNs: Long = SnakePlayController.EATING_MOOD_NS,
-    skipCountdown: Boolean = false
+    skipCountdown: Boolean = remoteControlledRival
 ) {
     val engine = CompetitiveEngine(
         level = level,
@@ -92,6 +92,7 @@ class CompetitivePlayController(
 
     var onEvent: (CompetitivePlayEvent) -> Unit = {}
     var onSnapshotStep: ((LiveCompetitiveSnapshot, Boolean) -> Unit)? = null
+    var onLocalTurn: ((Direction) -> Unit)? = null
 
     private var dirty = true
     private var countdownAccNs = 0L
@@ -138,6 +139,7 @@ class CompetitivePlayController(
         if (p.queue.size < 2 && d != ref && d != ref.opposite) {
             recordedInputs.add(TurnInput(tickActual, d))
             engine.playerTurn(d)
+            onLocalTurn?.invoke(d)
         }
     }
 

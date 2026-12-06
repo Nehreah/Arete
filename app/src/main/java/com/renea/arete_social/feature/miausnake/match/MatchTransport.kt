@@ -51,6 +51,9 @@ interface MatchTransport {
 
     /** Intenta acelerar el enlace directo con [peerId] según la preferencia actual. */
     fun ensurePeerLink(peerId: String) {}
+
+    /** Activa/desactiva prioridad de conexión de baja latencia (ej. BLE CONNECTION_PRIORITY_HIGH). */
+    fun setRealtimeMode(peerId: String?, enabled: Boolean) {}
 }
 
 /** Sin malla: la función queda inerte (los retos siguen compartiéndose por texto, archivo o QR). */

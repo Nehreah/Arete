@@ -53,6 +53,7 @@ class GestorIdentidadEcdsa(
 
     @Volatile private var miClavePrivada: PrivateKey? = null
     @Volatile private var miClavePublica: PublicKey? = null
+    private val secretosHmacCache = java.util.concurrent.ConcurrentHashMap<String, javax.crypto.spec.SecretKeySpec>()
 
     init {
         cargarOGenerarClaves()
@@ -186,6 +187,57 @@ class GestorIdentidadEcdsa(
     }
 
     /**
+     * Deriva una clave simétrica compartida por ECDH (P-256) + SHA-256 entre nuestra clave privada
+     * y la clave pública verificada del par remoto. Se calcula una vez por par y se cachea en RAM.
+     */
+    private fun obtenerSecretoCompartido(clavePublicaRemotaBase64: String): javax.crypto.spec.SecretKeySpec? {
+        if (clavePublicaRemotaBase64.isBlank()) return null
+        secretosHmacCache[clavePublicaRemotaBase64]?.let { return it }
+        val priv = miClavePrivada ?: return null
+        return runCatching {
+            val keyFactory = KeyFactory.getInstance(algoritmoKey)
+            val pubBytes = Base64.getDecoder().decode(clavePublicaRemotaBase64)
+            val pubKey = keyFactory.generatePublic(X509EncodedKeySpec(pubBytes))
+            val ka = javax.crypto.KeyAgreement.getInstance("ECDH")
+            ka.init(priv)
+            ka.doPhase(pubKey, true)
+            val shared = ka.generateSecret()
+            val digest = java.security.MessageDigest.getInstance("SHA-256").apply {
+                update("arete/mesh/hmac/v1:".toByteArray(Charsets.UTF_8))
+                update(shared)
+            }.digest()
+            val keySpec = javax.crypto.spec.SecretKeySpec(digest, "HmacSHA256")
+            if (secretosHmacCache.size > 128) secretosHmacCache.clear()
+            secretosHmacCache[clavePublicaRemotaBase64] = keySpec
+            keySpec
+        }.getOrNull()
+    }
+
+    /** Autentica tramas rápidas en tiempo real con HMAC-SHA256 de sesión (evita ECDSA por cada tick). */
+    fun autenticarHmac(datos: String, clavePublicaRemotaBase64: String): String? {
+        val keySpec = obtenerSecretoCompartido(clavePublicaRemotaBase64) ?: return null
+        return runCatching {
+            val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+            mac.init(keySpec)
+            val tag = mac.doFinal(datos.toByteArray(Charsets.UTF_8))
+            "HMAC1:" + Base64.getEncoder().encodeToString(tag)
+        }.getOrNull()
+    }
+
+    /** Verifica en tiempo constante un token HMAC-SHA256 generado por el par autenticado. */
+    fun verificarHmac(datos: String, macToken: String, clavePublicaRemotaBase64: String): Boolean {
+        if (!macToken.startsWith("HMAC1:") || clavePublicaRemotaBase64.isBlank()) return false
+        val keySpec = obtenerSecretoCompartido(clavePublicaRemotaBase64) ?: return false
+        return runCatching {
+            val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+            mac.init(keySpec)
+            val esperado = mac.doFinal(datos.toByteArray(Charsets.UTF_8))
+            val recibido = Base64.getDecoder().decode(macToken.removePrefix("HMAC1:"))
+            java.security.MessageDigest.isEqual(esperado, recibido)
+        }.getOrDefault(false)
+    }
+
+    /**
      * S-01: Aisla la identidad del dispositivo al usuario actual.
      * Precarga las claves del nuevo [usuarioId] desde el almacén seguro (o genera nuevas si no
      * existen). Debe llamarse tras un cambio de cuenta exitoso para que los paquetes mesh se
@@ -202,6 +254,7 @@ class GestorIdentidadEcdsa(
         }
         miClavePrivada = null
         miClavePublica = null
+        secretosHmacCache.clear()
         val p = prefs ?: return
         val privKey = "${usuarioId}_${PREF_KEY_PRIVATE}"
         val pubKey  = "${usuarioId}_${PREF_KEY_PUBLIC}"
@@ -242,6 +295,7 @@ class GestorIdentidadEcdsa(
     fun limpiarIdentidad() {
         miClavePrivada = null
         miClavePublica = null
+        secretosHmacCache.clear()
     }
 }
 

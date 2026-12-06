@@ -526,4 +526,62 @@ class MessageRouterMeshTest {
         gestor.cambiarUsuario(null)
         assertFalse(gestor.estaDisponible())
     }
+
+    @Test
+    fun `paquetes rapidos de Miau Snake usan HMAC1 de sesion ECDH y rechazan manipulacion`() = runTest {
+        val gestorA = GestorIdentidadEcdsa(prefsOverride = FakeSharedPreferences())
+        val gestorB = GestorIdentidadEcdsa(prefsOverride = FakeSharedPreferences())
+        val gestorMal = GestorIdentidadEcdsa(prefsOverride = FakeSharedPreferences())
+
+        val pinesA = PinesIdentidad(prefsOverride = FakeSharedPreferences())
+        val pinesB = PinesIdentidad(prefsOverride = FakeSharedPreferences())
+        pinesA.fijar("user-b", gestorB.obtenerClavePublicaBase64()!!, EstadoVerificacionIdentidad.VERIFICADO)
+        pinesB.fijar("user-a", gestorA.obtenerClavePublicaBase64()!!, EstadoVerificacionIdentidad.VERIFICADO)
+
+        val routerA = MessageRouterMesh(
+            usuarioIdProveedor = { "user-a" },
+            gestorIdentidad = gestorA,
+            pinesIdentidad = pinesA
+        )
+        val routerB = MessageRouterMesh(
+            usuarioIdProveedor = { "user-b" },
+            gestorIdentidad = gestorB,
+            pinesIdentidad = pinesB
+        )
+
+        val crudo = PaqueteMesh(
+            id = "turn-1",
+            chatId = com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH,
+            remitenteId = "user-a",
+            destinatarioId = "user-b",
+            contenido = "MSM1|miausnake|s1|user-a|m1|1|1000|LT|U",
+            ttl = 1,
+            timestamp = System.currentTimeMillis()
+        )
+        val firmado = routerA.firmarPaquete(crudo)
+        assertTrue(firmado.firma?.startsWith("HMAC1:") == true)
+        assertEquals("hmac1", firmado.clavePublicaRemitente)
+
+        val recibidos = mutableListOf<PaqueteMesh>()
+        val job = launch { routerB.todosLosPaquetesEntrantes().collect { recibidos.add(it) } }
+        testScheduler.runCurrent()
+
+        routerB.enrutar(firmado, origenMac = "AA:BB:CC:11")
+        testScheduler.runCurrent()
+        assertEquals(1, recibidos.size)
+
+        // Paquete manipulado debe rechazarse
+        val manipulado = firmado.copy(contenido = "MSM1|miausnake|s1|user-a|m1|1|1000|LT|D")
+        routerB.enrutar(manipulado, origenMac = "AA:BB:CC:11")
+        testScheduler.runCurrent()
+        assertEquals(1, recibidos.size)
+
+        // HMAC firmado por otra clave tampoco entra
+        val hmacFalso = gestorMal.autenticarHmac(crudo.datosFirmados(), gestorB.obtenerClavePublicaBase64()!!)
+        routerB.enrutar(firmado.copy(id = "turn-2", firma = hmacFalso), origenMac = "AA:BB:CC:12")
+        testScheduler.runCurrent()
+        assertEquals(1, recibidos.size)
+
+        job.cancel()
+    }
 }

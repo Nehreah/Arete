@@ -185,4 +185,54 @@ class LiveCompetitiveMatchTest {
         assertEquals(setOf("wifi", "ble"), canalesUsados)
         assertTrue(broadcastUsado)
     }
+
+    @Test
+    fun `realtimeMode se activa al entrar a partida en vivo y se desactiva al salir`() = runBlocking {
+        val cambios = mutableListOf<Pair<String?, Boolean>>()
+        val flujoEntrante = MutableSharedFlow<InboundMatch>()
+        val transport = object : MatchTransport {
+            override val incoming: Flow<InboundMatch> = flujoEntrante
+            override val linkedPeers: StateFlow<Int> = MutableStateFlow(1)
+            override suspend fun send(peerId: String, envelope: MatchEnvelope): Boolean = true
+            override fun setRealtimeMode(peerId: String?, enabled: Boolean) {
+                cambios += (peerId to enabled)
+            }
+        }
+        val resolver = com.renea.arete_social.feature.miausnake.social.LevelResolver { _, _ ->
+            com.renea.arete_social.feature.miausnake.core.TestLevels.open(12, 12)
+        }
+        val nowMs = System.currentTimeMillis()
+        val coord = MatchCoordinator(
+            transport = transport,
+            meProvider = { "guest-1" },
+            nameProvider = { "Guest" },
+            resolver = resolver,
+            store = com.renea.arete_social.feature.miausnake.data.InMemorySocialStore(),
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Unconfined),
+            wallMs = { nowMs }
+        )
+        coord.start()
+        val cfg = LobbyConfig(Challenge(1, 5, 'M', 777L), "Host", liveCompetitive = true, snakeCollision = true)
+        flujoEntrante.emit(
+            InboundMatch(
+                MatchEnvelope(1, MATCH_GAME_ID, "sesslive1", "host-1", "inv1", 0, nowMs, MatchType.LOBBY_INVITE, cfg.encode()),
+                "host-1",
+                signed = true
+            )
+        )
+        coord.accept()
+        coord.ready()
+        flujoEntrante.emit(
+            InboundMatch(
+                MatchEnvelope(1, MATCH_GAME_ID, "sesslive1", "host-1", "go1", 1, nowMs, MatchType.GAME_START, GameStart(777L, 0, 1500).encode()),
+                "host-1",
+                signed = true
+            )
+        )
+        kotlinx.coroutines.delay(50L)
+        coord.stop()
+        kotlinx.coroutines.delay(350L)
+        assertTrue("Debe activar realtimeMode para host-1 al iniciar cuenta atrás", cambios.contains("host-1" to true))
+        assertTrue("Debe desactivar realtimeMode al detener coordinador", cambios.contains(null to false))
+    }
 }

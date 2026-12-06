@@ -167,7 +167,10 @@ fun MiauSnakeEnMichi(
                         router = c.messageRouter,
                         miIdProveedor = yo,
                         forceBleConnect = { peerId -> c.gattMensajeria?.forzarConexionConPeer(peerId) },
-                        refreshWifi = { runCatching { c.wifiLanMesh.start() } }
+                        refreshWifi = { runCatching { c.wifiLanMesh.start() } },
+                        onRealtimeModeChanged = { peerId, enabled ->
+                            c.gattMensajeria?.configurarModoTiempoReal(peerId, enabled)
+                        }
                     ),
                     meProvider = yo,
                     nameProvider = { nombreMascota },
