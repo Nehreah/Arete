@@ -45,7 +45,7 @@ import kotlin.math.sin
 enum class PetActionType(val title: String, val subtitle: String, val color: Color) {
     FEED("¡Ñam ñam!", "Se está llenando de energía", Color(0xFF16A34A)),
     PLAY("¡A jugar!", "Se divierte contigo (+XP)", Color(0xFF0EA5E9)),
-    CLEAN("Hora del baño", "Quedó como nueva", Color(0xFF0284C7)),
+    CLEAN("Análisis completo", "Quedó como nueva", Color(0xFF0284C7)),
     SLEEP("Descansando", "Recargando energía", Color(0xFF6366F1)),
     HEAL("Medicina", "Se siente mucho mejor", Color(0xFFE5484D)),
     TRAIN("¡Modo turbo!", "Gana el doble de XP un rato", Color(0xFFEAB308)),

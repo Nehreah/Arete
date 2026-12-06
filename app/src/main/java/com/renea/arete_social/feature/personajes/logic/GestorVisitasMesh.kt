@@ -80,13 +80,19 @@ class GestorVisitasMesh(
         jobEscucha = null
     }
 
+    private fun mismoId(a: String?, b: String?): Boolean {
+        if (a == null || b == null) return false
+        fun n(s: String) = s.trim().lowercase().replace("-", "").removePrefix("invitadolocal")
+        return n(a).isNotEmpty() && n(a) == n(b)
+    }
+
     private suspend fun procesarPaquete(p: PaqueteMesh) {
         val miId = miIdProveedor() ?: return
-        if (p.remitenteId == miId) return // Eco propio
+        if (mismoId(p.remitenteId, miId)) return // Eco propio
 
         // 1. Solicitud de Visita (soy el anfitrión)
         ProtocoloVisita.parsearSolicitud(p.contenido)?.let { sol ->
-            if (p.destinatarioId == miId) {
+            if (mismoId(p.destinatarioId, miId)) {
                 responderSolicitud(sol, p.remitenteId)
             }
             return
@@ -94,7 +100,7 @@ class GestorVisitasMesh(
 
         // 2. Resultado de Visita (soy el visitante recibiendo la casa del anfitrión)
         ProtocoloVisita.parsearResultado(p.contenido)?.let { res ->
-            if (p.destinatarioId == miId && res.anfitrionOwnerId == p.remitenteId) {
+            if (mismoId(p.destinatarioId, miId) && mismoId(res.anfitrionOwnerId, p.remitenteId)) {
                 val firma = res.firmaAnfitrion
                 if (gestorIdentidad != null) {
                     if (firma.isNullOrBlank()) return
@@ -111,7 +117,7 @@ class GestorVisitasMesh(
 
         // 3. Recibo de Visita (soy el anfitrión recibiendo el recibo firmado por el visitante)
         ProtocoloVisita.parsearRecibo(p.contenido)?.let { recibo ->
-            if (p.destinatarioId == miId && recibo.anfitrionOwnerId == miId && recibo.visitanteOwnerId == p.remitenteId) {
+            if (mismoId(p.destinatarioId, miId) && mismoId(recibo.anfitrionOwnerId, miId) && mismoId(recibo.visitanteOwnerId, p.remitenteId)) {
                 val firma = recibo.firmaVisitante
                 if (gestorIdentidad != null) {
                     if (firma.isNullOrBlank()) return
@@ -161,7 +167,9 @@ class GestorVisitasMesh(
             timestamp = reloj()
         )
 
-        router.reenviar(paquete)
+        if (!router.enviarADestino(solicitanteId, paquete)) {
+            router.reenviar(paquete)
+        }
         router.enrutar(paquete)
     }
 
@@ -235,11 +243,13 @@ class GestorVisitasMesh(
             timestamp = reloj()
         )
 
-        router.reenviar(paquete)
+        if (!router.enviarADestino(anfitrionId, paquete)) {
+            router.reenviar(paquete)
+        }
         router.enrutar(paquete)
 
         val resultado = withTimeoutOrNull(timeoutMs) {
-            _resultadosEntrantes.filter { it.visitaId == visitaId && it.anfitrionOwnerId == anfitrionId }.first()
+            _resultadosEntrantes.filter { it.visitaId == visitaId && mismoId(it.anfitrionOwnerId, anfitrionId) }.first()
         }
 
         return if (resultado != null) {
@@ -284,7 +294,9 @@ class GestorVisitasMesh(
             ttl = 2,
             timestamp = reloj()
         )
-        router.reenviar(paquete)
+        if (!router.enviarADestino(resultado.anfitrionOwnerId, paquete)) {
+            router.reenviar(paquete)
+        }
         router.enrutar(paquete)
 
         // Guardar relación local del visitante

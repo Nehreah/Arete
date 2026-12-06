@@ -4,15 +4,19 @@ import com.renea.arete_social.feature.miausnake.integration.Fixtures.HORA
 import com.renea.arete_social.feature.miausnake.integration.Fixtures.adulta
 import com.renea.arete_social.feature.miausnake.integration.Fixtures.t0
 import com.renea.arete_social.feature.tamagotchi.logic.SesionesJuego
+import com.renea.arete_social.feature.tamagotchi.logic.alimentar
+import com.renea.arete_social.feature.tamagotchi.logic.banar
 import com.renea.arete_social.feature.tamagotchi.logic.ganarXp
 import com.renea.arete_social.feature.tamagotchi.logic.jugar
 import com.renea.arete_social.feature.tamagotchi.model.AperturaSesionJuego
 import com.renea.arete_social.feature.tamagotchi.model.CierreSesionJuego
 import com.renea.arete_social.feature.tamagotchi.model.EstadoSesionJuego
+import com.renea.arete_social.feature.tamagotchi.model.FoodType
 import com.renea.arete_social.feature.tamagotchi.model.LibroSesionesJuego
 import com.renea.arete_social.feature.tamagotchi.model.PetBalance
 import com.renea.arete_social.feature.tamagotchi.model.RecompensaJuego
 import com.renea.arete_social.feature.tamagotchi.model.ResultadoCuidado
+import com.renea.arete_social.feature.tamagotchi.model.TipoActividadJuego
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -135,5 +139,45 @@ class SesionesJuegoTest {
         val libro = SesionesJuego.cerrar(adulta(), abierta(), "s1", RecompensaJuego(true), t0).libro
         assertEquals(libro, json.decodeFromString<LibroSesionesJuego>(json.encodeToString(libro)))
         assertTrue(libro.sesiones.single().estado == EstadoSesionJuego.RECLAMADA)
+    }
+
+    @Test fun `una sesion de alimentar aplica racion solar y respeta el limite diario de comida`() {
+        val base = adulta { copy(hunger = 30) }
+        val ab = SesionesJuego.abrir(base, vacio, "s1", t0, TipoActividadJuego.ALIMENTAR)
+        assertEquals(AperturaSesionJuego.Abierta, ab.resultado)
+        val c = SesionesJuego.cerrar(base, ab.libro, "s1", RecompensaJuego(true, 10), t0)
+        assertEquals(CierreSesionJuego.Aplicado(10), c.resultado)
+        assertEquals(base.alimentar(FoodType.RACION_SOLAR, t0).pet.ganarXp(10, t0), c.pet)
+
+        val llena = adulta { copy(hunger = PetBalance.FULL_THRESHOLD) }
+        assertEquals(
+            AperturaSesionJuego.Rechazada(ResultadoCuidado.NO_TIENE_HAMBRE),
+            SesionesJuego.abrir(llena, vacio, "s2", t0, TipoActividadJuego.ALIMENTAR).resultado
+        )
+
+        val sobre = adulta { copy(hunger = 30, vecesAlimentadoHoy = PetBalance.MAX_FEEDINGS_PER_DAY) }
+        val abSobre = SesionesJuego.abrir(sobre, vacio, "s3", t0, TipoActividadJuego.ALIMENTAR)
+        val cSobre = SesionesJuego.cerrar(sobre, abSobre.libro, "s3", RecompensaJuego(true, 10), t0)
+        assertEquals(CierreSesionJuego.Aplicado(0), cSobre.resultado)
+    }
+
+    @Test fun `una sesion de banar aplica limpieza y respeta el limite diario de analizar`() {
+        val base = adulta { copy(hygiene = 40) }
+        val ab = SesionesJuego.abrir(base, vacio, "s1", t0, TipoActividadJuego.BANAR)
+        assertEquals(AperturaSesionJuego.Abierta, ab.resultado)
+        val c = SesionesJuego.cerrar(base, ab.libro, "s1", RecompensaJuego(true, 3), t0)
+        assertEquals(CierreSesionJuego.Aplicado(3), c.resultado)
+        assertEquals(base.banar(t0).pet.ganarXp(3, t0), c.pet)
+
+        val limpia = adulta { copy(hygiene = 95) }
+        assertEquals(
+            AperturaSesionJuego.Rechazada(ResultadoCuidado.YA_LIMPIA),
+            SesionesJuego.abrir(limpia, vacio, "s2", t0, TipoActividadJuego.BANAR).resultado
+        )
+
+        val sobre = adulta { copy(hygiene = 40, vecesLimpiadoHoy = PetBalance.MAX_CLEANINGS_PER_DAY) }
+        val abSobre = SesionesJuego.abrir(sobre, vacio, "s3", t0, TipoActividadJuego.BANAR)
+        val cSobre = SesionesJuego.cerrar(sobre, abSobre.libro, "s3", RecompensaJuego(true, 3), t0)
+        assertEquals(CierreSesionJuego.Aplicado(0), cSobre.resultado)
     }
 }

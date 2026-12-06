@@ -323,6 +323,24 @@ class ContenedorApp(private val context: Context) {
         it.iniciar()
     }
 
+    val gestorVisitasMesh = com.renea.arete_social.feature.personajes.logic.GestorVisitasMesh(
+        router = messageRouter,
+        repositorioCasa = com.renea.arete_social.feature.personajes.data.RepositorioCasaLocal(context.applicationContext),
+        repositorioPersonajes = com.renea.arete_social.feature.personajes.data.RepositorioPersonajesLocal(context.applicationContext),
+        gestorIdentidad = gestorIdentidad,
+        miIdProveedor = usuarioIdConFallback,
+        miPetProveedor = {
+            usuarioIdConFallback()?.let { uid ->
+                (petRepository as? com.renea.arete_social.feature.tamagotchi.data.PetRepositoryLocal)?.obtenerMascotaActual(uid)
+            }
+        },
+        esAmigo = { id -> com.renea.arete_social.feature.auth.GestorAmistades.esAmigo(id) },
+        esInvisible = {
+            com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimaVisibilidad() ==
+                com.renea.arete_social.domain.model.Visibilidad.INVISIBLE
+        }
+    ).also { it.iniciar() }
+
 
     val cartas: com.renea.arete_social.domain.repository.RepositorioCartas by lazy {
         com.renea.arete_social.data.local.cartas.RepositorioCartasLocalFirst(
@@ -627,6 +645,7 @@ class ContenedorApp(private val context: Context) {
         sincronizadorCercanos.iniciar()
         gestorEventosBle.iniciar()
         gestorArchivosLan.iniciar()
+        gestorVisitasMesh.iniciar()
 
         // Android 14+ exige al menos un permiso de dispositivo conectado antes de iniciar un FGS
         // con foregroundServiceType="connectedDevice". Si se llama antes de los permisos, se pospone
@@ -669,6 +688,8 @@ class ContenedorApp(private val context: Context) {
         sincronizadorCercanos.detener()
         gestorEventosBle.detener()
         gestorArchivosLan.detener()
+        gestorVisitasMesh.detener()
+        com.renea.arete_social.feature.auth.GestorAmistades.limpiar()
         // Lo descubierto y los súper poderes son de la persona que cierra sesión.
         servicioVisionRegional.detener()
         servicioModoSuper.detener()
@@ -699,12 +720,43 @@ class ContenedorApp(private val context: Context) {
             val devId = runCatching { identityManager.getOrLoadDeviceId(appCtx).toString() }.getOrNull()
 
             runCatching { gestorOutboxLocal.purgarTodo() }
+            runCatching { (petRepository as? com.renea.arete_social.feature.tamagotchi.data.PetRepositoryLocal)?.limpiarTodo() }
             runCatching { localDatabase.clearAllTables() }
             communityLedgers.clear()
             runCatching { gestorDescubrimientosLocal.limpiar(null) }
             runCatching { cachePerfil.limpiarTodo() }
             runCatching { cacheUsuarios.limpiar() }
             runCatching { com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades.limpiarTodo() }
+            runCatching { com.renea.arete_social.feature.auth.GestorSesionLocal.limpiar() }
+            runCatching { com.renea.arete_social.feature.auth.GestorAmistades.limpiar() }
+
+            // Vaciar mapas en RAM de SharedPreferences persistentes para evitar reescritura/fuga antes de matar proceso
+            val prefsFijas = listOf(
+                "antired_tamagotchi_db",
+                "antired_crypto_keystore_enc",
+                "antired_crypto_identity_enc",
+                "antired_pines_cifrado",
+                "arete_relay_fetch_state",
+                "antired_regalos_mascota",
+                "arete_miausnake",
+                "arete_miausnake_social",
+                "arete_ahorcado",
+                "antired_personajes_sociales",
+                "antired_sesion_local_prefs"
+            )
+            prefsFijas.forEach { nombre ->
+                runCatching { appCtx.getSharedPreferences(nombre, Context.MODE_PRIVATE).edit().clear().commit() }
+            }
+            val sharedPrefsDir = java.io.File(appCtx.applicationInfo.dataDir, "shared_prefs")
+            sharedPrefsDir.listFiles()?.forEach { archivo ->
+                val base = archivo.name.removeSuffix(".xml")
+                if (base.startsWith("antired_amistades_v2_") ||
+                    base.startsWith("arete_miausnake") ||
+                    base.startsWith("arete_ahorcado")
+                ) {
+                    runCatching { appCtx.getSharedPreferences(base, Context.MODE_PRIVATE).edit().clear().commit() }
+                }
+            }
 
             runCatching { java.io.File(appCtx.filesDir, "media").deleteRecursively() }
             runCatching { java.io.File(appCtx.filesDir, "libreria_pdfs").deleteRecursively() }

@@ -57,6 +57,13 @@ import com.renea.arete_social.domain.proximity.DetectorProximidad
 import com.renea.arete_social.domain.repository.RepositorioEventos
 import com.renea.arete_social.domain.repository.RepositorioLibreria
 import com.renea.arete_social.domain.repository.RepositorioUsuarios
+import com.renea.arete_social.feature.ahorcado.integration.AhorcadoPlayBridgeLocal
+import com.renea.arete_social.feature.ahorcado.integration.AhorcadoSesionViewModel
+import com.renea.arete_social.feature.ahorcado.integration.AhorcadoSesionViewModelFactory
+import com.renea.arete_social.feature.ahorcado.integration.AhorcadoSessionCoordinator
+import com.renea.arete_social.feature.ahorcado.integration.CierreAhorcado
+import com.renea.arete_social.feature.ahorcado.integration.texto
+import com.renea.arete_social.feature.ahorcado.ui.AhorcadoEnMichi
 import com.renea.arete_social.feature.miausnake.integration.CierreSnake
 import com.renea.arete_social.feature.miausnake.integration.MiauSnakeSesionViewModel
 import com.renea.arete_social.feature.miausnake.integration.MiauSnakeSesionViewModelFactory
@@ -139,6 +146,10 @@ fun PetScreen(
         MiauSnakeSesionViewModelFactory(MichiPlayBridgeLocal(repository, ownerId))
     }
     val snakeVm: MiauSnakeSesionViewModel = viewModel(key = "snake_$ownerId", factory = snakeFactory)
+    val ahorcadoFactory = remember(repository, ownerId) {
+        AhorcadoSesionViewModelFactory(AhorcadoPlayBridgeLocal(repository, ownerId))
+    }
+    val ahorcadoVm: AhorcadoSesionViewModel = viewModel(key = "ahorcado_$ownerId", factory = ahorcadoFactory)
     var refrescando by remember { mutableStateOf(false) }
 
     PullToRefreshBox(
@@ -159,6 +170,7 @@ fun PetScreen(
                 ownerId = ownerId,
                 repositorioUsuarios = repositorioUsuarios,
                 coordinadorSnake = snakeVm.coordinator,
+                coordinadorAhorcado = ahorcadoVm.coordinator,
                 onEstadoCambiado = onEstadoCambiado
             )
         }
@@ -174,6 +186,7 @@ private fun PetScreenContent(
     ownerId: String,
     repositorioUsuarios: RepositorioUsuarios?,
     coordinadorSnake: SnakeSessionCoordinator,
+    coordinadorAhorcado: AhorcadoSessionCoordinator,
     onEstadoCambiado: ((String?, Long?) -> Unit)? = null
 ) {
     val scopeParche = rememberCoroutineScope()
@@ -188,13 +201,19 @@ private fun PetScreenContent(
     var dialogoEstadoParche by remember { mutableStateOf(false) }
     var chatMichiAbierto by remember { mutableStateOf(false) }
     var snakeAbierto by remember { mutableStateOf(false) }
+    var ahorcadoAbierto by remember { mutableStateOf(false) }
 
     var estadoParche by remember { mutableStateOf(AjustesParche.estado(context) ?: "") }
     var parcheActivo by remember { mutableStateOf(AjustesParche.activado(context)) }
     var revisionParche by remember { mutableIntStateOf(0) }
 
     val mensajesMichi by vm.historialMensajes.collectAsState()
-    val selectorJugar = remember(vm) { SelectorJugar(automatico = vm::play, miauSnake = { snakeAbierto = true }) }
+    val selectorAnalizar = remember(vm) {
+        SelectorAnalizar(
+            desinfectar = vm::clean,
+            desfragmentar = { ahorcadoAbierto = true }
+        )
+    }
 
     val repoCasa = remember(context) { RepositorioCasaLocal(context) }
     val casaActual = remember(ownerId, pet?.personajeId, vistaEspacio) {
@@ -219,14 +238,61 @@ private fun PetScreenContent(
             }
             is VistaEspacio.Visitas -> {
                 val repoPersonajes = remember(context) { RepositorioPersonajesLocal(context) }
-                val relaciones = remember { repoPersonajes.obtenerRelaciones() }
-                val recuerdos = remember { repoPersonajes.obtenerRecuerdos() }
-                val amigosIds = remember(relaciones) { relaciones.map { it.otroOwnerId } }
+                val amigosMeshIds by com.renea.arete_social.feature.auth.GestorAmistades.amigosIds.collectAsState()
+                var revisionVisitas by remember { mutableIntStateOf(0) }
+                val relaciones = remember(revisionVisitas) { repoPersonajes.obtenerRelaciones() }
+                val recuerdos = remember(revisionVisitas) { repoPersonajes.obtenerRecuerdos() }
+                val amigosIds = remember(amigosMeshIds, relaciones) {
+                    (amigosMeshIds.toList() + relaciones.map { it.otroOwnerId }).distinct()
+                }
+                val gestorVisitas = remember(context) {
+                    (context as? com.renea.arete_social.AreteApp)?.contenedor?.gestorVisitasMesh
+                }
                 VisitasScreen(
                     amigosIds = amigosIds,
                     relaciones = relaciones,
                     recuerdos = recuerdos,
-                    onSolicitarVisita = { /* Conexión mesh bajo demanda */ },
+                    onSolicitarVisita = { amigoId ->
+                        scopeParche.launch {
+                            val res = gestorVisitas?.solicitarVisita(amigoId)
+                            when (res) {
+                                is com.renea.arete_social.feature.personajes.logic.ResultadoVisitaSolicitud.Concedida -> {
+                                    gestorVisitas.completarVisita(
+                                        resultado = res.resultado,
+                                        accion = com.renea.arete_social.feature.personajes.model.escena.AccionObjeto.ADMIRAR
+                                    )
+                                    revisionVisitas++
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "Visita completada en la casa de ${res.resultado.anfitrionNombre}",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                is com.renea.arete_social.feature.personajes.logic.ResultadoVisitaSolicitud.RechazadaOInvisible -> {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "Tu amigo no está disponible para visitas en este momento",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                is com.renea.arete_social.feature.personajes.logic.ResultadoVisitaSolicitud.SinRespuesta -> {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "Sin respuesta por Bluetooth/Wi-Fi ahora mismo",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                is com.renea.arete_social.feature.personajes.logic.ResultadoVisitaSolicitud.Error -> {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        res.motivo,
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                null -> Unit
+                            }
+                        }
+                    },
                     onRegresar = { vistaEspacio = null },
                     modifier = modifier
                 )
@@ -271,6 +337,7 @@ private fun PetScreenContent(
         FoodSelectorDialog(
             chispasDisponibles = pet.chispas,
             onSelectFood = { dialogoComida = false; vm.feed(it) },
+            onSelectSnake = { dialogoComida = false; snakeAbierto = true },
             onDismiss = { dialogoComida = false }
         )
     }
@@ -305,14 +372,24 @@ private fun PetScreenContent(
             onDismiss = { dialogoEstadoParche = false }
         )
     }
-    if (pet != null) ModalidadJugarDialog(selector = selectorJugar, nombreMascota = pet.name)
+    if (pet != null) ModalidadAnalizarDialog(selector = selectorAnalizar, nombreMascota = pet.name)
     if (snakeAbierto && pet != null) {
         MiauSnakeEnMichi(
             coordinator = coordinadorSnake,
             nombreMascota = pet.name,
             onCerrar = { cierre ->
                 snakeAbierto = false
-                if (cierre is CierreSnake.Recompensado) vm.celebrarJuegoExterno(cierre.texto(pet.name))
+                if (cierre is CierreSnake.Recompensado) vm.celebrarJuegoExterno(cierre.texto(pet.name), PetActionType.FEED)
+            }
+        )
+    }
+    if (ahorcadoAbierto && pet != null) {
+        AhorcadoEnMichi(
+            coordinator = coordinadorAhorcado,
+            nombreMascota = pet.name,
+            onCerrar = { cierre ->
+                ahorcadoAbierto = false
+                if (cierre is CierreAhorcado.Recompensado) vm.celebrarJuegoExterno(cierre.texto(pet.name), PetActionType.CLEAN)
             }
         )
     }
@@ -417,7 +494,7 @@ private fun PetScreenContent(
                                     ui = ui,
                                     vm = vm,
                                     onComer = { dialogoComida = true },
-                                    onJugar = selectorJugar::abrir
+                                    onAnalizar = selectorAnalizar::abrir
                                 )
                                 Text(
                                     text = if (parcheActivo) {
@@ -643,7 +720,7 @@ private fun DockCuidados(
     ui: PetUiState,
     vm: PetViewModel,
     onComer: () -> Unit,
-    onJugar: () -> Unit
+    onAnalizar: () -> Unit
 ) {
     val dormida = pet.isSleeping
     val urgente = PetBalance.URGENT_THRESHOLD
@@ -671,18 +748,18 @@ private fun DockCuidados(
                 ?: if (dormida) "Duerme" else if (!pet.canPlay()) "Cansada" else null,
             disponible = pet.canPlay() && ui.cooldownJugarSecs == 0,
             acentoBase = PetPalette.NeonCyan,
-            onClick = onJugar,
+            onClick = vm::play,
             modifier = Modifier.weight(1f)
         ) { PetIcons.Play(Modifier.size(17.dp), it) }
 
         PetDockAction(
-            label = "Bañar",
+            label = "Analizar",
             hint = espera(ui.cooldownLimpiarSecs)
                 ?: if (pet.hygiene >= 95) "Limpia" else if (pet.hygiene <= urgente) "Sucia" else null,
             disponible = !dormida && ui.cooldownLimpiarSecs == 0 && pet.hygiene < 95,
             destacado = pet.hygiene <= urgente,
             acentoBase = PetPalette.Hygiene,
-            onClick = vm::clean,
+            onClick = onAnalizar,
             modifier = Modifier.weight(1f)
         ) { PetIcons.Clean(Modifier.size(17.dp), it) }
 

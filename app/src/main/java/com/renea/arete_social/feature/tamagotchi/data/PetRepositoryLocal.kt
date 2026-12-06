@@ -30,6 +30,7 @@ import com.renea.arete_social.feature.tamagotchi.model.PetStage
 import com.renea.arete_social.feature.tamagotchi.model.PetType
 import com.renea.arete_social.feature.tamagotchi.model.RecompensaJuego
 import com.renea.arete_social.feature.tamagotchi.model.ResultadoCuidado
+import com.renea.arete_social.feature.tamagotchi.model.TipoActividadJuego
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,6 +90,16 @@ class PetRepositoryLocal(context: Context) : PetRepository {
     }
 
     override fun observePet(ownerId: String): Flow<PetEntity?> = getOrCreatePetFlow(ownerId).asStateFlow()
+
+    fun obtenerMascotaActual(ownerId: String): PetEntity? = getOrCreatePetFlow(ownerId).value
+
+    suspend fun limpiarTodo() {
+        mutex.withLock {
+            petFlows.values.forEach { it.value = null }
+            petFlows.clear()
+            prefs.edit().clear().commit()
+        }
+    }
 
     override suspend fun ensurePetExists(ownerId: String, name: String, type: PetType) {
         mutex.withLock {
@@ -156,9 +167,13 @@ class PetRepositoryLocal(context: Context) : PetRepository {
 
     // ── Sesiones de juego externo (Miau Snake) ───────────────────────────────
 
-    override suspend fun abrirSesionJuego(ownerId: String, sesionId: String): AperturaSesionJuego =
+    override suspend fun abrirSesionJuego(
+        ownerId: String,
+        sesionId: String,
+        actividad: TipoActividadJuego
+    ): AperturaSesionJuego =
         transaccionSesion<AperturaSesionJuego>(ownerId, sinMascota = AperturaSesionJuego.Rechazada(ResultadoCuidado.SIN_MASCOTA)) { pet, libro, ahora ->
-            val r = SesionesJuego.abrir(pet, libro, sesionId, ahora)
+            val r = SesionesJuego.abrir(pet, libro, sesionId, ahora, actividad)
             Triple(pet, r.libro, r.resultado)
         }
 

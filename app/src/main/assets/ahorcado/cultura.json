@@ -1,0 +1,635 @@
+{
+  "formato": 1,
+  "entradas": [
+    {
+      "id": "c1_001",
+      "texto": "Dragon Ball Z",
+      "bolsa": "C1",
+      "fuente": "Título de anime (cultura popular)",
+      "categoria": "Anime"
+    },
+    {
+      "id": "c1_002",
+      "texto": "Naruto",
+      "bolsa": "C1",
+      "fuente": "Título de anime (cultura popular)",
+      "categoria": "Anime"
+    },
+    {
+      "id": "c1_003",
+      "texto": "Pokémon",
+      "bolsa": "C1",
+      "fuente": "Título de anime (cultura popular)",
+      "categoria": "Anime"
+    },
+    {
+      "id": "c1_004",
+      "texto": "One Piece",
+      "bolsa": "C1",
+      "fuente": "Título de anime (cultura popular)",
+      "categoria": "Anime"
+    },
+    {
+      "id": "c1_005",
+      "texto": "Los Caballeros del Zodiaco",
+      "bolsa": "C1",
+      "fuente": "Título de anime (cultura popular)",
+      "categoria": "Anime"
+    },
+    {
+      "id": "c1_006",
+      "texto": "Doraemon",
+      "bolsa": "C1",
+      "fuente": "Título de anime (cultura popular)",
+      "categoria": "Anime"
+    },
+    {
+      "id": "c1_007",
+      "texto": "Goku",
+      "bolsa": "C1",
+      "fuente": "Personaje del anime «Dragon Ball»",
+      "categoria": "Personaje de anime"
+    },
+    {
+      "id": "c1_008",
+      "texto": "Pikachu",
+      "bolsa": "C1",
+      "fuente": "Personaje del anime «Pokémon»",
+      "categoria": "Personaje de anime"
+    },
+    {
+      "id": "c1_009",
+      "texto": "Naruto Uzumaki",
+      "bolsa": "C1",
+      "fuente": "Personaje del anime «Naruto»",
+      "categoria": "Personaje de anime"
+    },
+    {
+      "id": "c1_010",
+      "texto": "Vegeta",
+      "bolsa": "C1",
+      "fuente": "Personaje del anime «Dragon Ball Z»",
+      "categoria": "Personaje de anime"
+    },
+    {
+      "id": "c1_011",
+      "texto": "Ash Ketchum",
+      "bolsa": "C1",
+      "fuente": "Personaje del anime «Pokémon»",
+      "categoria": "Personaje de anime"
+    },
+    {
+      "id": "c1_012",
+      "texto": "El Rey León",
+      "bolsa": "C1",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c1_013",
+      "texto": "Toy Story",
+      "bolsa": "C1",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c1_014",
+      "texto": "Titanic",
+      "bolsa": "C1",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c1_015",
+      "texto": "Shrek",
+      "bolsa": "C1",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c1_016",
+      "texto": "Frozen",
+      "bolsa": "C1",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c1_017",
+      "texto": "Buscando a Nemo",
+      "bolsa": "C1",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c1_018",
+      "texto": "Harry Potter",
+      "bolsa": "C1",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c1_019",
+      "texto": "Los Increíbles",
+      "bolsa": "C1",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c1_020",
+      "texto": "Coco",
+      "bolsa": "C1",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c1_021",
+      "texto": "Mi Villano Favorito",
+      "bolsa": "C1",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c1_022",
+      "texto": "Los Simpson",
+      "bolsa": "C1",
+      "fuente": "Título de serie (cultura popular)",
+      "categoria": "Serie"
+    },
+    {
+      "id": "c1_023",
+      "texto": "El Chavo del Ocho",
+      "bolsa": "C1",
+      "fuente": "Título de serie (cultura popular)",
+      "categoria": "Serie"
+    },
+    {
+      "id": "c1_024",
+      "texto": "Bob Esponja",
+      "bolsa": "C1",
+      "fuente": "Título de serie (cultura popular)",
+      "categoria": "Serie"
+    },
+    {
+      "id": "c1_025",
+      "texto": "Breaking Bad",
+      "bolsa": "C1",
+      "fuente": "Título de serie (cultura popular)",
+      "categoria": "Serie"
+    },
+    {
+      "id": "c1_026",
+      "texto": "Stranger Things",
+      "bolsa": "C1",
+      "fuente": "Título de serie (cultura popular)",
+      "categoria": "Serie"
+    },
+    {
+      "id": "c1_027",
+      "texto": "Mickey Mouse",
+      "bolsa": "C1",
+      "fuente": "Personaje de los dibujos animados de Disney",
+      "categoria": "Personaje de dibujos animados"
+    },
+    {
+      "id": "c1_028",
+      "texto": "Darth Vader",
+      "bolsa": "C1",
+      "fuente": "Personaje de la saga cinematográfica «Star Wars»",
+      "categoria": "Personaje de película"
+    },
+    {
+      "id": "c1_029",
+      "texto": "Homero Simpson",
+      "bolsa": "C1",
+      "fuente": "Personaje de la serie «Los Simpson»",
+      "categoria": "Personaje de serie"
+    },
+    {
+      "id": "c1_030",
+      "texto": "Batman",
+      "bolsa": "C1",
+      "fuente": "Personaje de cómics y cine",
+      "categoria": "Personaje de película"
+    },
+    {
+      "id": "c2_001",
+      "texto": "Sailor Moon",
+      "bolsa": "C2",
+      "fuente": "Título de anime (cultura popular)",
+      "categoria": "Anime"
+    },
+    {
+      "id": "c2_002",
+      "texto": "Death Note",
+      "bolsa": "C2",
+      "fuente": "Título de anime (cultura popular)",
+      "categoria": "Anime"
+    },
+    {
+      "id": "c2_003",
+      "texto": "Ataque a los Titanes",
+      "bolsa": "C2",
+      "fuente": "Título de anime (cultura popular)",
+      "categoria": "Anime"
+    },
+    {
+      "id": "c2_004",
+      "texto": "Fullmetal Alchemist",
+      "bolsa": "C2",
+      "fuente": "Título de anime (cultura popular)",
+      "categoria": "Anime"
+    },
+    {
+      "id": "c2_005",
+      "texto": "Hunter x Hunter",
+      "bolsa": "C2",
+      "fuente": "Título de anime (cultura popular)",
+      "categoria": "Anime"
+    },
+    {
+      "id": "c2_006",
+      "texto": "Demon Slayer",
+      "bolsa": "C2",
+      "fuente": "Título de anime (cultura popular)",
+      "categoria": "Anime"
+    },
+    {
+      "id": "c2_007",
+      "texto": "Sasuke Uchiha",
+      "bolsa": "C2",
+      "fuente": "Personaje del anime «Naruto»",
+      "categoria": "Personaje de anime"
+    },
+    {
+      "id": "c2_008",
+      "texto": "Light Yagami",
+      "bolsa": "C2",
+      "fuente": "Personaje del anime «Death Note»",
+      "categoria": "Personaje de anime"
+    },
+    {
+      "id": "c2_009",
+      "texto": "Eren Jaeger",
+      "bolsa": "C2",
+      "fuente": "Personaje del anime «Ataque a los Titanes»",
+      "categoria": "Personaje de anime"
+    },
+    {
+      "id": "c2_010",
+      "texto": "Tanjiro Kamado",
+      "bolsa": "C2",
+      "fuente": "Personaje del anime «Demon Slayer»",
+      "categoria": "Personaje de anime"
+    },
+    {
+      "id": "c2_011",
+      "texto": "Sakura Haruno",
+      "bolsa": "C2",
+      "fuente": "Personaje del anime «Naruto»",
+      "categoria": "Personaje de anime"
+    },
+    {
+      "id": "c2_012",
+      "texto": "Edward Elric",
+      "bolsa": "C2",
+      "fuente": "Personaje del anime «Fullmetal Alchemist»",
+      "categoria": "Personaje de anime"
+    },
+    {
+      "id": "c2_013",
+      "texto": "Matrix",
+      "bolsa": "C2",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c2_014",
+      "texto": "El Padrino",
+      "bolsa": "C2",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c2_015",
+      "texto": "Forrest Gump",
+      "bolsa": "C2",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c2_016",
+      "texto": "Jurassic Park",
+      "bolsa": "C2",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c2_017",
+      "texto": "Volver al Futuro",
+      "bolsa": "C2",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c2_018",
+      "texto": "Intensamente",
+      "bolsa": "C2",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c2_019",
+      "texto": "Ratatouille",
+      "bolsa": "C2",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c2_020",
+      "texto": "Kung Fu Panda",
+      "bolsa": "C2",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c2_021",
+      "texto": "El Señor de los Anillos",
+      "bolsa": "C2",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c2_022",
+      "texto": "Game of Thrones",
+      "bolsa": "C2",
+      "fuente": "Título de serie (cultura popular)",
+      "categoria": "Serie"
+    },
+    {
+      "id": "c2_023",
+      "texto": "La Casa de Papel",
+      "bolsa": "C2",
+      "fuente": "Título de serie (cultura popular)",
+      "categoria": "Serie"
+    },
+    {
+      "id": "c2_024",
+      "texto": "Friends",
+      "bolsa": "C2",
+      "fuente": "Título de serie (cultura popular)",
+      "categoria": "Serie"
+    },
+    {
+      "id": "c2_025",
+      "texto": "Rick y Morty",
+      "bolsa": "C2",
+      "fuente": "Título de serie (cultura popular)",
+      "categoria": "Serie"
+    },
+    {
+      "id": "c2_026",
+      "texto": "The Walking Dead",
+      "bolsa": "C2",
+      "fuente": "Título de serie (cultura popular)",
+      "categoria": "Serie"
+    },
+    {
+      "id": "c2_027",
+      "texto": "Jack Sparrow",
+      "bolsa": "C2",
+      "fuente": "Personaje de la saga «Piratas del Caribe»",
+      "categoria": "Personaje de película"
+    },
+    {
+      "id": "c2_028",
+      "texto": "Gandalf",
+      "bolsa": "C2",
+      "fuente": "Personaje de «El Señor de los Anillos»",
+      "categoria": "Personaje de película"
+    },
+    {
+      "id": "c2_029",
+      "texto": "Yoda",
+      "bolsa": "C2",
+      "fuente": "Personaje de la saga cinematográfica «Star Wars»",
+      "categoria": "Personaje de película"
+    },
+    {
+      "id": "c2_030",
+      "texto": "Walter White",
+      "bolsa": "C2",
+      "fuente": "Personaje de la serie «Breaking Bad»",
+      "categoria": "Personaje de serie"
+    },
+    {
+      "id": "c3_001",
+      "texto": "Neon Genesis Evangelion",
+      "bolsa": "C3",
+      "fuente": "Título de anime (cultura popular)",
+      "categoria": "Anime"
+    },
+    {
+      "id": "c3_002",
+      "texto": "Cowboy Bebop",
+      "bolsa": "C3",
+      "fuente": "Título de anime (cultura popular)",
+      "categoria": "Anime"
+    },
+    {
+      "id": "c3_003",
+      "texto": "Code Geass",
+      "bolsa": "C3",
+      "fuente": "Título de anime (cultura popular)",
+      "categoria": "Anime"
+    },
+    {
+      "id": "c3_004",
+      "texto": "Samurai Champloo",
+      "bolsa": "C3",
+      "fuente": "Título de anime (cultura popular)",
+      "categoria": "Anime"
+    },
+    {
+      "id": "c3_005",
+      "texto": "Serial Experiments Lain",
+      "bolsa": "C3",
+      "fuente": "Título de anime (cultura popular)",
+      "categoria": "Anime"
+    },
+    {
+      "id": "c3_006",
+      "texto": "Vinland Saga",
+      "bolsa": "C3",
+      "fuente": "Título de anime (cultura popular)",
+      "categoria": "Anime"
+    },
+    {
+      "id": "c3_007",
+      "texto": "Ghost in the Shell",
+      "bolsa": "C3",
+      "fuente": "Título de anime (cultura popular)",
+      "categoria": "Anime"
+    },
+    {
+      "id": "c3_008",
+      "texto": "Spike Spiegel",
+      "bolsa": "C3",
+      "fuente": "Personaje del anime «Cowboy Bebop»",
+      "categoria": "Personaje de anime"
+    },
+    {
+      "id": "c3_009",
+      "texto": "Lelouch Lamperouge",
+      "bolsa": "C3",
+      "fuente": "Personaje del anime «Code Geass»",
+      "categoria": "Personaje de anime"
+    },
+    {
+      "id": "c3_010",
+      "texto": "Shinji Ikari",
+      "bolsa": "C3",
+      "fuente": "Personaje del anime «Neon Genesis Evangelion»",
+      "categoria": "Personaje de anime"
+    },
+    {
+      "id": "c3_011",
+      "texto": "Killua Zoldyck",
+      "bolsa": "C3",
+      "fuente": "Personaje del anime «Hunter x Hunter»",
+      "categoria": "Personaje de anime"
+    },
+    {
+      "id": "c3_012",
+      "texto": "Levi Ackerman",
+      "bolsa": "C3",
+      "fuente": "Personaje del anime «Ataque a los Titanes»",
+      "categoria": "Personaje de anime"
+    },
+    {
+      "id": "c3_013",
+      "texto": "Kaneki Ken",
+      "bolsa": "C3",
+      "fuente": "Personaje del anime «Tokyo Ghoul»",
+      "categoria": "Personaje de anime"
+    },
+    {
+      "id": "c3_014",
+      "texto": "Rintaro Okabe",
+      "bolsa": "C3",
+      "fuente": "Personaje del anime «Steins;Gate»",
+      "categoria": "Personaje de anime"
+    },
+    {
+      "id": "c3_015",
+      "texto": "El Viaje de Chihiro",
+      "bolsa": "C3",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c3_016",
+      "texto": "El Castillo Ambulante",
+      "bolsa": "C3",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c3_017",
+      "texto": "La Princesa Mononoke",
+      "bolsa": "C3",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c3_018",
+      "texto": "Blade Runner",
+      "bolsa": "C3",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c3_019",
+      "texto": "El Laberinto del Fauno",
+      "bolsa": "C3",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c3_020",
+      "texto": "Mi Vecino Totoro",
+      "bolsa": "C3",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c3_021",
+      "texto": "Pulp Fiction",
+      "bolsa": "C3",
+      "fuente": "Título de película (cultura popular)",
+      "categoria": "Película"
+    },
+    {
+      "id": "c3_022",
+      "texto": "Avatar: La Leyenda de Aang",
+      "bolsa": "C3",
+      "fuente": "Título de serie (cultura popular)",
+      "categoria": "Serie"
+    },
+    {
+      "id": "c3_023",
+      "texto": "Twin Peaks",
+      "bolsa": "C3",
+      "fuente": "Título de serie (cultura popular)",
+      "categoria": "Serie"
+    },
+    {
+      "id": "c3_024",
+      "texto": "Better Call Saul",
+      "bolsa": "C3",
+      "fuente": "Título de serie (cultura popular)",
+      "categoria": "Serie"
+    },
+    {
+      "id": "c3_025",
+      "texto": "Black Mirror",
+      "bolsa": "C3",
+      "fuente": "Título de serie (cultura popular)",
+      "categoria": "Serie"
+    },
+    {
+      "id": "c3_026",
+      "texto": "Dark",
+      "bolsa": "C3",
+      "fuente": "Título de serie (cultura popular)",
+      "categoria": "Serie"
+    },
+    {
+      "id": "c3_027",
+      "texto": "Hannibal Lecter",
+      "bolsa": "C3",
+      "fuente": "Personaje de la película «El Silencio de los Inocentes»",
+      "categoria": "Personaje de película"
+    },
+    {
+      "id": "c3_028",
+      "texto": "Jabba el Hutt",
+      "bolsa": "C3",
+      "fuente": "Personaje de la saga cinematográfica «Star Wars»",
+      "categoria": "Personaje de película"
+    },
+    {
+      "id": "c3_029",
+      "texto": "Gollum",
+      "bolsa": "C3",
+      "fuente": "Personaje de «El Señor de los Anillos»",
+      "categoria": "Personaje de película"
+    },
+    {
+      "id": "c3_030",
+      "texto": "Tyrion Lannister",
+      "bolsa": "C3",
+      "fuente": "Personaje de la serie «Game of Thrones»",
+      "categoria": "Personaje de serie"
+    }
+  ]
+}

@@ -75,6 +75,8 @@ class MatchCoordinator(
     private var pongSeq = 0L
     private val outbox = Channel<Pair<String, MatchEnvelope>>(Channel.UNLIMITED)
     private var jobs: List<Job> = emptyList()
+    private var stopJob: Job? = null
+    private var lifeEpoch = 0L
 
     private val _session = MutableStateFlow<MatchView?>(null)
     val session: StateFlow<MatchView?> = _session.asStateFlow()
@@ -120,7 +122,11 @@ class MatchCoordinator(
     // ---------------- ciclo de vida ----------------
 
     fun start() {
+        stopJob?.cancel()
+        stopJob = null
         if (jobs.any { it.isActive }) return
+        lifeEpoch++
+        while (outbox.tryReceive().isSuccess) { /* descartar sobres de sesión anterior */ }
         jobs = listOf(
             scope.launch { transport.incoming.collect { m -> runCatching { onInbound(m) } } },
             scope.launch { for ((peer, env) in outbox) runCatching { transport.send(peer, env) } },
@@ -135,13 +141,22 @@ class MatchCoordinator(
 
     /** Cierra la pantalla: cancela lo pendiente y avisa al rival si había un duelo en marcha. */
     fun stop() {
-        scope.launch {
+        val epoch = lifeEpoch
+        stopJob?.cancel()
+        stopJob = scope.launch {
             lock.withLock { machine?.let { m -> if (!m.isClosed) run(m, m.leave(monoMs())); finalizeIfNeeded(m) } }
             // Da un instante a que salga el aviso de salida antes de cortar el envío.
             delay(300)
+            if (epoch != lifeEpoch) return@launch
             jobs.forEach { it.cancel() }
             jobs = emptyList()
-            lock.withLock { machine = null; _session.value = null }
+            while (outbox.tryReceive().isSuccess) {}
+            lock.withLock {
+                if (epoch == lifeEpoch) {
+                    machine = null
+                    _session.value = null
+                }
+            }
         }
     }
 
@@ -297,7 +312,7 @@ class MatchCoordinator(
     private suspend fun onInbound(m: InboundMatch) {
         val me = meProvider() ?: return
         val e = m.envelope
-        if (!m.signed || e.senderPeerId != m.authenticatedPeerId || m.authenticatedPeerId == me) return
+        if (!m.signed || e.senderPeerId != m.authenticatedPeerId || mismoId(m.authenticatedPeerId, me)) return
         when (e.type) {
             MatchType.PING -> answerPing(e, me)
             MatchType.PONG -> Unit // los consume TransportSpike
@@ -330,7 +345,13 @@ class MatchCoordinator(
         }
     }
 
-    private fun MatchMachine.senderMatchesPeer(senderPeerId: String): Boolean = senderPeerId == peer
+    private fun mismoId(a: String, b: String): Boolean {
+        if (a == b) return true
+        fun n(s: String) = s.trim().lowercase().replace("-", "").removePrefix("invitadolocal")
+        return n(a).isNotEmpty() && n(a) == n(b)
+    }
+
+    private fun MatchMachine.senderMatchesPeer(senderPeerId: String): Boolean = mismoId(senderPeerId, peer)
 
     private fun answerPing(e: MatchEnvelope, me: String) {
         val now = monoMs()

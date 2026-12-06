@@ -1,0 +1,845 @@
+{
+  "formato": 1,
+  "entradas": [
+    {
+      "id": "p1_001",
+      "texto": "gato",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p1_002",
+      "texto": "perro",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p1_003",
+      "texto": "pato",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p1_004",
+      "texto": "burro",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p1_005",
+      "texto": "vaca",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p1_006",
+      "texto": "cerdo",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p1_007",
+      "texto": "loro",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p1_008",
+      "texto": "mono",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p1_009",
+      "texto": "oveja",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p1_010",
+      "texto": "tigre",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p1_011",
+      "texto": "zorro",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p1_012",
+      "texto": "conejo",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p1_013",
+      "texto": "araña",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p1_014",
+      "texto": "arepa",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Comida"
+    },
+    {
+      "id": "p1_015",
+      "texto": "arroz",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Comida"
+    },
+    {
+      "id": "p1_016",
+      "texto": "leche",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Comida"
+    },
+    {
+      "id": "p1_017",
+      "texto": "queso",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Comida"
+    },
+    {
+      "id": "p1_018",
+      "texto": "mango",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Comida"
+    },
+    {
+      "id": "p1_019",
+      "texto": "papa",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Comida"
+    },
+    {
+      "id": "p1_020",
+      "texto": "yuca",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Comida"
+    },
+    {
+      "id": "p1_021",
+      "texto": "fresa",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Comida"
+    },
+    {
+      "id": "p1_022",
+      "texto": "limón",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Comida"
+    },
+    {
+      "id": "p1_023",
+      "texto": "pera",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Comida"
+    },
+    {
+      "id": "p1_024",
+      "texto": "sopa",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Comida"
+    },
+    {
+      "id": "p1_025",
+      "texto": "torta",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Comida"
+    },
+    {
+      "id": "p1_026",
+      "texto": "dulce",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Comida"
+    },
+    {
+      "id": "p1_027",
+      "texto": "huevo",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Comida"
+    },
+    {
+      "id": "p1_028",
+      "texto": "café",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Comida"
+    },
+    {
+      "id": "p1_029",
+      "texto": "piña",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Comida"
+    },
+    {
+      "id": "p1_030",
+      "texto": "mesa",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Casa"
+    },
+    {
+      "id": "p1_031",
+      "texto": "silla",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Casa"
+    },
+    {
+      "id": "p1_032",
+      "texto": "puerta",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Casa"
+    },
+    {
+      "id": "p1_033",
+      "texto": "cama",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Casa"
+    },
+    {
+      "id": "p1_034",
+      "texto": "plato",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Casa"
+    },
+    {
+      "id": "p1_035",
+      "texto": "vaso",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Casa"
+    },
+    {
+      "id": "p1_036",
+      "texto": "llave",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Casa"
+    },
+    {
+      "id": "p1_037",
+      "texto": "nube",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p1_038",
+      "texto": "lluvia",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p1_039",
+      "texto": "flor",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p1_040",
+      "texto": "árbol",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p1_041",
+      "texto": "monte",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p1_042",
+      "texto": "playa",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p1_043",
+      "texto": "viento",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p1_044",
+      "texto": "piedra",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p1_045",
+      "texto": "arena",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p1_046",
+      "texto": "isla",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p1_047",
+      "texto": "mano",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Cuerpo"
+    },
+    {
+      "id": "p1_048",
+      "texto": "boca",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Cuerpo"
+    },
+    {
+      "id": "p1_049",
+      "texto": "nariz",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Cuerpo"
+    },
+    {
+      "id": "p1_050",
+      "texto": "pelo",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Cuerpo"
+    },
+    {
+      "id": "p1_051",
+      "texto": "dedo",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Cuerpo"
+    },
+    {
+      "id": "p1_052",
+      "texto": "libro",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Objeto"
+    },
+    {
+      "id": "p1_053",
+      "texto": "lápiz",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Objeto"
+    },
+    {
+      "id": "p1_054",
+      "texto": "carro",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Objeto"
+    },
+    {
+      "id": "p1_055",
+      "texto": "avión",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Objeto"
+    },
+    {
+      "id": "p1_056",
+      "texto": "niño",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Persona"
+    },
+    {
+      "id": "p1_057",
+      "texto": "baño",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Casa"
+    },
+    {
+      "id": "p1_058",
+      "texto": "sueño",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Cosa de la noche"
+    },
+    {
+      "id": "p1_059",
+      "texto": "caña",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p1_060",
+      "texto": "mañana",
+      "bolsa": "P1",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Tiempo"
+    },
+    {
+      "id": "p2_001",
+      "texto": "mariposa",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p2_002",
+      "texto": "lechuza",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p2_003",
+      "texto": "colibrí",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p2_004",
+      "texto": "armadillo",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p2_005",
+      "texto": "hormiga",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p2_006",
+      "texto": "lagartija",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p2_007",
+      "texto": "gallinazo",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p2_008",
+      "texto": "iguana",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p2_009",
+      "texto": "jirafa",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p2_010",
+      "texto": "lombriz",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p2_011",
+      "texto": "zancudo",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p2_012",
+      "texto": "cigüeña",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p2_013",
+      "texto": "paraguas",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Objeto"
+    },
+    {
+      "id": "p2_014",
+      "texto": "bufanda",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Objeto"
+    },
+    {
+      "id": "p2_015",
+      "texto": "cuchillo",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Objeto"
+    },
+    {
+      "id": "p2_016",
+      "texto": "escalera",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Objeto"
+    },
+    {
+      "id": "p2_017",
+      "texto": "almohada",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Casa"
+    },
+    {
+      "id": "p2_018",
+      "texto": "chimenea",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Casa"
+    },
+    {
+      "id": "p2_019",
+      "texto": "hamaca",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Casa"
+    },
+    {
+      "id": "p2_020",
+      "texto": "mochila",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Objeto"
+    },
+    {
+      "id": "p2_021",
+      "texto": "alcancía",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Objeto"
+    },
+    {
+      "id": "p2_022",
+      "texto": "pandero",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Música"
+    },
+    {
+      "id": "p2_023",
+      "texto": "melodía",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Música"
+    },
+    {
+      "id": "p2_024",
+      "texto": "trapecio",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Circo"
+    },
+    {
+      "id": "p2_025",
+      "texto": "telaraña",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p2_026",
+      "texto": "relámpago",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p2_027",
+      "texto": "cascada",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p2_028",
+      "texto": "tormenta",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p2_029",
+      "texto": "vendaval",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p2_030",
+      "texto": "arcoíris",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p2_031",
+      "texto": "chaparrón",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p2_032",
+      "texto": "remolino",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p2_033",
+      "texto": "desierto",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p2_034",
+      "texto": "quebrada",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p2_035",
+      "texto": "niebla",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p2_036",
+      "texto": "montaña",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p2_037",
+      "texto": "calabaza",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Comida"
+    },
+    {
+      "id": "p2_038",
+      "texto": "zanahoria",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Comida"
+    },
+    {
+      "id": "p2_039",
+      "texto": "guayaba",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Comida"
+    },
+    {
+      "id": "p2_040",
+      "texto": "jazmín",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p2_041",
+      "texto": "orquídea",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p2_042",
+      "texto": "higuerón",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p2_043",
+      "texto": "espuma",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p2_044",
+      "texto": "laberinto",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Lugar"
+    },
+    {
+      "id": "p2_045",
+      "texto": "nostalgia",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Sentimiento"
+    },
+    {
+      "id": "p2_046",
+      "texto": "garabato",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Dibujo"
+    },
+    {
+      "id": "p2_047",
+      "texto": "peldaño",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Casa"
+    },
+    {
+      "id": "p2_048",
+      "texto": "pestaña",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Cuerpo"
+    },
+    {
+      "id": "p2_049",
+      "texto": "cabaña",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Lugar"
+    },
+    {
+      "id": "p2_050",
+      "texto": "cañería",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Casa"
+    },
+    {
+      "id": "p2_051",
+      "texto": "piñata",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Fiesta"
+    },
+    {
+      "id": "p2_052",
+      "texto": "bumerán",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Objeto"
+    },
+    {
+      "id": "p2_053",
+      "texto": "quetzal",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Animal"
+    },
+    {
+      "id": "p2_054",
+      "texto": "ovillo",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Objeto"
+    },
+    {
+      "id": "p2_055",
+      "texto": "cometa",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Juego"
+    },
+    {
+      "id": "p2_056",
+      "texto": "fogata",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p2_057",
+      "texto": "cosecha",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Campo"
+    },
+    {
+      "id": "p2_058",
+      "texto": "sendero",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Lugar"
+    },
+    {
+      "id": "p2_059",
+      "texto": "trueno",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Naturaleza"
+    },
+    {
+      "id": "p2_060",
+      "texto": "molino",
+      "bolsa": "P2",
+      "fuente": "Léxico común del español (vocabulario básico, dominio común)",
+      "categoria": "Lugar"
+    }
+  ]
+}

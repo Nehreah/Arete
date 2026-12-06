@@ -174,9 +174,28 @@ class CifradorE2eeAndroid(
     private val secureRandom = SecureRandom()
     private val lockClaves = Any()
 
+    private fun buscarValorNormalizado(prefijo: String, usuarioId: String): String? {
+        if (usuarioId.isBlank()) return null
+        prefs.getString("$prefijo$usuarioId", null)?.let { return it }
+        val norm = usuarioId.replace("-", "").trim().lowercase()
+        prefs.getString("$prefijo$norm", null)?.let { return it }
+
+        if (usuarioId.startsWith("invitado-local-")) {
+            val sinPrefijo = usuarioId.removePrefix("invitado-local-")
+            prefs.getString("$prefijo$sinPrefijo", null)?.let { return it }
+            val normSin = sinPrefijo.replace("-", "").trim().lowercase()
+            prefs.getString("$prefijo$normSin", null)?.let { return it }
+        } else {
+            val conPrefijo = "invitado-local-$usuarioId"
+            prefs.getString("$prefijo$conPrefijo", null)?.let { return it }
+            prefs.getString("${prefijo}invitado-local-$norm", null)?.let { return it }
+        }
+        return null
+    }
+
     override fun obtenerClavePublicaPropia(usuarioId: String): String {
         synchronized(lockClaves) {
-            val clavePublicaExistente = prefs.getString("pub_$usuarioId", null)
+            val clavePublicaExistente = buscarValorNormalizado("pub_", usuarioId)
             if (clavePublicaExistente != null) {
                 return clavePublicaExistente
             }
@@ -201,12 +220,16 @@ class CifradorE2eeAndroid(
         }
     }
 
-    private fun obtenerClavePrivadaPropia(usuarioId: String): PrivateKey? {
-        obtenerClavePublicaPropia(usuarioId)
-        val privBase64 = prefs.getString("priv_$usuarioId", null) ?: return null
+    private fun obtenerClavePrivadaExistente(usuarioId: String): PrivateKey? {
+        val privBase64 = synchronized(lockClaves) { buscarValorNormalizado("priv_", usuarioId) } ?: return null
         val bytes = Base64.getDecoder().decode(privBase64)
         val keyFactory = KeyFactory.getInstance(ALGORITMO_EC)
         return keyFactory.generatePrivate(PKCS8EncodedKeySpec(bytes))
+    }
+
+    private fun obtenerClavePrivadaPropia(usuarioId: String): PrivateKey? {
+        obtenerClavePublicaPropia(usuarioId)
+        return obtenerClavePrivadaExistente(usuarioId)
     }
 
     private fun decodificarClavePublica(clavePublicaBase64: String): PublicKey {
@@ -467,7 +490,7 @@ class CifradorE2eeAndroid(
 
         for (uid in misUsuariosIds.distinct()) {
             if (uid.isBlank()) continue
-            val miPrivada = runCatching { obtenerClavePrivadaPropia(uid) }.getOrNull() ?: continue
+            val miPrivada = runCatching { obtenerClavePrivadaExistente(uid) }.getOrNull() ?: continue
             val descifrado = runCatching {
                 val ka = KeyAgreement.getInstance(ALGORITMO_ACUERDO)
                 ka.init(miPrivada)

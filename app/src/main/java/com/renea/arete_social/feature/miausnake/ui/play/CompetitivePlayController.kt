@@ -29,7 +29,8 @@ class CompetitivePlayController(
     val snakeCollision: Boolean,
     val remoteControlledRival: Boolean = false,
     private val countdownStepNs: Long = SnakePlayController.COUNTDOWN_STEP_NS,
-    private val eatingMoodNs: Long = SnakePlayController.EATING_MOOD_NS
+    private val eatingMoodNs: Long = SnakePlayController.EATING_MOOD_NS,
+    skipCountdown: Boolean = remoteControlledRival
 ) {
     val engine = CompetitiveEngine(
         level = level,
@@ -43,10 +44,10 @@ class CompetitivePlayController(
     )
     private val recordedInputs = ArrayList<TurnInput>()
 
-    var phase by mutableStateOf(PlayPhase.Countdown)
+    var phase by mutableStateOf(if (skipCountdown) PlayPhase.Playing else PlayPhase.Countdown)
         private set
 
-    var countdown by mutableIntStateOf(SnakePlayController.COUNTDOWN_FROM)
+    var countdown by mutableIntStateOf(if (skipCountdown) 0 else SnakePlayController.COUNTDOWN_FROM)
         private set
 
     var playerBites by mutableIntStateOf(0)

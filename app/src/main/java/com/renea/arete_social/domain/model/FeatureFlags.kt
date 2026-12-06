@@ -24,6 +24,16 @@ object FeatureFlags {
      * Miau Snake · duelo cercano por Bluetooth (BLE GATT) y Wi‑Fi local (NSD/TCP).
      */
     var MIAUSNAKE_CERCANIA: Boolean = true
+
+    /**
+     * Ahorcado de Michi · duelo cercano por Bluetooth (BLE GATT) y Wi‑Fi local.
+     */
+    var AHORCADO_DUELO: Boolean = true
+
+    /**
+     * Ahorcado de Michi · cooperativo cercano por Bluetooth (BLE GATT) y Wi‑Fi local.
+     */
+    var AHORCADO_COOP: Boolean = true
 }
 
 /**
@@ -42,6 +52,9 @@ object ProtocoloCanalesMesh {
 
     /** Miau Snake · duelo cercano. Plano de control del juego: nunca es un chat. */
     const val CANAL_MIAUSNAKE_MATCH = "miausnake-match"
+
+    /** Ahorcado de Michi · duelo y cooperativo cercano. Plano de control del juego: nunca es un chat. */
+    const val CANAL_AHORCADO_MATCH = "ahorcado-match"
 
     /** Canal técnico de señales de llamadas y alertas: nunca es un chat. */
     const val CANAL_SENALES_MESH = "senales-mesh"
@@ -74,6 +87,7 @@ object ProtocoloCanalesMesh {
         CANAL_PASE_DESCUBRIMIENTO,
         CANAL_IDENT_SYNC,
         CANAL_MIAUSNAKE_MATCH,
+        CANAL_AHORCADO_MATCH,
         CANAL_SENALES_MESH,
         CANAL_ENCUENTROS_MESH,
         CANAL_VISITA_SYNC,

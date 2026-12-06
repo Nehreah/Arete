@@ -12,13 +12,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -29,32 +32,36 @@ import com.renea.arete_social.gui.tamagotchi.theme.PetPalette
 import com.renea.arete_social.gui.theme.RadarOutlinedButton
 
 /**
- * Selector de modalidad de JUGAR como hoja inferior limpia:
- * dos tarjetas amplias («Automático» y «Miau Snake») y Cancelar.
+ * Selector de modalidad de ANALIZAR como hoja inferior limpia:
+ * dos tarjetas amplias («Desinfectar» automático y «Desfragmentar» con Ahorcado de Michi) y Cancelar.
+ * El contenido se desplaza para adaptarse a pantallas pequeñas.
  * Targets de ≥ 88 dp de alto y rol de botón para lectores de pantalla.
  */
 @Composable
-fun ModalidadJugarDialog(selector: SelectorJugar, nombreMascota: String) {
+fun ModalidadAnalizarDialog(selector: SelectorAnalizar, nombreMascota: String) {
     if (!selector.abierto) return
     PetBottomSheet(
-        titulo = "¿Cómo quieres jugar?",
-        subtitulo = "Elige cómo juega $nombreMascota ahora",
+        titulo = "¿Cómo quieres analizar?",
+        subtitulo = "Elige cómo analizar a $nombreMascota ahora",
         onDismiss = selector::cancelar
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            TarjetaModalidad(
-                titulo = "Automático",
-                detalle = "$nombreMascota juega sola, como siempre.",
-                acento = PetPalette.Energy,
-                onClick = selector::elegirAutomatico
-            ) { PetIcons.Play(Modifier.size(20.dp), PetPalette.Energy) }
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            TarjetaAnalizar(
+                titulo = "Desinfectar",
+                detalle = "$nombreMascota se limpia automáticamente, como siempre.",
+                acento = PetPalette.Hygiene,
+                onClick = selector::elegirDesinfectar
+            ) { PetIcons.Clean(Modifier.size(20.dp), PetPalette.Hygiene) }
 
-            TarjetaModalidad(
-                titulo = "Miau Snake",
-                detalle = "Tú controlas la partida. Si la juegas de verdad, cuenta como jugar.",
-                acento = MaterialTheme.colorScheme.primary,
-                onClick = selector::elegirMiauSnake
-            ) { PetIcons.Train(Modifier.size(20.dp), MaterialTheme.colorScheme.primary) }
+            TarjetaAnalizar(
+                titulo = "Desfragmentar",
+                detalle = "Adivina la palabra en Ahorcado de Michi. Si la completas de verdad, cuenta como analizar.",
+                acento = MaterialTheme.colorScheme.secondary,
+                onClick = selector::elegirDesfragmentar
+            ) { PetIcons.Spark(Modifier.size(20.dp), MaterialTheme.colorScheme.secondary) }
 
             RadarOutlinedButton("Cancelar", onClick = selector::cancelar, modifier = Modifier.fillMaxWidth())
         }
@@ -62,10 +69,10 @@ fun ModalidadJugarDialog(selector: SelectorJugar, nombreMascota: String) {
 }
 
 @Composable
-private fun TarjetaModalidad(
+private fun TarjetaAnalizar(
     titulo: String,
     detalle: String,
-    acento: androidx.compose.ui.graphics.Color,
+    acento: Color,
     onClick: () -> Unit,
     icono: @Composable () -> Unit
 ) {

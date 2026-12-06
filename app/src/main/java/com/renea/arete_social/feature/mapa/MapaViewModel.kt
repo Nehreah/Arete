@@ -224,6 +224,7 @@ class MapaViewModel(
 
     private val obrasNotificadasIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private var jobRefrescarObras: Job? = null
+    private var jobRefrescarCercanos: Job? = null
 
     private fun refrescarObrasCercanas(personas: List<com.renea.arete_social.domain.model.Dispositivo>) {
         val repo = repositorioLibreria ?: return
@@ -264,7 +265,8 @@ class MapaViewModel(
             ?: Ubicacion(0.0, 0.0)
         val radio = if ((_estado.value as? MapaUiState.Listo)?.ubicacionPropia != null) radioMetros
                     else Double.MAX_VALUE
-        viewModelScope.launch {
+        jobRefrescarCercanos?.cancel()
+        jobRefrescarCercanos = viewModelScope.launch {
             runCatching { repositorioEventos.eventosCercanos(loc, radio) }
                 .onSuccess { eventos -> eventosCerca = eventos }
             if ((_estado.value as? MapaUiState.Listo)?.ubicacionPropia != null) {
@@ -323,6 +325,10 @@ class MapaViewModel(
     }
 
     fun detener() {
+        jobRefrescarObras?.cancel()
+        jobRefrescarObras = null
+        jobRefrescarCercanos?.cancel()
+        jobRefrescarCercanos = null
         trabajos.forEach { it.cancel() }
         trabajos.clear()
         detectorProximidad.detener()

@@ -20,9 +20,10 @@ class InMemorySnakeStore : SnakeStore {
     override fun savePrefs(prefs: SnakePrefs) { this.prefs = prefs }
 }
 
-/** SharedPreferences, igual que el resto de las preferencias locales de Aréte. */
-class SharedPrefsSnakeStore(context: Context) : SnakeStore {
-    private val sp = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+/** SharedPreferences, particionadas por usuario cuando se provee [usuarioId]. */
+class SharedPrefsSnakeStore(context: Context, usuarioId: String? = null) : SnakeStore {
+    private val fileName = nombreArchivo(FILE, usuarioId)
+    private val sp = context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE)
 
     override fun loadProgress(): ProgressBook = ProgressBook.fromText(sp.getString(KEY_PROGRESS, null))
 
@@ -40,5 +41,10 @@ class SharedPrefsSnakeStore(context: Context) : SnakeStore {
         const val FILE = "arete_miausnake"
         const val KEY_PROGRESS = "progress_v1"
         const val KEY_PREFS = "prefs_v1"
+
+        fun nombreArchivo(base: String, usuarioId: String?): String {
+            val clean = usuarioId?.trim()?.replace(Regex("[^A-Za-z0-9_-]"), "_").orEmpty()
+            return if (clean.isEmpty()) base else "${base}_$clean"
+        }
     }
 }

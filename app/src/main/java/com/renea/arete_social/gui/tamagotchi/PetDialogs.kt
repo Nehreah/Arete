@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -73,21 +75,70 @@ internal fun PetBottomSheet(
     }
 }
 
-/** Elegir qué darle de comer. La chispa social solo se puede usar si hay chispas. */
+/** Elegir qué darle de comer: Ración solar, Chispa social (si hay) o jugar Miau Snake. */
 @Composable
 fun FoodSelectorDialog(
     chispasDisponibles: Int,
     onSelectFood: (FoodType) -> Unit,
+    onSelectSnake: () -> Unit,
     onDismiss: () -> Unit
 ) {
     PetBottomSheet("¿Qué le das de comer?", "Elige una opción para tu compañero", onDismiss) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             FoodType.entries.forEach { food ->
                 val usable = !food.costsSpark || chispasDisponibles > 0
                 FoodRow(food, chispasDisponibles, usable) { onSelectFood(food) }
             }
+            SnakeFoodRow(onClick = onSelectSnake)
             Spacer(Modifier.height(2.dp))
             RadarOutlinedButton("Cancelar", onClick = onDismiss, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun SnakeFoodRow(onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val forma = RoundedCornerShape(16.dp)
+    val acento = scheme.primary
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(forma)
+            .background(scheme.background)
+            .border(0.75.dp, scheme.outline.copy(alpha = 0.4f), forma)
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(acento.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            PetIcons.Train(Modifier.size(20.dp), acento)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Miau Snake", color = scheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Tú controlas la partida. Si la juegas de verdad, alimenta igual que una ración solar.",
+                color = scheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Minijuego · Gratis",
+                color = acento,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+            )
         }
     }
 }

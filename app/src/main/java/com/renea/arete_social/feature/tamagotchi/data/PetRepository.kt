@@ -7,6 +7,7 @@ import com.renea.arete_social.feature.tamagotchi.model.PetEntity
 import com.renea.arete_social.feature.tamagotchi.model.PetType
 import com.renea.arete_social.feature.tamagotchi.model.RecompensaJuego
 import com.renea.arete_social.feature.tamagotchi.model.ResultadoCuidado
+import com.renea.arete_social.feature.tamagotchi.model.TipoActividadJuego
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -53,10 +54,13 @@ interface PetRepository {
 
     /**
      * Registra el inicio de una partida de un juego externo SIN consumir nada. Solo prueba si Michi
-     * puede jugar ahora; si no, devuelve el motivo y no crea la sesión.
+     * puede realizar [actividad] ahora; si no, devuelve el motivo y no crea la sesión.
      */
-    suspend fun abrirSesionJuego(ownerId: String, sesionId: String): AperturaSesionJuego =
-        AperturaSesionJuego.NoSoportado
+    suspend fun abrirSesionJuego(
+        ownerId: String,
+        sesionId: String,
+        actividad: TipoActividadJuego = TipoActividadJuego.JUGAR
+    ): AperturaSesionJuego = AperturaSesionJuego.NoSoportado
 
     /**
      * Cierra la sesión exactamente UNA vez, dentro de la misma transacción que guarda a la mascota:

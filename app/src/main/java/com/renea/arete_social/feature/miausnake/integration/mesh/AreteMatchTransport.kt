@@ -86,7 +86,6 @@ class AreteMatchTransport(
                     return false
                 }
             }
-            router.enrutar(firmado)
             true
         }.getOrDefault(false)
     }

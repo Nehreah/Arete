@@ -49,7 +49,11 @@ class ProximityManagerHibrido(
      * Con `WhileSubscribed` el escaneo vive mientras haya al menos un suscriptor.
      */
     private val compartido: SharedFlow<List<Dispositivo>> by lazy {
-        construirFlujo().shareIn(scope, SharingStarted.Eagerly, replay = 1)
+        construirFlujo().shareIn(
+            scope,
+            SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L, replayExpirationMillis = 0L),
+            replay = 1
+        )
     }
 
     override fun descubrir(): Flow<List<Dispositivo>> = compartido

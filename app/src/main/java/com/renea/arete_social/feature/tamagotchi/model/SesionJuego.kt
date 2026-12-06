@@ -3,11 +3,25 @@ package com.renea.arete_social.feature.tamagotchi.model
 import kotlinx.serialization.Serializable
 
 /**
- * Sesiones de «juego externo» (hoy: Miau Snake) que quieren contar como la actividad JUGAR de Michi.
+ * Actividad de cuidado de Michi que respalda una sesión de juego externo:
+ *  - [JUGAR]: jugar automático (`jugar()`).
+ *  - [ALIMENTAR]: comida normal (`alimentar(FoodType.RACION_SOLAR)`), usada por Miau Snake desde Comer.
+ *  - [BANAR]: análisis / limpieza (`banar()`), usada por Desfragmentar (Ahorcado) desde Analizar.
+ */
+@Serializable
+enum class TipoActividadJuego {
+    JUGAR,
+    ALIMENTAR,
+    BANAR
+}
+
+/**
+ * Sesiones de «juego externo» (Miau Snake en Comer, Ahorcado en Analizar) que quieren contar como
+ * una actividad de Michi.
  *
  * Una sesión se ABRE al empezar una partida (sin consumir nada) y se CIERRA una sola vez:
- *  - RECLAMADA: se aplicó la actividad de jugar a la mascota (una única mutación).
- *  - DESCARTADA: se cerró sin recompensa (abandono, partida demasiado corta, Michi ya no podía jugar…).
+ *  - RECLAMADA: se aplicó la actividad correspondiente a la mascota (una única mutación).
+ *  - DESCARTADA: se cerró sin recompensa (abandono, partida demasiado corta, Michi ya no podía…).
  * Una sesión que no está ABIERTA no puede volver a cerrarse: así no hay doble recompensa.
  */
 @Serializable
@@ -18,7 +32,8 @@ data class SesionJuego(
     val id: String,
     val estado: EstadoSesionJuego = EstadoSesionJuego.ABIERTA,
     val abiertaMillis: Long,
-    val cerradaMillis: Long = 0L
+    val cerradaMillis: Long = 0L,
+    val actividad: TipoActividadJuego = TipoActividadJuego.JUGAR
 )
 
 /** Registro persistido (acotado) de las sesiones de juego de una mascota. */

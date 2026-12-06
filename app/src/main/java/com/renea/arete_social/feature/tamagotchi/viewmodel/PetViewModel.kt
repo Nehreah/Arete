@@ -240,11 +240,11 @@ class PetViewModel(
     fun reboot() = ejecutar(PetActionType.REBOOT) { repository.reboot(ownerId) }
 
     /**
-     * Un juego externo (Miau Snake) ya aplicó su recompensa a través de su puente: aquí solo se
-     * celebra en pantalla. No toca el repositorio ni el estado de la mascota.
+     * Un juego externo (Miau Snake o Ahorcado) ya aplicó su recompensa a través de su puente: aquí
+     * solo se celebra en pantalla. No toca el repositorio ni el estado de la mascota.
      */
-    fun celebrarJuegoExterno(mensaje: String) = runIfOwner {
-        _activeAnimation.value = PetActionType.PLAY
+    fun celebrarJuegoExterno(mensaje: String, animacion: PetActionType = PetActionType.PLAY) = runIfOwner {
+        _activeAnimation.value = animacion
         mostrarMensaje(mensaje)
     }
 

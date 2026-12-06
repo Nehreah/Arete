@@ -145,27 +145,19 @@ object BuzonCiegoCripto {
         destinatarioId: String,
         tagHex: String,
         cifradorE2ee: CifradorE2ee? = null
-    ): ByteArray {
+    ): ByteArray? {
         val aadTag = tagHex.toByteArray(Charsets.UTF_8)
         val pubDestino = cifradorE2ee?.obtenerClavePublicaConocida(destinatarioId)
-        if (cifradorE2ee != null && !pubDestino.isNullOrBlank()) {
-            val cifradoOpt = runCatching {
-                cifradorE2ee.cifrarAnonimo(plaintext, pubDestino, aadTag)
-            }.getOrNull()
-            if (cifradoOpt != null) {
-                return ByteBuffer.allocate(MAGIC_V2.size + 1 + cifradoOpt.size)
-                    .put(MAGIC_V2)
-                    .put(MODO_DM_EPHEMERAL_ECDH)
-                    .put(cifradoOpt)
-                    .array()
-            }
+        if (cifradorE2ee == null || pubDestino.isNullOrBlank()) {
+            return null
         }
-        val ikm = sha256Bytes("arete:relay_v2:dm_key:$destinatarioId".toByteArray(Charsets.UTF_8))
-        val cuerpo = cifrarAeadConSalt(plaintext, ikm, "arete-relay-dm-v2", aadTag)
-        return ByteBuffer.allocate(MAGIC_V2.size + 1 + cuerpo.size)
+        val cifradoOpt = runCatching {
+            cifradorE2ee.cifrarAnonimo(plaintext, pubDestino, aadTag)
+        }.getOrNull() ?: return null
+        return ByteBuffer.allocate(MAGIC_V2.size + 1 + cifradoOpt.size)
             .put(MAGIC_V2)
-            .put(MODO_DM_TAG_AEAD)
-            .put(cuerpo)
+            .put(MODO_DM_EPHEMERAL_ECDH)
+            .put(cifradoOpt)
             .array()
     }
 
@@ -174,35 +166,28 @@ object BuzonCiegoCripto {
         comunidadId: String,
         tagHex: String,
         epochKeyManager: EpochKeyManager? = null
-    ): ByteArray {
+    ): ByteArray? {
         val aadTag = tagHex.toByteArray(Charsets.UTF_8)
         val commBytes = runCatching { comunidadId.hexToByteArray() }.getOrNull()
-        if (epochKeyManager != null && commBytes != null && commBytes.isNotEmpty()) {
-            val epochId = epochKeyManager.getCurrentEpochId(commBytes)
-            val ke = epochId?.let { epochKeyManager.getEpochKey(commBytes, it) }
-            if (epochId != null && ke != null && epochId.size <= 255) {
-                val relaySubkey = epochKeyManager.deriveSubkey(ke, "relay_v2")
-                val iv = ByteArray(12).also { secureRandom.nextBytes(it) }
-                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(relaySubkey, "AES"), GCMParameterSpec(128, iv))
-                cipher.updateAAD(aadTag + commBytes + epochId)
-                val ct = cipher.doFinal(plaintext)
-                return ByteBuffer.allocate(MAGIC_V2.size + 1 + 1 + epochId.size + iv.size + ct.size)
-                    .put(MAGIC_V2)
-                    .put(MODO_COMM_EPOCH_KE)
-                    .put(epochId.size.toByte())
-                    .put(epochId)
-                    .put(iv)
-                    .put(ct)
-                    .array()
-            }
+        if (epochKeyManager == null || commBytes == null || commBytes.isEmpty()) {
+            return null
         }
-        val ikm = sha256Bytes("arete:relay_v2:comm_key:$comunidadId".toByteArray(Charsets.UTF_8))
-        val cuerpo = cifrarAeadConSalt(plaintext, ikm, "arete-relay-comm-v2", aadTag)
-        return ByteBuffer.allocate(MAGIC_V2.size + 1 + cuerpo.size)
+        val epochId = epochKeyManager.getCurrentEpochId(commBytes) ?: return null
+        val ke = epochKeyManager.getEpochKey(commBytes, epochId) ?: return null
+        if (epochId.size > 255) return null
+        val relaySubkey = epochKeyManager.deriveSubkey(ke, "relay_v2")
+        val iv = ByteArray(12).also { secureRandom.nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(relaySubkey, "AES"), GCMParameterSpec(128, iv))
+        cipher.updateAAD(aadTag + commBytes + epochId)
+        val ct = cipher.doFinal(plaintext)
+        return ByteBuffer.allocate(MAGIC_V2.size + 1 + 1 + epochId.size + iv.size + ct.size)
             .put(MAGIC_V2)
-            .put(MODO_COMM_CHANNEL_AEAD)
-            .put(cuerpo)
+            .put(MODO_COMM_EPOCH_KE)
+            .put(epochId.size.toByte())
+            .put(epochId)
+            .put(iv)
+            .put(ct)
             .array()
     }
 
@@ -248,13 +233,9 @@ object BuzonCiegoCripto {
                 if (plain != null) ResultadoDesenvolverSobre.Ok(plain)
                 else ResultadoDesenvolverSobre.FalloDescifradoContacto
             }
-            MODO_DM_TAG_AEAD -> {
-                for (uid in misUsuarioIds.distinct()) {
-                    if (uid.isBlank()) continue
-                    val ikm = sha256Bytes("arete:relay_v2:dm_key:$uid".toByteArray(Charsets.UTF_8))
-                    val plain = descifrarAeadConSalt(cuerpo, ikm, "arete-relay-dm-v2", aadTag)
-                    if (plain != null) return ResultadoDesenvolverSobre.Ok(plain)
-                }
+            MODO_DM_TAG_AEAD,
+            MODO_COMM_CHANNEL_AEAD -> {
+                // Modos inseguros derivados de IDs públicos rechazados por seguridad.
                 ResultadoDesenvolverSobre.FalloDescifradoContacto
             }
             MODO_COMM_EPOCH_KE -> {
@@ -278,15 +259,6 @@ object BuzonCiegoCripto {
                         cipher.updateAAD(aadTag + commBytes + epochId)
                         cipher.doFinal(ct)
                     }.getOrNull()
-                    if (plain != null) return ResultadoDesenvolverSobre.Ok(plain)
-                }
-                ResultadoDesenvolverSobre.FalloDescifradoContacto
-            }
-            MODO_COMM_CHANNEL_AEAD -> {
-                for (cid in comunidadesActivas.distinct()) {
-                    if (cid.isBlank()) continue
-                    val ikm = sha256Bytes("arete:relay_v2:comm_key:$cid".toByteArray(Charsets.UTF_8))
-                    val plain = descifrarAeadConSalt(cuerpo, ikm, "arete-relay-comm-v2", aadTag)
                     if (plain != null) return ResultadoDesenvolverSobre.Ok(plain)
                 }
                 ResultadoDesenvolverSobre.FalloDescifradoContacto

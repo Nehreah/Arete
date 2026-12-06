@@ -148,10 +148,8 @@ class NostrRelayTransport(
         val sinceSec = afterTimestampMs / 1000
         val subId = "sub_${java.util.UUID.randomUUID().toString().take(8)}"
 
-        // Derivar el pubkey del buzón (mismo método determinista que en deposit)
-        val keyPairBuzon = keyPairCache.getOrPut(mailboxTagHex) {
-            NostrCrypto.derivarClavesDesdeSemilla(mailboxTagHex)
-        }
+        // Derivar el pubkey del buzón de forma segura entre hilos (accessOrder = true muta en lecturas)
+        val keyPairBuzon = obtenerOGenerarKeyPair(mailboxTagHex)
 
         // Filtro REQ: buscar por #t (tag Aréte) y #p (pubkey del buzón, NIP-59) para max compatibilidad
         val filterObj = buildJsonObject {
@@ -243,7 +241,7 @@ class NostrRelayTransport(
             socket.soTimeout = 4000
             val limiteTiempo = System.currentTimeMillis() + 4000
             while (System.currentTimeMillis() < limiteTiempo) {
-                val frame = leerFrameWs(isStream) ?: break
+                val frame = leerFrameWs(isStream, os) ?: break
                 try {
                     val elem = Json.parseToJsonElement(frame)
                     val arr = elem.jsonArray
@@ -290,7 +288,7 @@ class NostrRelayTransport(
 
             val limiteTiempo = System.currentTimeMillis() + 4000
             while (System.currentTimeMillis() < limiteTiempo) {
-                val frame = leerFrameWs(isStream) ?: break
+                val frame = leerFrameWs(isStream, os) ?: break
                 runCatching {
                     val arr = Json.parseToJsonElement(frame).jsonArray
                     val tipo = arr.getOrNull(0)?.jsonPrimitive?.content
@@ -405,8 +403,7 @@ class NostrRelayTransport(
         }
     }
 
-    private fun escribirFrameTextoWs(os: OutputStream, texto: String) {
-        val payload = texto.toByteArray(StandardCharsets.UTF_8)
+    private fun escribirFrameWs(os: OutputStream, opcodeConFin: Int, payload: ByteArray) {
         val maskKey = ByteArray(4).also { SecureRandom().nextBytes(it) }
         val masked = ByteArray(payload.size)
         for (i in payload.indices) {
@@ -414,7 +411,7 @@ class NostrRelayTransport(
         }
 
         val frame = ByteBuffer.allocate(10 + masked.size)
-        frame.put(0x81.toByte()) // FIN + Opcode Text (1)
+        frame.put(opcodeConFin.toByte())
 
         val len = payload.size
         when {
@@ -437,7 +434,11 @@ class NostrRelayTransport(
         os.flush()
     }
 
-    private fun leerFrameWs(isStream: InputStream): String? {
+    private fun escribirFrameTextoWs(os: OutputStream, texto: String) {
+        escribirFrameWs(os, 0x81, texto.toByteArray(StandardCharsets.UTF_8))
+    }
+
+    private fun leerFrameWs(isStream: InputStream, os: OutputStream? = null): String? {
         val acumulado = java.io.ByteArrayOutputStream()
         val maxFrameBytes = 256 * 1024L
         var esperandoContinuacion = false
@@ -499,7 +500,14 @@ class NostrRelayTransport(
 
             when (opcode) {
                 0x8 -> return null // CLOSE frame
-                0x9, 0xA -> continue // Control frames (PING / PONG) entre fragmentos o antes de datos
+                0x9 -> {
+                    // Responder PING con PONG (payload limitado a 125B por RFC 6455)
+                    if (os != null && data.size <= 125) {
+                        runCatching { escribirFrameWs(os, 0x8A, data) }
+                    }
+                    continue
+                }
+                0xA -> continue // PONG frame
                 0x1, 0x2 -> {
                     acumulado.reset()
                     acumulado.write(data)

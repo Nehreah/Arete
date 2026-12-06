@@ -96,7 +96,7 @@ import com.renea.arete_social.feature.miausnake.ui.theme.GamePalette
 import com.renea.arete_social.feature.miausnake.ui.theme.ProgrammaticTheme
 
 /**
- * Miau Snake dentro de Michi: pantalla completa abierta desde JUGAR → «Miau Snake».
+ * Miau Snake dentro de Michi: pantalla completa abierta desde COMER → «Miau Snake».
  *
  *  - Menú previo: elegir modo (Meta / Infinito), mapa de los 20 y controles. Los récords, medallas y
  *    ajustes se guardan en el teléfono (Fase 4). Salir de aquí NO consume nada ni crea ninguna sesión.
@@ -118,8 +118,11 @@ fun MiauSnakeEnMichi(
 ) {
     val estado by coordinator.estado.collectAsState()
     val contexto = LocalContext.current
-    val store = remember { SharedPrefsSnakeStore(contexto) }
-    val socialStore = remember { SharedPrefsSocialStore(contexto) }
+    val usuarioScope = remember {
+        runCatching { (contexto.applicationContext as? AreteApp)?.contenedor?.usuarioIdActual() }.getOrNull()
+    }
+    val store = remember(usuarioScope) { SharedPrefsSnakeStore(contexto, usuarioScope) }
+    val socialStore = remember(usuarioScope) { SharedPrefsSocialStore(contexto, usuarioScope) }
     val prefsIniciales = remember { store.loadPrefs() }
     val catalogo: Result<LevelCatalog> = remember { runCatching { AssetLevels.load(contexto) } }
 
@@ -629,7 +632,7 @@ private fun MenuSnake(
         when (estado) {
             is SnakeSesionUi.NoDisponible -> Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Aviso(
-                    estado.motivo.texto(nombre) + " Puedes jugar sin recompensa: esa partida no cuenta como jugar.",
+                    estado.motivo.texto(nombre) + " Puedes jugar sin recompensa: esa partida no cuenta como comida.",
                     palette
                 )
             }

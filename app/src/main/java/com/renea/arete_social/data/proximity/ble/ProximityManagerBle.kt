@@ -469,7 +469,9 @@ class ProximityManagerBle(
         var scanner: BluetoothLeScanner? = adapter?.bluetoothLeScanner
         var avisado = false
         while (adapter == null || !adapter.isEnabled || scanner == null ||
-            !tienePermisosBle() || usuarioIdProveedor() == null
+            !tienePermisosBle() ||
+            !com.renea.arete_social.util.GestorCompatibilidadFabricantes.estaUbicacionHabilitada(context) ||
+            usuarioIdProveedor() == null
         ) {
             if (!avisado) {
                 val ubiActiva = com.renea.arete_social.util.GestorCompatibilidadFabricantes.estaUbicacionHabilitada(context)
@@ -532,7 +534,6 @@ class ProximityManagerBle(
                     var esperaMs = 5_000L
                     val esperaMaxMs = 60_000L
                     var intentos = 0
-                    var filtrosActuales = filtros
                     while (isActive) {
                         delay(esperaMs)
                         val sc = bluetoothAdapter?.bluetoothLeScanner

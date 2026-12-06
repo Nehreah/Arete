@@ -4,9 +4,10 @@ import com.renea.arete_social.feature.miausnake.core.Replay
 import com.renea.arete_social.feature.miausnake.integration.Fixtures.HORA
 import com.renea.arete_social.feature.miausnake.integration.Fixtures.adulta
 import com.renea.arete_social.feature.miausnake.integration.Fixtures.t0
+import com.renea.arete_social.feature.tamagotchi.logic.alimentar
 import com.renea.arete_social.feature.tamagotchi.logic.ganarXp
-import com.renea.arete_social.feature.tamagotchi.logic.jugar
 import com.renea.arete_social.feature.tamagotchi.model.EstadoSesionJuego
+import com.renea.arete_social.feature.tamagotchi.model.FoodType
 import com.renea.arete_social.feature.tamagotchi.model.ResultadoCuidado
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -34,19 +35,19 @@ class MichiPlayBridgeTest {
         assertTrue(r.libro.sesiones.isEmpty())
     }
 
-    @Test fun `victoria da la actividad de Automatico mas el extra de meta`() = runTest {
+    @Test fun `victoria da la actividad de Racion solar mas el extra de meta`() = runTest {
         val r = repo(); val b = puente(r); val id = b.lista()
         val c = b.cerrar(id, SnakeTestGames.victoria())
         assertEquals(CierreSnake.Recompensado(SnakeBalance.XP_WIN), c)
-        assertEquals(adulta().jugar(t0).pet.ganarXp(SnakeBalance.XP_WIN, t0), r.pet)
+        assertEquals(adulta().alimentar(FoodType.RACION_SOLAR, t0).pet.ganarXp(SnakeBalance.XP_WIN, t0), r.pet)
         assertEquals(0, r.playLlamadas) // no pasa por el camino Automatico
     }
 
-    @Test fun `choque con bocados suficientes iguala exactamente a Automatico`() = runTest {
+    @Test fun `choque con bocados suficientes iguala exactamente a Racion solar`() = runTest {
         val r = repo(); val b = puente(r); val id = b.lista()
         val c = b.cerrar(id, SnakeTestGames.choque(SnakeBalance.MIN_BITES until SnakeBalance.BITES_FOR_EFFORT_BONUS))
         assertEquals(CierreSnake.Recompensado(0), c)
-        assertEquals(adulta().jugar(t0).pet, r.pet)
+        assertEquals(adulta().alimentar(FoodType.RACION_SOLAR, t0).pet, r.pet)
     }
 
     @Test fun `partida larga con choque da el extra de esfuerzo`() = runTest {
@@ -87,7 +88,7 @@ class MichiPlayBridgeTest {
         val r = repo(); val b = puente(r); val id = b.lista(); val v = SnakeTestGames.victoria()
         val a = b.cerrar(id, v); val c = b.cerrar(id, v)
         assertEquals(a, c)
-        assertEquals(1, r.pet.vecesJugadoHoy)
+        assertEquals(1, r.pet.vecesAlimentadoHoy)
         assertEquals(1, r.cerrarLlamadas)
     }
 
@@ -95,7 +96,7 @@ class MichiPlayBridgeTest {
         val r = repo(); val b = puente(r); val id = b.lista(); val v = SnakeTestGames.victoria()
         val res = coroutineScope { List(10) { async { b.cerrar(id, v) } }.awaitAll() }
         assertEquals(1, res.toSet().size)
-        assertEquals(1, r.pet.vecesJugadoHoy)
+        assertEquals(1, r.pet.vecesAlimentadoHoy)
     }
 
     @Test fun `dos puentes cerrando la misma sesion a la vez - solo uno cobra`() = runTest {
@@ -103,11 +104,12 @@ class MichiPlayBridgeTest {
         val res = coroutineScope { List(2) { async { puente(r).cerrar(id, v) } }.awaitAll() }
         assertEquals(1, res.count { it is CierreSnake.Recompensado })
         assertEquals(1, res.count { it == CierreSnake.YaContada })
-        assertEquals(1, r.pet.vecesJugadoHoy)
+        assertEquals(1, r.pet.vecesAlimentadoHoy)
     }
 
-    @Test fun `tras la recompensa rige la espera de Automatico`() = runTest {
-        val r = repo(); val b = puente(r); b.cerrar(b.lista(), SnakeTestGames.victoria())
+    @Test fun `tras la recompensa rige la espera de Comer`() = runTest {
+        val r = RepoSesionesFake(adulta { copy(hunger = 35) }, t0)
+        val b = puente(r); b.cerrar(b.lista(), SnakeTestGames.victoria())
         r.ahora = t0 + HORA
         assertEquals(AperturaSnake.NoDisponible(ResultadoCuidado.EN_ESPERA), b.abrir())
         r.ahora = t0 + 3 * HORA + 1
@@ -134,7 +136,7 @@ class MichiPlayBridgeTest {
         assertTrue(b.cerrar(id, v) is CierreSnake.Error)
         assertEquals(EstadoSesionJuego.ABIERTA, r.libro.buscar(id)?.estado)
         assertTrue(b.cerrar(id, v) is CierreSnake.Recompensado)
-        assertEquals(1, r.pet.vecesJugadoHoy)
+        assertEquals(1, r.pet.vecesAlimentadoHoy)
     }
 
     @Test fun `un repositorio sin soporte da error y no aplica nada`() = runTest {

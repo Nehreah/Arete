@@ -5,6 +5,9 @@ import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -64,12 +67,14 @@ fun AreteNavHost(contenedor: ContenedorApp) {
     )
 
     val estadoSesion by sesionViewModel.estado.collectAsState()
-    val onboardingCompletado = com.renea.arete_social.feature.auth.GestorSesionLocal.estaOnboardingCompletado()
-    val inicio: Any = if (!onboardingCompletado) Bienvenida else Mapa
+    var onboardingCompletado by remember {
+        mutableStateOf(com.renea.arete_social.feature.auth.GestorSesionLocal.estaOnboardingCompletado())
+    }
+    val inicio: Any = remember { if (!onboardingCompletado) Bienvenida else Mapa }
 
-    LaunchedEffect(estadoSesion) {
+    LaunchedEffect(estadoSesion, onboardingCompletado) {
         if (estadoSesion is SesionUiState.Autenticado &&
-            com.renea.arete_social.feature.auth.GestorSesionLocal.estaOnboardingCompletado()
+            (onboardingCompletado || com.renea.arete_social.feature.auth.GestorSesionLocal.estaOnboardingCompletado())
         ) {
             contenedor.iniciarMesh()
         }
@@ -89,6 +94,7 @@ fun AreteNavHost(contenedor: ContenedorApp) {
                     petRepository = contenedor.petRepository,
                     usuarioId = usuarioId,
                     onCompletado = {
+                        onboardingCompletado = true
                         navController.navigate(Mapa) {
                             popUpTo(Bienvenida) { inclusive = true }
                         }
@@ -258,11 +264,13 @@ fun AreteNavHost(contenedor: ContenedorApp) {
                     contenedor = contenedor,
                     usuarioIdActual = usuarioId,
                     onCerrarSesion = {
+                        onboardingCompletado = false
                         contenedor.detenerMesh()
                         sesionViewModel.cerrarSesion(cacheUsuariosLocal = contenedor.cacheUsuarios)
                         navController.navigate(Bienvenida) { popUpTo(Mapa) { inclusive = true } }
                     },
                     onEliminarCuenta = {
+                        onboardingCompletado = false
                         contenedor.detenerMesh()
                         sesionViewModel.eliminarCuenta(
                             contexto = contextoActual,

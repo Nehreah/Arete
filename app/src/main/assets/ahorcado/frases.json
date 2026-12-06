@@ -1,0 +1,1055 @@
+{
+  "formato": 1,
+  "entradas": [
+    {
+      "id": "f1_001",
+      "texto": "A buen entendedor, pocas palabras.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_002",
+      "texto": "Más vale tarde que nunca.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_003",
+      "texto": "No hay mal que por bien no venga.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_004",
+      "texto": "Al que madruga, Dios lo ayuda.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_005",
+      "texto": "Perro que ladra no muerde.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_006",
+      "texto": "Ojos que no ven, corazón que no siente.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_007",
+      "texto": "En boca cerrada no entran moscas.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_008",
+      "texto": "El que ríe de último, ríe mejor.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_009",
+      "texto": "Donde manda capitán no manda marinero.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_010",
+      "texto": "No todo lo que brilla es oro.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_011",
+      "texto": "Mal de muchos, consuelo de tontos.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_012",
+      "texto": "A palabras necias, oídos sordos.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_013",
+      "texto": "Quien mucho abarca, poco aprieta.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_014",
+      "texto": "El hábito no hace al monje.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_015",
+      "texto": "Cría cuervos y te sacarán los ojos.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_016",
+      "texto": "Del dicho al hecho hay mucho trecho.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_017",
+      "texto": "Zapatero, a tus zapatos.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_018",
+      "texto": "Cuentas claras, amistades largas.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_019",
+      "texto": "Genio y figura hasta la sepultura.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_020",
+      "texto": "El que no arriesga no gana.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_021",
+      "texto": "Lo barato sale caro.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_022",
+      "texto": "La unión hace la fuerza.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_023",
+      "texto": "Quien bien te quiere te hará llorar.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_024",
+      "texto": "Nadie es profeta en su tierra.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_025",
+      "texto": "Panza llena, corazón contento.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_026",
+      "texto": "Cada oveja con su pareja.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_027",
+      "texto": "Dios aprieta pero no ahorca.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_028",
+      "texto": "La práctica hace al maestro.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_029",
+      "texto": "Tal palo, tal astilla.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f1_030",
+      "texto": "En casa de herrero, cuchillo de palo.",
+      "bolsa": "F1",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_001",
+      "texto": "Arroz con leche, me quiero casar",
+      "bolsa": "F2",
+      "fuente": "Canción tradicional de dominio público (autor anónimo, tradición oral)",
+      "categoria": "Ronda tradicional"
+    },
+    {
+      "id": "f2_002",
+      "texto": "A la rueda, rueda de pan y canela",
+      "bolsa": "F2",
+      "fuente": "Canción tradicional de dominio público (autor anónimo, tradición oral)",
+      "categoria": "Ronda tradicional"
+    },
+    {
+      "id": "f2_003",
+      "texto": "Naranja dulce, limón partido",
+      "bolsa": "F2",
+      "fuente": "Canción tradicional de dominio público (autor anónimo, tradición oral)",
+      "categoria": "Ronda tradicional"
+    },
+    {
+      "id": "f2_004",
+      "texto": "Cucú, cantaba la rana, cucú, debajo del agua",
+      "bolsa": "F2",
+      "fuente": "Canción tradicional de dominio público (autor anónimo, tradición oral)",
+      "categoria": "Canción tradicional"
+    },
+    {
+      "id": "f2_005",
+      "texto": "Mambrú se fue a la guerra",
+      "bolsa": "F2",
+      "fuente": "Canción tradicional de dominio público (autor anónimo, tradición oral)",
+      "categoria": "Canción tradicional"
+    },
+    {
+      "id": "f2_006",
+      "texto": "El patio de mi casa es particular",
+      "bolsa": "F2",
+      "fuente": "Canción tradicional de dominio público (autor anónimo, tradición oral)",
+      "categoria": "Ronda tradicional"
+    },
+    {
+      "id": "f2_007",
+      "texto": "Debajo de un botón, ton, ton, que encontró Martín",
+      "bolsa": "F2",
+      "fuente": "Canción tradicional de dominio público (autor anónimo, tradición oral)",
+      "categoria": "Canción tradicional"
+    },
+    {
+      "id": "f2_008",
+      "texto": "Estaba la pájara pinta sentadita en el verde limón",
+      "bolsa": "F2",
+      "fuente": "Canción tradicional de dominio público (autor anónimo, tradición oral)",
+      "categoria": "Canción tradicional"
+    },
+    {
+      "id": "f2_009",
+      "texto": "A la víbora, víbora de la mar, por aquí pueden pasar",
+      "bolsa": "F2",
+      "fuente": "Canción tradicional de dominio público (autor anónimo, tradición oral)",
+      "categoria": "Ronda tradicional"
+    },
+    {
+      "id": "f2_010",
+      "texto": "Al corro de la patata, comeremos ensalada",
+      "bolsa": "F2",
+      "fuente": "Canción tradicional de dominio público (autor anónimo, tradición oral)",
+      "categoria": "Ronda tradicional"
+    },
+    {
+      "id": "f2_011",
+      "texto": "Pase misí, pase misá, por la puerta de Alcalá",
+      "bolsa": "F2",
+      "fuente": "Canción tradicional de dominio público (autor anónimo, tradición oral)",
+      "categoria": "Ronda tradicional"
+    },
+    {
+      "id": "f2_012",
+      "texto": "Los maderos de San Juan, piden pan y no les dan",
+      "bolsa": "F2",
+      "fuente": "Canción tradicional de dominio público (autor anónimo, tradición oral)",
+      "categoria": "Ronda tradicional"
+    },
+    {
+      "id": "f2_013",
+      "texto": "Mi sombrero tiene tres picos",
+      "bolsa": "F2",
+      "fuente": "Canción tradicional de dominio público (autor anónimo, tradición oral)",
+      "categoria": "Canción tradicional"
+    },
+    {
+      "id": "f2_014",
+      "texto": "Campana sobre campana, y sobre campana una",
+      "bolsa": "F2",
+      "fuente": "Villancico tradicional de dominio público (autor anónimo)",
+      "categoria": "Villancico"
+    },
+    {
+      "id": "f2_015",
+      "texto": "Ande, ande, ande, la marimorena",
+      "bolsa": "F2",
+      "fuente": "Villancico tradicional de dominio público (autor anónimo)",
+      "categoria": "Villancico"
+    },
+    {
+      "id": "f2_016",
+      "texto": "Dime, niño, de quién eres",
+      "bolsa": "F2",
+      "fuente": "Villancico tradicional de dominio público (autor anónimo)",
+      "categoria": "Villancico"
+    },
+    {
+      "id": "f2_017",
+      "texto": "Pastores, venid, pastores, llegad",
+      "bolsa": "F2",
+      "fuente": "Villancico tradicional de dominio público (autor anónimo)",
+      "categoria": "Villancico"
+    },
+    {
+      "id": "f2_018",
+      "texto": "Estaba el señor don Gato sentadito en su tejado",
+      "bolsa": "F2",
+      "fuente": "Canción tradicional de dominio público (autor anónimo, tradición oral)",
+      "categoria": "Romance tradicional"
+    },
+    {
+      "id": "f2_019",
+      "texto": "La cucaracha, la cucaracha, ya no puede caminar",
+      "bolsa": "F2",
+      "fuente": "Canción tradicional de dominio público (autor anónimo, tradición oral)",
+      "categoria": "Canción tradicional"
+    },
+    {
+      "id": "f2_020",
+      "texto": "Que llueva, que llueva, la Virgen de la Cueva",
+      "bolsa": "F2",
+      "fuente": "Canción tradicional de dominio público (autor anónimo, tradición oral)",
+      "categoria": "Canción tradicional"
+    },
+    {
+      "id": "f2_021",
+      "texto": "Sana, sana, colita de rana",
+      "bolsa": "F2",
+      "fuente": "Canción tradicional de dominio público (autor anónimo, tradición oral)",
+      "categoria": "Canción tradicional"
+    },
+    {
+      "id": "f2_022",
+      "texto": "Cinco lobitos tiene la loba",
+      "bolsa": "F2",
+      "fuente": "Canción tradicional de dominio público (autor anónimo, tradición oral)",
+      "categoria": "Canción de cuna"
+    },
+    {
+      "id": "f2_023",
+      "texto": "Tres morillas me enamoran en Jaén",
+      "bolsa": "F2",
+      "fuente": "Canción tradicional de dominio público (autor anónimo, tradición oral)",
+      "categoria": "Canción tradicional"
+    },
+    {
+      "id": "f2_024",
+      "texto": "Aserrín, aserrán, los maderos de San Juan",
+      "bolsa": "F2",
+      "fuente": "Canción tradicional de dominio público (autor anónimo, tradición oral)",
+      "categoria": "Canción tradicional"
+    },
+    {
+      "id": "f2_025",
+      "texto": "Estas son las mañanitas que cantaba el rey David",
+      "bolsa": "F2",
+      "fuente": "Canción tradicional de dominio público (autor anónimo, tradición oral)",
+      "categoria": "Canción tradicional"
+    },
+    {
+      "id": "f2_026",
+      "texto": "Año de nieves, año de bienes.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_027",
+      "texto": "A río revuelto, ganancia de pescadores.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_028",
+      "texto": "Aunque la mona se vista de seda, mona se queda.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_029",
+      "texto": "Cuando el gato no está, los ratones bailan.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_030",
+      "texto": "Árbol que nace torcido jamás su tronco endereza.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_031",
+      "texto": "No por mucho madrugar amanece más temprano.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_032",
+      "texto": "Agua que no has de beber, déjala correr.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_033",
+      "texto": "Cada maestrillo tiene su librillo.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_034",
+      "texto": "Del árbol caído todos hacen leña.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_035",
+      "texto": "Dios los cría y ellos se juntan.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_036",
+      "texto": "A burro muerto, cebada al rabo.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_037",
+      "texto": "A falta de pan, buenas son tortas.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_038",
+      "texto": "Antes de que te cases, mira lo que haces.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_039",
+      "texto": "Gato escaldado del agua fría huye.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_040",
+      "texto": "Quien tuvo, retuvo.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_041",
+      "texto": "Con pan y vino se anda el camino.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_042",
+      "texto": "Obras son amores, que no buenas razones.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_043",
+      "texto": "En abril, aguas mil.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_044",
+      "texto": "Muerto el perro, se acabó la rabia.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_045",
+      "texto": "Ande yo caliente, ríase la gente.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_046",
+      "texto": "A cada puerco le llega su San Martín.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_047",
+      "texto": "Hecha la ley, hecha la trampa.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_048",
+      "texto": "Entre col y col, lechuga.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_049",
+      "texto": "Más ven cuatro ojos que dos.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_050",
+      "texto": "No se ganó Zamora en una hora.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_051",
+      "texto": "Quien se fue a Sevilla perdió su silla.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_052",
+      "texto": "Al buen callar llaman Sancho.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_053",
+      "texto": "De músico, poeta y loco, todos tenemos un poco.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_054",
+      "texto": "El que no quiere caldo, dos tazas.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_055",
+      "texto": "Ir por lana y salir trasquilado.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_056",
+      "texto": "En casa del jabonero, el que no cae resbala.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_057",
+      "texto": "Salir de Málaga para entrar en Malagón.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_058",
+      "texto": "Cuando Dios quiere, con todos los vientos llueve.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_059",
+      "texto": "Perro ladrador, poco mordedor.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f2_060",
+      "texto": "Buscar tres pies al gato.",
+      "bolsa": "F2",
+      "fuente": "Refranero popular español (tradición oral, dominio público)",
+      "categoria": "Refrán"
+    },
+    {
+      "id": "f3_001",
+      "texto": "En un lugar de la Mancha, de cuyo nombre no quiero acordarme",
+      "bolsa": "F3",
+      "fuente": "Miguel de Cervantes, Don Quijote de la Mancha, Primera parte (1605), cap. I",
+      "categoria": "Novela"
+    },
+    {
+      "id": "f3_002",
+      "texto": "La libertad, Sancho, es uno de los más preciosos dones",
+      "bolsa": "F3",
+      "fuente": "Miguel de Cervantes, Don Quijote de la Mancha, Segunda parte (1615), cap. LVIII",
+      "categoria": "Novela"
+    },
+    {
+      "id": "f3_003",
+      "texto": "Con la iglesia hemos dado, Sancho",
+      "bolsa": "F3",
+      "fuente": "Miguel de Cervantes, Don Quijote de la Mancha, Segunda parte (1615), cap. IX",
+      "categoria": "Novela"
+    },
+    {
+      "id": "f3_004",
+      "texto": "El que lee mucho y anda mucho, ve mucho y sabe mucho",
+      "bolsa": "F3",
+      "fuente": "Miguel de Cervantes, Don Quijote de la Mancha, Segunda parte (1615), cap. XXV",
+      "categoria": "Novela"
+    },
+    {
+      "id": "f3_005",
+      "texto": "Paciencia y barajar",
+      "bolsa": "F3",
+      "fuente": "Miguel de Cervantes, Don Quijote de la Mancha, Segunda parte (1615), cap. XXIII",
+      "categoria": "Novela"
+    },
+    {
+      "id": "f3_006",
+      "texto": "La mejor salsa del mundo es la hambre",
+      "bolsa": "F3",
+      "fuente": "Miguel de Cervantes, Don Quijote de la Mancha, Segunda parte (1615), cap. V",
+      "categoria": "Novela"
+    },
+    {
+      "id": "f3_007",
+      "texto": "Cada uno es hijo de sus obras",
+      "bolsa": "F3",
+      "fuente": "Miguel de Cervantes, Don Quijote de la Mancha, Primera parte (1605), cap. IV",
+      "categoria": "Novela"
+    },
+    {
+      "id": "f3_008",
+      "texto": "Donde una puerta se cierra, otra se abre",
+      "bolsa": "F3",
+      "fuente": "Miguel de Cervantes, Don Quijote de la Mancha, Primera parte (1605), cap. XXI",
+      "categoria": "Novela"
+    },
+    {
+      "id": "f3_009",
+      "texto": "Treinta o cuarenta molinos de viento que hay en aquel campo",
+      "bolsa": "F3",
+      "fuente": "Miguel de Cervantes, Don Quijote de la Mancha, Primera parte (1605), cap. VIII",
+      "categoria": "Novela"
+    },
+    {
+      "id": "f3_010",
+      "texto": "Yo sé quién soy, y sé que puedo ser no solo los que he dicho",
+      "bolsa": "F3",
+      "fuente": "Miguel de Cervantes, Don Quijote de la Mancha, Primera parte (1605), cap. V",
+      "categoria": "Novela"
+    },
+    {
+      "id": "f3_011",
+      "texto": "Ante todas cosas, que a mí llaman Lázaro de Tormes",
+      "bolsa": "F3",
+      "fuente": "Anónimo, La vida de Lazarillo de Tormes y de sus fortunas y adversidades (1554), Tratado primero",
+      "categoria": "Novela picaresca"
+    },
+    {
+      "id": "f3_012",
+      "texto": "Mi nacimiento fue dentro del río Tormes",
+      "bolsa": "F3",
+      "fuente": "Anónimo, La vida de Lazarillo de Tormes y de sus fortunas y adversidades (1554), Tratado primero",
+      "categoria": "Novela picaresca"
+    },
+    {
+      "id": "f3_013",
+      "texto": "Verdad dice éste, que me cumple avivar el ojo",
+      "bolsa": "F3",
+      "fuente": "Anónimo, La vida de Lazarillo de Tormes y de sus fortunas y adversidades (1554), Tratado primero",
+      "categoria": "Novela picaresca"
+    },
+    {
+      "id": "f3_014",
+      "texto": "¡Dios, qué buen vasallo, si oviesse buen señor!",
+      "bolsa": "F3",
+      "fuente": "Anónimo, Cantar de mio Cid (siglo XIII), verso 20",
+      "categoria": "Poema épico"
+    },
+    {
+      "id": "f3_015",
+      "texto": "De los sos ojos tan fuertemientre llorando",
+      "bolsa": "F3",
+      "fuente": "Anónimo, Cantar de mio Cid (siglo XIII), verso 1",
+      "categoria": "Poema épico"
+    },
+    {
+      "id": "f3_016",
+      "texto": "Todas las cosas ser criadas a manera de contienda o pelea",
+      "bolsa": "F3",
+      "fuente": "Fernando de Rojas, La Celestina (Tragicomedia de Calisto y Melibea, 1502), Acto I",
+      "categoria": "Teatro"
+    },
+    {
+      "id": "f3_017",
+      "texto": "Nuestras vidas son los ríos que van a dar en la mar",
+      "bolsa": "F3",
+      "fuente": "Jorge Manrique, Coplas por la muerte de su padre (c. 1476)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_018",
+      "texto": "Recuerde el alma dormida, avive el seso e despierte",
+      "bolsa": "F3",
+      "fuente": "Jorge Manrique, Coplas por la muerte de su padre (c. 1476)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_019",
+      "texto": "En tanto que de rosa y azucena se muestra la color en vuestro gesto",
+      "bolsa": "F3",
+      "fuente": "Garcilaso de la Vega, Soneto XXIII (1543)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_020",
+      "texto": "Nada te turbe, nada te espante, todo se pasa",
+      "bolsa": "F3",
+      "fuente": "Santa Teresa de Jesús, poesía «Nada te turbe» (siglo XVI)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_021",
+      "texto": "En una noche oscura, con ansias en amores inflamada",
+      "bolsa": "F3",
+      "fuente": "San Juan de la Cruz, Noche oscura (siglo XVI)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_022",
+      "texto": "¡Qué descansada vida la del que huye el mundanal ruido!",
+      "bolsa": "F3",
+      "fuente": "Fray Luis de León, Vida retirada (siglo XVI)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_023",
+      "texto": "Aprended, flores, en mí lo que va de ayer a hoy",
+      "bolsa": "F3",
+      "fuente": "Luis de Góngora, letrilla «Aprended, flores, en mí» (1608)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_024",
+      "texto": "Polvo serán, mas polvo enamorado",
+      "bolsa": "F3",
+      "fuente": "Francisco de Quevedo, Amor constante más allá de la muerte (siglo XVII)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_025",
+      "texto": "Es hielo abrasador, es fuego helado",
+      "bolsa": "F3",
+      "fuente": "Francisco de Quevedo, Definiendo el amor (siglo XVII)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_026",
+      "texto": "Cerrar podrá mis ojos la postrera sombra",
+      "bolsa": "F3",
+      "fuente": "Francisco de Quevedo, Amor constante más allá de la muerte (siglo XVII)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_027",
+      "texto": "Poderoso caballero es don Dinero",
+      "bolsa": "F3",
+      "fuente": "Francisco de Quevedo, letrilla «Poderoso caballero es don Dinero» (siglo XVII)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_028",
+      "texto": "Un soneto me manda hacer Violante",
+      "bolsa": "F3",
+      "fuente": "Lope de Vega, La niña de plata (c. 1613), soneto",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_029",
+      "texto": "¿Quién mató al comendador? Fuenteovejuna, señor",
+      "bolsa": "F3",
+      "fuente": "Lope de Vega, Fuenteovejuna (c. 1614), Acto III",
+      "categoria": "Teatro"
+    },
+    {
+      "id": "f3_030",
+      "texto": "¿Qué es la vida? Un frenesí. ¿Qué es la vida? Una ilusión",
+      "bolsa": "F3",
+      "fuente": "Pedro Calderón de la Barca, La vida es sueño (1635), Jornada segunda",
+      "categoria": "Teatro"
+    },
+    {
+      "id": "f3_031",
+      "texto": "Que toda la vida es sueño, y los sueños, sueños son",
+      "bolsa": "F3",
+      "fuente": "Pedro Calderón de la Barca, La vida es sueño (1635), Jornada tercera",
+      "categoria": "Teatro"
+    },
+    {
+      "id": "f3_032",
+      "texto": "¡Tan largo me lo fiáis!",
+      "bolsa": "F3",
+      "fuente": "Tirso de Molina, El burlador de Sevilla (c. 1630)",
+      "categoria": "Teatro"
+    },
+    {
+      "id": "f3_033",
+      "texto": "Hombres necios que acusáis a la mujer sin razón",
+      "bolsa": "F3",
+      "fuente": "Sor Juana Inés de la Cruz, Redondillas (siglo XVII)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_034",
+      "texto": "Yo no estimo tesoros ni riquezas",
+      "bolsa": "F3",
+      "fuente": "Sor Juana Inés de la Cruz, soneto (siglo XVII)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_035",
+      "texto": "No las damas, amor, no gentilezas",
+      "bolsa": "F3",
+      "fuente": "Alonso de Ercilla, La Araucana (1569), Canto I",
+      "categoria": "Poema épico"
+    },
+    {
+      "id": "f3_036",
+      "texto": "Con diez cañones por banda, viento en popa a toda vela",
+      "bolsa": "F3",
+      "fuente": "José de Espronceda, Canción del pirata (1830)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_037",
+      "texto": "Mi tesoro es mi barco, mi Dios es la libertad",
+      "bolsa": "F3",
+      "fuente": "José de Espronceda, Canción del pirata (1830)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_038",
+      "texto": "Templad mi lira, dádmela, que siento",
+      "bolsa": "F3",
+      "fuente": "José María Heredia, En el teocalli de Cholula / Niágara (1824)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_039",
+      "texto": "¡Perla del mar! ¡Estrella de Occidente!",
+      "bolsa": "F3",
+      "fuente": "Gertrudis Gómez de Avellaneda, Al partir (1836)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_040",
+      "texto": "¡Salve, fecunda zona!",
+      "bolsa": "F3",
+      "fuente": "Andrés Bello, Silva a la agricultura de la zona tórrida (1826)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_041",
+      "texto": "Aquí me pongo a cantar al compás de la vigüela",
+      "bolsa": "F3",
+      "fuente": "José Hernández, Martín Fierro (1872), canto I",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_042",
+      "texto": "Los hermanos sean unidos porque esa es la ley primera",
+      "bolsa": "F3",
+      "fuente": "José Hernández, Martín Fierro, La vuelta (1879)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_043",
+      "texto": "Sombra terrible de Facundo, voy a evocarte",
+      "bolsa": "F3",
+      "fuente": "Domingo Faustino Sarmiento, Facundo (1845), introducción",
+      "categoria": "Ensayo"
+    },
+    {
+      "id": "f3_044",
+      "texto": "Yo soy un hombre sincero, de donde crece la palma",
+      "bolsa": "F3",
+      "fuente": "José Martí, Versos sencillos (1891), I",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_045",
+      "texto": "Cultivo una rosa blanca",
+      "bolsa": "F3",
+      "fuente": "José Martí, Versos sencillos (1891), III",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_046",
+      "texto": "Con los pobres de la tierra quiero yo mi suerte echar",
+      "bolsa": "F3",
+      "fuente": "José Martí, Versos sencillos (1891), I",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_047",
+      "texto": "Podrá no haber poetas; pero siempre habrá poesía",
+      "bolsa": "F3",
+      "fuente": "Gustavo Adolfo Bécquer, Rimas (1871), Rima IV",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_048",
+      "texto": "Del salón en el ángulo oscuro",
+      "bolsa": "F3",
+      "fuente": "Gustavo Adolfo Bécquer, Rimas (1871), Rima VII",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_049",
+      "texto": "Yo soy ardiente, yo soy morena",
+      "bolsa": "F3",
+      "fuente": "Gustavo Adolfo Bécquer, Rimas (1871), Rima XI",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_050",
+      "texto": "Poesía... eres tú.",
+      "bolsa": "F3",
+      "fuente": "Gustavo Adolfo Bécquer, Rimas (1871), Rima XXI",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_051",
+      "texto": "Por una mirada, un mundo",
+      "bolsa": "F3",
+      "fuente": "Gustavo Adolfo Bécquer, Rimas (1871), Rima XXIII",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_052",
+      "texto": "Volverán las oscuras golondrinas",
+      "bolsa": "F3",
+      "fuente": "Gustavo Adolfo Bécquer, Rimas (1871), Rima LIII",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_053",
+      "texto": "Juventud, divino tesoro, ¡ya te vas para no volver!",
+      "bolsa": "F3",
+      "fuente": "Rubén Darío, Canción de otoño en primavera, Cantos de vida y esperanza (1905)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_054",
+      "texto": "La princesa está triste... ¿Qué tendrá la princesa?",
+      "bolsa": "F3",
+      "fuente": "Rubén Darío, Sonatina, Prosas profanas (1896)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_055",
+      "texto": "Los suspiros se escapan de su boca de fresa",
+      "bolsa": "F3",
+      "fuente": "Rubén Darío, Sonatina, Prosas profanas (1896)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_056",
+      "texto": "Yo soy aquel que ayer no más decía",
+      "bolsa": "F3",
+      "fuente": "Rubén Darío, Cantos de vida y esperanza (1905)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_057",
+      "texto": "Ser y no saber nada, y ser sin rumbo cierto",
+      "bolsa": "F3",
+      "fuente": "Rubén Darío, Lo fatal, Cantos de vida y esperanza (1905)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_058",
+      "texto": "Una noche, una noche toda llena de murmullos",
+      "bolsa": "F3",
+      "fuente": "José Asunción Silva, Nocturno (Una noche), (c. 1894)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_059",
+      "texto": "Caminante, no hay camino, se hace camino al andar",
+      "bolsa": "F3",
+      "fuente": "Antonio Machado, Proverbios y cantares, Campos de Castilla (1912)",
+      "categoria": "Poesía"
+    },
+    {
+      "id": "f3_060",
+      "texto": "Jugué mi corazón al azar y me lo ganó la Violencia",
+      "bolsa": "F3",
+      "fuente": "José Eustasio Rivera, La vorágine (1924), Primera parte, cap. I",
+      "categoria": "Novela"
+    }
+  ]
+}

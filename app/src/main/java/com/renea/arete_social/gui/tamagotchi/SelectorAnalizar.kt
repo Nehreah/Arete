@@ -5,15 +5,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * Estado del selector «¿Cómo quieres jugar?» que se abre al pulsar JUGAR. Sin lógica de juego:
- *  - [elegirAutomatico] llama al callback de siempre (`vm.play`) y NADA más.
- *  - [elegirMiauSnake] solo abre el juego; no consume nada (eso lo decide el puente al terminar).
+ * Estado del selector «¿Cómo quieres analizar?» que se abre al pulsar ANALIZAR. Sin lógica de juego:
+ *  - [elegirDesinfectar] llama a la versión automática (`vm.clean`) y nada más.
+ *  - [elegirDesfragmentar] abre Ahorcado de Michi; no consume nada (eso lo decide el puente al terminar).
  *  - [cancelar] cierra el selector sin consumir recursos ni iniciar espera.
  * El selector se cierra ANTES de ejecutar la elección: un doble toque no repite la acción.
  */
-class SelectorJugar(
-    private val automatico: () -> Unit,
-    private val miauSnake: () -> Unit
+class SelectorAnalizar(
+    private val desinfectar: () -> Unit,
+    private val desfragmentar: () -> Unit
 ) {
     var abierto by mutableStateOf(false)
         private set
@@ -26,15 +26,15 @@ class SelectorJugar(
         abierto = false
     }
 
-    fun elegirAutomatico() {
+    fun elegirDesinfectar() {
         if (!abierto) return
         abierto = false
-        automatico()
+        desinfectar()
     }
 
-    fun elegirMiauSnake() {
+    fun elegirDesfragmentar() {
         if (!abierto) return
         abierto = false
-        miauSnake()
+        desfragmentar()
     }
 }

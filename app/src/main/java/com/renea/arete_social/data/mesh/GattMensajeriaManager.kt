@@ -332,22 +332,8 @@ class GattMensajeriaManager(
                     if (paquete != null) {
                         scope.launch { messageRouter.enrutar(paquete, origenMac = device.address) }
                         // Registrar este cliente conectado en el Servidor como peer de retorno inmediato
+                        // sin abrir una segunda conexión ClienteGatt inversa (evita colisiones status=133).
                         registrarClienteComoPeer(device, paquete.remitenteId)
-                        if (clientes[device.address] == null && clientes.size < MAX_CLIENTES) {
-                            val disp = Dispositivo(
-                                id = paquete.remitenteId ?: device.address,
-                                nombre = "Par conectado",
-                                señal = null,
-                                ultimaConexion = System.currentTimeMillis(),
-                                usuarioId = paquete.remitenteId,
-                                distanciaMetros = null,
-                                macAddress = device.address
-                            )
-                            val cli = ClienteGatt(device.address, disp)
-                            if (clientes.putIfAbsent(device.address, cli) == null) {
-                                cli.conectar()
-                            }
-                        }
                     } else {
                         Log.w(TAG, "[${device.address}] Paquete ensamblado no deserializable")
                     }
@@ -457,7 +443,7 @@ class GattMensajeriaManager(
 
         val mutex = notifMutex.computeIfAbsent(device.address) { Mutex() }
         return mutex.withLock {
-            val mtu = mtuPorCentral[device.address] ?: 180
+            val mtu = mtuPorCentral[device.address] ?: 23
             val tamanoFragmento = (mtu - 3).coerceIn(20, 512)
             val trozos = GattFramer.fragmentar(jsonBytes, mtu = tamanoFragmento)
 
@@ -619,35 +605,39 @@ class GattMensajeriaManager(
         @Volatile private var cerrado = false
         @Volatile private var ackPendiente: CompletableDeferred<Int>? = null
         @Volatile private var cccdAck: CompletableDeferred<Boolean>? = null
+        @Volatile private var readAckPendiente: CompletableDeferred<Unit>? = null
         @Volatile private var ultimoIntentoConexion = 0L
         private val listo = AtomicBoolean(false)
         private val conectando = AtomicBoolean(false)
+        private val gattOpMutex = Mutex()
         private val cola = ArrayDeque<PaqueteMesh>()           // protegido con synchronized(cola)
         private val senal = Channel<Unit>(Channel.CONFLATED)
+        private var jobMtuTimeout: Job? = null
         private var jobEnvio: Job? = null
         private var jobLecturaUbicacion: Job? = null
         private var fallosSeguidos = 0
 
-        private suspend fun habilitarCccd(g: BluetoothGatt, char: BluetoothGattCharacteristic): Boolean {
-            val cccd = char.getDescriptor(ANTIRED_CCCD_UUID) ?: return false
-            val ack = CompletableDeferred<Boolean>()
-            cccdAck = ack
-            return try {
-                g.setCharacteristicNotification(char, true)
-                val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothStatusCodes.SUCCESS
-                } else {
-                    @Suppress("DEPRECATION")
-                    cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                    @Suppress("DEPRECATION")
-                    g.writeDescriptor(cccd)
+        private suspend fun habilitarCccd(g: BluetoothGatt, char: BluetoothGattCharacteristic): Boolean =
+            gattOpMutex.withLock {
+                val cccd = char.getDescriptor(ANTIRED_CCCD_UUID) ?: return@withLock false
+                val ack = CompletableDeferred<Boolean>()
+                cccdAck = ack
+                try {
+                    g.setCharacteristicNotification(char, true)
+                    val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothStatusCodes.SUCCESS
+                    } else {
+                        @Suppress("DEPRECATION")
+                        cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                        @Suppress("DEPRECATION")
+                        g.writeDescriptor(cccd)
+                    }
+                    if (!ok) return@withLock false
+                    withTimeoutOrNull(2500L) { ack.await() } ?: false
+                } finally {
+                    if (cccdAck === ack) cccdAck = null
                 }
-                if (!ok) return false
-                withTimeoutOrNull(2500L) { ack.await() } ?: false
-            } finally {
-                if (cccdAck === ack) cccdAck = null
             }
-        }
 
         private val maxPayload get() = (mtu - 3).coerceAtLeast(20)
 
@@ -683,7 +673,18 @@ class GattMensajeriaManager(
                     Log.d(TAG, "ClienteGatt onConnectionStateChange: mac=$mac status=$status newState=$newState")
                     if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                         gatt = g
-                        if (!g.requestMtu(512)) g.discoverServices()   // → onMtuChanged / onServicesDiscovered
+                        jobMtuTimeout?.cancel()
+                        if (!g.requestMtu(512)) {
+                            g.discoverServices()   // → onMtuChanged / onServicesDiscovered
+                        } else {
+                            jobMtuTimeout = scope.launch {
+                                delay(3_000L)
+                                if (!cerrado && gatt === g && !listo.get()) {
+                                    Log.w(TAG, "[$mac] Timeout en requestMtu; forzando discoverServices()")
+                                    runCatching { g.discoverServices() }
+                                }
+                            }
+                        }
                     } else if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
                         alDesconectar(g, status)
                     }
@@ -691,12 +692,14 @@ class GattMensajeriaManager(
 
                 override fun onMtuChanged(g: BluetoothGatt, mtuSize: Int, status: Int) {
                     Log.d(TAG, "ClienteGatt onMtuChanged: mac=$mac mtuSize=$mtuSize status=$status")
+                    jobMtuTimeout?.cancel()
                     if (status == BluetoothGatt.GATT_SUCCESS) mtu = mtuSize
                     g.discoverServices()
                 }
 
                 override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
                     Log.d(TAG, "ClienteGatt onServicesDiscovered: mac=$mac status=$status")
+                    jobMtuTimeout?.cancel()
                     val srv = g.getService(ANTIRED_GATT_SERVICE_UUID)
                     val char = srv?.getCharacteristic(ANTIRED_GATT_MSG_UUID)
                     if (status != BluetoothGatt.GATT_SUCCESS || char == null) {
@@ -756,11 +759,23 @@ class GattMensajeriaManager(
                             delay(700L) // Dar margen a que el PING_DIRECTO registre la sesión del par antes del 1er readCharacteristic
                             var paso = 0
                             while (isActive && estaListo()) {
-                                if (ackPendiente == null && synchronized(cola) { cola.isEmpty() }) {
-                                    if (paso % 2 == 0) {
-                                        if (charLoc != null) runCatching { g.readCharacteristic(charLoc) }
-                                    } else {
-                                        if (charEstado != null) runCatching { g.readCharacteristic(charEstado) }
+                                val caracteristica = if (paso % 2 == 0) charLoc else charEstado
+                                if (caracteristica != null && synchronized(cola) { cola.isEmpty() }) {
+                                    if (gattOpMutex.tryLock()) {
+                                        try {
+                                            if (estaListo() && synchronized(cola) { cola.isEmpty() }) {
+                                                val ack = CompletableDeferred<Unit>()
+                                                readAckPendiente = ack
+                                                try {
+                                                    val ok = runCatching { g.readCharacteristic(caracteristica) }.getOrDefault(false)
+                                                    if (ok) withTimeoutOrNull(2_500L) { ack.await() }
+                                                } finally {
+                                                    if (readAckPendiente === ack) readAckPendiente = null
+                                                }
+                                            }
+                                        } finally {
+                                            gattOpMutex.unlock()
+                                        }
                                     }
                                 }
                                 paso++
@@ -815,6 +830,7 @@ class GattMensajeriaManager(
                     datos: ByteArray?,
                     status: Int
                 ) {
+                    readAckPendiente?.complete(Unit)
                     val peerId = dispositivo.usuarioId ?: messageRouter.usuarioAutenticadoDe(mac)
                     if (status == BluetoothGatt.GATT_SUCCESS && char.uuid == ANTIRED_GATT_LOC_UUID) {
                         if (datos != null && datos.size >= 16) {
@@ -852,10 +868,12 @@ class GattMensajeriaManager(
                 }
             }
 
-            val iniciado = runCatching {
-                device.connectGatt(context, false, cb, BluetoothDevice.TRANSPORT_LE) != null
-            }.onFailure { Log.e(TAG, "[$mac] Error en connectGatt: ${it.message}") }.getOrDefault(false)
-            if (!iniciado) {
+            val nuevoGatt = runCatching {
+                device.connectGatt(context, false, cb, BluetoothDevice.TRANSPORT_LE)
+            }.onFailure { Log.e(TAG, "[$mac] Error en connectGatt: ${it.message}") }.getOrNull()
+            if (nuevoGatt != null) {
+                gatt = nuevoGatt
+            } else {
                 conectando.set(false)
             }
         }
@@ -874,15 +892,24 @@ class GattMensajeriaManager(
         }
 
         private fun alDesconectar(g: BluetoothGatt, status: Int) {
+            val gattActual = gatt
+            if (gattActual != null && g !== gattActual) {
+                Log.d(TAG, "[$mac] Ignorando desconexión obsoleta de instancia GATT previa (status=$status)")
+                runCatching { g.close() }
+                return
+            }
             Log.d(TAG, "[$mac] Desconectado (status=$status)")
             conectando.set(false)
             listo.set(false)
+            jobMtuTimeout?.cancel()
             jobEnvio?.cancel()
             jobLecturaUbicacion?.cancel()
             ackPendiente?.complete(-1)
             ackPendiente = null
             cccdAck?.complete(false)
             cccdAck = null
+            readAckPendiente?.complete(Unit)
+            readAckPendiente = null
             messageRouter.removerPeer("cli-$mac")
             GattFramer.limpiarSesion(mac)
             runCatching { g.close() }
@@ -907,12 +934,15 @@ class GattMensajeriaManager(
             cerrado = true
             conectando.set(false)
             listo.set(false)
+            jobMtuTimeout?.cancel()
             jobEnvio?.cancel()
             jobLecturaUbicacion?.cancel()
             ackPendiente?.complete(-1)
             ackPendiente = null
             cccdAck?.complete(false)
             cccdAck = null
+            readAckPendiente?.complete(Unit)
+            readAckPendiente = null
             messageRouter.removerPeer("cli-$mac")
             runCatching { gatt?.disconnect() }
             runCatching { gatt?.close() }
@@ -958,20 +988,24 @@ class GattMensajeriaManager(
                 ?: return true   // no serializable: descartar (reintentar no lo arreglaría)
             val fragmentos = GattFramer.fragmentar(bytes, maxPayload)
             for (fragmento in fragmentos) {
-                val ack = CompletableDeferred<Int>()
-                ackPendiente = ack
-                try {
-                    if (!escribir(g, char, fragmento)) return false
-                    val status = withTimeoutOrNull(TIMEOUT_ACK_MS) { ack.await() }
-                    if (status != BluetoothGatt.GATT_SUCCESS) {
-                        Log.w(TAG, "[$mac] Fragmento sin ACK válido (status=$status)")
-                        return false
-                    }
-                } finally {
-                    if (ackPendiente === ack) {
-                        ackPendiente = null
+                val okFrag = gattOpMutex.withLock {
+                    val ack = CompletableDeferred<Int>()
+                    ackPendiente = ack
+                    try {
+                        if (!escribir(g, char, fragmento)) return@withLock false
+                        val status = withTimeoutOrNull(TIMEOUT_ACK_MS) { ack.await() }
+                        if (status != BluetoothGatt.GATT_SUCCESS) {
+                            Log.w(TAG, "[$mac] Fragmento sin ACK válido (status=$status)")
+                            return@withLock false
+                        }
+                        true
+                    } finally {
+                        if (ackPendiente === ack) {
+                            ackPendiente = null
+                        }
                     }
                 }
+                if (!okFrag) return false
             }
             return true
         }

@@ -48,9 +48,10 @@ class InMemorySocialStore : SocialStore {
     override fun saveSpike(text: String) { spike = text }
 }
 
-/** SharedPreferences propias de lo social (archivo aparte de los récords: no se pisan). */
-class SharedPrefsSocialStore(context: Context) : SocialStore {
-    private val sp = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+/** SharedPreferences propias de lo social, particionadas por usuario cuando se provee [usuarioId]. */
+class SharedPrefsSocialStore(context: Context, usuarioId: String? = null) : SocialStore {
+    private val fileName = nombreArchivo(FILE, usuarioId)
+    private val sp = context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE)
 
     override fun loadChallenges() = ChallengeBook.fromText(sp.getString(KEY_CHALLENGES, null))
     override fun saveChallenges(book: ChallengeBook) { sp.edit().putString(KEY_CHALLENGES, book.toText()).apply() }
@@ -73,5 +74,10 @@ class SharedPrefsSocialStore(context: Context) : SocialStore {
         const val KEY_SEEN = "seen_v1"
         const val KEY_MATCHES = "matches_v1"
         const val KEY_SPIKE = "spike_v1"
+
+        fun nombreArchivo(base: String, usuarioId: String?): String {
+            val clean = usuarioId?.trim()?.replace(Regex("[^A-Za-z0-9_-]"), "_").orEmpty()
+            return if (clean.isEmpty()) base else "${base}_$clean"
+        }
     }
 }

@@ -75,7 +75,7 @@ class BuzonCiegoCriptoTest {
 
         val tag = BuzonCiegoCripto.derivarTagBuzonUsuario("bob-1")
         val secreto = """{"id":"m1","remitenteId":"alice-1","contenido":"hola secreto"}""".toByteArray()
-        val sobre = BuzonCiegoCripto.envolverSobreV2Dm(secreto, "bob-1", tag, cifradorAlice)
+        val sobre = BuzonCiegoCripto.envolverSobreV2Dm(secreto, "bob-1", tag, cifradorAlice)!!
         val padded = BuzonCiegoCripto.aplicarPadding(sobre)
         val sinPad = BuzonCiegoCripto.removerPadding(padded)
 
@@ -108,7 +108,7 @@ class BuzonCiegoCriptoTest {
 
         val tag = BuzonCiegoCripto.derivarTagComunidad(commId)
         val datos = """{"id":"c1","contenido":"post comunidad"}""".toByteArray()
-        val sobre = BuzonCiegoCripto.envolverSobreV2Comunidad(datos, commId, tag, ekm)
+        val sobre = BuzonCiegoCripto.envolverSobreV2Comunidad(datos, commId, tag, ekm)!!
 
         val res = BuzonCiegoCripto.desenvolverSobreV2(
             payloadSinPadding = sobre,
@@ -119,6 +119,23 @@ class BuzonCiegoCriptoTest {
         )
         assertTrue(res is BuzonCiegoCripto.ResultadoDesenvolverSobre.Ok)
         assertArrayEquals(datos, (res as BuzonCiegoCripto.ResultadoDesenvolverSobre.Ok).payloadBytes)
+    }
+
+    @Test
+    fun sobreV2_sinClavesCriptograficasRetornaNull_yNoUsaFallbackPredecible() {
+        val tagUser = BuzonCiegoCripto.derivarTagBuzonUsuario("bob-1")
+        val cifradorSinContacto = CifradorE2eeAndroid(prefsOverride = FakeSharedPreferences())
+        assertEquals(
+            null,
+            BuzonCiegoCripto.envolverSobreV2Dm("secreto".toByteArray(), "bob-1", tagUser, cifradorSinContacto)
+        )
+
+        val commId = "0123456789abcdef0123456789abcdef"
+        val tagComm = BuzonCiegoCripto.derivarTagComunidad(commId)
+        assertEquals(
+            null,
+            BuzonCiegoCripto.envolverSobreV2Comunidad("post".toByteArray(), commId, tagComm, epochKeyManager = null)
+        )
     }
 
     @Test

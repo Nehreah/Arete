@@ -1,6 +1,8 @@
 package com.renea.arete_social.feature.ubicacion
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -41,23 +43,40 @@ class GestorAutoPausaUbicacion(
 
     fun estaPausado(): Boolean = _estaPausado.value
 
+    private fun ejecutarEnMain(accion: () -> Unit) {
+        val mainLooper = runCatching { Looper.getMainLooper() }.getOrNull()
+        if (mainLooper == null || Looper.myLooper() === mainLooper) {
+            accion()
+        } else {
+            Handler(mainLooper).post { runCatching { accion() } }
+        }
+    }
+
     fun iniciar() {
         if (!registrado) {
-            runCatching {
-                ProcessLifecycleOwner.get().lifecycle.addObserver(this)
-                registrado = true
-                Log.d(TAG, "GestorAutoPausaUbicacion registrado en el ciclo de vida del proceso.")
-            }.onFailure {
-                Log.w(TAG, "No se pudo registrar observer de ciclo de vida: ${it.message}")
+            ejecutarEnMain {
+                if (!registrado) {
+                    runCatching {
+                        ProcessLifecycleOwner.get().lifecycle.addObserver(this)
+                        registrado = true
+                        Log.d(TAG, "GestorAutoPausaUbicacion registrado en el ciclo de vida del proceso.")
+                    }.onFailure {
+                        Log.w(TAG, "No se pudo registrar observer de ciclo de vida: ${it.message}")
+                    }
+                }
             }
         }
     }
 
     fun detener() {
         if (registrado) {
-            runCatching {
-                ProcessLifecycleOwner.get().lifecycle.removeObserver(this)
-                registrado = false
+            ejecutarEnMain {
+                if (registrado) {
+                    runCatching {
+                        ProcessLifecycleOwner.get().lifecycle.removeObserver(this)
+                        registrado = false
+                    }
+                }
             }
         }
         cancelarTemporizador()

@@ -10,6 +10,7 @@ import com.renea.arete_social.feature.tamagotchi.model.AperturaSesionJuego
 import com.renea.arete_social.feature.tamagotchi.model.CierreSesionJuego
 import com.renea.arete_social.feature.tamagotchi.model.RecompensaJuego
 import com.renea.arete_social.feature.tamagotchi.model.ResultadoCuidado
+import com.renea.arete_social.feature.tamagotchi.model.TipoActividadJuego
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -85,6 +86,7 @@ interface MichiPlayBridge {
 class MichiPlayBridgeLocal(
     private val repository: PetRepository,
     private val ownerId: String,
+    private val actividad: TipoActividadJuego = TipoActividadJuego.ALIMENTAR,
     private val newId: () -> String = { UUID.randomUUID().toString() }
 ) : MichiPlayBridge {
 
@@ -96,7 +98,7 @@ class MichiPlayBridgeLocal(
     override suspend fun abrir(): AperturaSnake = mutex.withLock {
         val id = newId()
         try {
-            when (val r = repository.abrirSesionJuego(ownerId, id)) {
+            when (val r = repository.abrirSesionJuego(ownerId, id, actividad)) {
                 AperturaSesionJuego.Abierta -> AperturaSnake.Lista(id)
                 is AperturaSesionJuego.Rechazada -> AperturaSnake.NoDisponible(r.motivo)
                 AperturaSesionJuego.IdRepetido -> AperturaSnake.Error(IllegalStateException("id de sesión repetido"))
@@ -177,13 +179,13 @@ class MichiPlayBridgeLocal(
 /** Mensaje corto para la pantalla de resultado. No usa nada de Android. */
 fun CierreSnake.texto(nombre: String): String = when (this) {
     is CierreSnake.Recompensado ->
-        if (xpExtra > 0) "$nombre jugó contigo y está más contenta. ¡Extra de +$xpExtra XP!"
-        else "$nombre jugó contigo y está más contenta."
-    CierreSnake.PartidaCorta -> "Partida muy corta: con menos de ${SnakeBalance.MIN_BITES} bocados no cuenta como jugar."
-    CierreSnake.Abandonada -> "Partida abandonada: no cuenta como jugar."
+        if (xpExtra > 0) "$nombre comió contigo y recuperó fuerzas. ¡Extra de +$xpExtra XP!"
+        else "$nombre comió contigo y quedó satisfecha."
+    CierreSnake.PartidaCorta -> "Partida muy corta: con menos de ${SnakeBalance.MIN_BITES} bocados no cuenta como comida."
+    CierreSnake.Abandonada -> "Partida abandonada: no cuenta como comida."
     CierreSnake.RepeticionInvalida -> "No se pudo validar la partida, así que $nombre no recibe recompensa."
-    is CierreSnake.MichiNoPudo -> motivo.texto(nombre) + " Esta partida no cuenta como jugar."
+    is CierreSnake.MichiNoPudo -> motivo.texto(nombre) + " Esta partida no cuenta como comida."
     CierreSnake.YaContada -> "Esta partida ya se había contado."
-    CierreSnake.SesionDesconocida -> "No se encontró la sesión de esta partida: no cuenta como jugar."
+    CierreSnake.SesionDesconocida -> "No se encontró la sesión de esta partida: no cuenta como comida."
     is CierreSnake.Error -> "No se pudo guardar el resultado. Inténtalo de nuevo."
 }

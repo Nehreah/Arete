@@ -181,8 +181,18 @@ class InternetMeshBridge(
                     paquete.chatId.startsWith("gaceta_") ||
                     paquete.chatId.startsWith("community:sync:")
             val esCanalGeneralOArea = paquete.chatId == "radar_general" || paquete.chatId.startsWith("local-")
-            // PRIVACIDAD TÁCTICA: Jamás transmitir ubicación ni balizas de radar a distancia sobre Internet.
-            // La ubicación de los usuarios queda estrictamente acotada al espacio aéreo local (BLE / <= 2 km).
+            // PRIVACIDAD TÁCTICA Y TIEMPO REAL: Jamás transmitir ubicación, balizas locales ni tramas de
+            // juegos/visitas en tiempo real sobre Internet Relay (evita fugas de privacidad y saturar Nostr).
+            val esJuegoOEspacioLocal =
+                paquete.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH ||
+                paquete.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_AHORCADO_MATCH ||
+                paquete.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_VISITA_SYNC ||
+                paquete.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_AMBIENTE_SYNC ||
+                paquete.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_ENCUENTROS_MESH
+            if (esJuegoOEspacioLocal) {
+                return false
+            }
+
             val contieneDatosUbicacion = paquete.contenido.contains("\"latitud\"") ||
                     paquete.contenido.contains("\"longitud\"") ||
                     paquete.contenido.startsWith("LOC:") ||
@@ -259,15 +269,16 @@ class InternetMeshBridge(
         val activeNet = cm?.activeNetwork
         val caps = activeNet?.let { cm.getNetworkCapabilities(it) }
 
-        // Consideramos internet activo si tiene la capacidad de internet, permitiendo datos móviles
-        // incluso si la validación HTTP de Google aún no termina o está en curso.
-        val tieneInternet = caps != null &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ||
-                 caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED))
-
         val esWifiActivo = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
         val esCelularActivo = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+
+        // Consideramos internet activo si no hay portal cautivo, no está suspendida la red,
+        // y está validada (o en datos móviles donde algunos operadores retrasan la validación HTTP).
+        val tieneInternet = caps != null &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED) &&
+                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) &&
+                (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) || esCelularActivo)
 
         _conectadoAInternet.value = tieneInternet
         _esWifi.value = esWifiActivo
@@ -378,6 +389,17 @@ class InternetMeshBridge(
                 epochKeyManager = epochKeyManager
             )
         }
+        if (sobreCifrado == null) {
+            Log.w(TAG, "Omitido depósito en relay para ${paquete.id.take(8)}: falta clave E2EE/Epoch del destino")
+            if (destinatarioId != null && _conectadoAInternet.value) {
+                emitirAlertaCompatibilidad(
+                    clave = "clave_faltante_$destinatarioId",
+                    titulo = "Falta clave cifrada del contacto",
+                    subtitulo = "Necesitas intercambiar clave verificada con este contacto en proximidad o perfil antes de enviar mensajes por relay."
+                )
+            }
+            return false
+        }
         val padded = BuzonCiegoCripto.aplicarPadding(sobreCifrado)
         val ttl = if (_esDatosMoviles.value) 24 * 3600L else 72 * 3600L // 24h en datos, 72h en Wi-Fi
         val exito = relayTransport.deposit(tagHex, padded, ttl)
@@ -398,12 +420,16 @@ class InternetMeshBridge(
         senalFetchInmediato.trySend(Unit)
     }
 
+    private var ultimoUsuarioBucle: String? = null
+
     /**
      * Bucle periódico de consulta de buzones propios y de comunidades activas en el relay.
      * Exige sobres cifrados v2 (corte limpio) y notifica incompatibilidades de versión.
      */
     private fun iniciarBucleRelay(usuarioId: String) {
-        if (jobBucleRelay?.isActive == true) return
+        if (jobBucleRelay?.isActive == true && ultimoUsuarioBucle == usuarioId) return
+        jobBucleRelay?.cancel()
+        ultimoUsuarioBucle = usuarioId
         jobBucleRelay = scope.launch {
             while (isActive) {
                 try {
@@ -480,10 +506,10 @@ class InternetMeshBridge(
                                     }
                                 }
                             }
-                            ultimoFetchPorTag[tag] = ahora
-                            prefsRelay.edit().putLong("fetch_tag_$tag", ahora).apply()
                             if (ids.isNotEmpty()) relayTransport.ack(tag, ids)
                         }
+                        ultimoFetchPorTag[tag] = ahora
+                        prefsRelay.edit().putLong("fetch_tag_$tag", ahora).apply()
                     }
                     podarPrefsRelayObsoletas(System.currentTimeMillis())
                 } catch (e: Exception) {

@@ -19,6 +19,7 @@ import com.renea.arete_social.feature.tamagotchi.model.PetStage
 import com.renea.arete_social.feature.tamagotchi.model.PetType
 import com.renea.arete_social.feature.tamagotchi.model.RecompensaJuego
 import com.renea.arete_social.feature.tamagotchi.model.ResultadoCuidado
+import com.renea.arete_social.feature.tamagotchi.model.TipoActividadJuego
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -96,12 +97,16 @@ class RepoSesionesFake(pet: PetEntity, var ahora: Long) : PetRepository {
         playLlamadas++
         val r = alDia().jugar(ahora); guardar(r.pet); r.resultado
     }
-    override suspend fun abrirSesionJuego(ownerId: String, sesionId: String): AperturaSesionJuego {
-        if (!soportaSesiones) return super.abrirSesionJuego(ownerId, sesionId)
+    override suspend fun abrirSesionJuego(
+        ownerId: String,
+        sesionId: String,
+        actividad: TipoActividadJuego
+    ): AperturaSesionJuego {
+        if (!soportaSesiones) return super.abrirSesionJuego(ownerId, sesionId, actividad)
         return mutex.withLock {
             abrirLlamadas++
             fallarAbrir?.let { throw it }
-            val p = alDia(); val r = SesionesJuego.abrir(p, libro, sesionId, ahora)
+            val p = alDia(); val r = SesionesJuego.abrir(p, libro, sesionId, ahora, actividad)
             guardar(p); libro = r.libro; r.resultado
         }
     }
