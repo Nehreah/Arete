@@ -220,6 +220,12 @@ class MatchMachine private constructor(
         return n(a).isNotEmpty() && n(a) == n(b)
     }
 
+    fun acceptsLiveEnvelope(env: MatchEnvelope): Boolean =
+        phase == MatchPhase.PLAYING &&
+            env.sessionId == sessionId &&
+            mismoId(env.senderPeerId, peer) &&
+            env.sequence > lastPeerSeq
+
     fun onEnvelope(env: MatchEnvelope, now: Long): List<MatchEffect> {
         if (phase == MatchPhase.CLOSED) return emptyList()
         if (env.sessionId != sessionId || !mismoId(env.senderPeerId, peer)) return emptyList()

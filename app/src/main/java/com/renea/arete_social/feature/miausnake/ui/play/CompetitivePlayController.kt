@@ -30,7 +30,7 @@ class CompetitivePlayController(
     val remoteControlledRival: Boolean = false,
     private val countdownStepNs: Long = SnakePlayController.COUNTDOWN_STEP_NS,
     private val eatingMoodNs: Long = SnakePlayController.EATING_MOOD_NS,
-    skipCountdown: Boolean = remoteControlledRival
+    skipCountdown: Boolean = false
 ) {
     val engine = CompetitiveEngine(
         level = level,

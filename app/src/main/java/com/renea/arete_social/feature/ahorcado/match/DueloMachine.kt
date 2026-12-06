@@ -193,9 +193,15 @@ class DueloMachine private constructor(
 
     // ---------------- mensajes del par ----------------
 
+    private fun mismoId(a: String, b: String): Boolean {
+        if (a == b) return true
+        fun n(s: String) = s.trim().lowercase().replace("-", "").removePrefix("invitadolocal")
+        return n(a).isNotEmpty() && n(a) == n(b)
+    }
+
     fun alRecibir(env: AhEnvelope, now: Long): List<EfectoDuelo> {
         if (fase == FaseDuelo.CERRADO) return emptyList()
-        if (env.sessionId != sessionId || env.senderPeerId != peer) return emptyList()
+        if (env.sessionId != sessionId || !mismoId(env.senderPeerId, peer)) return emptyList()
         if (env.sequence <= lastPeerSeq) return emptyList()
         lastPeerSeq = env.sequence
         return when (env.type) {

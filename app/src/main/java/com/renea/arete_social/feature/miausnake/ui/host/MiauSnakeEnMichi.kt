@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.renea.arete_social.feature.miausnake.levels.Medal
 import com.renea.arete_social.feature.miausnake.levels.formatTime
 import com.renea.arete_social.feature.miausnake.ui.maps.LevelThumbnail
@@ -186,7 +188,13 @@ fun MiauSnakeEnMichi(
         }
     }
     DisposableEffect(cercaniaScopeJob) {
-        onDispose { cercaniaScopeJob.cancel() }
+        onDispose {
+            cercania?.first?.stop()
+            kotlinx.coroutines.CoroutineScope(Dispatchers.Default).launch {
+                delay(450L)
+                cercaniaScopeJob.cancel()
+            }
+        }
     }
 
     val palette = if (ajustes.highContrast) GamePalette.HighContrast else GamePalette.Olive

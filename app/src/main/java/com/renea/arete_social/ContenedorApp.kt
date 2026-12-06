@@ -454,7 +454,7 @@ class ContenedorApp(private val context: Context) {
         cifradorE2ee = cifradorE2ee,
         epochKeyManager = epochKeyManager,
         comunidadesActivasProveedor = {
-            communityLedgers.keys.toList()
+            (communityLedgers.keys + communityRepositoryLocal.getActiveCommunityIdsSync()).distinct()
         },
         onCompatibilidadAlerta = { titulo, subtitulo ->
             gestorLlamadas.mostrarNotificacion(
@@ -471,6 +471,7 @@ class ContenedorApp(private val context: Context) {
     )
 
     private val ultimoDescubrimientoPorPar = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val ultimoNombreDescubiertoPorPar = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val detectorGps = ProximityManagerGps(context.applicationContext, repositorioUsuarios, usuarioIdProveedor = usuarioIdConFallback)
     private val detectorBle = ProximityManagerBle(
         context = context.applicationContext,
@@ -481,14 +482,20 @@ class ContenedorApp(private val context: Context) {
             val ahora = System.currentTimeMillis()
             val ultimo = ultimoDescubrimientoPorPar[id] ?: 0L
             val dispararSync = (ahora - ultimo >= 45_000L)
+            val nombreNuevo = nombre?.takeIf { it.isNotBlank() && ultimoNombreDescubiertoPorPar[id] != it }
             if (dispararSync) {
                 ultimoDescubrimientoPorPar[id] = ahora
             }
-            scopeApp.launch {
-                resolverPerfiles.registrarParDescubierto(id, nombre)
-                if (dispararSync) {
-                    sincronizadorCercanos.onParDetectado(id)
-                    gestorEventosBle.emitirResumenEventos(destinatarioDirecto = id)
+            if (nombreNuevo != null) {
+                ultimoNombreDescubiertoPorPar[id] = nombreNuevo
+            }
+            if (dispararSync || nombreNuevo != null) {
+                scopeApp.launch {
+                    resolverPerfiles.registrarParDescubierto(id, nombre)
+                    if (dispararSync) {
+                        sincronizadorCercanos.onParDetectado(id)
+                        gestorEventosBle.emitirResumenEventos(destinatarioDirecto = id)
+                    }
                 }
             }
         },
@@ -696,11 +703,15 @@ class ContenedorApp(private val context: Context) {
         gestorPasesBle.reiniciar()
         scopeApp.launch { runCatching { servicioDescubrimiento.limpiar() } }
         gattMensajeria?.detener()
+        detectorBle.detener()
+        ultimoDescubrimientoPorPar.clear()
+        ultimoNombreDescubiertoPorPar.clear()
         wifiLanMesh.close()
         internetMesh.close()
         messageRouter.reiniciar()
         mensajesHibrido.reiniciarSesion()
-        // S-01: Descargar claves de identidad mesh de memoria para que no persistan entre cuentas.
+        // S-01: Descargar claves de identidad mesh y épocas de memoria para que no persistan entre cuentas.
+        epochKeyManager.clear()
         gestorIdentidad.limpiarIdentidad()
         // S-05: Colgar llamada activa y limpiar estado de audio/sesión de llamadas.
         gestorLlamadas.limpiarSesion()
@@ -723,6 +734,9 @@ class ContenedorApp(private val context: Context) {
             runCatching { (petRepository as? com.renea.arete_social.feature.tamagotchi.data.PetRepositoryLocal)?.limpiarTodo() }
             runCatching { localDatabase.clearAllTables() }
             communityLedgers.clear()
+            epochKeyManager.clear()
+            runCatching { (modulo.lugares as? com.renea.arete_social.data.local.lugares.RepositorioLugaresLocal)?.limpiarTodo() }
+            runCatching { (modulo.salas as? com.renea.arete_social.data.local.salas.RepositorioSalasLocal)?.limpiarTodo() }
             runCatching { gestorDescubrimientosLocal.limpiar(null) }
             runCatching { cachePerfil.limpiarTodo() }
             runCatching { cacheUsuarios.limpiar() }
@@ -742,7 +756,9 @@ class ContenedorApp(private val context: Context) {
                 "arete_miausnake_social",
                 "arete_ahorcado",
                 "antired_personajes_sociales",
-                "antired_sesion_local_prefs"
+                "antired_sesion_local_prefs",
+                "antired_lugares_local_prefs",
+                "antired_salas_local_prefs"
             )
             prefsFijas.forEach { nombre ->
                 runCatching { appCtx.getSharedPreferences(nombre, Context.MODE_PRIVATE).edit().clear().commit() }

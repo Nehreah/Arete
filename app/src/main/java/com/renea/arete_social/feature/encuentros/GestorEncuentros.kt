@@ -351,7 +351,7 @@ object GestorEncuentros {
             )
             runCatching {
                 val entregado = router.enviarADestino(destinatarioId, paquete)
-                if (!entregado) router.reenviar(paquete)
+                if (!entregado) router.reenviarLocal(paquete)
             }
         }
     }
@@ -400,7 +400,7 @@ object GestorEncuentros {
                     val acepta = json.optBoolean("acepta", false)
 
                     val actual = _sesionActiva.value
-                    if (actual != null && (actual.id == encuentroId || actual.amigoId.mismoId(remitenteId))) {
+                    if (actual != null && actual.id == encuentroId && actual.amigoId.mismoId(remitenteId)) {
                         if (acepta) {
                             nombres[remitenteId] = remitenteNombre
                             _sesionActiva.value = actual.copy(
@@ -423,11 +423,14 @@ object GestorEncuentros {
                 "ENCUENTRO_UBICACION" -> {
                     val encuentroId = json.optString("encuentroId")
                     val remitenteId = json.optString("remitenteId")
-                    val lat = json.optDouble("lat")
-                    val lon = json.optDouble("lon")
+                    val lat = json.optDouble("lat", Double.NaN)
+                    val lon = json.optDouble("lon", Double.NaN)
+                    if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0 || (lat == 0.0 && lon == 0.0)) {
+                        return@runCatching
+                    }
                     val actual = _sesionActiva.value
                     if (actual != null && actual.estado == EstadoEncuentro.ACTIVO &&
-                        (actual.id == encuentroId || actual.amigoId.mismoId(remitenteId))
+                        actual.id == encuentroId && actual.amigoId.mismoId(remitenteId)
                     ) {
                         val ubi = Ubicacion(latitud = lat, longitud = lon, timestamp = System.currentTimeMillis())
                         _sesionActiva.update { it?.copy(amigoUbicacion = ubi) }
@@ -438,7 +441,7 @@ object GestorEncuentros {
                     val encuentroId = json.optString("encuentroId")
                     val remitenteId = json.optString("remitenteId")
                     val actual = _sesionActiva.value
-                    if (actual != null && (actual.id == encuentroId || actual.amigoId.mismoId(remitenteId))) {
+                    if (actual != null && actual.id == encuentroId && actual.amigoId.mismoId(remitenteId)) {
                         cerrados += encuentroId
                         val nombre = actual.amigoNombre
                         _sesionActiva.value = null

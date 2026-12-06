@@ -105,6 +105,10 @@ class GestorVisitasMesh(
                 if (gestorIdentidad != null) {
                     if (firma.isNullOrBlank()) return
                     val pub = p.clavePublicaRemitente
+                    if (p.firma != null && pub.isNullOrBlank()) {
+                        Log.w(TAG, "VisitaResultado rechazado: paquete firmado sin clavePublicaRemitente")
+                        return
+                    }
                     if (!pub.isNullOrBlank() && !gestorIdentidad.verificarFirma(res.casaSnapshot.datosFirmados(), firma, pub)) {
                         Log.w(TAG, "VisitaResultado rechazado: firmaAnfitrion inválida")
                         return
@@ -122,6 +126,10 @@ class GestorVisitasMesh(
                 if (gestorIdentidad != null) {
                     if (firma.isNullOrBlank()) return
                     val pub = p.clavePublicaRemitente
+                    if (p.firma != null && pub.isNullOrBlank()) {
+                        Log.w(TAG, "ReciboVisita rechazado: paquete firmado sin clavePublicaRemitente")
+                        return
+                    }
                     if (!pub.isNullOrBlank() && !gestorIdentidad.verificarFirma(recibo.datosFirmados(), firma, pub)) {
                         Log.w(TAG, "ReciboVisita rechazado: firmaVisitante inválida")
                         return
@@ -168,7 +176,7 @@ class GestorVisitasMesh(
         )
 
         if (!router.enviarADestino(solicitanteId, paquete)) {
-            router.reenviar(paquete)
+            router.reenviarLocal(paquete)
         }
         router.enrutar(paquete)
     }
@@ -244,7 +252,7 @@ class GestorVisitasMesh(
         )
 
         if (!router.enviarADestino(anfitrionId, paquete)) {
-            router.reenviar(paquete)
+            router.reenviarLocal(paquete)
         }
         router.enrutar(paquete)
 
@@ -295,7 +303,7 @@ class GestorVisitasMesh(
             timestamp = reloj()
         )
         if (!router.enviarADestino(resultado.anfitrionOwnerId, paquete)) {
-            router.reenviar(paquete)
+            router.reenviarLocal(paquete)
         }
         router.enrutar(paquete)
 

@@ -352,11 +352,14 @@ class RepositorioMensajesHibrido(
         val outbox = gestorOutboxLocal ?: return
         val miId = miUsuarioIdProveedor() ?: return
         outbox.obtenerPendientes()
-            .filter { it.remitenteId == miId && it.contenido.length <= PaqueteMesh.MAX_CONTENIDO_MESH_CHARS }
+            .filter { item ->
+                val esMio = resolverIdentidad?.mismoUsuario(item.remitenteId, miId) ?: (item.remitenteId == miId)
+                esMio && item.contenido.length <= PaqueteMesh.MAX_CONTENIDO_MESH_CHARS
+            }
             .takeLast(MAX_PENDIENTES_REPUBLICAR)
             .forEach { item ->
                 val meshChat = item.destinatarioId?.let { localChatId(miId, it) } ?: item.chatId
-                messageRouter.reenviar(
+                val entregado = messageRouter.reenviarConConfirmacion(
                     PaqueteMesh(
                         id = item.id,
                         chatId = meshChat,
@@ -366,6 +369,11 @@ class RepositorioMensajesHibrido(
                         timestamp = item.timestamp
                     )
                 )
+                if (entregado) {
+                    outbox.marcarEnviado(item.id)
+                } else {
+                    outbox.incrementarIntentos(item.id)
+                }
             }
     }
 
@@ -425,8 +433,13 @@ class RepositorioMensajesHibrido(
         // destinatario iría como difusión (texto que era privado, retransmitido a toda la malla).
         val dmSinResolver = chatId.startsWith(PREFIJO_LOCAL_DM) && destinatario == null
         if (!dmSinResolver && contenido.length <= PaqueteMesh.MAX_CONTENIDO_MESH_CHARS) {
-            messageRouter.reenviar(paquete)
+            val entregado = messageRouter.reenviarConConfirmacion(paquete)
             messageRouter.enrutar(paquete)
+            if (entregado) {
+                gestorOutboxLocal?.marcarEnviado(mensajeId)
+            } else {
+                gestorOutboxLocal?.incrementarIntentos(mensajeId)
+            }
         }
 
         return outboxItem.toDomain()

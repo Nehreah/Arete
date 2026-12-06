@@ -37,11 +37,11 @@ class AreteAhorcadoTransport(
         .filter { it.chatId == ProtocoloCanalesMesh.CANAL_AHORCADO_MATCH }
         .mapNotNull { aEntrante(it) }
 
-    override val linkedPeers: StateFlow<Int> get() = router.peersConectados
+    override val linkedPeers: StateFlow<Int> get() = router.peersLocalesConectados
 
     override suspend fun send(peerId: String, envelope: AhEnvelope): Boolean {
         val miId = miIdProveedor() ?: return false
-        if (router.peersConectados.value <= 0) return false // sin enlace no se encola: una invitación vieja no sirve
+        if (router.peersLocalesConectados.value <= 0) return false // sin enlace local no se encola: una invitación vieja no sirve
         val texto = runCatching { AhCodec.encode(envelope) }.getOrNull() ?: return false
         val crudo = PaqueteMesh(
             id = envelope.messageId,
@@ -54,10 +54,9 @@ class AreteAhorcadoTransport(
         )
         return runCatching {
             val firmado = router.firmarPaquete(crudo)
-            // Primero envío dirigido por radio local (Wi-Fi/BLE); si no ubica al par, difusión local TTL 1.
+            // Primero envío dirigido por radio local (Wi-Fi/BLE); si no ubica al par, difusión estrictamente local TTL 1.
             val enviado = router.enviarPorTransporte(peerId, firmado, setOf("wifi", "ble"))
-            if (!enviado) router.reenviar(firmado)
-            true
+            if (enviado) true else router.reenviarLocal(firmado, setOf("wifi", "ble"))
         }.getOrDefault(false)
     }
 

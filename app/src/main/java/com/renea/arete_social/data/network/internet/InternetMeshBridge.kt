@@ -20,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
@@ -438,14 +439,17 @@ class InternetMeshBridge(
                     val tagsUsuario = todosMisIds.flatMap { BuzonCiegoCripto.tagsActivosParaUsuario(it) }
                     val tagsComunidad = comunidadesActivas.flatMap { BuzonCiegoCripto.tagsActivosParaComunidad(it) }
                     val tagsAConsultar = (tagsUsuario + tagsComunidad).distinct()
+                    val ahora = System.currentTimeMillis()
+                    val tagsConDesde = LinkedHashMap<String, Long>(tagsAConsultar.size)
                     for (tag in tagsAConsultar) {
-                        val ahora = System.currentTimeMillis()
                         val ultimoTagMs = ultimoFetchPorTag.getOrPut(tag) {
                             prefsRelay.getLong("fetch_tag_$tag", ahora - BuzonCiegoCripto.VENTANA_ROTACION_MS)
                         }
-                        // Ventana deslizante robusta contra desfase de relojes (mínimo 5 minutos hacia atrás)
-                        val fetchSinceMs = maxOf(0L, minOf(ultimoTagMs - 30_000L, ahora - 300_000L))
-                        val sobres = relayTransport.fetch(tag, fetchSinceMs)
+                        tagsConDesde[tag] = maxOf(0L, minOf(ultimoTagMs - 30_000L, ahora - 300_000L))
+                    }
+                    val (sobresPorTag, consultaExitosa) = relayTransport.fetchMany(tagsConDesde)
+                    for (tag in tagsAConsultar) {
+                        val sobres = sobresPorTag[tag].orEmpty()
                         if (sobres.isNotEmpty()) {
                             val ids = mutableListOf<String>()
                             for (sobre in sobres) {
@@ -508,8 +512,10 @@ class InternetMeshBridge(
                             }
                             if (ids.isNotEmpty()) relayTransport.ack(tag, ids)
                         }
-                        ultimoFetchPorTag[tag] = ahora
-                        prefsRelay.edit().putLong("fetch_tag_$tag", ahora).apply()
+                        if (consultaExitosa) {
+                            ultimoFetchPorTag[tag] = ahora
+                            prefsRelay.edit().putLong("fetch_tag_$tag", ahora).apply()
+                        }
                     }
                     podarPrefsRelayObsoletas(System.currentTimeMillis())
                 } catch (e: Exception) {
@@ -557,6 +563,7 @@ class InternetMeshBridge(
 
     override fun close() {
         detenerBucleRelay()
+        scope.coroutineContext.cancelChildren()
         p2pTransport.close()
         networkCallback?.let { cb ->
             runCatching { cm?.unregisterNetworkCallback(cb) }

@@ -37,7 +37,7 @@ class AreteMatchTransport(
         .filter { it.chatId == ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH }
         .mapNotNull { toInbound(it) }
 
-    override val linkedPeers: StateFlow<Int> get() = router.peersConectados
+    override val linkedPeers: StateFlow<Int> get() = router.peersLocalesConectados
 
     override fun setLinkPreference(preference: MatchLinkPreference) {
         _preference.value = preference
@@ -61,7 +61,7 @@ class AreteMatchTransport(
         val miId = miIdProveedor() ?: return false
         val pref = _preference.value
         val allowed = allowedChannels(pref)
-        if (router.peersConectados.value <= 0) {
+        if (router.peersLocalesConectados.value <= 0) {
             ensurePeerLink(peerId)
             return false
         }
@@ -78,15 +78,15 @@ class AreteMatchTransport(
         return runCatching {
             val firmado = router.firmarPaquete(crudo)
             val dirigidoOk = router.enviarPorTransporte(peerId, firmado, allowed)
-            if (!dirigidoOk) {
-                if (pref == MatchLinkPreference.AUTO) {
-                    router.reenviar(firmado)
-                } else {
-                    ensurePeerLink(peerId)
-                    return false
-                }
+            if (dirigidoOk) return@runCatching true
+            if (pref == MatchLinkPreference.AUTO) {
+                val localOk = router.reenviarLocal(firmado, allowed)
+                if (!localOk) ensurePeerLink(peerId)
+                localOk
+            } else {
+                ensurePeerLink(peerId)
+                false
             }
-            true
         }.getOrDefault(false)
     }
 

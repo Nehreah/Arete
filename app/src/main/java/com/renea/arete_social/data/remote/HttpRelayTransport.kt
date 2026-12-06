@@ -111,7 +111,7 @@ class HttpRelayTransport(
                     val dto = json.decodeFromString<FetchResponse>(respuesta)
                     if (dto.ackToken.isNotBlank()) {
                         if (ackTokensPorTag.size >= 256) ackTokensPorTag.clear()
-                        ackTokensPorTag[mailboxTagHex] = dto.ackToken
+                        ackTokensPorTag["$baseUrl|$mailboxTagHex"] = dto.ackToken
                     }
                     dto.envelopes.forEach { e ->
                         resultados.add(
@@ -137,9 +137,9 @@ class HttpRelayTransport(
         envelopeIds: List<String>
     ): Boolean = withContext(Dispatchers.IO) {
         if (envelopeIds.isEmpty()) return@withContext true
-        val token = ackTokensPorTag[mailboxTagHex] ?: ""
-        val body = json.encodeToString(AckRequest(tag = mailboxTagHex, ids = envelopeIds, ackToken = token))
         ejecutarConFailover(descripcion = "ack ${envelopeIds.size} sobres") { baseUrl ->
+            val token = ackTokensPorTag["$baseUrl|$mailboxTagHex"] ?: ackTokensPorTag[mailboxTagHex] ?: ""
+            val body = json.encodeToString(AckRequest(tag = mailboxTagHex, ids = envelopeIds, ackToken = token))
             post("$baseUrl/api/v1/relay/ack", body) == 200
         }
     }

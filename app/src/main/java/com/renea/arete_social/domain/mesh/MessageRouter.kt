@@ -24,8 +24,12 @@ interface MessageRouter {
     fun paquetesParaMi(miId: String): Flow<PaqueteMesh>
 
 
-    /** Número de peers BLE con enlace listo. Sirve para republicar pendientes al conectar. */
+    /** Número de peers conectados (incluye puente a Internet si hay red). */
     val peersConectados: StateFlow<Int>
+
+    /** Número de peers conectados por canales locales de baja latencia ("ble" o "wifi"). */
+    val peersLocalesConectados: StateFlow<Int>
+        get() = peersConectados
 
     /**
      * §2.1 — Emite el `remitenteId` de un peer cuya clave pública TOFU no coincide con el
@@ -79,4 +83,22 @@ interface MessageRouter {
         paquete: PaqueteMesh,
         canalesPermitidos: Set<String>? = null
     ): Boolean = enviarADestino(destinatarioId, paquete)
+
+    /**
+     * Reenvía [paquete] únicamente por los enlaces locales indicados en [canalesPermitidos]
+     * sin pasar por el gateway de Internet ni almacenar balizas efímeras en el Outbox.
+     */
+    suspend fun reenviarLocal(
+        paquete: PaqueteMesh,
+        canalesPermitidos: Set<String> = setOf("wifi", "ble")
+    ): Boolean {
+        reenviar(paquete)
+        return true
+    }
+
+    /** Reenvía [paquete] y devuelve true si al menos un peer conectado aceptó la transmisión. */
+    suspend fun reenviarConConfirmacion(paquete: PaqueteMesh): Boolean {
+        reenviar(paquete)
+        return true
+    }
 }

@@ -284,7 +284,7 @@ class WifiLanTransport(
                     val remoteServerPort = input.readInt()
 
                     val ahora = System.currentTimeMillis()
-                    if (Math.abs(ahora - timestamp) > 60_000L) {
+                    if (kotlin.math.abs(ahora - timestamp) > 300_000L) {
                         Log.w(TAG, "Rechazado frame LAN de $remoteId: timestamp expirado o desfasado")
                         break
                     }
@@ -333,6 +333,9 @@ class WifiLanTransport(
 
     private val socketsPersistentes = ConcurrentHashMap<String, Socket>()
     private val socketLocks = ConcurrentHashMap<String, Mutex>()
+    @Volatile private var cacheHandshakeTs: Long = 0L
+    @Volatile private var cacheHandshakePub: String = ""
+    @Volatile private var cacheHandshakeSig: String = ""
 
     suspend fun send(peer: WifiLanPeer, payload: ByteArray): Result<Unit> = withContext(Dispatchers.IO) {
         if (payload.isEmpty() || payload.size > MAX_FRAME_BYTES) return@withContext Result.failure(IllegalArgumentException("El mensaje debe tener entre 1 y $MAX_FRAME_BYTES bytes"))
@@ -374,10 +377,25 @@ class WifiLanTransport(
         val out = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
         val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
 
-        val timestamp = System.currentTimeMillis()
-        val pub = miClavePublica?.invoke() ?: ""
-        val datos = "$peerId|$timestamp".toByteArray(Charsets.UTF_8)
-        val sig = firmarHandshake?.invoke(datos) ?: ""
+        val ahora = System.currentTimeMillis()
+        val timestamp: Long
+        val pub: String
+        val sig: String
+        if (ahora - cacheHandshakeTs < 10_000L && cacheHandshakeSig.isNotBlank()) {
+            timestamp = cacheHandshakeTs
+            pub = cacheHandshakePub
+            sig = cacheHandshakeSig
+        } else {
+            timestamp = ahora
+            pub = miClavePublica?.invoke() ?: ""
+            val datos = "$peerId|$timestamp".toByteArray(Charsets.UTF_8)
+            sig = firmarHandshake?.invoke(datos) ?: ""
+            if (sig.isNotBlank()) {
+                cacheHandshakeTs = timestamp
+                cacheHandshakePub = pub
+                cacheHandshakeSig = sig
+            }
+        }
 
         val sPort = server?.localPort ?: 0
         out.writeUTF(peerId)

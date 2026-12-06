@@ -140,24 +140,30 @@ class NostrRelayTransport(
     override suspend fun fetch(
         mailboxTagHex: String,
         afterTimestampMs: Long
-    ): List<RelayEnvelope> = withContext(Dispatchers.IO) {
-        val uris = obtenerRelaysUris()
-        if (uris.isEmpty()) return@withContext emptyList()
+    ): List<RelayEnvelope> {
+        val (mapa, _) = fetchMany(mapOf(mailboxTagHex to afterTimestampMs))
+        return mapa[mailboxTagHex].orEmpty()
+    }
 
-        val mapaResultados = ConcurrentHashMap<String, RelayEnvelope>()
-        val sinceSec = afterTimestampMs / 1000
+    override suspend fun fetchMany(
+        tagsSinceMs: Map<String, Long>
+    ): Pair<Map<String, List<RelayEnvelope>>, Boolean> = withContext(Dispatchers.IO) {
+        if (tagsSinceMs.isEmpty()) return@withContext emptyMap<String, List<RelayEnvelope>>() to true
+        val uris = obtenerRelaysUris()
+        if (uris.isEmpty()) return@withContext emptyMap<String, List<RelayEnvelope>>() to false
+
+        val tags = tagsSinceMs.keys.toList()
+        val pubkeysPorTag = tags.associateWith { obtenerOGenerarKeyPair(it).pubKeyHex }
+        val tagPorPubkey = pubkeysPorTag.entries.associate { (k, v) -> v to k }
+        val minSinceSec = (tagsSinceMs.values.minOrNull() ?: 0L) / 1000L
         val subId = "sub_${java.util.UUID.randomUUID().toString().take(8)}"
 
-        // Derivar el pubkey del buzón de forma segura entre hilos (accessOrder = true muta en lecturas)
-        val keyPairBuzon = obtenerOGenerarKeyPair(mailboxTagHex)
-
-        // Filtro REQ: buscar por #t (tag Aréte) y #p (pubkey del buzón, NIP-59) para max compatibilidad
         val filterObj = buildJsonObject {
-            putJsonArray("#t") { add(mailboxTagHex) }
-            putJsonArray("#p") { add(keyPairBuzon.pubKeyHex) }
+            putJsonArray("#t") { tags.forEach { add(it) } }
+            putJsonArray("#p") { pubkeysPorTag.values.forEach { add(it) } }
             putJsonArray("kinds") { add(1059) }
-            if (sinceSec > 0) put("since", sinceSec)
-            put("limit", 50)
+            if (minSinceSec > 0) put("since", minSinceSec)
+            put("limit", (tags.size * 50).coerceIn(50, 200))
         }
         val reqMsg = buildJsonArray {
             add("REQ")
@@ -165,13 +171,15 @@ class NostrRelayTransport(
             add(filterObj)
         }.toString()
 
-        // Multi-relay fetch concurrente: consultar todos los relays en paralelo y deduplicar por ID
+        val exitos = AtomicInteger(0)
         val listasPorRelay = coroutineScope {
             uris.map { uri ->
                 async(Dispatchers.IO) {
                     semaforoConexiones.withPermit {
                         try {
-                            consultarEventosNostr(uri, reqMsg, subId)
+                            val res = consultarEventosNostr(uri, reqMsg, subId)
+                            exitos.incrementAndGet()
+                            res
                         } catch (e: Exception) {
                             Log.d(TAG, "Error consultando relay ${uri.host}: ${e.message}")
                             emptyList<JsonObject>()
@@ -181,27 +189,53 @@ class NostrRelayTransport(
             }.awaitAll()
         }
 
+        val idsVistos = ConcurrentHashMap.newKeySet<String>()
+        val porTag = LinkedHashMap<String, MutableList<RelayEnvelope>>()
+        val tagSet = tags.toSet()
+
         for (eventos in listasPorRelay) {
             for (ev in eventos) {
                 try {
                     val id = ev["id"]?.jsonPrimitive?.content ?: ""
-                    if (id.isNotBlank() && !mapaResultados.containsKey(id)) {
-                        val contentBase64 = ev["content"]?.jsonPrimitive?.content ?: ""
-                        val bytes = base64Decode(contentBase64)
-                        val ts = (ev["created_at"]?.jsonPrimitive?.longOrNull ?: 0L) * 1000
-                        mapaResultados[id] = RelayEnvelope(
+                    if (id.isBlank() || !idsVistos.add(id)) continue
+
+                    var matchedTag: String? = null
+                    val evTags = ev["tags"]?.jsonArray
+                    if (evTags != null) {
+                        for (tElem in evTags) {
+                            val arr = runCatching { tElem.jsonArray }.getOrNull() ?: continue
+                            val nombre = arr.getOrNull(0)?.jsonPrimitive?.content
+                            val valor = arr.getOrNull(1)?.jsonPrimitive?.content
+                            if (nombre == "t" && valor in tagSet) {
+                                matchedTag = valor
+                                break
+                            }
+                            if (nombre == "p" && valor != null && matchedTag == null) {
+                                matchedTag = tagPorPubkey[valor]
+                            }
+                        }
+                    }
+                    val targetTag = matchedTag ?: if (tags.size == 1) tags.first() else continue
+                    val ts = (ev["created_at"]?.jsonPrimitive?.longOrNull ?: 0L) * 1000L
+                    val minTagSince = tagsSinceMs[targetTag] ?: 0L
+                    if (minTagSince > 0L && ts > 0L && ts + 60_000L < minTagSince) continue
+
+                    val contentBase64 = ev["content"]?.jsonPrimitive?.content ?: ""
+                    val bytes = base64Decode(contentBase64)
+                    porTag.getOrPut(targetTag) { mutableListOf() }.add(
+                        RelayEnvelope(
                             id = id,
-                            mailboxTagHex = mailboxTagHex,
+                            mailboxTagHex = targetTag,
                             payloadBytes = bytes,
                             timestampMs = ts
                         )
-                    }
+                    )
                 } catch (e: Exception) {
                     Log.w(TAG, "Error parseando sobre de relay: ${e.message}")
                 }
             }
         }
-        mapaResultados.values.toList()
+        porTag to (exitos.get() > 0)
     }
 
     override suspend fun ack(mailboxTagHex: String, envelopeIds: List<String>): Boolean {

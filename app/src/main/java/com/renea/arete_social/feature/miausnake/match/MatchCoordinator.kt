@@ -74,6 +74,7 @@ class MatchCoordinator(
     private val lastPongAt = HashMap<String, Long>()
     private var pongSeq = 0L
     private val outbox = Channel<Pair<String, MatchEnvelope>>(Channel.UNLIMITED)
+    private val liveStateOutbox = Channel<Pair<String, MatchEnvelope>>(Channel.CONFLATED)
     private var jobs: List<Job> = emptyList()
     private var stopJob: Job? = null
     private var lifeEpoch = 0L
@@ -101,6 +102,7 @@ class MatchCoordinator(
     val liveSnapshots: StateFlow<LiveCompetitiveSnapshot?> = _liveSnapshots.asStateFlow()
 
     @Volatile private var lastLiveStateSentAt = 0L
+    @Volatile private var lastImportantLiveStateSentAt = 0L
 
     val linkedPeers: StateFlow<Int> get() = transport.linkedPeers
 
@@ -127,9 +129,11 @@ class MatchCoordinator(
         if (jobs.any { it.isActive }) return
         lifeEpoch++
         while (outbox.tryReceive().isSuccess) { /* descartar sobres de sesión anterior */ }
+        while (liveStateOutbox.tryReceive().isSuccess) { /* descartar estados en vivo previos */ }
         jobs = listOf(
             scope.launch { transport.incoming.collect { m -> runCatching { onInbound(m) } } },
             scope.launch { for ((peer, env) in outbox) runCatching { transport.send(peer, env) } },
+            scope.launch { for ((peer, env) in liveStateOutbox) runCatching { transport.send(peer, env) } },
             scope.launch {
                 while (isActive) {
                     delay(TICK_MS)
@@ -151,6 +155,7 @@ class MatchCoordinator(
             jobs.forEach { it.cancel() }
             jobs = emptyList()
             while (outbox.tryReceive().isSuccess) {}
+            while (liveStateOutbox.tryReceive().isSuccess) {}
             lock.withLock {
                 if (epoch == lifeEpoch) {
                     machine = null
@@ -182,6 +187,7 @@ class MatchCoordinator(
                 }
                 _liveSnapshots.value = null
                 lastLiveStateSentAt = 0L
+                lastImportantLiveStateSentAt = 0L
                 val m = MatchMachine.host(
                     sessionId = newId().take(32),
                     me = me,
@@ -216,11 +222,19 @@ class MatchCoordinator(
         }
     }
 
-    /** Difunde la instantánea autoritativa del tablero compartido (limitada para respetar el router BLE/Wi‑Fi). */
+    /** Difunde la instantánea autoritativa del tablero compartido (coalescida y sin bloquear mensajes de control). */
     fun broadcastLiveState(snapshot: LiveCompetitiveSnapshot, important: Boolean = false) {
         val now = monoMs()
-        val minGap = if (important) LIVE_IMPORTANT_MIN_GAP_MS else LIVE_STATE_MIN_GAP_MS
-        if (now - lastLiveStateSentAt < minGap) return
+        if (important) {
+            if (snapshot.status == com.renea.arete_social.feature.miausnake.core.CompetitiveStatus.Running &&
+                now - lastImportantLiveStateSentAt < LIVE_IMPORTANT_MIN_GAP_MS
+            ) {
+                return
+            }
+            lastImportantLiveStateSentAt = now
+        } else {
+            if (now - lastLiveStateSentAt < LIVE_STATE_MIN_GAP_MS) return
+        }
         lastLiveStateSentAt = now
         scope.launch {
             val me = meProvider() ?: return@launch
@@ -235,7 +249,7 @@ class MatchCoordinator(
                     "s" + newId().take(30), seq++, wallMs(),
                     MatchType.LIVE_STATE, payload
                 )
-                outbox.trySend(m.peer to env)
+                liveStateOutbox.trySend(m.peer to env)
             }
         }
     }
@@ -321,9 +335,9 @@ class MatchCoordinator(
                 val dir = LiveTurnCodec.parse(e.payload) ?: return
                 var aceptado = false
                 lock.withLock {
-                    val m = machine
-                    if (m != null && !m.isClosed && m.sessionId == e.sessionId && m.senderMatchesPeer(e.senderPeerId)) {
-                        run(m, m.onEnvelope(e, monoMs()))
+                    val mach = machine
+                    if (mach != null && mach.acceptsLiveEnvelope(e)) {
+                        run(mach, mach.onEnvelope(e, monoMs()))
                         aceptado = true
                     }
                 }
@@ -333,9 +347,9 @@ class MatchCoordinator(
                 val snap = LiveCompetitiveSnapshot.parse(e.payload) ?: return
                 var aceptado = false
                 lock.withLock {
-                    val m = machine
-                    if (m != null && !m.isClosed && m.sessionId == e.sessionId && m.senderMatchesPeer(e.senderPeerId)) {
-                        run(m, m.onEnvelope(e, monoMs()))
+                    val mach = machine
+                    if (mach != null && mach.acceptsLiveEnvelope(e)) {
+                        run(mach, mach.onEnvelope(e, monoMs()))
                         aceptado = true
                     }
                 }
@@ -384,6 +398,7 @@ class MatchCoordinator(
             }
             _liveSnapshots.value = null
             lastLiveStateSentAt = 0L
+            lastImportantLiveStateSentAt = 0L
             val g = MatchMachine.guest(e, cfg, me, MatchText.cleanName(nameProvider()), monoMs())
             machine = g; seq = 0; finalized = false
             publish(g)

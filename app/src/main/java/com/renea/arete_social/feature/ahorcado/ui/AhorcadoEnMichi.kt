@@ -41,6 +41,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.renea.arete_social.AreteApp
 import com.renea.arete_social.domain.model.FeatureFlags
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.renea.arete_social.feature.ahorcado.campaign.CatalogoCampana
 import com.renea.arete_social.feature.ahorcado.campaign.NivelSpec
 import com.renea.arete_social.feature.ahorcado.campaign.ProgresoCampana
@@ -170,7 +172,14 @@ fun AhorcadoEnMichi(
         }
     }
     DisposableEffect(dueloScopeJob) {
-        onDispose { dueloScopeJob.cancel() }
+        onDispose {
+            duelo?.first?.cerrarPantalla()
+            coop?.first?.cerrarPantalla()
+            kotlinx.coroutines.CoroutineScope(Dispatchers.Default).launch {
+                delay(450L)
+                dueloScopeJob.cancel()
+            }
+        }
     }
 
     // Entrar con la máquina limpia, salvo que haya una partida en curso (rotación o vuelta a la pantalla):

@@ -724,30 +724,53 @@ class ProximityManagerBle(
             }
         }
 
-        // Reanudación automática si el usuario enciende o apaga el Bluetooth en caliente
+        // Reanudación automática si el usuario enciende/apaga Bluetooth o la Ubicación del sistema
         val receptorBt = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
-                val state = intent?.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
-                if (state == BluetoothAdapter.STATE_ON) {
-                    Log.d(TAG, "Bluetooth reactivado por el sistema: reiniciando publicidad y escáner")
-                    iniciarPublicidad()
-                    val nuevoScanner = bluetoothAdapter?.bluetoothLeScanner
-                    if (nuevoScanner != null) {
-                        runCatching { nuevoScanner.stopScan(scanCallback) }
-                        runCatching { nuevoScanner.startScan(filtrosActuales, settingsActivos, scanCallback) }
+                when (intent?.action) {
+                    BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                        val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                        if (state == BluetoothAdapter.STATE_ON) {
+                            Log.d(TAG, "Bluetooth reactivado por el sistema: reiniciando publicidad y escáner")
+                            if (com.renea.arete_social.util.GestorCompatibilidadFabricantes.estaUbicacionHabilitada(context)) {
+                                iniciarPublicidad()
+                                val nuevoScanner = bluetoothAdapter?.bluetoothLeScanner
+                                if (nuevoScanner != null) {
+                                    runCatching { nuevoScanner.stopScan(scanCallback) }
+                                    runCatching { nuevoScanner.startScan(filtrosActuales, settingsActivos, scanCallback) }
+                                }
+                            }
+                        } else if (state == BluetoothAdapter.STATE_OFF) {
+                            Log.d(TAG, "Bluetooth desactivado por el sistema: limpiando dispositivos")
+                            detenerPublicidad()
+                            dispositivosDescubiertos.clear()
+                            trySend(emptyList())
+                        }
                     }
-                } else if (state == BluetoothAdapter.STATE_OFF) {
-                    Log.d(TAG, "Bluetooth desactivado por el sistema: limpiando dispositivos")
-                    detenerPublicidad()
-                    dispositivosDescubiertos.clear()
-                    trySend(emptyList())
+                    android.location.LocationManager.PROVIDERS_CHANGED_ACTION -> {
+                        val adapterActual = bluetoothAdapter
+                        if (adapterActual != null && adapterActual.isEnabled && tienePermisosBle() &&
+                            com.renea.arete_social.util.GestorCompatibilidadFabricantes.estaUbicacionHabilitada(context)
+                        ) {
+                            Log.d(TAG, "Ubicación del sistema reactivada: reiniciando escáner BLE")
+                            iniciarPublicidad()
+                            val nuevoScanner = adapterActual.bluetoothLeScanner
+                            if (nuevoScanner != null) {
+                                runCatching { nuevoScanner.stopScan(scanCallback) }
+                                runCatching { nuevoScanner.startScan(filtrosActuales, settingsActivos, scanCallback) }
+                            }
+                        }
+                    }
                 }
             }
+        }
+        val filtroSistema = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED).apply {
+            addAction(android.location.LocationManager.PROVIDERS_CHANGED_ACTION)
         }
         ContextCompat.registerReceiver(
             context,
             receptorBt,
-            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            filtroSistema,
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
@@ -926,6 +949,10 @@ class ProximityManagerBle(
 
         // Sincronizar dispositivosBt con las claves vigentes
         dispositivosBt.keys.retainAll(dispositivosDescubiertos.keys)
+        estadosLocalesPorUsuario.entries.removeIf { it.value.second <= ahora }
+        if (estadosLocalesPorUsuario.size > MAX_DISPOSITIVOS_BLE * 4) {
+            estadosLocalesPorUsuario.clear()
+        }
 
         return dispositivosDescubiertos.size != tamInicial
     }

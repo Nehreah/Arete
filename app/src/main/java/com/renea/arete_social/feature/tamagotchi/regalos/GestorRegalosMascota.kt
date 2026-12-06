@@ -45,7 +45,10 @@ class GestorRegalosMascota(
         if (destinatarioId.isBlank() || destinatarioId == miId) return ResultadoEnvioRegalo.ATiMismo
 
         if (tipo == TipoRegalo.MEDICINA) {
-            val ultimo = ultimaMedicinaEnviada[destinatarioId]
+            val claveMed = "medicina_ts_$destinatarioId"
+            val ultimoMem = ultimaMedicinaEnviada[destinatarioId]
+            val ultimoPref = prefs.getLong(claveMed, -1L).takeIf { it > 0L }
+            val ultimo = maxOf(ultimoMem ?: -1L, ultimoPref ?: -1L).takeIf { it > 0L }
             if (ultimo != null) {
                 val faltan = PetBalance.MEDICINE_SEND_COOLDOWN_MILLIS - (ahora() - ultimo)
                 if (faltan > 0) return ResultadoEnvioRegalo.EsperaMedicina(faltan / 1000L)
@@ -59,7 +62,11 @@ class GestorRegalosMascota(
             }
         }
 
-        if (tipo == TipoRegalo.MEDICINA) ultimaMedicinaEnviada[destinatarioId] = ahora()
+        if (tipo == TipoRegalo.MEDICINA) {
+            val tsAhora = ahora()
+            ultimaMedicinaEnviada[destinatarioId] = tsAhora
+            prefs.edit().putLong("medicina_ts_$destinatarioId", tsAhora).apply()
+        }
         val cantidad = if (tipo == TipoRegalo.CHISPA) CHISPAS_POR_ENVIO else 1
         transporte(destinatarioId, UUID.randomUUID().toString(), tipo, cantidad, miNombreProveedor().orEmpty())
         return ResultadoEnvioRegalo.Enviado

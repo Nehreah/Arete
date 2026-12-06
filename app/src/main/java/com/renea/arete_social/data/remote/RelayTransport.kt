@@ -69,6 +69,21 @@ interface RelayTransport {
     ): List<RelayEnvelope>
 
     /**
+     * Consulta múltiples buzones en lote cuando el transporte lo optimiza (ej. un único REQ Nostr).
+     * Devuelve pares (sobresPorTag, alMenosUnExito).
+     */
+    suspend fun fetchMany(
+        tagsSinceMs: Map<String, Long>
+    ): Pair<Map<String, List<RelayEnvelope>>, Boolean> {
+        if (tagsSinceMs.isEmpty()) return emptyMap<String, List<RelayEnvelope>>() to true
+        val resultado = LinkedHashMap<String, List<RelayEnvelope>>(tagsSinceMs.size)
+        for ((tag, since) in tagsSinceMs) {
+            resultado[tag] = fetch(tag, since)
+        }
+        return resultado to true
+    }
+
+    /**
      * Confirma la recepción y procesamiento de sobres para permitir su depuración en el servidor.
      *
      * @param mailboxTagHex Etiqueta del buzón.

@@ -110,4 +110,11 @@ class RepositorioSalasLocal(
         if (sala.esPublica) return true
         return sala.clave == null || sala.clave == clave?.trim()
     }
+
+    fun limpiarTodo() {
+        salasEnMemoria.clear()
+        salasEnMemoria[ID_SALA_GENERAL] = salaGeneralFija
+        prefs?.edit()?.clear()?.commit()
+        actualizarFlujo()
+    }
 }

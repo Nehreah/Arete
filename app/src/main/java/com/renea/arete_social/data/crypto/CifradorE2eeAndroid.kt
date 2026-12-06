@@ -78,21 +78,7 @@ class CifradorE2eeAndroid(
         if (direct != null) return direct
 
         val norm = usuarioId.replace("-", "").trim().lowercase()
-        val fromNorm = prefs.getString("peer_pub_$norm", null)
-        if (fromNorm != null) return fromNorm
-
-        if (usuarioId.startsWith("invitado-local-")) {
-            val sinPrefijo = usuarioId.removePrefix("invitado-local-")
-            val fromSinPrefijo = prefs.getString("peer_pub_$sinPrefijo", null)
-                ?: prefs.getString("peer_pub_${sinPrefijo.replace("-", "").lowercase()}", null)
-            if (fromSinPrefijo != null) return fromSinPrefijo
-        } else {
-            val conPrefijo = "invitado-local-$usuarioId"
-            val fromConPrefijo = prefs.getString("peer_pub_$conPrefijo", null)
-                ?: prefs.getString("peer_pub_invitado-local-$norm", null)
-            if (fromConPrefijo != null) return fromConPrefijo
-        }
-        return null
+        return prefs.getString("peer_pub_$norm", null)
     }
 
     override fun obtenerOrigenClavePublicaConocida(usuarioId: String): String? {
@@ -122,20 +108,6 @@ class CifradorE2eeAndroid(
                 editor.putString("peer_pub_$norm", clavePublicaBase64)
                 editor.putString("peer_orig_$norm", origen)
             }
-            if (usuarioId.startsWith("invitado-local-")) {
-                val sinPrefijo = usuarioId.removePrefix("invitado-local-")
-                editor.putString("peer_pub_$sinPrefijo", clavePublicaBase64)
-                editor.putString("peer_orig_$sinPrefijo", origen)
-                val normSin = sinPrefijo.replace("-", "").trim().lowercase()
-                if (normSin.isNotEmpty()) {
-                    editor.putString("peer_pub_$normSin", clavePublicaBase64)
-                    editor.putString("peer_orig_$normSin", origen)
-                }
-            } else {
-                val conPrefijo = "invitado-local-$usuarioId"
-                editor.putString("peer_pub_$conPrefijo", clavePublicaBase64)
-                editor.putString("peer_orig_$conPrefijo", origen)
-            }
             editor.commit()
         }
     }
@@ -150,23 +122,6 @@ class CifradorE2eeAndroid(
         if (norm.isNotEmpty()) {
             editor.remove("peer_pub_$norm")
             editor.remove("peer_orig_$norm")
-        }
-        if (usuarioId.startsWith("invitado-local-")) {
-            val sinPrefijo = usuarioId.removePrefix("invitado-local-")
-            editor.remove("peer_pub_$sinPrefijo")
-            editor.remove("peer_orig_$sinPrefijo")
-            val normSin = sinPrefijo.replace("-", "").trim().lowercase()
-            if (normSin.isNotEmpty()) {
-                editor.remove("peer_pub_$normSin")
-                editor.remove("peer_orig_$normSin")
-            }
-        } else {
-            val conPrefijo = "invitado-local-$usuarioId"
-            editor.remove("peer_pub_$conPrefijo")
-            editor.remove("peer_orig_$conPrefijo")
-            val normCon = "invitado-local-$norm"
-            editor.remove("peer_pub_$normCon")
-            editor.remove("peer_orig_$normCon")
         }
         editor.commit()
     }

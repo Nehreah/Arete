@@ -459,6 +459,7 @@ class IdentityManager {
         private const val PREFS_NAME_SECURE = "antired_identity_v1_secure_prefs"
 
         fun obtenerPrefsSeguras(context: android.content.Context): android.content.SharedPreferences {
+            val keystoreDisponible = java.security.Security.getProvider("AndroidKeyStore") != null
             return runCatching {
                 java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
                 val masterKey = androidx.security.crypto.MasterKey.Builder(context)
@@ -471,9 +472,14 @@ class IdentityManager {
                     androidx.security.crypto.EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
                     androidx.security.crypto.EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
                 )
-            }.getOrElse {
-                // Fallback a preferencias estándar si el Keystore no está soportado (ej. entorno JVM / test)
-                context.getSharedPreferences(PREFS_NAME_LEGACY, android.content.Context.MODE_PRIVATE)
+            }.getOrElse { error ->
+                if (!keystoreDisponible) {
+                    // Entorno JVM de pruebas unitarias sin proveedor AndroidKeyStore
+                    context.getSharedPreferences(PREFS_NAME_LEGACY, android.content.Context.MODE_PRIVATE)
+                } else {
+                    // Dispositivo Android: fallar cerrado para nunca guardar semilla BIP-39 en claro
+                    throw SecurityException("Almacén seguro de identidad Keystore no disponible: ${error.message}", error)
+                }
             }
         }
 

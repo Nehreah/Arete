@@ -76,6 +76,15 @@ class EpochKeyManager {
         return hex.hexToByteArray()
     }
 
+    /** Limpia de RAM todas las claves de época cacheadas al cerrar sesión o borrar cuenta. */
+    fun clear() {
+        epochKeys.values.forEach { map ->
+            map.values.forEach { it.fill(0) }
+        }
+        epochKeys.clear()
+        canonicalEpochs.clear()
+    }
+
     /**
      * Deriva una subclave de época (Kmsg o Kfile) mediante HKDF-SHA256:
      * HKDF(Ke, salt = empty, info = "arete/epoch/" + label, len = 32)

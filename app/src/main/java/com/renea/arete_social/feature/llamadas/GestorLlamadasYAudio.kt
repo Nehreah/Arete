@@ -1236,7 +1236,7 @@ class GestorLlamadasYAudio(
     // H-02: tipos de señal que modifican estado y deben rechazarse sin autenticación
     private val TIPOS_SENSIBLES = setOf(
         "CALL_START", "CALL_ACCEPT", "CALL_HANGUP", "SOLICITUD_AMISTAD", "CANCELAR_SOLICITUD_AMISTAD",
-        "RESPUESTA_AMISTAD", "NOTIF_AMIGO_AGREGADO", "PUB_PERFIL", "STREAM_START",
+        "RESPUESTA_AMISTAD", "NOTIF_AMIGO_AGREGADO", "PUB_PERFIL", "PUB_LIKE", "STREAM_START",
         "STREAM_END", "REGALO_MASCOTA", "VOZ_PTT",
         "ENCUENTRO_SOLICITUD", "ENCUENTRO_RESPUESTA", "ENCUENTRO_UBICACION", "ENCUENTRO_TERMINAR"
     )
@@ -1783,7 +1783,10 @@ class GestorLlamadasYAudio(
 
             "SENAL_LLAMADA_ACEPTADA" -> {
                 val callId = str("callId")
-                if (_llamadaActual.value?.id == callId && _llamadaActual.value?.estado == EstadoLlamada.LLAMANDO) {
+                val actual = _llamadaActual.value
+                if (actual?.id == callId && actual.estado == EstadoLlamada.LLAMANDO &&
+                    coincidenIds(actual.remoto.id, senal.remitenteId)
+                ) {
                     detenerTimbreLlamada()
                     sonarLlamadaConectada()
                     establecerLlamadaConectada()
@@ -1792,7 +1795,8 @@ class GestorLlamadasYAudio(
 
             "SENAL_LLAMADA_COLGADA" -> {
                 val callId = str("callId")
-                if (_llamadaActual.value?.id == callId) {
+                val actual = _llamadaActual.value
+                if (actual?.id == callId && coincidenIds(actual.remoto.id, senal.remitenteId)) {
                     detenerTimbreLlamada()
                     detenerBucleVozLlamada()
                     sonarLlamadaFinalizada()
@@ -1804,6 +1808,7 @@ class GestorLlamadasYAudio(
             }
 
             "SOLICITUD_AMISTAD" -> {
+                if (!coincidenIds(senal.destinatarioId, miId)) return
                 responderAckSolicitudAmistad(senal.remitenteId)
                 val yaExistia = com.renea.arete_social.feature.auth.GestorAmistades.esAmigo(senal.remitenteId) ||
                     com.renea.arete_social.feature.auth.GestorAmistades.tieneSolicitud(senal.remitenteId)
@@ -1830,7 +1835,9 @@ class GestorLlamadasYAudio(
             }
 
             "ACK_SOLICITUD_AMISTAD" -> {
-                com.renea.arete_social.feature.auth.GestorAmistades.marcarSolicitudEntregada(senal.remitenteId)
+                if (senal.destinatarioId == null || coincidenIds(senal.destinatarioId, miId)) {
+                    com.renea.arete_social.feature.auth.GestorAmistades.marcarSolicitudEntregada(senal.remitenteId)
+                }
             }
 
             "CANCELAR_SOLICITUD_AMISTAD" -> {

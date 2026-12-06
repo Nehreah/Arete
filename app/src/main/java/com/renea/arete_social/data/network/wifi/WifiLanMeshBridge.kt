@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -197,6 +198,7 @@ class WifiLanMeshBridge(
     override fun close() {
         watchdogJob?.cancel()
         watchdogJob = null
+        scope.coroutineContext.cancelChildren()
         runCatching { networkCallback?.let { cm?.unregisterNetworkCallback(it) } }
         networkCallback = null
         transport?.close()

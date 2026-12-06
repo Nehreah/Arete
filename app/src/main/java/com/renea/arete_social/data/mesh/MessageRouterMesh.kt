@@ -118,6 +118,16 @@ class MessageRouterMesh(
     private val _peersConectados = MutableStateFlow(0)
     override val peersConectados: StateFlow<Int> = _peersConectados.asStateFlow()
 
+    private val _peersLocalesConectados = MutableStateFlow(0)
+    override val peersLocalesConectados: StateFlow<Int> = _peersLocalesConectados.asStateFlow()
+
+    private fun actualizarConteoPeers() {
+        _peersConectados.value = peers.size
+        _peersLocalesConectados.value = peers.values.count {
+            canalDePeer(it) != "internet" && it.estaConectado()
+        }
+    }
+
     init {
         scope.launch {
             while (isActive) {
@@ -406,10 +416,43 @@ class MessageRouterMesh(
     }
 
     override suspend fun reenviar(paquete: PaqueteMesh) {
-        reenviarConExclusion(paquete, origenPeerId = null)
+        reenviarConConteo(paquete, origenPeerId = null)
     }
 
+    override suspend fun reenviarConConfirmacion(paquete: PaqueteMesh): Boolean =
+        reenviarConConteo(paquete, origenPeerId = null) > 0
+
+    override suspend fun reenviarLocal(paquete: PaqueteMesh, canalesPermitidos: Set<String>): Boolean {
+        var paqueteAEnviar = paquete
+        val miId = usuarioIdProveedor()
+        if (coincidenIds(paquete.remitenteId, miId) && paquete.firma == null && gestorIdentidad != null) {
+            paqueteAEnviar = firmarPropio(paquete)
+        }
+        var enviados = 0
+        for ((_, peer) in peers) {
+            val canal = canalDePeer(peer)
+            if (canal != "internet" && canal in canalesPermitidos && peer.estaConectado()) {
+                if (runCatching { peer.enviar(paqueteAEnviar) }.getOrDefault(false)) {
+                    enviados++
+                }
+            }
+        }
+        return enviados > 0
+    }
+
+    private fun esCanalEfimero(chatId: String): Boolean =
+        chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH ||
+            chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_AHORCADO_MATCH ||
+            chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_VISITA_SYNC ||
+            chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_AMBIENTE_SYNC ||
+            chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_ENCUENTROS_MESH ||
+            chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_SENALES_MESH
+
     suspend fun reenviarConExclusion(paquete: PaqueteMesh, origenPeerId: String? = null) {
+        reenviarConConteo(paquete, origenPeerId)
+    }
+
+    private suspend fun reenviarConConteo(paquete: PaqueteMesh, origenPeerId: String? = null): Int {
         var paqueteAEnviar = paquete
         val miId = usuarioIdProveedor()
         if (coincidenIds(paquete.remitenteId, miId) && paquete.firma == null && gestorIdentidad != null) {
@@ -426,7 +469,7 @@ class MessageRouterMesh(
 
         if (origenPeerId != null && Random.nextDouble() > probabilidad) {
             Log.d(TAG, "Paquete ${paqueteAEnviar.id.take(8)} descartado por relay probabilístico (densidad=${peers.size})")
-            return
+            return 0
         }
 
         // Jitter aleatorio (20..120 ms) para desincronizar retransmisiones concurrentes
@@ -452,8 +495,8 @@ class MessageRouterMesh(
         if (enviados > 0) {
             Log.d(TAG, "Paquete ${paqueteAEnviar.id.take(8)} reenviado a $enviados peer(s) (TTL=${paqueteAEnviar.ttl})")
             mensajesPendientes.remove(paqueteAEnviar.id)
-        } else {
-            // M-02: Store-and-Forward separado para mensajes propios vs ajenos
+        } else if (!esCanalEfimero(paqueteAEnviar.chatId)) {
+            // M-02: Store-and-Forward separado para mensajes propios vs ajenos (nunca balizas efímeras de juegos/llamadas)
             val miId = usuarioIdProveedor()
             val esPropio = coincidenIds(paqueteAEnviar.remitenteId, miId)
             val maxPermitido = if (esPropio) MAX_OUTBOX_PROPIOS else MAX_OUTBOX_AJENOS
@@ -463,6 +506,7 @@ class MessageRouterMesh(
                 Log.d(TAG, "Paquete ${paqueteAEnviar.id.take(8)} guardado en Outbox (sin peers conectados)")
             }
         }
+        return enviados
     }
 
     override fun paquetesEntrantes(chatId: String): Flow<PaqueteMesh> =
@@ -480,8 +524,8 @@ class MessageRouterMesh(
     override fun registrarPeer(peer: PeerConnection) {
         val clave = peer.dispositivo.id
         peers[clave] = peer
-        _peersConectados.value = peers.size
-        Log.d(TAG, "Peer registrado: $clave (total: ${peers.size})")
+        actualizarConteoPeers()
+        Log.d(TAG, "Peer registrado: $clave (total: ${peers.size}, locales: ${_peersLocalesConectados.value})")
 
         // Anuncio de identidad IDENT v2: autentica la clave E2EE dentro del contenido firmado con ECDSA
         anunciarIdentidad()
@@ -550,7 +594,7 @@ class MessageRouterMesh(
         paquetesVistos.clear()
         mensajesPendientes.clear()
         peers.clear()
-        _peersConectados.value = 0
+        actualizarConteoPeers()
         macParaUsuario.clear()
         buckets.clear()
         ecoMulaVentana.clear()
@@ -562,8 +606,8 @@ class MessageRouterMesh(
         if (removido == null) {
             peers.entries.removeIf { it.value.dispositivo.macAddress == dispositivoId || it.key == dispositivoId }
         }
-        _peersConectados.value = peers.size
-        Log.d(TAG, "Peer removido: $dispositivoId (total: ${peers.size})")
+        actualizarConteoPeers()
+        Log.d(TAG, "Peer removido: $dispositivoId (total: ${peers.size}, locales: ${_peersLocalesConectados.value})")
     }
 
     private fun limpiarPaquetesExpirados() {

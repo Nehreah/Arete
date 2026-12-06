@@ -41,7 +41,26 @@ class CommunityRepositoryLocal(
     private val ledgerDao = database.ledgerDao()
 
     private val activeLedgers = ConcurrentHashMap<String, CommunityLedger>()
+    private val cachedCommunityIds = ConcurrentHashMap.newKeySet<String>()
     private val mutex = Mutex()
+
+    /** Devuelve los IDs de comunidades activas conocidos en memoria o Room para consulta de relay. */
+    fun getActiveCommunityIdsSync(): List<String> {
+        val combinados = LinkedHashSet<String>()
+        combinados.addAll(activeLedgers.keys)
+        combinados.addAll(cachedCommunityIds)
+        if (combinados.isEmpty()) {
+            runCatching {
+                kotlinx.coroutines.runBlocking {
+                    communityDao.getAllCommunities().forEach {
+                        cachedCommunityIds.add(it.communityIdHex)
+                        combinados.add(it.communityIdHex)
+                    }
+                }
+            }
+        }
+        return combinados.toList()
+    }
 
     /**
      * Observa la lista de comunidades locales activas.
@@ -68,7 +87,9 @@ class CommunityRepositoryLocal(
      * Obtiene todas las comunidades locales persistidas en Room.
      */
     suspend fun getAllCommunities(): List<CommunityEntity> {
-        return communityDao.getAllCommunities()
+        return communityDao.getAllCommunities().also { list ->
+            list.forEach { cachedCommunityIds.add(it.communityIdHex) }
+        }
     }
 
     /**

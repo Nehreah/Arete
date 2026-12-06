@@ -54,24 +54,13 @@ class PinesIdentidad(
 
     private fun clavesCandidatas(usuarioId: String): List<String> {
         val limpia = usuarioId.trim()
-        val candidatos = mutableListOf(limpia)
+        if (limpia.isEmpty()) return emptyList()
         val norm = limpia.replace("-", "").lowercase()
-        if (norm.isNotEmpty() && norm != limpia) candidatos.add(norm)
-        if (limpia.startsWith("invitado-local-")) {
-            val sin = limpia.removePrefix("invitado-local-")
-            candidatos.add(sin)
-            val sinNorm = sin.replace("-", "").lowercase()
-            if (sinNorm.isNotEmpty() && sinNorm != sin) candidatos.add(sinNorm)
-        } else if (limpia.startsWith("usuario-local-")) {
-            val sin = limpia.removePrefix("usuario-local-")
-            candidatos.add(sin)
-            val sinNorm = sin.replace("-", "").lowercase()
-            if (sinNorm.isNotEmpty() && sinNorm != sin) candidatos.add(sinNorm)
+        return if (norm.isNotEmpty() && norm != limpia) {
+            listOf(limpia, norm)
         } else {
-            candidatos.add("invitado-local-$limpia")
-            candidatos.add("usuario-local-$limpia")
+            listOf(limpia)
         }
-        return candidatos.distinct()
     }
 
     fun obtener(usuarioId: String): String? {

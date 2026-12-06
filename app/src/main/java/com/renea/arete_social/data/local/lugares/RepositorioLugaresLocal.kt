@@ -76,4 +76,10 @@ class RepositorioLugaresLocal(
             distanciaMetros(it.ubicacion, zona.region.ubicacion) <= zona.radioMaxMetros
         }.take(limite)
     }
+
+    fun limpiarTodo() {
+        lugaresEnMemoria.clear()
+        prefs?.edit()?.clear()?.commit()
+        _lugaresActualizados.value = System.currentTimeMillis()
+    }
 }
