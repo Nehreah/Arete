@@ -107,6 +107,8 @@ class MatchCoordinator(
 
     @Volatile private var lastLiveStateSentAt = 0L
     @Volatile private var lastImportantLiveStateSentAt = 0L
+    @Volatile private var lastLiveSnapshot: LiveCompetitiveSnapshot? = null
+    @Volatile private var lastFinalLiveResendAt = 0L
 
     val linkedPeers: StateFlow<Int> get() = transport.linkedPeers
 
@@ -197,7 +199,10 @@ class MatchCoordinator(
                         if (machine?.phase == MatchPhase.COUNTDOWN) COUNTDOWN_TICK_MS else TICK_MS
                     }
                     delay(stepDelay)
-                    lock.withLock { machine?.let { run(it, it.tick(monoMs())); publish(it) } }
+                    lock.withLock {
+                        machine?.let { run(it, it.tick(monoMs())); publish(it) }
+                        resendFinalLiveStateLocked()
+                    }
                 }
             }
         )
@@ -262,6 +267,8 @@ class MatchCoordinator(
                 _liveSnapshots.value = null
                 lastLiveStateSentAt = 0L
                 lastImportantLiveStateSentAt = 0L
+                lastLiveSnapshot = null
+                lastFinalLiveResendAt = 0L
                 val m = MatchMachine.host(
                     sessionId = newId().take(32),
                     me = me,
@@ -308,8 +315,12 @@ class MatchCoordinator(
                 val channels = transport.activeChannelsFor(m.peer)
                 val normalGap = if ("wifi" in channels) LIVE_STATE_WIFI_MIN_GAP_MS else LIVE_STATE_BLE_MIN_GAP_MS
                 val isFinal = snapshot.status != com.renea.arete_social.feature.miausnake.core.CompetitiveStatus.Running
-                if (important) {
-                    if (!isFinal && now - lastImportantLiveStateSentAt < LIVE_IMPORTANT_MIN_GAP_MS) {
+                // Un final nunca se descarta por el acelerador: es el único paquete que detiene la
+                // partida del invitado y ya no habrá otro intento desde el bucle de captura.
+                if (isFinal) {
+                    lastImportantLiveStateSentAt = now
+                } else if (important) {
+                    if (now - lastImportantLiveStateSentAt < LIVE_IMPORTANT_MIN_GAP_MS) {
                         return@withLock
                     }
                     lastImportantLiveStateSentAt = now
@@ -319,6 +330,8 @@ class MatchCoordinator(
                 lastLiveStateSentAt = now
                 val payload = snapshot.encode()
                 if (payload.length > MatchLimits.MAX_RESULT_PAYLOAD) return@withLock
+                lastLiveSnapshot = snapshot
+                if (isFinal) lastFinalLiveResendAt = now
                 val env = MatchEnvelope(
                     MATCH_PROTOCOL_VERSION, MATCH_GAME_ID, m.sessionId, me,
                     "s" + newId().take(30), seq++, wallMs(),
@@ -327,6 +340,28 @@ class MatchCoordinator(
                 enqueueLiveState(m.peer, env)
             }
         }
+    }
+
+    /**
+     * El anfitrión repite la instantánea final mientras espera el resultado del invitado. Un único
+     * paquete final podía perderse en el enlace y dejar al invitado «jugando» para siempre.
+     */
+    private fun resendFinalLiveStateLocked() {
+        val m = machine ?: return
+        if (!m.liveCompetitive || m.role != MatchRole.HOST) return
+        if (m.phase != MatchPhase.WAITING_PEER && m.phase != MatchPhase.FINISHED) return
+        val snap = lastLiveSnapshot ?: return
+        if (snap.status == com.renea.arete_social.feature.miausnake.core.CompetitiveStatus.Running) return
+        val now = monoMs()
+        if (now - lastFinalLiveResendAt < FINAL_LIVE_RESEND_GAP_MS) return
+        val me = meProvider() ?: return
+        lastFinalLiveResendAt = now
+        val env = MatchEnvelope(
+            MATCH_PROTOCOL_VERSION, MATCH_GAME_ID, m.sessionId, me,
+            "s" + newId().take(30), seq++, wallMs(),
+            MatchType.LIVE_STATE, snap.encode()
+        )
+        enqueueLiveState(m.peer, env)
     }
 
     /** Finaliza una partida competitiva en vivo (Host o Guest). */
@@ -411,9 +446,9 @@ class MatchCoordinator(
                 var aceptado = false
                 lock.withLock {
                     val mach = machine
-                    if (mach != null && mach.acceptsLiveEnvelope(e)) {
+                    if (mach != null && mach.acceptsLiveTurnEnvelope(e)) {
                         val prevPhase = mach.phase
-                        run(mach, mach.onEnvelope(e, monoMs()))
+                        run(mach, mach.onLiveTurnEnvelope(e, monoMs()))
                         if (mach.phase != prevPhase) publish(mach)
                         aceptado = true
                     }
@@ -427,7 +462,21 @@ class MatchCoordinator(
                     if (mach != null && mach.acceptsLiveEnvelope(e)) {
                         val prevPhase = mach.phase
                         run(mach, mach.onEnvelope(e, monoMs()))
-                        _liveSnapshots.value = snap
+                        // Nunca retroceder a un tablero más viejo ni volver de un final a
+                        // «jugando»: un paquete duplicado o reordenado (relay/BLE) no debe
+                        // devolver las serpientes al pasado.
+                        val prev = _liveSnapshots.value
+                        val prevFinal = prev != null && (
+                            prev.status == com.renea.arete_social.feature.miausnake.core.CompetitiveStatus.WonPlayer ||
+                                prev.status == com.renea.arete_social.feature.miausnake.core.CompetitiveStatus.WonRival
+                            )
+                        val snapFinal = snap.status == com.renea.arete_social.feature.miausnake.core.CompetitiveStatus.WonPlayer ||
+                            snap.status == com.renea.arete_social.feature.miausnake.core.CompetitiveStatus.WonRival
+                        val stale = prev != null && (
+                            (prevFinal && !snapFinal) ||
+                                (prev.status == snap.status && snap.elapsedMs < prev.elapsedMs)
+                            )
+                        if (!stale) _liveSnapshots.value = snap
                         if (mach.phase != prevPhase) publish(mach)
                     }
                 }
@@ -476,6 +525,8 @@ class MatchCoordinator(
             _liveSnapshots.value = null
             lastLiveStateSentAt = 0L
             lastImportantLiveStateSentAt = 0L
+            lastLiveSnapshot = null
+            lastFinalLiveResendAt = 0L
             val g = MatchMachine.guest(e, cfg, me, MatchText.cleanName(nameProvider()), monoMs())
             machine = g; seq = 0; finalized = false
             publish(g)
@@ -584,8 +635,9 @@ class MatchCoordinator(
         const val COUNTDOWN_TICK_MS = 50L
         const val PONG_MIN_GAP_MS = 100L
         const val BUSY_MIN_GAP_MS = 10_000L
-        const val LIVE_STATE_WIFI_MIN_GAP_MS = 65L
-        const val LIVE_STATE_BLE_MIN_GAP_MS = 220L
+        const val LIVE_STATE_WIFI_MIN_GAP_MS = 45L
+        const val LIVE_STATE_BLE_MIN_GAP_MS = 130L
         const val LIVE_IMPORTANT_MIN_GAP_MS = 35L
+        const val FINAL_LIVE_RESEND_GAP_MS = 500L
     }
 }

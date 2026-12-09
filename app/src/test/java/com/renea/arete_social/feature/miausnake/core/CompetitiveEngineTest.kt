@@ -323,4 +323,70 @@ class CompetitiveEngineTest {
         assertTrue("ticksMoved no debe caer a 0 tras reconciliar", guest.state.player.ticksMoved > 0L)
         assertTrue("ticksMoved del invitado no debe caer a 0", guest.state.rival.ticksMoved > 0L)
     }
+
+    @Test
+    fun `reconcile preserva prevTail y accMs al avanzar un paso y no pierde giro local pendiente`() {
+        val lv = TestLevels.open(14, 14, edge = EdgeMode.WRAP, goalBites = 6)
+        val auth = CompetitiveEngine(lv, seed = 77L, snakeCollision = false) { st, _ -> st.rival.direction }
+        val guest = CompetitiveEngine(lv, seed = 77L, snakeCollision = false) { st, _ -> st.rival.direction }
+
+        // 1. El anfitrión va 1 paso por delante del invitado con accMs = 95ms. Se construye el paso
+        // a mano (sin comer) para que la prueba no dependa de dónde cayó la fruta con la semilla.
+        val hostLocal = guest.state.player
+        val oldHostTail = hostLocal.snake.last()
+        val hostNextHead = step(hostLocal.snake.first(), hostLocal.direction, lv)
+            ?: error("cabeza sin salida en el mapa de prueba")
+        val hostAhead = hostLocal.copy(
+            snake = listOf(hostNextHead) + hostLocal.snake.dropLast(1),
+            ticksMoved = hostLocal.ticksMoved + 1L
+        )
+        val snap = guest.state
+        val resync = guest.reconcileAuthoritative(
+            authStatus = snap.status,
+            authElapsedMs = guest.playerTickMs().toLong() + 95L,
+            authFood = snap.food,
+            authPlayer = hostAhead,
+            authRival = snap.rival,
+            authPlayerAccMs = 95L,
+            authRivalAccMs = 0L
+        )
+        assertTrue(resync)
+        assertEquals("Debe conservar prevPlayerTail al avanzar 1 celda", oldHostTail, guest.prevPlayerTail)
+        assertEquals("Debe restaurar la fase sub-tick del anfitrión", 95L, guest.currentPlayerAccMs)
+
+        // 2. El invitado gira localmente pero el anfitrión avanzó 1 celda recto antes de recibir ese giro:
+        val rDir = guest.state.rival.direction
+        val pendingDir = if (rDir == Direction.UP || rDir == Direction.DOWN) Direction.LEFT else Direction.UP
+        assertTrue(guest.rivalTurnAccepted(pendingDir))
+        guest.advanceMs(guest.rivalTickMs().toLong())
+        auth.advanceMs(auth.rivalTickMs().toLong()) // anfitrión avanza recto 1 celda sin el giro aún
+        guest.reconcileAuthoritative(
+            authStatus = auth.state.status,
+            authElapsedMs = auth.state.elapsedMs,
+            authFood = auth.state.food,
+            authPlayer = auth.state.player,
+            authRival = auth.state.rival,
+            pendingLocalRivalTurn = pendingDir
+        )
+        assertEquals("El giro pendiente del invitado no debe borrarse al corregir la celda",
+            listOf(pendingDir), guest.state.rival.queue)
+
+        // 3. Si el snapshot del anfitrión ya ejecutó un giro que el invitado tenía en cola de player, no debe repetirlo:
+        val hostTurnDir = if (guest.state.player.direction == Direction.UP || guest.state.player.direction == Direction.DOWN) Direction.LEFT else Direction.UP
+        guest.playerTurn(hostTurnDir)
+        val hostMoved = guest.state.player.copy(
+            direction = hostTurnDir,
+            queue = emptyList(),
+            ticksMoved = guest.state.player.ticksMoved + 1L
+        )
+        guest.reconcileAuthoritative(
+            authStatus = auth.state.status,
+            authElapsedMs = guest.state.elapsedMs + 400L,
+            authFood = auth.state.food,
+            authPlayer = hostMoved,
+            authRival = guest.state.rival
+        )
+        assertTrue("No debe quedar en cola un giro que el anfitrión ya ejecutó",
+            guest.state.player.queue.isEmpty())
+    }
 }

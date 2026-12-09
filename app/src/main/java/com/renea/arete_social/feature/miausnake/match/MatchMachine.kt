@@ -226,6 +226,32 @@ class MatchMachine private constructor(
             mismoId(env.senderPeerId, peer) &&
             env.sequence > lastPeerSeq
 
+    /**
+     * Los giros viajan en su propio carril y NO se filtran por [lastPeerSeq]: un `LIVE_STATE` más
+     * nuevo no debe descartar un giro que llegó después (ni un paquete perdido debe perderse para
+     * siempre). Reaplicar un giro es inocuo porque `enqueue` ignora repetidos y contrarios.
+     */
+    fun acceptsLiveTurnEnvelope(env: MatchEnvelope): Boolean =
+        (phase == MatchPhase.PLAYING || (liveCompetitive && role == MatchRole.GUEST && phase == MatchPhase.COUNTDOWN)) &&
+            env.type == MatchType.LIVE_TURN &&
+            env.sessionId == sessionId &&
+            mismoId(env.senderPeerId, peer)
+
+    /** Aplica un giro tolerante a pérdidas/reordenamientos; ver [acceptsLiveTurnEnvelope]. */
+    fun onLiveTurnEnvelope(env: MatchEnvelope, now: Long): List<MatchEffect> {
+        if (phase == MatchPhase.CLOSED) return emptyList()
+        if (env.type != MatchType.LIVE_TURN) return emptyList()
+        if (env.sessionId != sessionId || !mismoId(env.senderPeerId, peer)) return emptyList()
+        // Avanza la marca solo si es un paquete nuevo; un reintento viejo no debe bajarla.
+        if (env.sequence > lastPeerSeq) lastPeerSeq = env.sequence
+        return if (liveCompetitive && role == MatchRole.GUEST && phase == MatchPhase.COUNTDOWN) {
+            enter(MatchPhase.PLAYING, now)
+            listOf(MatchEffect.StartPlay(challenge))
+        } else {
+            emptyList()
+        }
+    }
+
     fun onEnvelope(env: MatchEnvelope, now: Long): List<MatchEffect> {
         if (phase == MatchPhase.CLOSED) return emptyList()
         if (env.sessionId != sessionId || !mismoId(env.senderPeerId, peer)) return emptyList()

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -84,6 +85,20 @@ class LiveCompetitiveMatchTest {
         // Cabe dentro de MatchCodec sin errores
         val env = MatchEnvelope(1, MATCH_GAME_ID, "s1", "peerA", "m1", 10, 1000, MatchType.LIVE_STATE, wire)
         assertTrue(MatchCodec.decode(MatchCodec.encode(env)) is EnvelopeDecode.Ok)
+
+        // También conserva fase sub-tick y colas de giro pendientes
+        val conFaseYCola = snap.copy(
+            host = snap.host.copy(queue = listOf(Direction.UP)),
+            guest = snap.guest.copy(queue = listOf(Direction.LEFT, Direction.DOWN)),
+            hostAccMs = 115L,
+            guestAccMs = 205L
+        )
+        val decoded6 = LiveCompetitiveSnapshot.parse(conFaseYCola.encode())
+        assertNotNull(decoded6)
+        assertEquals(115L, decoded6!!.hostAccMs)
+        assertEquals(205L, decoded6.guestAccMs)
+        assertEquals(listOf(Direction.UP), decoded6.host.queue)
+        assertEquals(listOf(Direction.LEFT, Direction.DOWN), decoded6.guest.queue)
     }
 
     @Test
@@ -331,5 +346,54 @@ class LiveCompetitiveMatchTest {
 
         hostCoord.stop()
         guestCoord.stop()
+    }
+
+    @Test
+    fun `los giros no se descartan por un snapshot con secuencia mayor y admiten reintentos`() = runBlocking {
+        val flujo = MutableSharedFlow<InboundMatch>()
+        val guest = MatchCoordinator(
+            transport = object : MatchTransport {
+                override val incoming: Flow<InboundMatch> = flujo
+                override val linkedPeers: StateFlow<Int> = MutableStateFlow(1)
+                override suspend fun send(peerId: String, envelope: MatchEnvelope): Boolean = true
+            },
+            meProvider = { "guest-1" },
+            nameProvider = { "Guest" },
+            resolver = com.renea.arete_social.feature.miausnake.social.LevelResolver { _, _ ->
+                com.renea.arete_social.feature.miausnake.core.TestLevels.open(12, 12)
+            },
+            store = com.renea.arete_social.feature.miausnake.data.InMemorySocialStore(),
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Unconfined),
+            wallMs = { 1000L }
+        )
+        guest.start()
+        val cfg = LobbyConfig(Challenge(1, 5, 'M', 777L), "Host", liveCompetitive = true, snakeCollision = true)
+        val sess = "sess-live-turn"
+        flujo.emit(InboundMatch(MatchEnvelope(1, MATCH_GAME_ID, sess, "host-1", "i1", 0, 1000L, MatchType.LOBBY_INVITE, cfg.encode()), "host-1", true))
+        guest.accept()
+        guest.ready()
+        flujo.emit(InboundMatch(MatchEnvelope(1, MATCH_GAME_ID, sess, "host-1", "g1", 1, 1000L, MatchType.GAME_START, GameStart(777L, 0, 3000).encode()), "host-1", true))
+        assertEquals(MatchPhase.COUNTDOWN, guest.session.value?.phase)
+
+        val eng = com.renea.arete_social.feature.miausnake.core.CompetitiveEngine(
+            com.renea.arete_social.feature.miausnake.core.TestLevels.open(12, 12), 777L, true
+        )
+        val snapWire = LiveCompetitiveSnapshot.fromState(eng.state).encode()
+        // Snapshot con secuencia 10 (más nueva) que despierta la partida en el invitado.
+        flujo.emit(InboundMatch(MatchEnvelope(1, MATCH_GAME_ID, sess, "host-1", "ls10", 10, 1000L, MatchType.LIVE_STATE, snapWire), "host-1", true))
+        assertEquals(MatchPhase.PLAYING, guest.session.value?.phase)
+
+        val giros = mutableListOf<Direction>()
+        val job = launch { guest.liveTurns.collect { giros += it } }
+        kotlinx.coroutines.delay(20L) // deja que el colector se suscriba antes de emitir
+        // Un giro con secuencia 9 (anterior al snapshot 10) debe aplicarse igualmente.
+        val turnWire = LiveTurnCodec.encode(Direction.UP)
+        flujo.emit(InboundMatch(MatchEnvelope(1, MATCH_GAME_ID, sess, "host-1", "t9", 9, 1000L, MatchType.LIVE_TURN, turnWire), "host-1", true))
+        // Reintento idéntico: el motor lo ignora por ser duplicado, pero no debe bloquear el carril.
+        flujo.emit(InboundMatch(MatchEnvelope(1, MATCH_GAME_ID, sess, "host-1", "t9b", 9, 1000L, MatchType.LIVE_TURN, turnWire), "host-1", true))
+        kotlinx.coroutines.delay(100L)
+        job.cancel()
+        assertEquals("Ambos giros deben llegar al motor (deduplicado allí)", listOf(Direction.UP, Direction.UP), giros)
+        guest.stop()
     }
 }

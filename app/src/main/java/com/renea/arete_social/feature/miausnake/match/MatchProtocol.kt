@@ -138,7 +138,9 @@ data class LiveCompetitiveSnapshot(
     val elapsedMs: Long,
     val food: Cell,
     val host: SnakeCompetitor,
-    val guest: SnakeCompetitor
+    val guest: SnakeCompetitor,
+    val hostAccMs: Long = -1L,
+    val guestAccMs: Long = -1L
 ) {
     fun encode(): String = buildString {
         append(when (status) {
@@ -151,6 +153,12 @@ data class LiveCompetitiveSnapshot(
         append(';').append(food.x).append(',').append(food.y)
         append(';').append(encodeSnake(host))
         append(';').append(encodeSnake(guest))
+        if (hostAccMs >= 0L || guestAccMs >= 0L || host.queue.isNotEmpty() || guest.queue.isNotEmpty()) {
+            append(';').append(hostAccMs.coerceAtLeast(-1L))
+            append(',').append(guestAccMs.coerceAtLeast(-1L))
+            append(',').append(encodeQueue(host.queue))
+            append(',').append(encodeQueue(guest.queue))
+        }
     }
 
     fun toState(goalBites: Int, snakeCollision: Boolean): CompetitiveState = CompetitiveState(
@@ -165,13 +173,34 @@ data class LiveCompetitiveSnapshot(
     )
 
     companion object {
-        fun fromState(st: CompetitiveState): LiveCompetitiveSnapshot = LiveCompetitiveSnapshot(
+        fun fromState(
+            st: CompetitiveState,
+            hostAccMs: Long = -1L,
+            guestAccMs: Long = -1L
+        ): LiveCompetitiveSnapshot = LiveCompetitiveSnapshot(
             status = st.status,
             elapsedMs = st.elapsedMs,
             food = st.food,
             host = st.player,
-            guest = st.rival
+            guest = st.rival,
+            hostAccMs = hostAccMs,
+            guestAccMs = guestAccMs
         )
+
+        private fun encodeQueue(q: List<Direction>): String = buildString(q.size) {
+            for (d in q.take(2)) append(LiveTurnCodec.encode(d))
+        }
+
+        private fun parseQueue(raw: String): List<Direction>? {
+            if (raw.length > 2) return null
+            if (raw.isEmpty()) return emptyList()
+            val out = ArrayList<Direction>(raw.length)
+            for (ch in raw) {
+                val d = LiveTurnCodec.parse(ch.toString()) ?: return null
+                out += d
+            }
+            return out
+        }
 
         private fun encodeSnake(s: SnakeCompetitor): String = buildString {
             append(s.foodEaten).append(',')
@@ -226,7 +255,7 @@ data class LiveCompetitiveSnapshot(
         fun parse(payload: String): LiveCompetitiveSnapshot? {
             if (payload.length > MatchLimits.MAX_RESULT_PAYLOAD) return null
             val parts = payload.split(';')
-            if (parts.size != 5) return null
+            if (parts.size != 5 && parts.size != 6) return null
             val status = when (parts[0]) {
                 "R" -> CompetitiveStatus.Running
                 "P" -> CompetitiveStatus.Paused
@@ -238,7 +267,24 @@ data class LiveCompetitiveSnapshot(
             val food = parseCell(parts[2]) ?: return null
             val host = parseSnake(parts[3]) ?: return null
             val guest = parseSnake(parts[4]) ?: return null
-            return LiveCompetitiveSnapshot(status, elapsed, food, host, guest)
+            if (parts.size == 5) {
+                return LiveCompetitiveSnapshot(status, elapsed, food, host, guest)
+            }
+            val meta = parts[5].split(',', limit = 4)
+            if (meta.size != 4) return null
+            val hAcc = meta[0].toLongOrNull()?.takeIf { it >= -1L } ?: return null
+            val gAcc = meta[1].toLongOrNull()?.takeIf { it >= -1L } ?: return null
+            val hQ = parseQueue(meta[2]) ?: return null
+            val gQ = parseQueue(meta[3]) ?: return null
+            return LiveCompetitiveSnapshot(
+                status = status,
+                elapsedMs = elapsed,
+                food = food,
+                host = host.copy(queue = hQ),
+                guest = guest.copy(queue = gQ),
+                hostAccMs = hAcc,
+                guestAccMs = gAcc
+            )
         }
     }
 }

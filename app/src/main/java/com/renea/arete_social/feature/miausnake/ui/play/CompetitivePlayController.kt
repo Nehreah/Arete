@@ -140,12 +140,23 @@ class CompetitivePlayController(
             recordedInputs.add(TurnInput(tickActual, d))
             engine.playerTurn(d)
             onLocalTurn?.invoke(d)
+            if (remoteControlledRival && phase == PlayPhase.Playing) {
+                onSnapshotStep?.invoke(
+                    LiveCompetitiveSnapshot.fromState(engine.state, engine.currentPlayerAccMs, engine.currentRivalAccMs),
+                    true
+                )
+            }
         }
     }
 
     fun remoteRivalTurn(d: Direction) {
         if (phase == PlayPhase.Finished) return
-        engine.rivalTurn(d)
+        if (engine.rivalTurnAccepted(d) && phase == PlayPhase.Playing) {
+            onSnapshotStep?.invoke(
+                LiveCompetitiveSnapshot.fromState(engine.state, engine.currentPlayerAccMs, engine.currentRivalAccMs),
+                false
+            )
+        }
     }
 
     fun pause() {
@@ -177,7 +188,10 @@ class CompetitivePlayController(
                 engine.resume()
                 subMsAccNs = 0L
                 phase = PlayPhase.Playing
-                onSnapshotStep?.invoke(LiveCompetitiveSnapshot.fromState(engine.state), true)
+                onSnapshotStep?.invoke(
+                    LiveCompetitiveSnapshot.fromState(engine.state, engine.currentPlayerAccMs, engine.currentRivalAccMs),
+                    true
+                )
                 return
             }
         }
@@ -234,7 +248,10 @@ class CompetitivePlayController(
                 after.player.foodEaten != before.player.foodEaten ||
                 after.rival.foodEaten != before.rival.foodEaten ||
                 after.status != CompetitiveStatus.Running
-            snapshotListener(LiveCompetitiveSnapshot.fromState(after), crashedOrAte)
+            snapshotListener(
+                LiveCompetitiveSnapshot.fromState(after, engine.currentPlayerAccMs, engine.currentRivalAccMs),
+                crashedOrAte
+            )
         }
 
         when (after.status) {

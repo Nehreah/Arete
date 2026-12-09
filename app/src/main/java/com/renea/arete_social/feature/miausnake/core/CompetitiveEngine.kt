@@ -68,6 +68,9 @@ class CompetitiveEngine(
     private var playerAccMs: Long = 0L
     private var rivalAccMs: Long = 0L
 
+    val currentPlayerAccMs: Long get() = playerAccMs
+    val currentRivalAccMs: Long get() = rivalAccMs
+
     private fun crearEstadoInicial(): CompetitiveState {
         val playerSnake = List(3) { i ->
             level.wrap(Cell(level.spawn.x - level.spawnDir.dx * i, level.spawn.y - level.spawnDir.dy * i))
@@ -141,6 +144,11 @@ class CompetitiveEngine(
      * si ambas cabezas, fruta, bocados, choques y estado siguen alineados dentro de [maxDriftMs] (0..2 pasos
      * en la misma dirección o tras un giro local pendiente), preserva la interpolación a 60 FPS sin saltos;
      * si solo una serpiente divergió, resincroniza únicamente esa serpiente sin interrumpir la otra.
+     *
+     * [pendingLocalRivalTurn] es el último giro que el invitado ya aplicó en local y aún no ha visto
+     * ejecutado en el anfitrión. Mientras siga pendiente y no cambien bocados/choques/fruta, se conserva
+     * la serpiente local aunque el snapshot vaya uno o dos pasos por detrás: así el giro no se deshace.
+     *
      * Devuelve true si hubo actualización autoritativa.
      */
     fun reconcileAuthoritative(
@@ -149,7 +157,10 @@ class CompetitiveEngine(
         authFood: Cell,
         authPlayer: SnakeCompetitor,
         authRival: SnakeCompetitor,
-        maxDriftMs: Long = 450L
+        maxDriftMs: Long = 320L,
+        authPlayerAccMs: Long = -1L,
+        authRivalAccMs: Long = -1L,
+        pendingLocalRivalTurn: Direction? = null
     ): Boolean {
         val local = state
         val statusChanged = local.status != authStatus || authStatus != CompetitiveStatus.Running
@@ -173,8 +184,8 @@ class CompetitiveEngine(
                 rng = local.rng,
                 status = authStatus
             )
-            playerAccMs = 0L
-            rivalAccMs = 0L
+            playerAccMs = clampedAuthAcc(authPlayerAccMs, pNext.foodEaten)
+            rivalAccMs = clampedAuthAcc(authRivalAccMs, rNext.foodEaten)
             prevPlayerTail = null
             prevRivalTail = null
             return true
@@ -183,21 +194,57 @@ class CompetitiveEngine(
         val playerAligned = cabezaCercana(local.player, authPlayer, withinDrift)
         val rivalAligned = cabezaCercana(local.rival, authRival, withinDrift)
 
+        // El invitado manda sobre SU PROPIA serpiente (predicción local). Mientras haya un giro
+        // local sin confirmar y el anfitrión no reporte un choque/bocado distinto, no se revierte
+        // su posición aunque el snapshot vaya un paso por detrás: si no, cada giro enviado con la
+        // latencia justa hacía que la serpiente retrocediera una celda y volviera a girar ("rubber
+        // banding"). El anfitrión sigue siendo autoridad para fruta, choques y fin de partida.
+        val keepLocalRival = pendingLocalRivalTurn != null &&
+            !rivalMetaChanged &&
+            !foodChanged &&
+            authRival.crashes == local.rival.crashes
+
         val replacePlayer = playerMetaChanged || !withinDrift || !playerAligned
-        val replaceRival = rivalMetaChanged || !withinDrift || !rivalAligned
+        val replaceRival = !keepLocalRival && (rivalMetaChanged || !withinDrift || !rivalAligned)
 
         if (!foodChanged && !replacePlayer && !replaceRival) {
+            var synced = local
+            if (authElapsedMs > synced.elapsedMs) {
+                synced = synced.copy(elapsedMs = authElapsedMs)
+            }
+            if (authPlayer.snake == synced.player.snake && authPlayer.queue.isNotEmpty() && authPlayer.queue != synced.player.queue) {
+                synced = synced.copy(player = synced.player.copy(queue = authPlayer.queue))
+            }
+            if (authPlayer.snake == synced.player.snake && authPlayerAccMs >= 0L) {
+                val maxP = (level.speed.tickMs(synced.player.foodEaten).toLong() - 1L).coerceAtLeast(0L)
+                val targetP = authPlayerAccMs.coerceIn(0L, maxP)
+                if (abs(playerAccMs - targetP) > 45L) {
+                    playerAccMs = (playerAccMs + targetP) / 2L
+                }
+            }
+            if (authRival.snake == synced.rival.snake && authRivalAccMs >= 0L) {
+                val maxR = (level.speed.tickMs(synced.rival.foodEaten).toLong() - 1L).coerceAtLeast(0L)
+                val targetR = authRivalAccMs.coerceIn(0L, maxR)
+                if (abs(rivalAccMs - targetR) > 45L) {
+                    rivalAccMs = (rivalAccMs + targetR) / 2L
+                }
+            }
+            if (synced !== local) state = synced
             return false
         }
 
+        val nextElapsed = if (withinDrift) maxOf(local.elapsedMs, authElapsedMs) else authElapsedMs
+        val elapsedAhead = (nextElapsed - authElapsedMs).coerceAtLeast(0L)
+
         val pNext = if (replacePlayer) {
-            val q = if (local.player.queue.isNotEmpty() &&
-                authPlayer.crashes == local.player.crashes &&
-                withinDrift
-            ) {
-                local.player.queue
-            } else {
-                authPlayer.queue
+            val q = when {
+                authPlayer.queue.isNotEmpty() -> authPlayer.queue
+                local.player.queue.isNotEmpty() &&
+                    authPlayer.crashes == local.player.crashes &&
+                    withinDrift &&
+                    local.player.ticksMoved >= authPlayer.ticksMoved &&
+                    local.player.queue.firstOrNull() != authPlayer.direction -> local.player.queue
+                else -> emptyList()
             }
             authPlayer.copy(
                 queue = q,
@@ -208,13 +255,21 @@ class CompetitiveEngine(
         }
 
         val rNext = if (replaceRival) {
-            val q = if (local.rival.queue.isNotEmpty() &&
+            var q = when {
+                authRival.queue.isNotEmpty() -> authRival.queue
+                local.rival.queue.isNotEmpty() &&
+                    authRival.crashes == local.rival.crashes &&
+                    withinDrift &&
+                    local.rival.queue.firstOrNull() != authRival.direction -> local.rival.queue
+                else -> emptyList()
+            }
+            if (pendingLocalRivalTurn != null &&
                 authRival.crashes == local.rival.crashes &&
-                withinDrift
+                pendingLocalRivalTurn != authRival.direction &&
+                pendingLocalRivalTurn != authRival.direction.opposite &&
+                q.lastOrNull() != pendingLocalRivalTurn
             ) {
-                local.rival.queue
-            } else {
-                authRival.queue
+                q = enqueue(q, authRival.direction, pendingLocalRivalTurn)
             }
             authRival.copy(
                 queue = q,
@@ -224,7 +279,6 @@ class CompetitiveEngine(
             local.rival
         }
 
-        val nextElapsed = if (withinDrift) maxOf(local.elapsedMs, authElapsedMs) else authElapsedMs
         state = CompetitiveState(
             player = pNext,
             rival = rNext,
@@ -237,22 +291,72 @@ class CompetitiveEngine(
         )
 
         if (replacePlayer) {
-            val moved = pNext.snake.firstOrNull() != local.player.snake.firstOrNull() ||
-                pNext.crashes != local.player.crashes
-            if (moved) {
-                prevPlayerTail = null
-                playerAccMs = 0L
-            }
+            val (nextPrev, nextAcc) = reconcileMotion(
+                local = local.player,
+                auth = pNext,
+                currentPrevTail = prevPlayerTail,
+                currentAccMs = playerAccMs,
+                authAccMs = authPlayerAccMs,
+                elapsedAhead = elapsedAhead,
+                withinDrift = withinDrift
+            )
+            prevPlayerTail = nextPrev
+            playerAccMs = nextAcc
         }
         if (replaceRival) {
-            val moved = rNext.snake.firstOrNull() != local.rival.snake.firstOrNull() ||
-                rNext.crashes != local.rival.crashes
-            if (moved) {
-                prevRivalTail = null
-                rivalAccMs = 0L
-            }
+            val (nextPrev, nextAcc) = reconcileMotion(
+                local = local.rival,
+                auth = rNext,
+                currentPrevTail = prevRivalTail,
+                currentAccMs = rivalAccMs,
+                authAccMs = authRivalAccMs,
+                elapsedAhead = elapsedAhead,
+                withinDrift = withinDrift
+            )
+            prevRivalTail = nextPrev
+            rivalAccMs = nextAcc
         }
         return true
+    }
+
+    private fun clampedAuthAcc(authAccMs: Long, foodEaten: Int): Long {
+        if (authAccMs < 0L) return 0L
+        val maxAcc = (level.speed.tickMs(foodEaten).toLong() - 1L).coerceAtLeast(0L)
+        return authAccMs.coerceIn(0L, maxAcc)
+    }
+
+    private fun reconcileMotion(
+        local: SnakeCompetitor,
+        auth: SnakeCompetitor,
+        currentPrevTail: Cell?,
+        currentAccMs: Long,
+        authAccMs: Long,
+        elapsedAhead: Long,
+        withinDrift: Boolean
+    ): Pair<Cell?, Long> {
+        val sameCells = auth.snake == local.snake && auth.crashes == local.crashes
+        val maxAcc = (level.speed.tickMs(auth.foodEaten).toLong() - 1L).coerceAtLeast(0L)
+        if (sameCells) {
+            val nextAcc = if (authAccMs >= 0L) {
+                val target = authAccMs.coerceIn(0L, maxAcc)
+                if (abs(currentAccMs - target) > 45L) (currentAccMs + target) / 2L else currentAccMs
+            } else {
+                currentAccMs
+            }
+            return currentPrevTail to nextAcc
+        }
+        val oneStepForward = auth.crashes == local.crashes &&
+            auth.snake.size == local.snake.size &&
+            auth.snake.size >= 2 &&
+            auth.snake.drop(1) == local.snake.dropLast(1)
+        val nextPrev = if (oneStepForward) local.snake.lastOrNull() else null
+        val nextAcc = if (authAccMs >= 0L) {
+            val delta = if (withinDrift) (elapsedAhead / 2L).coerceIn(0L, maxAcc / 2L) else 0L
+            (authAccMs + delta).coerceIn(0L, maxAcc)
+        } else {
+            0L
+        }
+        return nextPrev to nextAcc
     }
 
     private fun preserveTicks(

@@ -143,10 +143,24 @@ fun MiauSnakeCompetitiveScreen(
 
     LaunchedEffect(controller, remoteControlledRival) {
         if (remoteControlledRival) {
-            publishSnapshotCallback?.invoke(LiveCompetitiveSnapshot.fromState(controller.engine.state), true)
+            publishSnapshotCallback?.invoke(
+                LiveCompetitiveSnapshot.fromState(
+                    controller.engine.state,
+                    controller.engine.currentPlayerAccMs,
+                    controller.engine.currentRivalAccMs
+                ),
+                true
+            )
             delay(120L)
             if (controller.engine.state.elapsedMs < 300L) {
-                publishSnapshotCallback?.invoke(LiveCompetitiveSnapshot.fromState(controller.engine.state), true)
+                publishSnapshotCallback?.invoke(
+                    LiveCompetitiveSnapshot.fromState(
+                        controller.engine.state,
+                        controller.engine.currentPlayerAccMs,
+                        controller.engine.currentRivalAccMs
+                    ),
+                    true
+                )
             }
         }
     }
@@ -457,6 +471,9 @@ private class GuestClockState {
     var hostEatingUntilNs: Long = 0L
     var initialized: Boolean = false
     var lastFrameNs: Long = 0L
+    var pendingLocalTurn: Direction? = null
+    var pendingLocalTurnAtMs: Long = 0L
+    var pendingLocalTurnResentAtMs: Long = 0L
 }
 
 @Composable
@@ -489,6 +506,7 @@ fun MiauSnakeLiveGuestScreen(
     val haptic = LocalHapticFeedback.current
     val vibrate by rememberUpdatedState(settings.vibration)
     val finishedCallback by rememberUpdatedState(onFinished)
+    val sendTurn by rememberUpdatedState(onSendTurn)
 
     var prevGuestCrashes by remember(guestEngine) { mutableIntStateOf(0) }
     var prevHostCrashes by remember(guestEngine) { mutableIntStateOf(0) }
@@ -519,13 +537,41 @@ fun MiauSnakeLiveGuestScreen(
         val firstInit = !clockState.initialized
         clockState.initialized = true
         hasSnapshot = true
+        val pendingTurn = clockState.pendingLocalTurn?.takeIf { dir ->
+            // Solo se da por confirmado cuando el anfitrión YA ejecutó el giro (dirección igual),
+            // no cuando únicamente lo tiene en cola: así la predicción local no se revierte en el
+            // hueco entre "recibido" y "ejecutado".
+            val confirmed = snap.guest.direction == dir
+            val crashed = snap.guest.crashes > prevGuestCrashes
+            val expired = snap.elapsedMs - clockState.pendingLocalTurnAtMs > 550L
+            if (confirmed || crashed || expired) {
+                clockState.pendingLocalTurn = null
+                false
+            } else {
+                true
+            }
+        }
+        // Si el anfitrión no tiene el giro ni ejecutado ni en cola, se reenvía: así un paquete
+        // perdido en BLE/relay no deja al invitado girando solo de forma permanente.
+        if (pendingTurn != null &&
+            snap.guest.direction != pendingTurn &&
+            pendingTurn !in snap.guest.queue &&
+            snap.elapsedMs - clockState.pendingLocalTurnAtMs <= 550L &&
+            snap.elapsedMs - clockState.pendingLocalTurnResentAtMs >= 100L
+        ) {
+            clockState.pendingLocalTurnResentAtMs = snap.elapsedMs
+            sendTurn(pendingTurn)
+        }
         guestEngine.reconcileAuthoritative(
             authStatus = snap.status,
             authElapsedMs = snap.elapsedMs,
             authFood = snap.food,
             authPlayer = snap.host,
             authRival = snap.guest,
-            maxDriftMs = if (firstInit) 0L else 480L
+            maxDriftMs = if (firstInit) 0L else 280L,
+            authPlayerAccMs = snap.hostAccMs,
+            authRivalAccMs = snap.guestAccMs,
+            pendingLocalRivalTurn = pendingTurn
         )
         syncHudFromEngine()
 
@@ -619,10 +665,12 @@ fun MiauSnakeLiveGuestScreen(
     BackHandler(enabled = true) { onExit() }
 
     val swipeThreshold = with(LocalDensity.current) { 24.dp.toPx() }
-    val sendTurn by rememberUpdatedState(onSendTurn)
-    val onDirection = remember(guestEngine) {
+    val onDirection = remember(guestEngine, clockState) {
         { d: Direction ->
             if (guestEngine.rivalTurnAccepted(d)) {
+                clockState.pendingLocalTurn = d
+                clockState.pendingLocalTurnAtMs = guestEngine.state.elapsedMs
+                clockState.pendingLocalTurnResentAtMs = guestEngine.state.elapsedMs
                 sendTurn(d)
             }
         }
