@@ -68,7 +68,6 @@ class MatchCoordinator(
 ) {
     private val lock = Mutex()
     private var machine: MatchMachine? = null
-    private var seq = 0L
     private var finalized = false
     private val recentSessions = LinkedHashSet<String>()
     private val lastBusyReplyAt = HashMap<String, Long>()
@@ -157,6 +156,9 @@ class MatchCoordinator(
             scope.launch { transport.incoming.collect { m -> runCatching { onInbound(m) } } },
             scope.launch {
                 val seqBySession = HashMap<String, Long>(4)
+                // La secuencia se asigna aquí, en el único punto de salida y en orden de envío real;
+                // así el receptor ve una numeración estrictamente creciente por sesión. Los PING/PONG
+                // conservan su propio contador porque los consume el diagnóstico de latencia.
                 suspend fun transmit(pair: Pair<String, MatchEnvelope>) {
                     val (peer, rawEnv) = pair
                     val envToSend = if (rawEnv.type == MatchType.PING || rawEnv.type == MatchType.PONG) {
@@ -280,7 +282,7 @@ class MatchCoordinator(
                     liveCompetitive = liveCompetitive,
                     snakeCollision = snakeCollision
                 )
-                machine = m; seq = 0; finalized = false
+                machine = m; finalized = false
                 run(m, m.beginEffects()); publish(m)
             }
         }
@@ -295,7 +297,7 @@ class MatchCoordinator(
                 if (!m.liveCompetitive || m.phase != MatchPhase.PLAYING) return@withLock
                 val env = MatchEnvelope(
                     MATCH_PROTOCOL_VERSION, MATCH_GAME_ID, m.sessionId, me,
-                    "t" + newId().take(30), seq++, wallMs(),
+                    "t" + newId().take(30), 0L, wallMs(),
                     MatchType.LIVE_TURN, LiveTurnCodec.encode(dir)
                 )
                 enqueueLiveTurn(m.peer, env)
@@ -334,7 +336,7 @@ class MatchCoordinator(
                 if (isFinal) lastFinalLiveResendAt = now
                 val env = MatchEnvelope(
                     MATCH_PROTOCOL_VERSION, MATCH_GAME_ID, m.sessionId, me,
-                    "s" + newId().take(30), seq++, wallMs(),
+                    "s" + newId().take(30), 0L, wallMs(),
                     MatchType.LIVE_STATE, payload
                 )
                 enqueueLiveState(m.peer, env)
@@ -358,7 +360,7 @@ class MatchCoordinator(
         lastFinalLiveResendAt = now
         val env = MatchEnvelope(
             MATCH_PROTOCOL_VERSION, MATCH_GAME_ID, m.sessionId, me,
-            "s" + newId().take(30), seq++, wallMs(),
+            "s" + newId().take(30), 0L, wallMs(),
             MatchType.LIVE_STATE, snap.encode()
         )
         enqueueLiveState(m.peer, env)
@@ -528,7 +530,7 @@ class MatchCoordinator(
             lastLiveSnapshot = null
             lastFinalLiveResendAt = 0L
             val g = MatchMachine.guest(e, cfg, me, MatchText.cleanName(nameProvider()), monoMs())
-            machine = g; seq = 0; finalized = false
+            machine = g; finalized = false
             publish(g)
         }
     }
@@ -543,7 +545,7 @@ class MatchCoordinator(
     }
 
     private fun reply(session: String, me: String, type: MatchType, payload: String) =
-        MatchEnvelope(MATCH_PROTOCOL_VERSION, MATCH_GAME_ID, session, me, "r" + newId().take(30), pongSeq++, wallMs(), type, payload)
+        MatchEnvelope(MATCH_PROTOCOL_VERSION, MATCH_GAME_ID, session, me, "r" + newId().take(30), 0L, wallMs(), type, payload)
 
     // ---------------- efectos ----------------
 
@@ -551,7 +553,7 @@ class MatchCoordinator(
         val me = meProvider() ?: return
         for (f in effects) when (f) {
             is MatchEffect.Send -> {
-                val env = MatchEnvelope(MATCH_PROTOCOL_VERSION, MATCH_GAME_ID, m.sessionId, me, "m" + newId().take(30), seq++, wallMs(), f.type, f.payload)
+                val env = MatchEnvelope(MATCH_PROTOCOL_VERSION, MATCH_GAME_ID, m.sessionId, me, "m" + newId().take(30), 0L, wallMs(), f.type, f.payload)
                 if (MatchCodec.validEnvelope(env) && MatchCodec.validPayload(env.type, env.payload)) enqueueControl(m.peer, env)
             }
             is MatchEffect.VerifyPeerResult -> verifyPeer(m, f.packet)

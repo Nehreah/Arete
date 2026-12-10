@@ -31,7 +31,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.renea.arete_social.feature.miausnake.core.Challenge
 import com.renea.arete_social.feature.miausnake.core.RULES_VERSION
-import com.renea.arete_social.feature.miausnake.levels.GameMode
 import com.renea.arete_social.feature.miausnake.levels.formatTime
 import com.renea.arete_social.feature.miausnake.match.CloseReason
 import com.renea.arete_social.feature.miausnake.match.MatchCoordinator
@@ -63,8 +62,8 @@ import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * Duelo cercano por Bluetooth, Wi‑Fi o ambos.
- * - Competitivo en el mismo mapa (`GameMode.COMPETITIVE`): ambos en vivo sobre el mismo tablero.
- * - Meta / Infinito: duelo paralelo con la misma semilla compartida.
+ * Todo reto desde este panel se juega en vivo sobre el mismo tablero y con una sola fruta
+ * compartida; ya no se ofrecen partidas paralelas con la misma semilla.
  */
 @Composable
 fun MatchHub(
@@ -76,7 +75,6 @@ fun MatchHub(
     offlineFriends: (List<NearbyPeer>) -> Flow<List<NearbyPeer>> = { emptyFlow() },
     resolver: LevelResolver,
     selectedMapNo: Int,
-    selectedMode: GameMode,
     totalMaps: Int = 20,
     initialCollision: Boolean = settings.competitiveCollision,
     onRefreshNetwork: () -> Unit = {},
@@ -96,7 +94,6 @@ fun MatchHub(
     val ledger by coordinator.ledger.collectAsState()
 
     var mapNoChoice by remember(selectedMapNo) { mutableIntStateOf(selectedMapNo.coerceIn(1, totalMaps.coerceAtLeast(1))) }
-    var modeChoice by remember(selectedMode) { mutableStateOf(selectedMode) }
     var collisionChoice by remember(initialCollision) { mutableStateOf(initialCollision) }
 
     val buscando = view == null && spike !is SpikeState.Running
@@ -249,8 +246,6 @@ fun MatchHub(
                             mapNo = mapNoChoice,
                             totalMaps = totalMaps,
                             onMapNo = { mapNoChoice = it },
-                            mode = modeChoice,
-                            onMode = { modeChoice = it },
                             collision = collisionChoice,
                             onCollision = { collisionChoice = it },
                             onRefreshNetwork = onRefreshNetwork
@@ -293,8 +288,6 @@ private fun Inicio(
     mapNo: Int,
     totalMaps: Int,
     onMapNo: (Int) -> Unit,
-    mode: GameMode,
-    onMode: (GameMode) -> Unit,
     collision: Boolean,
     onCollision: (Boolean) -> Unit,
     onRefreshNetwork: () -> Unit
@@ -324,29 +317,19 @@ private fun Inicio(
         SnakeCard(palette = palette, modifier = Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 MenuSection("Reglas del duelo", palette)
-                MenuChoice(
-                    options = listOf(GameMode.COMPETITIVE, GameMode.META, GameMode.INFINITE),
-                    selected = mode,
-                    label = {
-                        when (it) {
-                            GameMode.COMPETITIVE -> "Mismo mapa"
-                            GameMode.META -> "Meta"
-                            GameMode.INFINITE -> "Infinito"
-                        }
-                    },
-                    palette = palette,
-                    onSelect = onMode
+                SnakeText(
+                    "Mismo tablero y una sola fruta compartida: gana quien llegue primero a la meta de bocados.",
+                    palette,
+                    size = 13,
+                    dim = true
                 )
-
-                if (mode == GameMode.COMPETITIVE) {
-                    MenuChoice(
-                        options = listOf(true, false),
-                        selected = collision,
-                        label = { if (it) "Chocar entre sí" else "Atravesarse" },
-                        palette = palette,
-                        onSelect = onCollision
-                    )
-                }
+                MenuChoice(
+                    options = listOf(true, false),
+                    selected = collision,
+                    label = { if (it) "Chocar entre sí" else "Atravesarse" },
+                    palette = palette,
+                    onSelect = onCollision
+                )
 
                 MenuSection("Mapa y conexión", palette)
                 Row(
@@ -440,12 +423,11 @@ private fun Inicio(
                             "Retar ahora",
                             {
                                 val semilla = (System.nanoTime() xor System.currentTimeMillis()) and 0xFFFFFFL
-                                val isLiveComp = mode == GameMode.COMPETITIVE
-                                val challengeMode = if (isLiveComp) 'M' else mode.code
+                                // Todo reto desde aquí es un duelo en vivo sobre el mismo tablero.
                                 coordinator.invite(
                                     peer = p,
-                                    challenge = Challenge(RULES_VERSION, mapNo, challengeMode, semilla),
-                                    liveCompetitive = isLiveComp,
+                                    challenge = Challenge(RULES_VERSION, mapNo, 'M', semilla),
+                                    liveCompetitive = true,
                                     snakeCollision = collision
                                 )
                             },

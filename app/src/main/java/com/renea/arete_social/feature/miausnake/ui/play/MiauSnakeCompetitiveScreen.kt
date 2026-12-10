@@ -50,7 +50,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.renea.arete_social.feature.miausnake.core.Cell
 import com.renea.arete_social.feature.miausnake.core.CompetitiveEngine
+import com.renea.arete_social.feature.miausnake.core.CompetitiveState
 import com.renea.arete_social.feature.miausnake.core.CompetitiveStatus
 import com.renea.arete_social.feature.miausnake.core.Direction
 import com.renea.arete_social.feature.miausnake.core.Level
@@ -465,15 +467,64 @@ fun MiauSnakeCompetitiveScreen(
     }
 }
 
+private const val GUEST_RENDER_DELAY_MS = 110L
+private const val GUEST_PENDING_TURN_TTL_MS = 550L
+private const val GUEST_PENDING_RESEND_GAP_MS = 100L
+
+/** Un giro local aceptado que aún no se ha visto ejecutado en el anfitrión. */
+private data class PendingTurn(val dir: Direction, val sentAtMs: Long)
+
+/** Fotograma del motor guardado para renderizar el invitado con un pequeño retraso fijo. */
+private data class GuestRenderFrame(
+    val atNs: Long,
+    val state: CompetitiveState,
+    val playerAlpha: Float,
+    val rivalAlpha: Float,
+    val prevPlayerTail: Cell?,
+    val prevRivalTail: Cell?
+)
+
 private class GuestClockState {
     var subMsNs: Long = 0L
     var guestEatingUntilNs: Long = 0L
     var hostEatingUntilNs: Long = 0L
     var initialized: Boolean = false
     var lastFrameNs: Long = 0L
-    var pendingLocalTurn: Direction? = null
-    var pendingLocalTurnAtMs: Long = 0L
-    var pendingLocalTurnResentAtMs: Long = 0L
+    val pendingTurns = ArrayDeque<PendingTurn>(3)
+    var lastPendingResendAtMs: Long = 0L
+    private val renderFrames = ArrayDeque<GuestRenderFrame>(8)
+
+    fun captureRenderFrame(nowNs: Long, engine: CompetitiveEngine) {
+        val st = engine.state
+        renderFrames.addLast(
+            GuestRenderFrame(
+                atNs = nowNs,
+                state = st,
+                playerAlpha = engine.playerAlpha,
+                rivalAlpha = engine.rivalAlpha,
+                prevPlayerTail = engine.prevPlayerTail,
+                prevRivalTail = engine.prevRivalTail
+            )
+        )
+        val cutoff = nowNs - 1_000_000_000L
+        while (renderFrames.size > 2 && renderFrames.first().atNs < cutoff) renderFrames.removeFirst()
+    }
+
+    fun clearRenderFrames() = renderFrames.clear()
+
+    /**
+     * Estado de hace ~[GUEST_RENDER_DELAY_MS] ms. El retraso absorbe los saltos de reconciliación
+     * sin congelar la partida: el motor sigue simulando en tiempo real.
+     */
+    fun frameToRender(nowNs: Long): GuestRenderFrame? {
+        if (renderFrames.isEmpty()) return null
+        val target = nowNs - GUEST_RENDER_DELAY_MS * 1_000_000L
+        var chosen: GuestRenderFrame? = null
+        for (f in renderFrames) {
+            if (f.atNs <= target) chosen = f else break
+        }
+        return chosen ?: renderFrames.first()
+    }
 }
 
 @Composable
@@ -537,31 +588,37 @@ fun MiauSnakeLiveGuestScreen(
         val firstInit = !clockState.initialized
         clockState.initialized = true
         hasSnapshot = true
-        val pendingTurn = clockState.pendingLocalTurn?.takeIf { dir ->
-            // Solo se da por confirmado cuando el anfitrión YA ejecutó el giro (dirección igual),
-            // no cuando únicamente lo tiene en cola: así la predicción local no se revierte en el
-            // hueco entre "recibido" y "ejecutado".
-            val confirmed = snap.guest.direction == dir
-            val crashed = snap.guest.crashes > prevGuestCrashes
-            val expired = snap.elapsedMs - clockState.pendingLocalTurnAtMs > 550L
-            if (confirmed || crashed || expired) {
-                clockState.pendingLocalTurn = null
-                false
-            } else {
-                true
+        val guestCrashed = snap.guest.crashes > prevGuestCrashes
+        if (guestCrashed) {
+            clockState.pendingTurns.clear()
+        } else {
+            // Los giros se confirman en orden: si el anfitrión ya está en una dirección pendiente,
+            // esa y todas las anteriores ya se ejecutaron.
+            val executed = clockState.pendingTurns.indexOfLast { it.dir == snap.guest.direction }
+            if (executed >= 0) {
+                repeat(executed + 1) { clockState.pendingTurns.removeFirst() }
+            }
+            while (clockState.pendingTurns.isNotEmpty() &&
+                snap.elapsedMs - clockState.pendingTurns.first().sentAtMs > GUEST_PENDING_TURN_TTL_MS
+            ) {
+                clockState.pendingTurns.removeFirst()
             }
         }
-        // Si el anfitrión no tiene el giro ni ejecutado ni en cola, se reenvía: así un paquete
-        // perdido en BLE/relay no deja al invitado girando solo de forma permanente.
-        if (pendingTurn != null &&
-            snap.guest.direction != pendingTurn &&
-            pendingTurn !in snap.guest.queue &&
-            snap.elapsedMs - clockState.pendingLocalTurnAtMs <= 550L &&
-            snap.elapsedMs - clockState.pendingLocalTurnResentAtMs >= 100L
+        val pendingTurn = clockState.pendingTurns.lastOrNull()?.dir
+        // Reenvía cualquier giro que el anfitrión no tenga ni ejecutado ni en cola: si se perdieron
+        // dos gestos rápidos, se recuperan ambos (no solo el último).
+        if (clockState.pendingTurns.isNotEmpty() &&
+            snap.elapsedMs - clockState.lastPendingResendAtMs >= GUEST_PENDING_RESEND_GAP_MS
         ) {
-            clockState.pendingLocalTurnResentAtMs = snap.elapsedMs
-            sendTurn(pendingTurn)
+            clockState.lastPendingResendAtMs = snap.elapsedMs
+            for (pending in clockState.pendingTurns.toList()) {
+                if (snap.elapsedMs - pending.sentAtMs > GUEST_PENDING_TURN_TTL_MS) continue
+                if (pending.dir == snap.guest.direction) continue
+                if (pending.dir in snap.guest.queue) continue
+                sendTurn(pending.dir)
+            }
         }
+        if (snap.status != CompetitiveStatus.Running) clockState.clearRenderFrames()
         guestEngine.reconcileAuthoritative(
             authStatus = snap.status,
             authElapsedMs = snap.elapsedMs,
@@ -650,6 +707,11 @@ fun MiauSnakeLiveGuestScreen(
                         }
                     }
                 }
+                if (guestEngine.state.isFinished) {
+                    clockState.clearRenderFrames()
+                } else {
+                    clockState.captureRenderFrame(now, guestEngine)
+                }
                 frameNanos = now
             }
         }
@@ -668,9 +730,9 @@ fun MiauSnakeLiveGuestScreen(
     val onDirection = remember(guestEngine, clockState) {
         { d: Direction ->
             if (guestEngine.rivalTurnAccepted(d)) {
-                clockState.pendingLocalTurn = d
-                clockState.pendingLocalTurnAtMs = guestEngine.state.elapsedMs
-                clockState.pendingLocalTurnResentAtMs = guestEngine.state.elapsedMs
+                clockState.pendingTurns.addLast(PendingTurn(d, guestEngine.state.elapsedMs))
+                while (clockState.pendingTurns.size > 3) clockState.pendingTurns.removeFirst()
+                clockState.lastPendingResendAtMs = guestEngine.state.elapsedMs
                 sendTurn(d)
             }
         }
@@ -709,7 +771,8 @@ fun MiauSnakeLiveGuestScreen(
             ) {
                 if (frameNanos < 0L) return@Canvas
                 val layout = backdropCache.layoutFor(size.width, size.height, level.cols, level.rows)
-                val st = guestEngine.state
+                val render = clockState.frameToRender(frameNanos)
+                val st = render?.state ?: guestEngine.state
                 val viewState = st.copy(player = st.rival, rival = st.player)
                 val nowNs = clockState.lastFrameNs
                 val guestMood = when {
@@ -728,10 +791,10 @@ fun MiauSnakeLiveGuestScreen(
                     layout = layout,
                     playerTheme = theme,
                     rivalTheme = rivalTheme,
-                    playerAlpha = guestEngine.rivalAlpha,
-                    rivalAlpha = guestEngine.playerAlpha,
-                    prevPlayerTail = guestEngine.prevRivalTail,
-                    prevRivalTail = guestEngine.prevPlayerTail,
+                    playerAlpha = render?.rivalAlpha ?: guestEngine.rivalAlpha,
+                    rivalAlpha = render?.playerAlpha ?: guestEngine.playerAlpha,
+                    prevPlayerTail = render?.prevRivalTail ?: guestEngine.prevRivalTail,
+                    prevRivalTail = render?.prevPlayerTail ?: guestEngine.prevPlayerTail,
                     playerMood = guestMood,
                     rivalMood = hostMood,
                     interpolate = settings.interpolate && hasSnapshot,

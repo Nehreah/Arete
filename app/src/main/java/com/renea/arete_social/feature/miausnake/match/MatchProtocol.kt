@@ -153,11 +153,16 @@ data class LiveCompetitiveSnapshot(
         append(';').append(food.x).append(',').append(food.y)
         append(';').append(encodeSnake(host))
         append(';').append(encodeSnake(guest))
-        if (hostAccMs >= 0L || guestAccMs >= 0L || host.queue.isNotEmpty() || guest.queue.isNotEmpty()) {
+        if (hostAccMs >= 0L || guestAccMs >= 0L ||
+            host.queue.isNotEmpty() || guest.queue.isNotEmpty() ||
+            host.ticksMoved > 0L || guest.ticksMoved > 0L
+        ) {
             append(';').append(hostAccMs.coerceAtLeast(-1L))
             append(',').append(guestAccMs.coerceAtLeast(-1L))
             append(',').append(encodeQueue(host.queue))
             append(',').append(encodeQueue(guest.queue))
+            append(',').append(host.ticksMoved.coerceAtLeast(0L))
+            append(',').append(guest.ticksMoved.coerceAtLeast(0L))
         }
     }
 
@@ -270,18 +275,24 @@ data class LiveCompetitiveSnapshot(
             if (parts.size == 5) {
                 return LiveCompetitiveSnapshot(status, elapsed, food, host, guest)
             }
-            val meta = parts[5].split(',', limit = 4)
-            if (meta.size != 4) return null
+            val meta = parts[5].split(',', limit = 6)
+            if (meta.size != 4 && meta.size != 6) return null
             val hAcc = meta[0].toLongOrNull()?.takeIf { it >= -1L } ?: return null
             val gAcc = meta[1].toLongOrNull()?.takeIf { it >= -1L } ?: return null
             val hQ = parseQueue(meta[2]) ?: return null
             val gQ = parseQueue(meta[3]) ?: return null
+            val hTicks = if (meta.size == 6) {
+                meta[4].toLongOrNull()?.takeIf { it >= 0L } ?: return null
+            } else 0L
+            val gTicks = if (meta.size == 6) {
+                meta[5].toLongOrNull()?.takeIf { it >= 0L } ?: return null
+            } else 0L
             return LiveCompetitiveSnapshot(
                 status = status,
                 elapsedMs = elapsed,
                 food = food,
-                host = host.copy(queue = hQ),
-                guest = guest.copy(queue = gQ),
+                host = host.copy(queue = hQ, ticksMoved = hTicks),
+                guest = guest.copy(queue = gQ, ticksMoved = gTicks),
                 hostAccMs = hAcc,
                 guestAccMs = gAcc
             )

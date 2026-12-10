@@ -56,7 +56,8 @@ class LiveCompetitiveMatchTest {
                 score = 40,
                 invulnerableTicks = 2,
                 crashFlashTicks = 0,
-                crashes = 1
+                crashes = 1,
+                ticksMoved = 37L
             ),
             guest = SnakeCompetitor(
                 snake = listOf(Cell(10, 8), Cell(10, 9), Cell(10, 10)),
@@ -66,7 +67,8 @@ class LiveCompetitiveMatchTest {
                 score = 60,
                 invulnerableTicks = 0,
                 crashFlashTicks = 3,
-                crashes = 0
+                crashes = 0,
+                ticksMoved = 52L
             )
         )
         val wire = snap.encode()
@@ -81,6 +83,8 @@ class LiveCompetitiveMatchTest {
         assertEquals(snap.guest.snake, decoded.guest.snake)
         assertEquals(6, decoded.guest.foodEaten)
         assertEquals(Direction.UP, decoded.guest.direction)
+        assertEquals(37L, decoded.host.ticksMoved)
+        assertEquals(52L, decoded.guest.ticksMoved)
 
         // Cabe dentro de MatchCodec sin errores
         val env = MatchEnvelope(1, MATCH_GAME_ID, "s1", "peerA", "m1", 10, 1000, MatchType.LIVE_STATE, wire)
@@ -99,6 +103,17 @@ class LiveCompetitiveMatchTest {
         assertEquals(205L, decoded6.guestAccMs)
         assertEquals(listOf(Direction.UP), decoded6.host.queue)
         assertEquals(listOf(Direction.LEFT, Direction.DOWN), decoded6.guest.queue)
+        assertEquals(37L, decoded6.host.ticksMoved)
+        assertEquals(52L, decoded6.guest.ticksMoved)
+
+        // Un snapshot del formato anterior (4 campos de metadatos, sin ticksMoved) sigue siendo
+        // legible: los ticks quedan a 0 y el resto se conserva.
+        val legado = conFaseYCola.encode().substringBeforeLast(',').substringBeforeLast(',')
+        val decodedLegado = LiveCompetitiveSnapshot.parse(legado)
+        assertNotNull(decodedLegado)
+        assertEquals(0L, decodedLegado!!.host.ticksMoved)
+        assertEquals(0L, decodedLegado.guest.ticksMoved)
+        assertEquals(listOf(Direction.UP), decodedLegado.host.queue)
     }
 
     @Test

@@ -487,7 +487,6 @@ fun MiauSnakeEnMichi(
                     offlineFriends = { visibles -> cercania.second.offlineFriends(visibles) },
                     resolver = resolver,
                     selectedMapNo = specSel?.id?.substringAfterLast('_')?.toIntOrNull() ?: 1,
-                    selectedMode = modo,
                     totalMaps = totalMapas,
                     initialCollision = ajustes.competitiveCollision,
                     onRefreshNetwork = { cercania.third() },
@@ -1157,7 +1156,7 @@ private fun TabCercano(
                         SnakeBadge("TIEMPO REAL", palette, highlight = true)
                     }
                     SnakeText(
-                        "Juega en el mismo tablero por una sola fruta compartida (Competitivo) o compite con la misma semilla (Meta o Infinito) contra alguien cerca.",
+                        "Retar a un amigo abre siempre el mismo tablero en vivo: las dos serpientes compiten por una sola fruta compartida.",
                         palette,
                         size = 13,
                         dim = true

@@ -389,4 +389,45 @@ class CompetitiveEngineTest {
         assertTrue("No debe quedar en cola un giro que el anfitrión ya ejecutó",
             guest.state.player.queue.isEmpty())
     }
+
+    @Test
+    fun `reconcile no pisa una cola local mas nueva con un snapshot atrasado`() {
+        val lv = TestLevels.open(14, 14, edge = EdgeMode.WRAP, goalBites = 6)
+        val guest = CompetitiveEngine(lv, seed = 77L, snakeCollision = false) { st, _ -> st.rival.direction }
+
+        val base = guest.state.rival.direction
+        val localTurn = if (base == Direction.UP || base == Direction.DOWN) Direction.LEFT else Direction.UP
+        assertTrue(guest.rivalTurnAccepted(localTurn))
+        val localQueue = guest.state.rival.queue.toList()
+        val localTicks = guest.state.rival.ticksMoved
+
+        // El snapshot llega retrasado (menos ticks) y trae otra cola: no debe reemplazar la local.
+        val staleTurn = if (localTurn == Direction.UP || localTurn == Direction.DOWN) Direction.RIGHT else Direction.DOWN
+        val staleRival = guest.state.rival.copy(
+            queue = listOf(staleTurn),
+            ticksMoved = (localTicks - 1L).coerceAtLeast(0L)
+        )
+        guest.reconcileAuthoritative(
+            authStatus = guest.state.status,
+            authElapsedMs = guest.state.elapsedMs,
+            authFood = guest.state.food,
+            authPlayer = guest.state.player,
+            authRival = staleRival
+        )
+        assertEquals("La cola local reciente debe conservarse", localQueue, guest.state.rival.queue)
+
+        // Si el anfitrión va por delante en ticks, su cola sí es la buena.
+        val aheadRival = guest.state.rival.copy(
+            queue = listOf(staleTurn),
+            ticksMoved = localTicks + 2L
+        )
+        guest.reconcileAuthoritative(
+            authStatus = guest.state.status,
+            authElapsedMs = guest.state.elapsedMs,
+            authFood = guest.state.food,
+            authPlayer = guest.state.player,
+            authRival = aheadRival
+        )
+        assertEquals("La cola autoritativa adelantada debe adoptarse", listOf(staleTurn), guest.state.rival.queue)
+    }
 }

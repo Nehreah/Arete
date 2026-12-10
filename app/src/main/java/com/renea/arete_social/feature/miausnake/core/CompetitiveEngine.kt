@@ -212,8 +212,22 @@ class CompetitiveEngine(
             if (authElapsedMs > synced.elapsedMs) {
                 synced = synced.copy(elapsedMs = authElapsedMs)
             }
-            if (authPlayer.snake == synced.player.snake && authPlayer.queue.isNotEmpty() && authPlayer.queue != synced.player.queue) {
+            // La cola del snapshot tiene ~1 latencia de retraso. Solo se adopta si el anfitrión va
+            // por delante (más ticks) o si aquí no hay nada encolado; si no, pisaría un giro recién
+            // hecho y la serpiente volvería a la celda anterior.
+            if (authPlayer.snake == synced.player.snake &&
+                authPlayer.queue.isNotEmpty() &&
+                authPlayer.queue != synced.player.queue &&
+                (synced.player.queue.isEmpty() || authPlayer.ticksMoved > synced.player.ticksMoved)
+            ) {
                 synced = synced.copy(player = synced.player.copy(queue = authPlayer.queue))
+            }
+            if (authRival.snake == synced.rival.snake &&
+                authRival.queue.isNotEmpty() &&
+                authRival.queue != synced.rival.queue &&
+                (synced.rival.queue.isEmpty() || authRival.ticksMoved > synced.rival.ticksMoved)
+            ) {
+                synced = synced.copy(rival = synced.rival.copy(queue = authRival.queue))
             }
             if (authPlayer.snake == synced.player.snake && authPlayerAccMs >= 0L) {
                 val maxP = (level.speed.tickMs(synced.player.foodEaten).toLong() - 1L).coerceAtLeast(0L)
