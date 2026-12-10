@@ -357,8 +357,15 @@ class MessageRouterMesh(
 
     private fun estructuraValida(p: PaqueteMesh): Boolean {
         val ahora = System.currentTimeMillis()
-        val esTimestampValido = p.timestamp <= ahora + PaqueteMesh.TOLERANCIA_FUTURO_MS &&
+        // En canales efímeros (juego cercano) no se exige que el reloj de pared del emisor coincida
+        // con el nuestro: dos teléfonos pueden tener minutos de diferencia y la invitación se
+        // descartaba como «del futuro». La firma, el TTL 1 y la deduplicación ya protegen el canal.
+        val esTimestampValido = if (esCanalEfimero(p.chatId)) {
+            p.timestamp >= 0L
+        } else {
+            p.timestamp <= ahora + PaqueteMesh.TOLERANCIA_FUTURO_MS &&
                 p.timestamp >= ahora - MAX_EDAD_PAQUETE_MS
+        }
         return p.id.isNotBlank() && p.id.length <= 64 &&
             p.chatId.isNotBlank() && p.chatId.length <= 128 &&
             p.remitenteId.isNotBlank() && p.remitenteId.length <= 132 &&

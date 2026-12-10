@@ -430,4 +430,53 @@ class CompetitiveEngineTest {
         )
         assertEquals("La cola autoritativa adelantada debe adoptarse", listOf(staleTurn), guest.state.rival.queue)
     }
+
+    @Test
+    fun `reconcile no salta una celda cuando el giro del invitado llega un tick tarde al anfitrion`() {
+        val lv = TestLevels.open(14, 14, edge = EdgeMode.WRAP, goalBites = 6)
+        val guest = CompetitiveEngine(lv, seed = 77L, snakeCollision = false) { st, _ -> st.rival.direction }
+
+        val original = guest.state.rival
+        val oldDir = original.direction
+        val newDir = if (oldDir == Direction.UP || oldDir == Direction.DOWN) Direction.LEFT else Direction.UP
+        val corner = step(original.snake.first(), oldDir, lv) ?: return
+        val turnedHead = step(original.snake.first(), newDir, lv) ?: return
+
+        // El invitado ya giró en la celda H y avanzó en la dirección nueva.
+        val turnedLocal = original.copy(
+            snake = listOf(turnedHead) + original.snake.dropLast(1),
+            direction = newDir,
+            queue = emptyList(),
+            ticksMoved = original.ticksMoved + 1L
+        )
+        // Fijar el estado local con una instantánea idéntica.
+        guest.reconcileAuthoritative(
+            authStatus = guest.state.status,
+            authElapsedMs = guest.state.elapsedMs,
+            authFood = guest.state.food,
+            authPlayer = guest.state.player,
+            authRival = turnedLocal
+        )
+        assertEquals(turnedHead, guest.state.rival.snake.first())
+
+        // El anfitrión recibió el giro un tick más tarde: está en la esquina, aún recto, con el giro en cola.
+        val cornerLate = original.copy(
+            snake = listOf(corner) + original.snake.dropLast(1),
+            direction = oldDir,
+            queue = listOf(newDir),
+            ticksMoved = original.ticksMoved + 1L
+        )
+        val resync = guest.reconcileAuthoritative(
+            authStatus = guest.state.status,
+            authElapsedMs = guest.state.elapsedMs,
+            authFood = guest.state.food,
+            authPlayer = guest.state.player,
+            authRival = cornerLate
+        )
+        assertFalse(resync)
+        assertEquals(
+            "La cabeza del invitado no debe saltar a la esquina tardía del anfitrión",
+            turnedHead, guest.state.rival.snake.first()
+        )
+    }
 }

@@ -66,10 +66,6 @@ class AreteMatchTransport(
         val miId = miIdProveedor() ?: return false
         val pref = _preference.value
         val allowed = allowedChannels(pref)
-        if (router.peersLocalesConectados.value <= 0) {
-            ensurePeerLink(peerId)
-            return false
-        }
         val text = runCatching { MatchCodec.encode(envelope) }.getOrNull() ?: return false
         val crudo = PaqueteMesh(
             id = envelope.messageId,

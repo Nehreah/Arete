@@ -438,7 +438,7 @@ class MatchCoordinator(
     private suspend fun onInbound(m: InboundMatch) {
         val me = meProvider() ?: return
         val e = m.envelope
-        if (!m.signed || e.senderPeerId != m.authenticatedPeerId || mismoId(m.authenticatedPeerId, me)) return
+        if (!m.signed || !mismoId(e.senderPeerId, m.authenticatedPeerId) || mismoId(m.authenticatedPeerId, me)) return
         when (e.type) {
             MatchType.PING -> answerPing(e, me)
             MatchType.PONG -> Unit // los consume TransportSpike
@@ -507,8 +507,9 @@ class MatchCoordinator(
 
     private suspend fun onInvite(e: MatchEnvelope, me: String) {
         val cfg = LobbyConfig.parse(e.payload) ?: return
-        val age = wallMs() - e.sentAt
-        if (age > MatchTimings.INVITE_MAX_AGE_MS || age < -MatchTimings.INVITE_MAX_AGE_MS) return // quedó en una cola
+        // No se compara `sentAt` con el reloj local: en dos teléfonos con minutos de desfase una
+        // invitación legítima se descartaba como vieja o «del futuro». La caducidad real la marca
+        // quien invita (deja de repetir la baliza) y aquí se deduplica por sesión.
         lock.withLock {
             val cur = machine
             if (cur != null && !cur.isClosed) {

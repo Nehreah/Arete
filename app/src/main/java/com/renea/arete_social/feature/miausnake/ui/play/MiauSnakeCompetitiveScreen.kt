@@ -50,9 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import com.renea.arete_social.feature.miausnake.core.Cell
 import com.renea.arete_social.feature.miausnake.core.CompetitiveEngine
-import com.renea.arete_social.feature.miausnake.core.CompetitiveState
 import com.renea.arete_social.feature.miausnake.core.CompetitiveStatus
 import com.renea.arete_social.feature.miausnake.core.Direction
 import com.renea.arete_social.feature.miausnake.core.Level
@@ -467,22 +465,11 @@ fun MiauSnakeCompetitiveScreen(
     }
 }
 
-private const val GUEST_RENDER_DELAY_MS = 110L
 private const val GUEST_PENDING_TURN_TTL_MS = 550L
 private const val GUEST_PENDING_RESEND_GAP_MS = 100L
 
 /** Un giro local aceptado que aún no se ha visto ejecutado en el anfitrión. */
 private data class PendingTurn(val dir: Direction, val sentAtMs: Long)
-
-/** Fotograma del motor guardado para renderizar el invitado con un pequeño retraso fijo. */
-private data class GuestRenderFrame(
-    val atNs: Long,
-    val state: CompetitiveState,
-    val playerAlpha: Float,
-    val rivalAlpha: Float,
-    val prevPlayerTail: Cell?,
-    val prevRivalTail: Cell?
-)
 
 private class GuestClockState {
     var subMsNs: Long = 0L
@@ -492,39 +479,6 @@ private class GuestClockState {
     var lastFrameNs: Long = 0L
     val pendingTurns = ArrayDeque<PendingTurn>(3)
     var lastPendingResendAtMs: Long = 0L
-    private val renderFrames = ArrayDeque<GuestRenderFrame>(8)
-
-    fun captureRenderFrame(nowNs: Long, engine: CompetitiveEngine) {
-        val st = engine.state
-        renderFrames.addLast(
-            GuestRenderFrame(
-                atNs = nowNs,
-                state = st,
-                playerAlpha = engine.playerAlpha,
-                rivalAlpha = engine.rivalAlpha,
-                prevPlayerTail = engine.prevPlayerTail,
-                prevRivalTail = engine.prevRivalTail
-            )
-        )
-        val cutoff = nowNs - 1_000_000_000L
-        while (renderFrames.size > 2 && renderFrames.first().atNs < cutoff) renderFrames.removeFirst()
-    }
-
-    fun clearRenderFrames() = renderFrames.clear()
-
-    /**
-     * Estado de hace ~[GUEST_RENDER_DELAY_MS] ms. El retraso absorbe los saltos de reconciliación
-     * sin congelar la partida: el motor sigue simulando en tiempo real.
-     */
-    fun frameToRender(nowNs: Long): GuestRenderFrame? {
-        if (renderFrames.isEmpty()) return null
-        val target = nowNs - GUEST_RENDER_DELAY_MS * 1_000_000L
-        var chosen: GuestRenderFrame? = null
-        for (f in renderFrames) {
-            if (f.atNs <= target) chosen = f else break
-        }
-        return chosen ?: renderFrames.first()
-    }
 }
 
 @Composable
@@ -618,7 +572,6 @@ fun MiauSnakeLiveGuestScreen(
                 sendTurn(pending.dir)
             }
         }
-        if (snap.status != CompetitiveStatus.Running) clockState.clearRenderFrames()
         guestEngine.reconcileAuthoritative(
             authStatus = snap.status,
             authElapsedMs = snap.elapsedMs,
@@ -680,8 +633,10 @@ fun MiauSnakeLiveGuestScreen(
         }
     }
 
-    LaunchedEffect(guestEngine, hasSnapshot) {
-        if (!hasSnapshot) return@LaunchedEffect
+    // El motor local NO espera al primer snapshot: si el `LIVE_STATE` inicial se pierde o llega
+    // tarde, la pantalla igual se anima y el invitado puede girar. Cuando llega autoridad,
+    // `reconcileAuthoritative` corrige posiciones sin congelar la partida.
+    LaunchedEffect(guestEngine) {
         var last = 0L
         while (true) {
             withFrameNanos { now ->
@@ -706,11 +661,6 @@ fun MiauSnakeLiveGuestScreen(
                             syncHudFromEngine()
                         }
                     }
-                }
-                if (guestEngine.state.isFinished) {
-                    clockState.clearRenderFrames()
-                } else {
-                    clockState.captureRenderFrame(now, guestEngine)
                 }
                 frameNanos = now
             }
@@ -771,8 +721,7 @@ fun MiauSnakeLiveGuestScreen(
             ) {
                 if (frameNanos < 0L) return@Canvas
                 val layout = backdropCache.layoutFor(size.width, size.height, level.cols, level.rows)
-                val render = clockState.frameToRender(frameNanos)
-                val st = render?.state ?: guestEngine.state
+                val st = guestEngine.state
                 val viewState = st.copy(player = st.rival, rival = st.player)
                 val nowNs = clockState.lastFrameNs
                 val guestMood = when {
@@ -791,10 +740,10 @@ fun MiauSnakeLiveGuestScreen(
                     layout = layout,
                     playerTheme = theme,
                     rivalTheme = rivalTheme,
-                    playerAlpha = render?.rivalAlpha ?: guestEngine.rivalAlpha,
-                    rivalAlpha = render?.playerAlpha ?: guestEngine.playerAlpha,
-                    prevPlayerTail = render?.prevRivalTail ?: guestEngine.prevRivalTail,
-                    prevRivalTail = render?.prevPlayerTail ?: guestEngine.prevPlayerTail,
+                    playerAlpha = guestEngine.rivalAlpha,
+                    rivalAlpha = guestEngine.playerAlpha,
+                    prevPlayerTail = guestEngine.prevRivalTail,
+                    prevRivalTail = guestEngine.prevPlayerTail,
                     playerMood = guestMood,
                     rivalMood = hostMood,
                     interpolate = settings.interpolate && hasSnapshot,

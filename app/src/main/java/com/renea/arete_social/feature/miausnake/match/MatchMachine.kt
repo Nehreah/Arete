@@ -222,9 +222,14 @@ class MatchMachine private constructor(
 
     fun acceptsLiveEnvelope(env: MatchEnvelope): Boolean =
         (phase == MatchPhase.PLAYING || (liveCompetitive && role == MatchRole.GUEST && phase == MatchPhase.COUNTDOWN)) &&
+            env.type == MatchType.LIVE_STATE &&
             env.sessionId == sessionId &&
-            mismoId(env.senderPeerId, peer) &&
-            env.sequence > lastPeerSeq
+            mismoId(env.senderPeerId, peer)
+    // Nota: los `LIVE_STATE` no se filtran por [lastPeerSeq]. El anfitrión puede reiniciar su
+    // contador de secuencia (reabrir el coordinador) y, si exigiéramos `sequence > lastPeerSeq`,
+    // el invitado descartaría TODOS los snapshots nuevos y la pantalla quedaría congelada en
+    // «Sincronizando». El orden real se decide por `elapsedMs` en MatchCoordinator, que ya
+    // ignora tableros más viejos que el último aplicado.
 
     /**
      * Los giros viajan en su propio carril y NO se filtran por [lastPeerSeq]: un `LIVE_STATE` más
@@ -255,8 +260,11 @@ class MatchMachine private constructor(
     fun onEnvelope(env: MatchEnvelope, now: Long): List<MatchEffect> {
         if (phase == MatchPhase.CLOSED) return emptyList()
         if (env.sessionId != sessionId || !mismoId(env.senderPeerId, peer)) return emptyList()
-        if (env.sequence <= lastPeerSeq) return emptyList()
-        lastPeerSeq = env.sequence
+        // Los snapshots en vivo pueden llegar con cualquier secuencia (el anfitrión puede haber
+        // reiniciado su contador); el coordinador los ordena por `elapsedMs`. El resto de mensajes
+        // sí exige secuencia creciente para no aplicar replays.
+        if (env.sequence <= lastPeerSeq && env.type != MatchType.LIVE_STATE) return emptyList()
+        if (env.sequence > lastPeerSeq) lastPeerSeq = env.sequence
         return when (env.type) {
             MatchType.PLAYER_LEFT -> onLeft(LeftReason.fromWire(env.payload) ?: LeftReason.ERROR, now)
             MatchType.LOBBY_ACCEPT -> onAccept(env.payload, now)

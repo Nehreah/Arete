@@ -192,7 +192,15 @@ class CompetitiveEngine(
         }
 
         val playerAligned = cabezaCercana(local.player, authPlayer, withinDrift)
-        val rivalAligned = cabezaCercana(local.rival, authRival, withinDrift)
+        val rivalAligned = cabezaCercana(
+            local.rival,
+            authRival,
+            withinDrift,
+            // Si aún hay un giro local sin confirmar, hay que mantener la rama de reconciliación
+            // que re-encola el giro para reenviarlo; la tolerancia de esquina tardía solo aplica
+            // cuando el anfitrión ya ejecutó el giro y lo que se evita es el salto visual.
+            allowLateCorner = pendingLocalRivalTurn == null
+        )
 
         // El invitado manda sobre SU PROPIA serpiente (predicción local). Mientras haya un giro
         // local sin confirmar y el anfitrión no reporte un choque/bocado distinto, no se revierte
@@ -382,7 +390,8 @@ class CompetitiveEngine(
     private fun cabezaCercana(
         local: SnakeCompetitor,
         auth: SnakeCompetitor,
-        withinDrift: Boolean
+        withinDrift: Boolean,
+        allowLateCorner: Boolean = true
     ): Boolean {
         val lh = local.snake.firstOrNull() ?: return false
         val ah = auth.snake.firstOrNull() ?: return false
@@ -402,6 +411,13 @@ class CompetitiveEngine(
             if (turnImmediate != null && step(turnImmediate, local.direction, level) == lh) return true
             val stepAuth = step(ah, auth.direction, level)
             if (stepAuth != null && step(stepAuth, local.direction, level) == lh) return true
+            // La serpiente local giró UNA celda antes que el anfitrión (su giro llegó un tick tarde
+            // al anfitrión). Sin esto, al confirmarse el giro se adoptaba la esquina del anfitrión
+            // una celda más adelante y el invitado veía su propio giro «saltar» una casilla.
+            if (allowLateCorner) {
+                val beforeAuthHead = step(ah, auth.direction.opposite, level)
+                if (beforeAuthHead != null && step(beforeAuthHead, local.direction, level) == lh) return true
+            }
         }
         return false
     }

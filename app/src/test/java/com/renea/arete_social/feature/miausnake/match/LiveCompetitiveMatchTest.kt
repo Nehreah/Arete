@@ -411,4 +411,45 @@ class LiveCompetitiveMatchTest {
         assertEquals("Ambos giros deben llegar al motor (deduplicado allí)", listOf(Direction.UP, Direction.UP), giros)
         guest.stop()
     }
+
+    @Test
+    fun `un snapshot con secuencia reiniciada sigue actualizando la pantalla del invitado`() = runBlocking {
+        val flujo = MutableSharedFlow<InboundMatch>()
+        val guest = MatchCoordinator(
+            transport = object : MatchTransport {
+                override val incoming: Flow<InboundMatch> = flujo
+                override val linkedPeers: StateFlow<Int> = MutableStateFlow(1)
+                override suspend fun send(peerId: String, envelope: MatchEnvelope): Boolean = true
+            },
+            meProvider = { "guest-1" },
+            nameProvider = { "Guest" },
+            resolver = com.renea.arete_social.feature.miausnake.social.LevelResolver { _, _ ->
+                com.renea.arete_social.feature.miausnake.core.TestLevels.open(12, 12)
+            },
+            store = com.renea.arete_social.feature.miausnake.data.InMemorySocialStore(),
+            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Unconfined),
+            wallMs = { 1000L }
+        )
+        guest.start()
+        val cfg = LobbyConfig(Challenge(1, 5, 'M', 777L), "Host", liveCompetitive = true, snakeCollision = true)
+        val sess = "sess-seq-reset"
+        flujo.emit(InboundMatch(MatchEnvelope(1, MATCH_GAME_ID, sess, "host-1", "i1", 0, 1000L, MatchType.LOBBY_INVITE, cfg.encode()), "host-1", true))
+        guest.accept()
+        guest.ready()
+        flujo.emit(InboundMatch(MatchEnvelope(1, MATCH_GAME_ID, sess, "host-1", "g1", 1, 1000L, MatchType.GAME_START, GameStart(777L, 0, 3000).encode()), "host-1", true))
+
+        val eng = com.renea.arete_social.feature.miausnake.core.CompetitiveEngine(
+            com.renea.arete_social.feature.miausnake.core.TestLevels.open(12, 12), 777L, true
+        )
+        val early = LiveCompetitiveSnapshot.fromState(eng.state).copy(elapsedMs = 1_000L).encode()
+        flujo.emit(InboundMatch(MatchEnvelope(1, MATCH_GAME_ID, sess, "host-1", "ls100", 100, 1000L, MatchType.LIVE_STATE, early), "host-1", true))
+        assertEquals(MatchPhase.PLAYING, guest.session.value?.phase)
+        // El anfitrión reabrió su coordinador y el contador volvió a 0: el snapshot es más nuevo
+        // por `elapsedMs` aunque su secuencia sea menor. Debe aplicarse igual.
+        val newer = LiveCompetitiveSnapshot.fromState(eng.state).copy(elapsedMs = 5_000L).encode()
+        flujo.emit(InboundMatch(MatchEnvelope(1, MATCH_GAME_ID, sess, "host-1", "ls2", 2, 1000L, MatchType.LIVE_STATE, newer), "host-1", true))
+        kotlinx.coroutines.delay(30L)
+        assertEquals(5_000L, guest.liveSnapshots.value?.elapsedMs)
+        guest.stop()
+    }
 }
