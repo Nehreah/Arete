@@ -239,12 +239,12 @@ class ChatViewModel(
             }
         }
         return (mensajesServidor + soloPendientes)
-            .distinctBy { it.id }
+            .distinctBy { it.remitenteId to it.id }
             .sortedBy { it.timestamp }
     }
 
     private suspend fun actualizarMensajes(mensajes: List<Mensaje>) {
-        val mensajesUi = mensajes.distinctBy { it.id }.map { mensaje ->
+        val mensajesUi = mensajes.distinctBy { it.remitenteId to it.id }.map { mensaje ->
             val esCifrado = runCatching { cifradorE2ee.esCifrado(mensaje.contenido) }.getOrDefault(false)
             val textoVisible = if (esCifrado) {
                 val claveContraparte = if (mensaje.remitenteId == usuarioId) {
@@ -262,12 +262,12 @@ class ChatViewModel(
                             clavePublicaContraparteBase64 = claveContraparte,
                             miUsuarioId = usuarioId,
                             remitenteOriginalId = mensaje.remitenteId,
-                            destinatarioOriginalId = if (mensaje.remitenteId == usuarioId) {
+                            destinatarioOriginalId = mensaje.destinatarioId ?: if (mensaje.remitenteId == usuarioId) {
                                 destinatarioIdDirecto ?: ""
                             } else {
                                 usuarioId
                             },
-                            chatId = mensaje.chatId
+                            chatId = cifradorE2ee.chatIdCifrado(mensaje.contenido) ?: mensaje.chatId
                         )
                     }.getOrDefault("[🔒 Mensaje cifrado E2EE]")
                 } else {
@@ -293,7 +293,8 @@ class ChatViewModel(
                 contenido = textoFormateado,
                 timestamp = mensaje.timestamp,
                 esPropio = mensaje.remitenteId == usuarioId,
-                esE2ee = esCifrado
+                esE2ee = esCifrado,
+                estadoEntrega = mensaje.estadoEntrega
             )
         }
 
@@ -528,7 +529,10 @@ class ChatViewModel(
             }
 
             actualizarMensajes(combinarConPendientes(ultimoSnapshotServidor))
-            _estado.value = (_estado.value as? ChatUiState.Listo)?.copy(enviando = false) ?: _estado.value
+            _estado.value = (_estado.value as? ChatUiState.Listo)?.copy(
+                enviando = false,
+                errorEnvio = if (resultado.isFailure) "No se pudo guardar o enviar el mensaje." else null
+            ) ?: _estado.value
         }
     }
 
@@ -581,11 +585,14 @@ class ChatViewModel(
         val actual = _estado.value
         if (actual !is ChatUiState.Listo) return
 
-        pendientes.remove(mensajeId)
-        ultimoSnapshotServidor = ultimoSnapshotServidor.filter { it.id != mensajeId }
         viewModelScope.launch {
+            if (!repositorioMensajes.eliminarMensaje(mensajeId)) {
+                _estado.value = (_estado.value as? ChatUiState.Listo)?.copy(errorEnvio = "No se pudo borrar el mensaje.") ?: return@launch
+                return@launch
+            }
+            pendientes.remove(mensajeId)
+            ultimoSnapshotServidor = ultimoSnapshotServidor.filterNot { it.id == mensajeId && it.remitenteId == usuarioId }
             actualizarMensajes(combinarConPendientes(ultimoSnapshotServidor))
-            repositorioMensajes.eliminarMensaje(mensajeId)
         }
     }
 

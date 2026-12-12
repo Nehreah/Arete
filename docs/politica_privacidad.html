@@ -577,14 +577,13 @@ footer strong {
     <p>La privacidad de tus conversaciones personales es prioritaria:</p>
     <ul>
       <li><strong>Cifrado de Extremo a Extremo (E2EE):</strong> los mensajes directos entre dos personas se cifran en el dispositivo del remitente utilizando la clave pública del destinatario. La clave privada necesaria para descifrarlos vive exclusivamente en el dispositivo del destinatario. <em>Nosotros no podemos leer tus mensajes directos.</em></li>
-      <li><strong>Metadatos de entrega:</strong> para encaminar los mensajes cifrados a través de la infraestructura, se procesan los identificadores técnicos de remitente, destinatario, fecha y conversación.</li>
-      <li><strong>Salas comunitarias, murales y cartas:</strong> el contenido compartido en comunidades, murales públicos y cartas se almacena en el servidor para permitir su lectura por los miembros autorizados.</li>
-      <li><strong>Comunicaciones seguras:</strong> toda la transmisión con los servidores se efectúa mediante canales seguros cifrados bajo protocolo HTTPS / TLS.</li>
+      <li><strong>Relays comunitarios opcionales:</strong> al habilitarlos en «Radar y red», la app usa WebSocket seguro para depositar y recibir sobres cifrados. El operador del relay puede observar la IP, los horarios, las etiquetas de buzones y el tamaño aproximado del tráfico.</li>
+      <li><strong>Entrega:</strong> un mensaje directo aparece como entregado tras recibir la confirmación firmada del destinatario después de que se guarda en su dispositivo.</li>
     </ul>
 
     <!-- SECCIÓN 8 -->
     <h2 id="sec-8">8. Llamadas de voz y video, notas de voz y Push-to-Talk (PTT)</h2>
-    <p>La cámara y el micrófono se encienden únicamente mientras te encuentres dentro de una llamada activa o mientras mantengas presionado el botón para grabar una nota de voz o emitir un mensaje Push-to-Talk (PTT). <strong>No grabamos las llamadas ni almacenamos el flujo de audio o video en vivo de llamadas en ningún servidor.</strong> Las notas de voz enviadas de forma voluntaria en los chats se transmiten cifradas mediante HTTPS/TLS y se custodian temporalmente con la única finalidad de ser entregadas al destinatario o miembros del chat correspondiente.</p>
+    <p>El micrófono se usa en una llamada activa o al grabar una nota de voz o emitir PTT. El audio de la llamada privada se cifra y se envía directamente por la red local. El PTT en vivo del canal público se difunde en la red local y sus tramas de audio no se cifran. Las notas de voz forman parte del historial del chat.</p>
 
     <!-- SECCIÓN 9 -->
     <h2 id="sec-9">9. Contenido público y lo que otros ven</h2>
@@ -595,7 +594,7 @@ footer strong {
     <p>No comercializamos ni recopilamos tus datos con nadie. Al ser una arquitectura 100% local y soberana:</p>
     <ul>
       <li><strong>Otros usuarios en la red de malla (Mesh):</strong> Únicamente reciben los paquetes cifrados o perfil público que tú transmites deliberadamente a través de Bluetooth BLE o Wi-Fi local al interactuar o descubrirte.</li>
-      <li><strong>Cero servidores intermediarios:</strong> Aréte no utiliza servidores centrales, nubes corporativas ni bases de datos remotas.</li>
+      <li><strong>Sin servidor central obligatorio:</strong> Bluetooth y Wi-Fi local funcionan sin relays. Los relays de Internet son externos y opcionales.</li>
       <li><strong>OpenStreetMap (teselas del mapa):</strong> Para dibujar el mapa visual local, el cliente osmdroid descarga imágenes de mapa desde los servidores de OpenStreetMap. Esas solicitudes incluyen únicamente la zona visible y tu IP de conexión hacia el servidor de mapas, sin identificadores de usuario ni datos de perfil.</li>
       <li><strong>Autoridades judiciales o administrativas:</strong> Al no operar servidores centrales ni almacenar registros de usuarios, Aréte no custodia tus datos ni comunicaciones en ninguna base de datos externa.</li>
     </ul>

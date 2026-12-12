@@ -25,6 +25,50 @@ class CompetitiveEngineTest {
     )
 
     @Test
+    fun `giros en vivo usan su casilla aunque lleguen desordenados o repetidos`() {
+        val level = TestLevels.open(24, 24, edge = EdgeMode.WRAP)
+        val engine = CompetitiveEngine(level, seed = 77L, snakeCollision = false)
+        val snake = engine.state.rival
+        val turn = if (snake.direction == Direction.UP || snake.direction == Direction.DOWN) Direction.LEFT else Direction.UP
+        val first = ScheduledCompetitiveTurn(2L, snake.crashes, turn)
+        val second = ScheduledCompetitiveTurn(3L, snake.crashes, snake.direction.opposite)
+        assertTrue(engine.scheduleTurn(CompetitorId.RIVAL, second))
+        assertTrue(engine.scheduleTurn(CompetitorId.RIVAL, first))
+        assertFalse(engine.scheduleTurn(CompetitorId.RIVAL, first))
+
+        val pivot = requireNotNull(step(snake.snake.first(), snake.direction, level))
+        engine.stepCompetitor(CompetitorId.RIVAL)
+        assertEquals(pivot, engine.state.rival.snake.first())
+        engine.stepCompetitor(CompetitorId.RIVAL)
+        val corner = requireNotNull(step(pivot, turn, level))
+        assertEquals(corner, engine.state.rival.snake.first())
+        assertFalse(engine.scheduleTurn(CompetitorId.RIVAL, first))
+        engine.stepCompetitor(CompetitorId.RIVAL)
+        assertEquals(step(corner, second.dir, level), engine.state.rival.snake.first())
+    }
+
+    @Test
+    fun `un giro que llega tras pasar su casilla o reaparecer no se aplica`() {
+        val level = mapaAbierto()
+        val engine = CompetitiveEngine(level, seed = 21L, snakeCollision = false)
+        val initial = engine.state.player
+        val missed = ScheduledCompetitiveTurn(1L, initial.crashes, Direction.UP)
+        engine.stepCompetitor(CompetitorId.PLAYER)
+        assertFalse(engine.scheduleTurn(CompetitorId.PLAYER, missed))
+        while (step(engine.state.player.snake.first(), Direction.RIGHT, level) != null) {
+            engine.stepCompetitor(CompetitorId.PLAYER)
+            assertEquals(Direction.RIGHT, engine.state.player.direction)
+        }
+        val beforeCrash = engine.state.player
+        val buffered = ScheduledCompetitiveTurn(beforeCrash.ticksMoved + 2, beforeCrash.crashes, Direction.UP)
+        assertTrue(engine.scheduleTurn(CompetitorId.PLAYER, buffered))
+        engine.stepCompetitor(CompetitorId.PLAYER)
+        assertEquals(beforeCrash.crashes + 1, engine.state.player.crashes)
+        assertTrue(engine.pendingPlayerTurns().isEmpty())
+        assertFalse(engine.scheduleTurn(CompetitorId.PLAYER, buffered))
+    }
+
+    @Test
     fun `todos los 20 mapas de campana inician valido en modo competitivo con una fruta compartida`() {
         val niveles = MapAssets.catalog.levels
         assertEquals(20, niveles.size)

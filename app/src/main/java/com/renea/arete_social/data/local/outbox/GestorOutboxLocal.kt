@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "GestorOutboxLocal"
 private const val DB_NAME = "antired_outbox.db"
-private const val DB_VERSION = 4
+private const val DB_VERSION = 5
 private const val TABLA_OUTBOX = "mensajes_outbox"
 private const val TABLA_DIRECTOS = "chats_directos_local"
 private const val TABLA_PAQUETES_VISTOS = "paquetes_vistos"
@@ -41,14 +41,16 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
         db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS $TABLA_OUTBOX (
-                id TEXT PRIMARY KEY,
+                id TEXT NOT NULL,
                 chat_id TEXT NOT NULL,
                 remitente_id TEXT NOT NULL,
                 destinatario_id TEXT,
                 contenido TEXT NOT NULL,
                 timestamp INTEGER NOT NULL,
                 estado TEXT NOT NULL DEFAULT 'PENDIENTE',
-                intentos INTEGER NOT NULL DEFAULT 0
+                intentos INTEGER NOT NULL DEFAULT 0,
+                proximo_intento INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (remitente_id, id)
             )
             """.trimIndent()
         )
@@ -84,6 +86,21 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
         }
         if (oldVersion < 4) {
             crearTablaPaquetesVistos(db)
+        }
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE $TABLA_OUTBOX RENAME TO mensajes_outbox_anterior")
+            db.execSQL("DROP INDEX IF EXISTS idx_outbox_chat")
+            db.execSQL("DROP INDEX IF EXISTS idx_outbox_estado")
+            onCreate(db)
+            db.execSQL(
+                """INSERT INTO $TABLA_OUTBOX (id, chat_id, remitente_id, destinatario_id, contenido, timestamp, estado, intentos)
+                    SELECT id, chat_id, remitente_id, destinatario_id, contenido, timestamp, estado, intentos
+                    FROM mensajes_outbox_anterior"""
+            )
+            db.execSQL(
+                "UPDATE $TABLA_OUTBOX SET estado = 'REQUIERE_ATENCION' WHERE estado = 'ENVIANDO' OR (estado = 'PENDIENTE' AND intentos >= $MAX_INTENTOS_OUTBOX)"
+            )
+            db.execSQL("DROP TABLE mensajes_outbox_anterior")
         }
     }
 
@@ -169,16 +186,10 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
         return lista
     }
 
-    /** Guarda un mensaje PROPIO (nuevo o reintento). Reemplaza si el id ya existe. */
+    /** Guarda un mensaje propio antes de permitir que salga por cualquier transporte. */
     suspend fun guardarMensaje(msg: MensajeOutbox): Unit = withContext(Dispatchers.IO) {
-        try {
-            writableDatabase.insertWithOnConflict(
-                TABLA_OUTBOX, null, ContentValues().desde(msg), SQLiteDatabase.CONFLICT_REPLACE
-            )
-            notificarCambio()
-        } catch (e: Exception) {
-            Log.e(TAG, "Error guardando mensaje ${msg.id}: ${e.message}", e)
-        }
+        writableDatabase.insertOrThrow(TABLA_OUTBOX, null, ContentValues().desde(msg))
+        notificarCambio()
     }
 
     /**
@@ -200,10 +211,99 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
         }
     }
 
-    suspend fun obtenerPendientes(maxIntentos: Int = MAX_INTENTOS_OUTBOX): List<MensajeOutbox> =
+    suspend fun obtenerPendientes(miId: String, limite: Int): List<MensajeOutbox> =
         withContext(Dispatchers.IO) {
-            consultar("estado = ? AND intentos < ?", arrayOf(EstadoEnvioOutbox.PENDIENTE.name, maxIntentos.toString()))
+            consultar(
+                "remitente_id = ? AND estado IN ('PENDIENTE', 'ACEPTADO_POR_ENLACE') AND proximo_intento <= ?",
+                arrayOf(miId, System.currentTimeMillis().toString()),
+                orden = "proximo_intento ASC, timestamp ASC, id ASC",
+                limite = limite.toString()
+            )
         }
+
+    /** El mensaje y su clave única se confirman en la misma fila, antes del recibo de aplicación. */
+    enum class RecepcionDirecta { NUEVO, YA_GUARDADO, CONFLICTO }
+
+    suspend fun confirmarRecepcionDirecta(msg: MensajeOutbox, miId: String): RecepcionDirecta = withContext(Dispatchers.IO) {
+        val db = writableDatabase
+        db.beginTransaction()
+        val resultado = try {
+            val insertado = db.insertWithOnConflict(
+                TABLA_OUTBOX, null, ContentValues().desde(msg.copy(estado = EstadoEnvioOutbox.ENTREGADO)),
+                SQLiteDatabase.CONFLICT_IGNORE
+            ) != -1L
+            val coincide = insertado || db.query(
+                TABLA_OUTBOX, arrayOf("id"),
+                "remitente_id = ? AND id = ? AND destinatario_id = ? AND contenido = ?",
+                arrayOf(msg.remitenteId, msg.id, requireNotNull(msg.destinatarioId), msg.contenido),
+                null, null, null, "1"
+            ).use { it.moveToFirst() }
+            if (coincide) {
+                val chat = ContentValues().apply {
+                    put("chat_id", msg.chatId)
+                    put("mi_id", miId)
+                    put("otro_id", msg.remitenteId)
+                    put("creado_en", System.currentTimeMillis())
+                }
+                db.insertWithOnConflict(TABLA_DIRECTOS, null, chat, SQLiteDatabase.CONFLICT_IGNORE)
+            }
+            db.setTransactionSuccessful()
+            when {
+                insertado -> RecepcionDirecta.NUEVO
+                coincide -> RecepcionDirecta.YA_GUARDADO
+                else -> RecepcionDirecta.CONFLICTO
+            }
+        } finally {
+            db.endTransaction()
+        }
+        if (resultado == RecepcionDirecta.NUEVO) notificarCambio()
+        resultado
+    }
+
+    suspend fun obtenerMensajePropio(id: String, miId: String): MensajeOutbox? = withContext(Dispatchers.IO) {
+        consultar("id = ? AND remitente_id = ?", arrayOf(id, miId), limite = "1").firstOrNull()
+    }
+
+    suspend fun confirmarEntrega(id: String, miId: String, destino: String): Boolean = withContext(Dispatchers.IO) {
+        val cambios = writableDatabase.update(
+            TABLA_OUTBOX, ContentValues().apply { put("estado", EstadoEnvioOutbox.ENTREGADO.name) },
+            "id = ? AND remitente_id = ? AND destinatario_id = ?",
+            arrayOf(id, miId, destino)
+        )
+        if (cambios > 0) notificarCambio()
+        cambios > 0
+    }
+
+    suspend fun registrarIntento(msg: MensajeOutbox, aceptado: Boolean): Unit = withContext(Dispatchers.IO) {
+        val intentos = msg.intentos + 1
+        val baseMs = minOf(2_000L shl msg.intentos.coerceIn(0, 8), 5 * 60_000L)
+        val esperaMs = baseMs - kotlin.random.Random.nextLong(baseMs / 4)
+        val estado = when {
+            aceptado && msg.destinatarioId == null -> EstadoEnvioOutbox.ENVIADO
+            intentos >= MAX_INTENTOS_OUTBOX -> EstadoEnvioOutbox.REQUIERE_ATENCION
+            aceptado || msg.estado == EstadoEnvioOutbox.ACEPTADO_POR_ENLACE -> EstadoEnvioOutbox.ACEPTADO_POR_ENLACE
+            else -> EstadoEnvioOutbox.PENDIENTE
+        }
+        val cambios = writableDatabase.update(
+            TABLA_OUTBOX, ContentValues().apply {
+                put("estado", estado.name)
+                put("intentos", intentos)
+                put("proximo_intento", System.currentTimeMillis() + esperaMs)
+            },
+            "id = ? AND remitente_id = ? AND estado IN ('PENDIENTE', 'ACEPTADO_POR_ENLACE') AND intentos = ?",
+            arrayOf(msg.id, msg.remitenteId, msg.intentos.toString())
+        )
+        if (cambios > 0 && estado != msg.estado) notificarCambio()
+    }
+
+    suspend fun marcarIncompatible(msg: MensajeOutbox): Unit = withContext(Dispatchers.IO) {
+        val cambios = writableDatabase.update(
+            TABLA_OUTBOX, ContentValues().apply { put("estado", EstadoEnvioOutbox.REQUIERE_ATENCION.name) },
+            "id = ? AND remitente_id = ? AND estado IN ('PENDIENTE', 'ACEPTADO_POR_ENLACE')",
+            arrayOf(msg.id, msg.remitenteId)
+        )
+        if (cambios > 0) notificarCambio()
+    }
 
     suspend fun obtenerMensajesPorChat(chatId: String): List<MensajeOutbox> =
         withContext(Dispatchers.IO) { consultar("chat_id = ?", arrayOf(chatId)) }
@@ -226,7 +326,7 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
             consultar("chat_id = ? AND destinatario_id IS NOT NULL", arrayOf(chatId))
                 .firstNotNullOfOrNull { m ->
                     if (m.remitenteId == miId) m.destinatarioId?.takeIf { it != miId }
-                    else m.remitenteId
+                    else m.remitenteId.takeIf { m.destinatarioId == miId }
                 }
         }
 
@@ -318,28 +418,6 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
             mapa
         }
 
-    suspend fun marcarEnviado(id: String): Unit = withContext(Dispatchers.IO) {
-        try {
-            writableDatabase.execSQL(
-                "UPDATE $TABLA_OUTBOX SET estado = ? WHERE id = ?",
-                arrayOf(EstadoEnvioOutbox.ENVIADO.name, id)
-            )
-            notificarCambio()
-        } catch (e: Exception) {
-            Log.e(TAG, "Error marcando enviado $id: ${e.message}", e)
-        }
-    }
-
-    suspend fun incrementarIntentos(id: String): Unit = withContext(Dispatchers.IO) {
-        try {
-            // Sin notificarCambio(): un reintento fallido no cambia nada visible y notificar
-            // aquí re-disparaba a los observadores en cada intento.
-            writableDatabase.execSQL("UPDATE $TABLA_OUTBOX SET intentos = intentos + 1 WHERE id = ?", arrayOf(id))
-        } catch (e: Exception) {
-            Log.e(TAG, "Error incrementando intentos $id: ${e.message}", e)
-        }
-    }
-
     suspend fun purgarAntiguos(maxHoras: Long = 48): Unit = withContext(Dispatchers.IO) {
         try {
             val limiteMs = System.currentTimeMillis() - (maxHoras * 3600 * 1000)
@@ -357,9 +435,9 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
     }
 
     /** Elimina un mensaje específico de la outbox local por su id. */
-    suspend fun eliminarMensaje(id: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun eliminarMensaje(id: String, miId: String): Boolean = withContext(Dispatchers.IO) {
         try {
-            val borradas = writableDatabase.delete(TABLA_OUTBOX, "id = ?", arrayOf(id))
+            val borradas = writableDatabase.delete(TABLA_OUTBOX, "id = ? AND remitente_id = ?", arrayOf(id, miId))
             if (borradas > 0) notificarCambio()
             borradas > 0
         } catch (e: Exception) {
@@ -387,14 +465,17 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
     }
 
     suspend fun purgarTodo(): Unit = withContext(Dispatchers.IO) {
+        val db = writableDatabase
+        db.beginTransaction()
         try {
-            writableDatabase.delete(TABLA_OUTBOX, null, null)
-            writableDatabase.delete(TABLA_DIRECTOS, null, null)
-            writableDatabase.delete(TABLA_PAQUETES_VISTOS, null, null)
-            notificarCambio()
-        } catch (e: Exception) {
-            Log.e(TAG, "Error purgando todo: ${e.message}", e)
+            db.delete(TABLA_OUTBOX, null, null)
+            db.delete(TABLA_DIRECTOS, null, null)
+            db.delete(TABLA_PAQUETES_VISTOS, null, null)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
+        notificarCambio()
     }
 
     // ── Deduplicación persistente de paquetes Mesh (anti-replay 24h) ──────────

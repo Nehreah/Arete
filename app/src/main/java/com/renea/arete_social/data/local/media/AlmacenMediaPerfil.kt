@@ -16,6 +16,7 @@ import com.renea.arete_social.domain.util.toHex
  * consumo de memoria y cuellos de botella en Coil.
  */
 object AlmacenMediaPerfil {
+    private const val MAX_BYTES_IMAGEN_LEGADA = 8 * 1024 * 1024
 
     private var directorioBase: File? = null
 
@@ -131,11 +132,32 @@ object AlmacenMediaPerfil {
      */
     fun obtenerMediaSeguraBle(hashSha256: String): File? {
         val dir = obtenerDirectorio()
-        val hashCorto = hashSha256.take(12)
-        val candidatos = dir.listFiles { _, name -> name.contains(hashCorto) } ?: return null
-        val miniatura = candidatos.firstOrNull { it.name.startsWith("thumb_") }
-        if (miniatura != null) return miniatura
-        return candidatos.firstOrNull { it.length() <= 50 * 1024L }
+        if (hashSha256.length != 64 || !HASH_SAFE_REGEX.matches(hashSha256)) return null
+        val candidatos = dir.listFiles { _, name -> name.contains(hashSha256.take(12), ignoreCase = true) }
+            ?: return null
+        return candidatos.firstOrNull { archivo ->
+            val bytes = leerImagenLocal(archivo.path, 50 * 1024) ?: return@firstOrNull false
+            calcularHashSha256(bytes).equals(hashSha256, ignoreCase = true)
+        }
+    }
+
+    /** Abre exclusivamente imágenes de nuestro almacén, nunca ubicaciones indicadas por otro nodo. */
+    internal fun leerImagenLocal(ruta: String, maxBytes: Int): ByteArray? = runCatching {
+        val archivo = archivoImagenLocal(ruta) ?: return null
+        if (archivo.length() !in 1L..maxBytes.toLong()) return null
+        archivo.readBytes().takeIf { it.size <= maxBytes && esImagenValida(it) }
+    }.getOrNull()
+
+    internal fun archivoImagenLocal(ruta: String): File? = runCatching {
+        val base = directorioBase?.canonicalFile ?: return null
+        File(ruta.removePrefix("file://")).canonicalFile.takeIf { it.parentFile == base && it.isFile }
+    }.getOrNull()
+
+    internal fun esImagenValida(bytes: ByteArray): Boolean {
+        val opciones = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opciones)
+        return opciones.outWidth in 1..4096 && opciones.outHeight in 1..4096 &&
+            opciones.outMimeType in setOf("image/jpeg", "image/png", "image/webp")
     }
 
     /**
@@ -144,16 +166,13 @@ object AlmacenMediaPerfil {
      */
     fun obtenerOGenerarHashMiniatura(rutaArchivo: String, esAvatar: Boolean): String? {
         return runCatching {
-            val f = File(rutaArchivo.removePrefix("file://"))
-            if (!f.exists()) return@runCatching null
+            val f = archivoImagenLocal(rutaArchivo) ?: return@runCatching null
+            val bytesOriginal = leerImagenLocal(f.path, maxBytes = MAX_BYTES_IMAGEN_LEGADA) ?: return@runCatching null
             val dir = obtenerDirectorio()
 
             if (f.name.startsWith("thumb_")) {
-                return@runCatching calcularHashSha256(f.readBytes())
+                return@runCatching calcularHashSha256(bytesOriginal)
             }
-
-            val bytesOriginal = f.readBytes()
-            if (bytesOriginal.isEmpty()) return@runCatching null
 
             val maxAncho = if (esAvatar) 96 else 320
             val maxAlto = if (esAvatar) 96 else 120
@@ -176,17 +195,24 @@ object AlmacenMediaPerfil {
     fun migrarSiEsDataUrl(dataUrlOPath: String?, esAvatar: Boolean): String? {
         if (dataUrlOPath.isNullOrBlank()) return null
         if (!dataUrlOPath.startsWith("data:image/")) return dataUrlOPath
+        if (dataUrlOPath.length > 4 * ((MAX_BYTES_IMAGEN_LEGADA + 2) / 3) + 64) return null
 
         return runCatching {
             val comaIdx = dataUrlOPath.indexOf(",")
-            if (comaIdx == -1) return@runCatching null
+            if (comaIdx !in 1..64) return@runCatching null
+            val encabezado = dataUrlOPath.substring(0, comaIdx)
+            val ext = when (encabezado) {
+                "data:image/jpeg;base64" -> "jpg"
+                "data:image/png;base64" -> "png"
+                "data:image/webp;base64" -> "webp"
+                else -> return@runCatching null
+            }
             val base64Str = dataUrlOPath.substring(comaIdx + 1)
             val bytes = Base64.decode(base64Str, Base64.DEFAULT)
-            if (bytes == null || bytes.isEmpty()) return@runCatching null
-            val ext = if (dataUrlOPath.contains("png")) "png" else "jpg"
+            if (bytes == null || bytes.size !in 1..MAX_BYTES_IMAGEN_LEGADA || !esImagenValida(bytes)) return@runCatching null
             val resultado = guardarImagen(bytes, esAvatar, ext)
             resultado.rutaArchivo
-        }.getOrNull() ?: dataUrlOPath
+        }.getOrNull()
     }
 
     private fun escribirAtomicamente(destino: File, bytes: ByteArray) {

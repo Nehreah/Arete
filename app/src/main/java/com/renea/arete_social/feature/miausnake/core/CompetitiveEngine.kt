@@ -10,6 +10,13 @@ enum class CompetitiveStatus { Running, Paused, WonPlayer, WonRival }
 
 data class CompetitiveTurn(val tick: Long, val dir: Direction)
 
+/** Paso exacto (1 = primer movimiento) y reaparición a los que pertenece un giro en vivo. */
+data class ScheduledCompetitiveTurn(val tick: Long, val crashes: Int, val dir: Direction) {
+    companion object {
+        const val MAX_AHEAD = 4L
+    }
+}
+
 data class SnakeCompetitor(
     val snake: List<Cell>,
     val direction: Direction,
@@ -53,6 +60,7 @@ class CompetitiveEngine(
     val seed: Long,
     val snakeCollision: Boolean,
     val goalBites: Int = level.goalBites ?: DEFAULT_COMPETITIVE_GOAL_BITES,
+    private val minStepMs: Int = 0,
     private val rivalDecision: (CompetitiveState, Level) -> Direction = { st, lv ->
         CompetitiveBot.nextDirection(st, lv)
     }
@@ -67,6 +75,8 @@ class CompetitiveEngine(
 
     private var playerAccMs: Long = 0L
     private var rivalAccMs: Long = 0L
+    private val scheduledPlayerTurns = sortedMapOf<Long, ScheduledCompetitiveTurn>()
+    private val scheduledRivalTurns = sortedMapOf<Long, ScheduledCompetitiveTurn>()
 
     val currentPlayerAccMs: Long get() = playerAccMs
     val currentRivalAccMs: Long get() = rivalAccMs
@@ -125,6 +135,18 @@ class CompetitiveEngine(
             return true
         }
         return false
+    }
+
+    fun pendingPlayerTurns(): List<ScheduledCompetitiveTurn> = scheduledPlayerTurns.values.toList()
+
+    fun scheduleTurn(actorId: CompetitorId, turn: ScheduledCompetitiveTurn): Boolean {
+        if (state.status != CompetitiveStatus.Running) return false
+        val actor = if (actorId == CompetitorId.PLAYER) state.player else state.rival
+        if (turn.crashes != actor.crashes ||
+            turn.tick <= actor.ticksMoved || turn.tick - actor.ticksMoved > ScheduledCompetitiveTurn.MAX_AHEAD
+        ) return false
+        val turns = if (actorId == CompetitorId.PLAYER) scheduledPlayerTurns else scheduledRivalTurns
+        return turns.putIfAbsent(turn.tick, turn) == null
     }
 
     fun pause() {
@@ -422,8 +444,8 @@ class CompetitiveEngine(
         return false
     }
 
-    fun playerTickMs(): Int = level.speed.tickMs(state.player.foodEaten)
-    fun rivalTickMs(): Int = level.speed.tickMs(state.rival.foodEaten)
+    fun playerTickMs(): Int = level.speed.tickMs(state.player.foodEaten).coerceAtLeast(minStepMs)
+    fun rivalTickMs(): Int = level.speed.tickMs(state.rival.foodEaten).coerceAtLeast(minStepMs)
 
     val playerAlpha: Float
         get() {
@@ -484,7 +506,10 @@ class CompetitiveEngine(
         val other = if (actorId == CompetitorId.PLAYER) state.rival else state.player
         val oldTail = actor.snake.lastOrNull()
 
-        val dir = actor.queue.firstOrNull() ?: actor.direction
+        val turns = if (actorId == CompetitorId.PLAYER) scheduledPlayerTurns else scheduledRivalTurns
+        val scheduled = turns.remove(actor.ticksMoved + 1)
+        val dir = scheduled?.dir?.takeUnless { it == actor.direction.opposite }
+            ?: actor.queue.firstOrNull() ?: actor.direction
         val next = step(actor.snake.first(), dir, level)
         if (next == null) {
             aplicarChoque(actorId)
@@ -563,6 +588,8 @@ class CompetitiveEngine(
     private fun aplicarChoque(actorId: CompetitorId) {
         val actor = if (actorId == CompetitorId.PLAYER) state.player else state.rival
         val other = if (actorId == CompetitorId.PLAYER) state.rival else state.player
+        val turns = if (actorId == CompetitorId.PLAYER) scheduledPlayerTurns else scheduledRivalTurns
+        turns.clear()
 
         // Penitencia: pierde 1 bocado (mínimo 0), pierde tamaño (3 + bocados) y velocidad.
         val nuevosBocados = (actor.foodEaten - 1).coerceAtLeast(0)

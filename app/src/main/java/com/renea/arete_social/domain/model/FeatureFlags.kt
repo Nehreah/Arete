@@ -49,6 +49,7 @@ object ProtocoloCanalesMesh {
     const val CANAL_CARTAS_MESH = "cartas-mesh"
     const val CANAL_PASE_DESCUBRIMIENTO = "pase-descubrimiento"
     const val CANAL_IDENT_SYNC = "ident-sync"
+    const val CANAL_RECIBO_DM = "recibo-dm"
 
     /** Miau Snake · duelo cercano. Plano de control del juego: nunca es un chat. */
     const val CANAL_MIAUSNAKE_MATCH = "miausnake-match"
@@ -86,6 +87,7 @@ object ProtocoloCanalesMesh {
         CANAL_CARTAS_MESH,
         CANAL_PASE_DESCUBRIMIENTO,
         CANAL_IDENT_SYNC,
+        CANAL_RECIBO_DM,
         CANAL_MIAUSNAKE_MATCH,
         CANAL_AHORCADO_MATCH,
         CANAL_SENALES_MESH,

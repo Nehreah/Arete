@@ -67,6 +67,14 @@ class BuzonCiegoCriptoTest {
     }
 
     @Test
+    fun padding_reversibleCuandoElContenidoYaEstaAlineado() {
+        val mensaje = ByteArray(BuzonCiegoCripto.TAMANO_BLOQUE_PADDING) { it.toByte() }
+        val relleno = BuzonCiegoCripto.aplicarPadding(mensaje)
+        assertEquals(mensaje.size * 2, relleno.size)
+        assertArrayEquals(mensaje, BuzonCiegoCripto.removerPadding(relleno))
+    }
+
+    @Test
     fun sobreV2Dm_ecdhAnonimoCifraYDescifraCorrectamente() {
         val cifradorAlice = CifradorE2eeAndroid(prefsOverride = FakeSharedPreferences())
         val cifradorBob = CifradorE2eeAndroid(prefsOverride = FakeSharedPreferences())

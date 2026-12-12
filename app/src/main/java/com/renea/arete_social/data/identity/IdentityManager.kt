@@ -76,8 +76,9 @@ class IdentityManager {
             val legacyWords = legacyPrefs.getString("ik_mnemonic_words", null)
             if (!legacyWords.isNullOrBlank()) {
                 savedWords = legacyWords
-                securePrefs.edit().putString("ik_mnemonic_words", legacyWords).commit()
-                legacyPrefs.edit().remove("ik_mnemonic_words").commit()
+                if (securePrefs.edit().putString("ik_mnemonic_words", legacyWords).commit()) {
+                    legacyPrefs.edit().remove("ik_mnemonic_words").commit()
+                }
             }
         }
 
@@ -102,13 +103,13 @@ class IdentityManager {
         val devId = java.util.UUID.randomUUID()
         _deviceId = devId
         val wordsStr = words.joinToString(" ")
-        securePrefs.edit()
+        val guardado = securePrefs.edit()
             .putString("ik_mnemonic_words", wordsStr)
             .putString("local_device_id", devId.toString())
             .commit()
 
         // Eliminar cualquier residuo en texto claro (nunca borrar si securePrefs === legacyPrefs en fallback JVM)
-        if (securePrefs !== legacyPrefs) {
+        if (guardado && securePrefs !== legacyPrefs) {
             legacyPrefs.edit()
                 .remove("ik_mnemonic_words")
                 .putString("local_device_id", devId.toString())
@@ -124,11 +125,10 @@ class IdentityManager {
         wipeMemory()
         _deviceId = null
         val appContext = context.applicationContext
-        runCatching { obtenerPrefsSeguras(appContext).edit().clear().commit() }
-        runCatching {
-            appContext.getSharedPreferences(PREFS_NAME_LEGACY, android.content.Context.MODE_PRIVATE)
-                .edit().clear().commit()
-        }
+        val seguras = obtenerPrefsSeguras(appContext).edit().clear().commit()
+        val heredadas = appContext.getSharedPreferences(PREFS_NAME_LEGACY, android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        check(seguras && heredadas) { "No se pudo borrar la identidad persistida" }
     }
 
     fun getOrLoadDeviceId(context: android.content.Context? = null): java.util.UUID {

@@ -89,6 +89,57 @@ class MessageRouterMeshTest {
     }
 
     @Test
+    fun `relay confirma un directo solo despues de la ingesta y permite reintentar un fallo`() = runTest {
+        val contacto = GestorIdentidadEcdsa(prefsOverride = FakeSharedPreferences())
+        val idContacto = "amigo-456"
+        val clave = requireNotNull(contacto.obtenerClavePublicaBase64())
+        val pines = PinesIdentidad(prefsOverride = FakeSharedPreferences()).apply {
+            fijar(idContacto, clave, EstadoVerificacionIdentidad.VERIFICADO)
+        }
+        val router = crearRouterConCripto(
+            gestorIdentidad = GestorIdentidadEcdsa(prefsOverride = FakeSharedPreferences()),
+            pinesIdentidad = pines,
+            resolverClaveRemota = null
+        )
+        val original = crearPaquete(chatId = "local-dm-123", remitenteId = idContacto, destinatarioId = miUsuarioId)
+        val firmado = original.copy(firma = contacto.firmar(original.datosFirmados()), clavePublicaRemitente = clave)
+        var intentos = 0
+        router.recibirDirecto = {
+            assertEquals(firmado, it)
+            ++intentos == 2
+        }
+
+        assertFalse(router.recibirDesdeRelay(firmado.copy(contenido = "firma inválida")))
+        assertEquals(0, intentos)
+        assertFalse(router.recibirDesdeRelay(firmado))
+        assertTrue(router.recibirDesdeRelay(firmado))
+        assertEquals(2, intentos)
+    }
+
+    @Test
+    fun `la presencia entrante GATT se atribuye solo tras validar firma y destinatario`() = runTest {
+        val contacto = GestorIdentidadEcdsa(prefsOverride = FakeSharedPreferences())
+        val idContacto = "amigo-456"
+        val clave = requireNotNull(contacto.obtenerClavePublicaBase64())
+        val router = crearRouterConCripto(
+            gestorIdentidad = GestorIdentidadEcdsa(prefsOverride = FakeSharedPreferences()),
+            pinesIdentidad = PinesIdentidad(prefsOverride = FakeSharedPreferences())
+        )
+        val ping = crearPaquete(
+            chatId = "DIRECTO", remitenteId = idContacto, destinatarioId = miUsuarioId,
+            contenido = "[PING_DIRECTO:VISIBLE]", ttl = 1
+        )
+        val firmado = ping.copy(firma = contacto.firmar(ping.datosFirmados()), clavePublicaRemitente = clave)
+        val enlace = "AA:BB:CC:DD:EE:01"
+
+        assertFalse(router.verificarPresenciaGatt(firmado.copy(destinatarioId = "otra-sesion"), enlace))
+        assertEquals(null, router.usuarioAutenticadoDe(enlace))
+        assertTrue(router.verificarPresenciaGatt(firmado, enlace))
+        assertEquals(idContacto, router.usuarioAutenticadoDe(enlace))
+        assertFalse(router.verificarPresenciaGatt(firmado, enlace))
+    }
+
+    @Test
     fun `eco propio - paquete con mi propio remitenteId proveniente de la red es ignorado`() = runTest {
         val router = crearRouter()
         val paquetePropioEco = crearPaquete(remitenteId = miUsuarioId)

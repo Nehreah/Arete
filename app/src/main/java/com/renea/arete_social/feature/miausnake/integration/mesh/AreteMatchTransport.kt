@@ -44,7 +44,8 @@ class AreteMatchTransport(
         _preference.value = preference
     }
 
-    override fun activeChannelsFor(peerId: String): Set<String> = router.canalesDePeer(peerId)
+    override fun activeChannelsFor(peerId: String): Set<String> =
+        router.canalesDePeer(peerId).intersect(allowedChannels(_preference.value))
 
     override fun setRealtimeMode(peerId: String?, enabled: Boolean) {
         onRealtimeModeChanged(peerId, enabled)
@@ -80,14 +81,9 @@ class AreteMatchTransport(
             val firmado = router.firmarPaquete(crudo)
             val dirigidoOk = router.enviarPorTransporte(peerId, firmado, allowed)
             if (dirigidoOk) return@runCatching true
-            if (pref == MatchLinkPreference.AUTO) {
-                val localOk = router.reenviarLocal(firmado, allowed)
-                if (!localOk) ensurePeerLink(peerId)
-                localOk
-            } else {
-                ensurePeerLink(peerId)
-                false
-            }
+            val localOk = pref == MatchLinkPreference.AUTO && router.reenviarLocal(firmado, allowed)
+            if (!localOk) ensurePeerLink(peerId)
+            localOk
         }.getOrDefault(false)
     }
 

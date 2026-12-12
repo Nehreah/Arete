@@ -131,6 +131,19 @@ internal fun BurbujaMensaje(
                             fontWeight = FontWeight.Bold
                         )
                     }
+                    if (mensaje.esPropio) {
+                        val entrega = when (mensaje.estadoEntrega) {
+                            com.renea.arete_social.domain.model.EstadoEntregaMensaje.PENDIENTE -> "Pendiente"
+                            com.renea.arete_social.domain.model.EstadoEntregaMensaje.ACEPTADO_POR_ENLACE -> "Esperando recibo"
+                            com.renea.arete_social.domain.model.EstadoEntregaMensaje.ENTREGADO -> "Entregado"
+                            com.renea.arete_social.domain.model.EstadoEntregaMensaje.SIN_CONFIRMACION -> "Sin confirmación"
+                            com.renea.arete_social.domain.model.EstadoEntregaMensaje.REQUIERE_ATENCION -> "No confirmado"
+                            null -> null
+                        }
+                        if (entrega != null) {
+                            Text(entrega, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     if (mensaje.esPropio && onEliminarMensaje != null) {
                         Box(
                             modifier = Modifier

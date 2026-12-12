@@ -3,8 +3,9 @@ package com.renea.arete_social.feature.miausnake.match
 import com.renea.arete_social.feature.miausnake.core.Challenge
 import com.renea.arete_social.feature.miausnake.core.ChallengePacket
 import com.renea.arete_social.feature.miausnake.core.ChallengeResult
-import com.renea.arete_social.feature.miausnake.core.Direction
+import com.renea.arete_social.feature.miausnake.core.CompetitiveStatus
 import com.renea.arete_social.feature.miausnake.core.RULES_VERSION
+import com.renea.arete_social.feature.miausnake.core.ScheduledCompetitiveTurn
 import com.renea.arete_social.feature.miausnake.core.TurnInput
 import com.renea.arete_social.feature.miausnake.core.Verdict
 import com.renea.arete_social.feature.miausnake.core.utcDay
@@ -98,8 +99,8 @@ class MatchCoordinator(
     private val _linkPreference = MutableStateFlow(MatchLinkPreference.AUTO)
     val linkPreference: StateFlow<MatchLinkPreference> = _linkPreference.asStateFlow()
 
-    private val _liveTurns = MutableSharedFlow<Direction>(extraBufferCapacity = 64)
-    val liveTurns: SharedFlow<Direction> = _liveTurns.asSharedFlow()
+    private val _liveTurns = MutableSharedFlow<ScheduledCompetitiveTurn>(extraBufferCapacity = 64)
+    val liveTurns: SharedFlow<ScheduledCompetitiveTurn> = _liveTurns.asSharedFlow()
 
     private val _liveSnapshots = MutableStateFlow<LiveCompetitiveSnapshot?>(null)
     val liveSnapshots: StateFlow<LiveCompetitiveSnapshot?> = _liveSnapshots.asStateFlow()
@@ -118,6 +119,13 @@ class MatchCoordinator(
 
     fun ensurePeerLink(peerId: String) {
         transport.ensurePeerLink(peerId)
+    }
+
+    fun liveTiming(peerId: String): LiveMatchTiming = when (_linkPreference.value) {
+        MatchLinkPreference.WIFI -> LiveMatchTiming.WIFI
+        MatchLinkPreference.BLUETOOTH -> LiveMatchTiming.BLUETOOTH
+        MatchLinkPreference.AUTO ->
+            if ("wifi" in transport.activeChannelsFor(peerId)) LiveMatchTiming.WIFI else LiveMatchTiming.BLUETOOTH
     }
 
     /** ¿La última medición real del transporte fue APTA y reciente? Útil como diagnóstico opcional. */
@@ -288,17 +296,19 @@ class MatchCoordinator(
         }
     }
 
-    /** Envía un giro del jugador (anfitrión o invitado) por el carril prioritario de baja latencia. */
-    fun sendLiveTurn(dir: Direction) {
+    /** El invitado envía el mismo paso al reintentar; un giro vencido nunca pasa a otra casilla. */
+    fun sendLiveTurn(sessionId: String, turn: ScheduledCompetitiveTurn) {
         scope.launch {
             val me = meProvider() ?: return@launch
             lock.withLock {
                 val m = machine ?: return@withLock
-                if (!m.liveCompetitive || m.phase != MatchPhase.PLAYING) return@withLock
+                if (m.sessionId != sessionId || !m.liveCompetitive ||
+                    m.role != MatchRole.GUEST || m.phase != MatchPhase.PLAYING
+                ) return@withLock
                 val env = MatchEnvelope(
                     MATCH_PROTOCOL_VERSION, MATCH_GAME_ID, m.sessionId, me,
                     "t" + newId().take(30), 0L, wallMs(),
-                    MatchType.LIVE_TURN, LiveTurnCodec.encode(dir)
+                    MatchType.LIVE_TURN, LiveTurnCodec.encode(turn)
                 )
                 enqueueLiveTurn(m.peer, env)
             }
@@ -306,17 +316,24 @@ class MatchCoordinator(
     }
 
     /** Difunde la instantánea autoritativa con cadencia adaptada al transporte activo (Wi-Fi vs BLE). */
-    fun broadcastLiveState(snapshot: LiveCompetitiveSnapshot, important: Boolean = false) {
+    fun broadcastLiveState(sessionId: String, snapshot: LiveCompetitiveSnapshot, important: Boolean = false) {
         scope.launch {
             val me = meProvider() ?: return@launch
             lock.withLock {
                 val m = machine ?: return@withLock
-                if (!m.liveCompetitive || m.role != MatchRole.HOST) return@withLock
+                if (m.sessionId != sessionId || !m.liveCompetitive || m.role != MatchRole.HOST) return@withLock
                 if (m.phase != MatchPhase.PLAYING && m.phase != MatchPhase.COUNTDOWN && m.phase != MatchPhase.WAITING_PEER) return@withLock
                 val now = monoMs()
-                val channels = transport.activeChannelsFor(m.peer)
-                val normalGap = if ("wifi" in channels) LIVE_STATE_WIFI_MIN_GAP_MS else LIVE_STATE_BLE_MIN_GAP_MS
-                val isFinal = snapshot.status != com.renea.arete_social.feature.miausnake.core.CompetitiveStatus.Running
+                val normalGap = if (liveTiming(m.peer) == LiveMatchTiming.WIFI) {
+                    LIVE_STATE_WIFI_MIN_GAP_MS
+                } else {
+                    LIVE_STATE_BLE_MIN_GAP_MS
+                }
+                val previous = lastLiveSnapshot
+                if (previous != null && (snapshot.elapsedMs < previous.elapsedMs ||
+                        previous.status != CompetitiveStatus.Running && snapshot.status == CompetitiveStatus.Running)
+                ) return@withLock
+                val isFinal = snapshot.status != CompetitiveStatus.Running
                 // Un final nunca se descarta por el acelerador: es el único paquete que detiene la
                 // partida del invitado y ya no habrá otro intento desde el bucle de captura.
                 if (isFinal) {
@@ -353,7 +370,7 @@ class MatchCoordinator(
         if (!m.liveCompetitive || m.role != MatchRole.HOST) return
         if (m.phase != MatchPhase.WAITING_PEER && m.phase != MatchPhase.FINISHED) return
         val snap = lastLiveSnapshot ?: return
-        if (snap.status == com.renea.arete_social.feature.miausnake.core.CompetitiveStatus.Running) return
+        if (snap.status == CompetitiveStatus.Running) return
         val now = monoMs()
         if (now - lastFinalLiveResendAt < FINAL_LIVE_RESEND_GAP_MS) return
         val me = meProvider() ?: return
@@ -367,10 +384,11 @@ class MatchCoordinator(
     }
 
     /** Finaliza una partida competitiva en vivo (Host o Guest). */
-    fun liveMatchFinished(wonByMe: Boolean, myBites: Int, peerBites: Int, elapsedMs: Long) {
+    fun liveMatchFinished(sessionId: String, wonByMe: Boolean, myBites: Int, peerBites: Int, elapsedMs: Long) {
         scope.launch {
             lock.withLock {
                 val m = machine ?: return@withLock
+                if (m.sessionId != sessionId) return@withLock
                 run(m, m.liveFinished(wonByMe, myBites, peerBites, elapsedMs, monoMs()))
                 publish(m)
             }
@@ -444,18 +462,10 @@ class MatchCoordinator(
             MatchType.PONG -> Unit // los consume TransportSpike
             MatchType.LOBBY_INVITE -> onInvite(e, me)
             MatchType.LIVE_TURN -> {
-                val dir = LiveTurnCodec.parse(e.payload) ?: return
-                var aceptado = false
+                val turn = LiveTurnCodec.parseTurn(e.payload) ?: return
                 lock.withLock {
-                    val mach = machine
-                    if (mach != null && mach.acceptsLiveTurnEnvelope(e)) {
-                        val prevPhase = mach.phase
-                        run(mach, mach.onLiveTurnEnvelope(e, monoMs()))
-                        if (mach.phase != prevPhase) publish(mach)
-                        aceptado = true
-                    }
+                    if (machine?.acceptsLiveTurnEnvelope(e) == true) _liveTurns.tryEmit(turn)
                 }
-                if (aceptado) _liveTurns.tryEmit(dir)
             }
             MatchType.LIVE_STATE -> {
                 val snap = LiveCompetitiveSnapshot.parse(e.payload) ?: return
@@ -469,14 +479,12 @@ class MatchCoordinator(
                         // devolver las serpientes al pasado.
                         val prev = _liveSnapshots.value
                         val prevFinal = prev != null && (
-                            prev.status == com.renea.arete_social.feature.miausnake.core.CompetitiveStatus.WonPlayer ||
-                                prev.status == com.renea.arete_social.feature.miausnake.core.CompetitiveStatus.WonRival
+                            prev.status == CompetitiveStatus.WonPlayer || prev.status == CompetitiveStatus.WonRival
                             )
-                        val snapFinal = snap.status == com.renea.arete_social.feature.miausnake.core.CompetitiveStatus.WonPlayer ||
-                            snap.status == com.renea.arete_social.feature.miausnake.core.CompetitiveStatus.WonRival
+                        val snapFinal = snap.status == CompetitiveStatus.WonPlayer || snap.status == CompetitiveStatus.WonRival
                         val stale = prev != null && (
                             (prevFinal && !snapFinal) ||
-                                (prev.status == snap.status && snap.elapsedMs < prev.elapsedMs)
+                                snap.elapsedMs < prev.elapsedMs
                             )
                         if (!stale) _liveSnapshots.value = snap
                         if (mach.phase != prevPhase) publish(mach)
@@ -518,6 +526,12 @@ class MatchCoordinator(
                 return@withLock
             }
             if (e.sessionId in recentSessions) return@withLock // sesión ya cerrada: no se reabre
+            if (cfg.liveCompetitive && !cfg.scheduledTurns) {
+                _notice.value = "Tu amigo necesita actualizar Aréte para jugar en vivo."
+                enqueueControl(e.senderPeerId, reply(e.sessionId, me, MatchType.PLAYER_LEFT, LeftReason.ERROR.wire))
+                remember(e.sessionId)
+                return@withLock
+            }
             val known = cfg.challenge.rules == RULES_VERSION &&
                 runCatching { resolver.resolve(cfg.challenge.mapNo, cfg.challenge.mode) }.getOrNull() != null
             if (!known) {

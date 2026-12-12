@@ -14,7 +14,8 @@ data class MensajeUi(
     val contenido: String = "",
     val timestamp: Long = System.currentTimeMillis(),
     val esPropio: Boolean = false,
-    val esE2ee: Boolean = false
+    val esE2ee: Boolean = false,
+    val estadoEntrega: com.renea.arete_social.domain.model.EstadoEntregaMensaje? = null
 )
 
 /** La otra persona en un chat 1-a-1. Alimenta la cabecera tocable que abre su perfil. */

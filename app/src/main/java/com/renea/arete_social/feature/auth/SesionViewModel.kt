@@ -221,31 +221,25 @@ class SesionViewModel(
     ) {
         viewModelScope.launch {
             _estado.value = SesionUiState.Cargando
-            repositorioAutenticacion?.let { runCatching { it.eliminarCuenta() } }
-            onLimpiarDatosApp?.let { runCatching { it() } }
+            try {
+                if (onLimpiarDatosApp != null) {
+                    onLimpiarDatosApp()
+                } else {
+                    cacheUsuariosLocal?.limpiar()
+                    gestorOutboxLocal?.purgarTodo()
+                }
+                repositorioAutenticacion?.eliminarCuenta()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _estado.value = SesionUiState.Error("No se pudo completar el borrado de los datos locales.")
+                return@launch
+            }
 
             GestorSesionLocal.limpiar()
             GestorAmistades.limpiar()
             GestorPerfilEfemero.limpiar()
             GestorPerfilDatosTemporales.limpiar()
-            cacheUsuariosLocal?.limpiar()
-            gestorOutboxLocal?.purgarTodo()
-            contexto?.let { ctx ->
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching {
-                        val sharedPrefsDir = java.io.File(ctx.applicationInfo.dataDir, "shared_prefs")
-                        if (sharedPrefsDir.exists() && sharedPrefsDir.isDirectory) {
-                            sharedPrefsDir.listFiles()?.forEach { archivo ->
-                                archivo.delete()
-                            }
-                        }
-                        java.io.File(ctx.filesDir, "media").deleteRecursively()
-                        java.io.File(ctx.filesDir, "libreria_pdfs").deleteRecursively()
-                        java.io.File(ctx.filesDir, "crypto").deleteRecursively()
-                        ctx.cacheDir.deleteRecursively()
-                    }
-                }
-            }
             _estado.value = SesionUiState.Inactivo
             onCompletado?.invoke()
         }

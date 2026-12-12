@@ -9,7 +9,6 @@ import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.model.FeatureFlags
 import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
 import com.renea.arete_social.domain.util.SyncLogger
-import com.renea.arete_social.domain.util.hexToByteArray
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -122,7 +121,10 @@ class GestorEventosBle(
         val miId = miIdProveedor() ?: return
         scope.launch {
             runCatching {
-                val eventos = database.eventDao().getAllEventsIncludingCancelled()
+                val eventos = database.eventDao().getAllEventsIncludingCancelled().filter { evento ->
+                    if (destinatarioDirecto == null) esPublico(evento.privacy)
+                    else puedeAcceder(evento, destinatarioDirecto)
+                }
                 if (eventos.isEmpty()) return@launch
 
                 val ahoraMs = System.currentTimeMillis()
@@ -170,12 +172,15 @@ class GestorEventosBle(
                 procesarResumen(paquete)
             }
             paquete.contenido.startsWith(PREFIX_REQ) -> {
+                if (paquete.destinatarioId == null) return
                 procesarPeticion(paquete)
             }
             paquete.contenido.startsWith(PREFIX_RESP) -> {
+                if (paquete.destinatarioId == null) return
                 procesarRespuesta(paquete)
             }
             paquete.contenido.startsWith(PREFIX_RSVP) -> {
+                if (paquete.destinatarioId == null) return
                 procesarRsvp(paquete)
             }
         }
@@ -199,7 +204,7 @@ class GestorEventosBle(
             SyncLogger.w(TAG, "RSVP rechazado: asistente '$asistenteId' no coincide con remitente '${paquete.remitenteId}'")
             return
         }
-        if (esOrganizador) {
+        if (esOrganizador && puedeAcceder(evento, paquete.remitenteId)) {
             // Persistir al asistente de forma idempotente
             val participante = com.renea.arete_social.data.local.room.entity.EventParticipantEntity(
                 eventoId = eventoId,
@@ -262,16 +267,9 @@ class GestorEventosBle(
         val esBatchFresco = emittedAtMsBatch > ultimoProcesado
 
         for (summary in summaries) {
+            if (paquete.destinatarioId == null && !esPublico(summary.privacy)) continue
             val local = database.eventDao().getEvent(summary.id)
-            val necesitaSolicitar = when {
-                // Evento nuevo: no existe localmente
-                local == null -> true
-                // Versión, timestamp o estado de cancelación superior/distinto en el remitente
-                summary.version > local.version ||
-                    summary.updatedAtMs > local.updatedAtMs ||
-                    summary.isCancelled != local.isCancelled -> true
-                else -> false
-            }
+            val necesitaSolicitar = local == null || summary.version > local.version
             if (necesitaSolicitar) {
                 solicitarEvento(summary.id, paquete.remitenteId)
             }
@@ -297,17 +295,14 @@ class GestorEventosBle(
         if (!directo) router.reenviar(paquete)
     }
 
-    private suspend fun procesarPeticion(paquete: PaqueteMesh) {
-        val eventoId = paquete.contenido.removePrefix(PREFIX_REQ).trim()
-        val evento = database.eventDao().getEvent(eventoId) ?: return
+    private fun esPublico(privacidad: String): Boolean =
+        privacidad.uppercase() in setOf("PUBLIC", "PUBLICO", "PÚBLICO")
 
-        // Validación de visibilidad en origen — se normalizan los valores en español e inglés
-        val permitido = when (evento.privacy.uppercase()) {
-            "PUBLIC", "PUBLICO" -> true
+    private suspend fun puedeAcceder(evento: EventEntity, usuario: String): Boolean =
+        when (evento.privacy.uppercase()) {
             "FRIENDS", "AMIGOS" -> {
-                // Intentar con el id tal cual, y también resolviendo el UUID → IK hex
-                val ikRemitente = resolverIdentidad?.ikDe(paquete.remitenteId) ?: paquete.remitenteId
-                esAmigo(paquete.remitenteId) || esAmigo(ikRemitente)
+                val ik = resolverIdentidad?.ikDe(usuario) ?: usuario
+                esAmigo(usuario) || esAmigo(ik)
             }
             "COMMUNITY", "COMUNIDAD" -> {
                 val commId = evento.communityIdHex
@@ -316,19 +311,19 @@ class GestorEventosBle(
                     // paquete.remitenteId puede ser UUID de sesión; los miembros se guardan como IK hex.
                     // Resolver el UUID → IK hex antes de comparar; sin esto, la lista de miembros
                     // nunca coincidía y la petición se rechazaba silenciosamente.
-                    val ikRemitente = resolverIdentidad?.ikDe(paquete.remitenteId) ?: paquete.remitenteId
                     val miembros = database.communityDao().getActiveMembers(commId)
                     miembros.any { member ->
-                        member.authorIkHex == paquete.remitenteId ||
-                        member.authorIkHex == ikRemitente ||
-                        resolverIdentidad?.usuarioDe(member.authorIkHex) == paquete.remitenteId
+                        member.authorIkHex == usuario || resolverIdentidad?.mismoUsuario(member.authorIkHex, usuario) == true
                     }
                 }
             }
-            else -> false
+            else -> esPublico(evento.privacy)
         }
 
-        if (!permitido) {
+    private suspend fun procesarPeticion(paquete: PaqueteMesh) {
+        val eventoId = paquete.contenido.removePrefix(PREFIX_REQ).trim()
+        val evento = database.eventDao().getEvent(eventoId) ?: return
+        if (!puedeAcceder(evento, paquete.remitenteId)) {
             SyncLogger.d(TAG, "Petición de evento $eventoId rechazada para ${paquete.remitenteId} por política de privacidad")
             return
         }
@@ -350,7 +345,7 @@ class GestorEventosBle(
             updatedAtMs = evento.updatedAtMs,
             firmaOrganizador = evento.firmaOrganizador,
             version = evento.version,
-            fotoUrl = evento.fotoUrl,
+            fotoUrl = null,
             fotoHash = evento.fotoHash,
             participantes = participantesActuales
         )
@@ -385,33 +380,15 @@ class GestorEventosBle(
             return
         }
 
-        // Verificar autenticidad de origen: firma criptográfica del organizador cuando está presente,
-        // o coincidencia directa del remitente con el organizador si el payload no está firmado.
+        // La firma exterior del organizador cubre el payload completo, incluida la privacidad.
         val remitenteEsOrganizador = payload.organizerIkHex.equals(paquete.remitenteId, ignoreCase = true) ||
             resolverIdentidad?.mismoUsuario(payload.organizerIkHex, paquete.remitenteId) == true
-        val firmaValida = !payload.firmaOrganizador.isNullOrBlank() && runCatching {
-            val ikBytes = payload.organizerIkHex.hexToByteArray()
-            val pubKey = com.renea.arete_social.data.protocol.OperationValidator.reconstructPublicKey(ikBytes)
-                ?: com.renea.arete_social.data.protocol.OperationValidator.decodePublicKeyX509(ikBytes)
-                ?: return@runCatching false
-            val firmaBytes = payload.firmaOrganizador.hexToByteArray()
-            val payloadCanonical = "${payload.id}|${payload.organizerIkHex}|${payload.version}|${payload.isCancelled}|${payload.dateTimeMs}|${payload.title}"
-            val verifier = java.security.Signature.getInstance("SHA256withECDSA")
-            verifier.initVerify(pubKey)
-            verifier.update(payloadCanonical.toByteArray(Charsets.UTF_8))
-            verifier.verify(firmaBytes)
-        }.getOrDefault(false)
-
-        if (!firmaValida && !remitenteEsOrganizador) {
-            SyncLogger.w(TAG, "Rechazado evento ${payload.id}: ni firmaOrganizador ni remitente coinciden con el organizador")
+        if (!remitenteEsOrganizador) {
+            SyncLogger.w(TAG, "Rechazado evento cuyo paquete no proviene del organizador")
             return
         }
 
-        if (local == null ||
-            payload.version > local.version ||
-            payload.updatedAtMs > local.updatedAtMs ||
-            payload.isCancelled != local.isCancelled
-        ) {
+        if (local == null || payload.version > local.version) {
             val entity = EventEntity(
                 id = payload.id,
                 organizerIkHex = payload.organizerIkHex,
@@ -427,7 +404,7 @@ class GestorEventosBle(
                 updatedAtMs = payload.updatedAtMs,
                 firmaOrganizador = payload.firmaOrganizador,
                 version = payload.version,
-                fotoUrl = payload.fotoUrl,
+                fotoUrl = local?.fotoUrl,
                 fotoHash = payload.fotoHash
             )
             database.eventDao().upsertEvent(entity)

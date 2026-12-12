@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -58,6 +59,9 @@ class SincronizadorCercanos(
     fun detener() {
         podaJob?.cancel()
         podaJob = null
+        scope.coroutineContext.cancelChildren()
+        pedidosEnVuelo.clear()
+        ultimaPeticionPorPeer.clear()
     }
 
     fun notificarActividadChat() {
@@ -91,9 +95,9 @@ class SincronizadorCercanos(
                     delay(1200) // Ceder el paso en la radio a posibles amigos
                 }
 
-                ultimaPeticionPorPeer[peerId] = System.currentTimeMillis()
-                Log.d(TAG, "SYNC_AUTO: Solicitando perfil proactivamente a $peerId (esAmigo=$amigo)")
-                gestorPerfilBle.solicitar(peerId)
+                if (gestorPerfilBle.solicitar(peerId) is ResultadoPerfilBle.Recibido) {
+                    ultimaPeticionPorPeer[peerId] = System.currentTimeMillis()
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "Error en recolección automática de $peerId: ${e.message}")
             } finally {

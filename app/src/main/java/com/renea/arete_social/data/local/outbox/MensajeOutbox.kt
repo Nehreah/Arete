@@ -1,11 +1,15 @@
 package com.renea.arete_social.data.local.outbox
 
 import com.renea.arete_social.domain.model.Mensaje
+import com.renea.arete_social.domain.model.EstadoEntregaMensaje
 
 enum class EstadoEnvioOutbox {
     PENDIENTE,
     ENVIANDO,
-    ENVIADO
+    ENVIADO,
+    ACEPTADO_POR_ENLACE,
+    ENTREGADO,
+    REQUIERE_ATENCION
 }
 
 /**
@@ -27,6 +31,14 @@ data class MensajeOutbox(
         chatId = chatId,
         remitenteId = remitenteId,
         contenido = contenido,
-        timestamp = timestamp
+        timestamp = timestamp,
+        destinatarioId = destinatarioId,
+        estadoEntrega = when (estado) {
+            EstadoEnvioOutbox.PENDIENTE, EstadoEnvioOutbox.ENVIANDO -> EstadoEntregaMensaje.PENDIENTE
+            EstadoEnvioOutbox.ACEPTADO_POR_ENLACE -> EstadoEntregaMensaje.ACEPTADO_POR_ENLACE
+            EstadoEnvioOutbox.ENVIADO -> EstadoEntregaMensaje.SIN_CONFIRMACION
+            EstadoEnvioOutbox.ENTREGADO -> EstadoEntregaMensaje.ENTREGADO
+            EstadoEnvioOutbox.REQUIERE_ATENCION -> EstadoEntregaMensaje.REQUIERE_ATENCION
+        }
     )
 }

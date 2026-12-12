@@ -9,16 +9,19 @@ import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.model.Chat
 import com.renea.arete_social.domain.model.Mensaje
+import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
 import com.renea.arete_social.domain.model.TipoChat
 import com.renea.arete_social.domain.repository.RepositorioMensajes
 import com.renea.arete_social.domain.util.toHex
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -44,7 +47,8 @@ class RepositorioMensajesHibrido(
     private val esSoloLocal: () -> Boolean = { true },
     private val pinesIdentidad: com.renea.arete_social.data.crypto.PinesIdentidad? = null,
     private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
-    private val gestorIdentidad: com.renea.arete_social.data.crypto.GestorIdentidadEcdsa? = null
+    private val gestorIdentidad: com.renea.arete_social.data.crypto.GestorIdentidadEcdsa? = null,
+    private val estaBloqueado: suspend (String) -> Boolean = { false }
 ) : RepositorioMensajes {
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -64,6 +68,7 @@ class RepositorioMensajesHibrido(
     }
 
     init {
+        (messageRouter as? MessageRouterMesh)?.recibirDirecto = ::recibirDirecto
         // Receptor global: ningún paquete se pierde por estar la pantalla del chat cerrada.
         scope.launch {
             messageRouter.todosLosPaquetesEntrantes().collect { paquete ->
@@ -76,14 +81,58 @@ class RepositorioMensajesHibrido(
                 if (n > 0) runCatching { republicarPendientesPorMesh() }
             }
         }
+        scope.launch {
+            while (true) {
+                delay(5_000L)
+                if (messageRouter.peersConectados.value > 0) runCatching { republicarPendientesPorMesh() }
+            }
+        }
+    }
+
+    private suspend fun recibirDirecto(p: PaqueteMesh): Boolean {
+        val outbox = gestorOutboxLocal ?: return false
+        val miId = miUsuarioIdProveedor() ?: return false
+        if (!coincidenIds(p.destinatarioId, miId) || estaBloqueado(p.remitenteId)) return false
+        if (p.chatId == ProtocoloCanalesMesh.CANAL_RECIBO_DM) {
+            val original = outbox.obtenerMensajePropio(p.contenido, miId) ?: return false
+            val destino = original.destinatarioId ?: return false
+            return coincidenIds(destino, p.remitenteId) && outbox.confirmarEntrega(original.id, miId, destino)
+        }
+        val cifrador = cifradorE2ee ?: return false
+        val destino = p.destinatarioId ?: return false
+        val claveRemitente = cifrador.obtenerClavePublicaConocida(p.remitenteId) ?: return false
+        if (cifrador.descifrarVerificado(
+                p.contenido, claveRemitente, miId, p.remitenteId, destino, cifrador.chatIdCifrado(p.contenido).orEmpty()
+            ) == null
+        ) return false
+        val chat = localChatId(miId, p.remitenteId)
+        val mensaje = MensajeOutbox(p.id, chat, p.remitenteId, p.destinatarioId, p.contenido, p.timestamp)
+        val resultado = outbox.confirmarRecepcionDirecta(mensaje, miId)
+        if (resultado == GestorOutboxLocal.RecepcionDirecta.CONFLICTO) return false
+        scope.launch {
+            if (miUsuarioIdProveedor() != miId) return@launch
+            val recibo = PaqueteMesh(
+                id = UUID.randomUUID().toString(),
+                chatId = ProtocoloCanalesMesh.CANAL_RECIBO_DM,
+                remitenteId = miId,
+                destinatarioId = p.remitenteId,
+                contenido = p.id
+            )
+            if (!messageRouter.enviarADestino(p.remitenteId, recibo)) messageRouter.reenviar(recibo)
+        }
+        if (resultado == GestorOutboxLocal.RecepcionDirecta.NUEVO) {
+            runCatching { onMensajeNuevoRecibido?.invoke(p.remitenteId, chat, p.contenido, p.id, p.timestamp) }
+        }
+        return true
     }
 
     private suspend fun persistirPaqueteEntrante(p: PaqueteMesh) {
-        if (p.contenido.startsWith("[IDENT_REQ:") && p.contenido.endsWith("]")) {
+        if (p.chatId == ProtocoloCanalesMesh.CANAL_IDENT_SYNC && p.contenido.startsWith("[IDENT_REQ:") && p.contenido.endsWith("]")) {
             val partes = p.contenido.removePrefix("[IDENT_REQ:").removeSuffix("]").split(":")
             if (partes.size >= 2) {
                 val destId = partes[0]
                 val requesterId = partes[1]
+                if (!coincidenIds(requesterId, p.remitenteId)) return
                 val miId = miUsuarioIdProveedor()
                 val coincide = coincidenIds(destId, miId) ||
                     (miId != null && resolverIdentidad?.esMio(destId) == true)
@@ -109,7 +158,7 @@ class RepositorioMensajesHibrido(
             return
         }
 
-        if (p.contenido.startsWith("[IDENT:v2:") && p.contenido.endsWith("]")) {
+        if (p.chatId == ProtocoloCanalesMesh.CANAL_IDENT_SYNC && p.contenido.startsWith("[IDENT:v2:") && p.contenido.endsWith("]")) {
             val partes = p.contenido.removePrefix("[IDENT:v2:").removeSuffix("]").split(":")
             if (partes.size == 2) {
                 val firmaPub = partes[0]
@@ -199,6 +248,8 @@ class RepositorioMensajesHibrido(
         if (coincidenIds(p.remitenteId, miId)) return                         // eco propio: ya está en la Outbox
 
         val esDirecto = p.destinatarioId != null
+        if (esDirecto && !esProtocolo) return // Los DMs se guardan en recibirDirecto antes del recibo.
+        if (esDirecto && estaBloqueado(p.remitenteId)) return
 
         // H-04: Para paquetes directos (DM), derivar SIEMPRE el chatDestino local determinístico
         // a partir de los dos IDs, en vez de confiar en p.chatId que puede ser manipulado.
@@ -254,8 +305,8 @@ class RepositorioMensajesHibrido(
     private suspend fun resolverPorPrefijo(chatId: String, miId: String): String? {
         return gestorOutboxLocal?.obtenerMensajesPorChat(chatId)?.firstNotNullOfOrNull { m ->
             when {
-                m.remitenteId != miId -> m.remitenteId
-                m.destinatarioId != null && m.destinatarioId != miId -> m.destinatarioId
+                coincidenIds(m.destinatarioId, miId) && !coincidenIds(m.remitenteId, miId) -> m.remitenteId
+                m.destinatarioId != null && coincidenIds(m.remitenteId, miId) -> m.destinatarioId
                 else -> null
             }
         }
@@ -306,7 +357,11 @@ class RepositorioMensajesHibrido(
             // Historial de versiones anteriores: solo mensajes con destinatario (DMs), nunca grupos.
             for (msg in outbox.obtenerTodosLosMensajes()) {
                 val dest = msg.destinatarioId ?: continue
-                val otro = if (msg.remitenteId == usuarioIdActual) dest else msg.remitenteId
+                val otro = when {
+                    coincidenIds(msg.remitenteId, usuarioIdActual) -> dest
+                    coincidenIds(dest, usuarioIdActual) -> msg.remitenteId
+                    else -> continue
+                }
                 if (otro != usuarioIdActual && !mapa.containsKey(msg.chatId)) mapa[msg.chatId] = otro
             }
         }
@@ -348,32 +403,32 @@ class RepositorioMensajesHibrido(
     }
 
     /** Store-and-forward PERSISTENTE: reemite por Mesh lo pendiente (sobrevive a reinicios del proceso). */
-    suspend fun republicarPendientesPorMesh() {
-        val outbox = gestorOutboxLocal ?: return
-        val miId = miUsuarioIdProveedor() ?: return
-        outbox.obtenerPendientes()
-            .filter { item ->
-                val esMio = resolverIdentidad?.mismoUsuario(item.remitenteId, miId) ?: (item.remitenteId == miId)
-                esMio && item.contenido.length <= PaqueteMesh.MAX_CONTENIDO_MESH_CHARS
-            }
-            .takeLast(MAX_PENDIENTES_REPUBLICAR)
+    suspend fun republicarPendientesPorMesh() = mutexDrenaje.withLock {
+        val outbox = gestorOutboxLocal ?: return@withLock
+        val miId = miUsuarioIdProveedor() ?: return@withLock
+        if (messageRouter.peersConectados.value == 0) return@withLock
+        outbox.obtenerPendientes(miId, MAX_PENDIENTES_REPUBLICAR)
             .forEach { item ->
-                val meshChat = item.destinatarioId?.let { localChatId(miId, it) } ?: item.chatId
-                val entregado = messageRouter.reenviarConConfirmacion(
-                    PaqueteMesh(
-                        id = item.id,
-                        chatId = meshChat,
-                        remitenteId = item.remitenteId,
-                        destinatarioId = item.destinatarioId,
-                        contenido = item.contenido,
-                        timestamp = item.timestamp
-                    )
-                )
-                if (entregado) {
-                    outbox.marcarEnviado(item.id)
-                } else {
-                    outbox.incrementarIntentos(item.id)
+                if (miUsuarioIdProveedor() != miId) return@withLock
+                if (item.contenido.length > PaqueteMesh.MAX_CONTENIDO_MESH_CHARS ||
+                    (item.destinatarioId != null && cifradorE2ee?.esCifrado(item.contenido) != true)
+                ) {
+                    outbox.marcarIncompatible(item)
+                    return@forEach
                 }
+                val meshChat = item.destinatarioId?.let { localChatId(miId, it) } ?: item.chatId
+                val paquete = PaqueteMesh(
+                    id = item.id,
+                    chatId = meshChat,
+                    remitenteId = item.remitenteId,
+                    destinatarioId = item.destinatarioId,
+                    contenido = item.contenido,
+                    timestamp = item.timestamp
+                )
+                val destino = item.destinatarioId
+                val directo = item.intentos == 0 && destino != null &&
+                    messageRouter.enviarADestino(destino, paquete)
+                outbox.registrarIntento(item, directo || messageRouter.reenviarConConfirmacion(paquete))
             }
     }
 
@@ -393,15 +448,16 @@ class RepositorioMensajesHibrido(
         val destinatario = obtenerDestinatarioChatDirecto(chatId, remitenteId)
         chatsSeguidos.add(chatId)
 
-        // H-03 (defensa en profundidad): si es chat directo, el contenido DEBE ir cifrado
-        // (salvo si es paquete de protocolo interno de la app)
-        if (destinatario != null && !TextoMensaje.esProtocolo(contenido)) {
+        // El chat directo requiere cifrado incluso para texto que parece una señal de control.
+        if (destinatario != null) {
             val cifrado = cifradorE2ee?.esCifrado(contenido) == true
             if (!cifrado) {
                 Log.e("RepositorioHibrido", "H-03: Intento de enviar DM sin cifrar a $destinatario en chat $chatId bloqueado.")
                 throw IllegalStateException("DM sin cifrar bloqueado por seguridad")
             }
         }
+        require(!chatId.startsWith(PREFIJO_LOCAL_DM) || destinatario != null) { "No se resolvió el destinatario" }
+        require(contenido.length <= PaqueteMesh.MAX_CONTENIDO_MESH_CHARS) { "El mensaje supera el tamaño permitido" }
 
         // 1. Persistir primero (garantía de no-pérdida).
         val outboxItem = MensajeOutbox(
@@ -414,33 +470,7 @@ class RepositorioMensajesHibrido(
         )
         gestorOutboxLocal?.guardarMensaje(outboxItem)
 
-        // 2. Mesh.
-        val meshChatId = destinatario?.let { localChatId(remitenteId, it) } ?: chatId
-        val paquete = PaqueteMesh(
-            id = mensajeId,
-            chatId = meshChatId,
-            remitenteId = remitenteId,
-            destinatarioId = destinatario,
-            contenido = contenido,
-            ttl = PaqueteMesh.TTL_POR_DEFECTO,
-            timestamp = ahora
-        )
-        // reenviar(): firma y difunde a los peers. enrutar(): marca el id como visto (evita que
-        // vuelva a entrar por retransmisión) y entrega a suscriptores locales.
-        // Los contenidos grandes (notas de voz en base64, cientos de KB) NO viajan por BLE: serían
-        // miles de fragmentos reenviados con TTL 7 a toda la malla. Van solo por Wi-Fi LAN.
-        // Un `local-dm-…` cuyo otro participante no se pudo resolver tampoco sale por Mesh: sin
-        // destinatario iría como difusión (texto que era privado, retransmitido a toda la malla).
-        val dmSinResolver = chatId.startsWith(PREFIJO_LOCAL_DM) && destinatario == null
-        if (!dmSinResolver && contenido.length <= PaqueteMesh.MAX_CONTENIDO_MESH_CHARS) {
-            val entregado = messageRouter.reenviarConConfirmacion(paquete)
-            messageRouter.enrutar(paquete)
-            if (entregado) {
-                gestorOutboxLocal?.marcarEnviado(mensajeId)
-            } else {
-                gestorOutboxLocal?.incrementarIntentos(mensajeId)
-            }
-        }
+        if (messageRouter.peersConectados.value > 0) scope.launch { republicarPendientesPorMesh() }
 
         return outboxItem.toDomain()
     }
@@ -469,9 +499,11 @@ class RepositorioMensajesHibrido(
             launch {
                 // StateFlow: emite el valor actual al suscribirse (= carga inicial) y luego cada cambio.
                 outbox.outboxCambios.collect {
+                    mapa.clear()
                     for (c in chatsABuscar) outbox.obtenerMensajesPorChat(c)
+                        .filter { it.destinatarioId == null || coincidenIds(it.remitenteId, miId) || coincidenIds(it.destinatarioId, miId) }
                         .filter { !TextoMensaje.esProtocolo(it.contenido) || TextoMensaje.protocoloVisibleEnChat(it.contenido) }
-                        .forEach { mapa[it.id] = it.toDomain() }
+                        .forEach { mapa["${it.remitenteId}:${it.id}"] = it.toDomain() }
                     emitir()
                 }
             }
@@ -487,8 +519,7 @@ class RepositorioMensajesHibrido(
     }
 
     override suspend fun eliminarMensaje(mensajeId: String): Boolean {
-        gestorOutboxLocal?.eliminarMensaje(mensajeId)
-        return true
+        return gestorOutboxLocal?.eliminarMensaje(mensajeId, miUsuarioIdProveedor() ?: return false) == true
     }
 
     override suspend fun eliminarConversacion(chatId: String): Boolean {

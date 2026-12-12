@@ -108,6 +108,9 @@ class PinesIdentidad(
     ) {
         val pinExistente = obtener(usuarioId)
         val estadoExistente = obtenerEstado(usuarioId)
+        if (pinExistente == clave && estadoExistente == EstadoVerificacionIdentidad.VERIFICADO &&
+            estado == EstadoVerificacionIdentidad.NO_VERIFICADO
+        ) return
 
         // S-02: Si ya existe un pin previo y la nueva clave es discordante:
         if (pinExistente != null && pinExistente != clave) {

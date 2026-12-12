@@ -78,8 +78,8 @@ data class MatchView(
  *    descarta ids repetidos). Las secuencias del emisor solo suben: un sobre viejo se ignora.
  *  - El anfitrión fija mapa, modo y semilla en la invitación; el `GO` debe traer la MISMA semilla, y
  *    el resultado del rival solo vale si es de ESTE reto (mapa, modo, semilla y reglas).
- *  - Cada uno juega su propio tablero. El ganador sale de [compareRuns] sobre tiempos y puntos
- *    VIRTUALES re-simulados: el reloj de pared y la latencia no influyen en el resultado.
+ *  - En vivo el anfitrión simula el tablero compartido. En un reto paralelo, el ganador sale de
+ *    [compareRuns] sobre tiempos y puntos virtuales re-simulados.
  *  - No se usa en ningún sitio la hora del par para decidir nada de la partida.
  */
 class MatchMachine private constructor(
@@ -221,7 +221,8 @@ class MatchMachine private constructor(
     }
 
     fun acceptsLiveEnvelope(env: MatchEnvelope): Boolean =
-        (phase == MatchPhase.PLAYING || (liveCompetitive && role == MatchRole.GUEST && phase == MatchPhase.COUNTDOWN)) &&
+        liveCompetitive && role == MatchRole.GUEST &&
+            (phase == MatchPhase.PLAYING || phase == MatchPhase.COUNTDOWN || (phase == MatchPhase.LOBBY && myReady)) &&
             env.type == MatchType.LIVE_STATE &&
             env.sessionId == sessionId &&
             mismoId(env.senderPeerId, peer)
@@ -231,40 +232,24 @@ class MatchMachine private constructor(
     // «Sincronizando». El orden real se decide por `elapsedMs` en MatchCoordinator, que ya
     // ignora tableros más viejos que el último aplicado.
 
-    /**
-     * Los giros viajan en su propio carril y NO se filtran por [lastPeerSeq]: un `LIVE_STATE` más
-     * nuevo no debe descartar un giro que llegó después (ni un paquete perdido debe perderse para
-     * siempre). Reaplicar un giro es inocuo porque `enqueue` ignora repetidos y contrarios.
-     */
+    /** Dos giros pueden llegar fuera de orden: se deduplican al reservar su paso en el motor. */
     fun acceptsLiveTurnEnvelope(env: MatchEnvelope): Boolean =
-        (phase == MatchPhase.PLAYING || (liveCompetitive && role == MatchRole.GUEST && phase == MatchPhase.COUNTDOWN)) &&
+        liveCompetitive && role == MatchRole.HOST && phase == MatchPhase.PLAYING &&
             env.type == MatchType.LIVE_TURN &&
             env.sessionId == sessionId &&
             mismoId(env.senderPeerId, peer)
 
-    /** Aplica un giro tolerante a pérdidas/reordenamientos; ver [acceptsLiveTurnEnvelope]. */
-    fun onLiveTurnEnvelope(env: MatchEnvelope, now: Long): List<MatchEffect> {
-        if (phase == MatchPhase.CLOSED) return emptyList()
-        if (env.type != MatchType.LIVE_TURN) return emptyList()
-        if (env.sessionId != sessionId || !mismoId(env.senderPeerId, peer)) return emptyList()
-        // Avanza la marca solo si es un paquete nuevo; un reintento viejo no debe bajarla.
-        if (env.sequence > lastPeerSeq) lastPeerSeq = env.sequence
-        return if (liveCompetitive && role == MatchRole.GUEST && phase == MatchPhase.COUNTDOWN) {
-            enter(MatchPhase.PLAYING, now)
-            listOf(MatchEffect.StartPlay(challenge))
-        } else {
-            emptyList()
-        }
-    }
-
     fun onEnvelope(env: MatchEnvelope, now: Long): List<MatchEffect> {
         if (phase == MatchPhase.CLOSED) return emptyList()
         if (env.sessionId != sessionId || !mismoId(env.senderPeerId, peer)) return emptyList()
-        // Los snapshots en vivo pueden llegar con cualquier secuencia (el anfitrión puede haber
-        // reiniciado su contador); el coordinador los ordena por `elapsedMs`. El resto de mensajes
-        // sí exige secuencia creciente para no aplicar replays.
-        if (env.sequence <= lastPeerSeq && env.type != MatchType.LIVE_STATE) return emptyList()
-        if (env.sequence > lastPeerSeq) lastPeerSeq = env.sequence
+        // El tablero tiene su propio orden por elapsedMs y no descarta mensajes de control en vuelo.
+        if (env.type == MatchType.LIVE_STATE) {
+            if (!acceptsLiveEnvelope(env) || phase == MatchPhase.PLAYING) return emptyList()
+            enter(MatchPhase.PLAYING, now)
+            return listOf(MatchEffect.StartPlay(challenge))
+        }
+        if (env.sequence <= lastPeerSeq) return emptyList()
+        lastPeerSeq = env.sequence
         return when (env.type) {
             MatchType.PLAYER_LEFT -> onLeft(LeftReason.fromWire(env.payload) ?: LeftReason.ERROR, now)
             MatchType.LOBBY_ACCEPT -> onAccept(env.payload, now)
@@ -273,14 +258,6 @@ class MatchMachine private constructor(
             MatchType.CHALLENGE_RESULT -> onResult(env.payload, now)
             MatchType.GAME_END -> onEnd(env.payload)
             MatchType.LIVE_RESULT -> onLiveResult(env.payload, now)
-            MatchType.LIVE_TURN, MatchType.LIVE_STATE -> {
-                if (liveCompetitive && role == MatchRole.GUEST && phase == MatchPhase.COUNTDOWN) {
-                    enter(MatchPhase.PLAYING, now)
-                    listOf(MatchEffect.StartPlay(challenge))
-                } else {
-                    emptyList()
-                }
-            }
             else -> emptyList() // INV duplicada, PING/PONG: no cambian la partida
         }
     }

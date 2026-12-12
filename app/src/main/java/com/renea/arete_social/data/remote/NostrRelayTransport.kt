@@ -1,6 +1,7 @@
 package com.renea.arete_social.data.remote
 
 import android.util.Log
+import android.net.Network
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -51,7 +52,8 @@ private const val TIMEOUT_MS = 10_000
  *    - El servidor relay NUNCA conoce quién es el remitente ni el receptor ni el contenido.
  */
 class NostrRelayTransport(
-    private val relaysProvider: () -> List<String>
+    private val relaysProvider: () -> List<String>,
+    private val redProveedor: (() -> Network?)? = null
 ) : RelayTransport {
 
     private val indiceActivo = AtomicInteger(0)
@@ -158,12 +160,13 @@ class NostrRelayTransport(
         val minSinceSec = (tagsSinceMs.values.minOrNull() ?: 0L) / 1000L
         val subId = "sub_${java.util.UUID.randomUUID().toString().take(8)}"
 
+        val limite = (tags.size * 50).coerceIn(50, 200)
         val filterObj = buildJsonObject {
             putJsonArray("#t") { tags.forEach { add(it) } }
             putJsonArray("#p") { pubkeysPorTag.values.forEach { add(it) } }
             putJsonArray("kinds") { add(1059) }
             if (minSinceSec > 0) put("since", minSinceSec)
-            put("limit", (tags.size * 50).coerceIn(50, 200))
+            put("limit", limite)
         }
         val reqMsg = buildJsonArray {
             add("REQ")
@@ -178,7 +181,7 @@ class NostrRelayTransport(
                     semaforoConexiones.withPermit {
                         try {
                             val res = consultarEventosNostr(uri, reqMsg, subId)
-                            exitos.incrementAndGet()
+                            if (res.size < limite) exitos.incrementAndGet()
                             res
                         } catch (e: Exception) {
                             Log.d(TAG, "Error consultando relay ${uri.host}: ${e.message}")
@@ -197,7 +200,7 @@ class NostrRelayTransport(
             for (ev in eventos) {
                 try {
                     val id = ev["id"]?.jsonPrimitive?.content ?: ""
-                    if (id.isBlank() || !idsVistos.add(id)) continue
+                    if (id.length != 64 || id in idsVistos || !eventoValido(ev, id)) continue
 
                     var matchedTag: String? = null
                     val evTags = ev["tags"]?.jsonArray
@@ -215,13 +218,14 @@ class NostrRelayTransport(
                             }
                         }
                     }
-                    val targetTag = matchedTag ?: if (tags.size == 1) tags.first() else continue
+                    val targetTag = matchedTag ?: continue
                     val ts = (ev["created_at"]?.jsonPrimitive?.longOrNull ?: 0L) * 1000L
                     val minTagSince = tagsSinceMs[targetTag] ?: 0L
                     if (minTagSince > 0L && ts > 0L && ts + 60_000L < minTagSince) continue
 
                     val contentBase64 = ev["content"]?.jsonPrimitive?.content ?: ""
                     val bytes = base64Decode(contentBase64)
+                    if (!idsVistos.add(id)) continue
                     porTag.getOrPut(targetTag) { mutableListOf() }.add(
                         RelayEnvelope(
                             id = id,
@@ -235,7 +239,24 @@ class NostrRelayTransport(
                 }
             }
         }
-        porTag to (exitos.get() > 0)
+        porTag to (exitos.get() == uris.size)
+    }
+
+    private fun eventoValido(evento: JsonObject, id: String): Boolean {
+        val tipo = evento.getValue("kind").jsonPrimitive.content.toInt()
+        if (tipo != 1059) return false
+        val pub = evento.getValue("pubkey").jsonPrimitive.content
+        val firma = evento.getValue("sig").jsonPrimitive.content
+        val fecha = evento.getValue("created_at").jsonPrimitive.content.toLong()
+        val contenido = evento.getValue("content").jsonPrimitive.content
+        val tags = evento.getValue("tags").jsonArray.map { tag -> tag.jsonArray.map { it.jsonPrimitive.content } }
+        val ahora = System.currentTimeMillis() / 1_000L
+        if (fecha !in (ahora - 48 * 3_600)..(ahora + 600) ||
+            tags.any { it.firstOrNull() == "expiration" && (it.getOrNull(1)?.toLongOrNull() ?: 0L) <= ahora }
+        ) return false
+        val canonico = NostrCrypto.serializarEventoCanónico(pub, fecha, tipo, tags, contenido)
+        val hash = NostrCrypto.sha256Bytes(canonico.toByteArray(Charsets.UTF_8))
+        return NostrCrypto.bytesAHex(hash) == id && NostrCrypto.verificarBip340(hash, pub, firma)
     }
 
     override suspend fun ack(mailboxTagHex: String, envelopeIds: List<String>): Boolean {
@@ -248,16 +269,9 @@ class NostrRelayTransport(
     private fun obtenerRelaysUris(): List<URI> {
         val urls = relaysProvider()
         return urls.mapNotNull { raw ->
-            val clean = raw.trim().trimEnd('/')
-            if (clean.isBlank()) return@mapNotNull null
-            val uriStr = when {
-                clean.startsWith("wss://") || clean.startsWith("ws://") -> clean
-                clean.startsWith("https://") -> clean.replace("https://", "wss://")
-                clean.startsWith("http://") -> clean.replace("http://", "ws://")
-                else -> "wss://$clean"
-            }
-            runCatching { URI(uriStr) }.getOrNull()
-        }
+            val uri = runCatching { URI(raw.trim()) }.getOrNull() ?: return@mapNotNull null
+            uri.takeIf { it.scheme.equals("wss", ignoreCase = true) && it.host != null && it.userInfo == null }
+        }.distinct()
     }
 
     // ─── WebSocket RFC 6455 Nativo Mínimo ───────────────────────────────────────
@@ -323,64 +337,53 @@ class NostrRelayTransport(
             val limiteTiempo = System.currentTimeMillis() + 4000
             while (System.currentTimeMillis() < limiteTiempo) {
                 val frame = leerFrameWs(isStream, os) ?: break
-                runCatching {
-                    val arr = Json.parseToJsonElement(frame).jsonArray
-                    val tipo = arr.getOrNull(0)?.jsonPrimitive?.content
-                    val idSub = arr.getOrNull(1)?.jsonPrimitive?.content
-                    if (tipo == "EVENT" && idSub == subId) {
-                        val evObj = arr.getOrNull(2)?.jsonObject
-                        if (evObj != null) lista.add(evObj)
-                    } else if (tipo == "EOSE" && idSub == subId) {
-                        // Fin de eventos almacenados
-                        return lista
-                    }
+                val arr = runCatching { Json.parseToJsonElement(frame).jsonArray }.getOrNull() ?: continue
+                val tipo = arr.getOrNull(0)?.jsonPrimitive?.content
+                val idSub = arr.getOrNull(1)?.jsonPrimitive?.content
+                when {
+                    tipo == "EVENT" && idSub == subId -> arr.getOrNull(2)?.jsonObject?.let(lista::add)
+                    tipo == "EOSE" && idSub == subId -> return lista
+                    tipo == "AUTH" || (tipo == "CLOSED" && idSub == subId) ->
+                        throw java.io.IOException("El relay requiere autenticación o cerró la suscripción")
                 }
             }
-        } catch (e: Exception) {
-            Log.d(TAG, "Excepción consultando relay ${uri.host}: ${e.message}")
         } finally {
             runCatching { socket?.close() }
         }
-        return lista
+        throw java.io.IOException("Respuesta de relay incompleta")
     }
 
     private fun abrirWebSocket(uri: URI): Socket {
-        val esSsl = uri.scheme.equals("wss", ignoreCase = true)
-        val port = if (uri.port != -1) uri.port else if (esSsl) 443 else 80
+        require(uri.scheme.equals("wss", ignoreCase = true))
+        val port = if (uri.port != -1) uri.port else 443
         val host = uri.host?.takeIf { it.isNotBlank() }
             ?: throw IllegalArgumentException("URI de relay sin host válido: $uri")
-
-        val socket = if (esSsl) {
-            val baseSocket = Socket()
+        val red = redProveedor?.let { it() ?: throw java.io.IOException("No hay red validada para el relay") }
+        val destinos = red?.getAllByName(host)?.take(2)?.map { java.net.InetSocketAddress(it, port) }
+            ?: listOf(java.net.InetSocketAddress(host, port))
+        val baseSocket = destinos.firstNotNullOfOrNull { destino ->
+            val candidato = red?.socketFactory?.createSocket() ?: Socket()
             try {
-                baseSocket.connect(java.net.InetSocketAddress(host, port), 4000)
-                val sslFactory = SSLSocketFactory.getDefault() as SSLSocketFactory
-                val sslSocket = (sslFactory.createSocket(baseSocket, host, port, true) as SSLSocket).apply {
-                    val params = sslParameters
-                    params.endpointIdentificationAlgorithm = "HTTPS"
-                    runCatching { params.serverNames = listOf(SNIHostName(host)) }
-                    sslParameters = params
-                }
-                sslSocket.startHandshake()
-                val verifier = javax.net.ssl.HttpsURLConnection.getDefaultHostnameVerifier()
-                if (!verifier.verify(host, sslSocket.session)) {
-                    runCatching { sslSocket.close() }
-                    throw javax.net.ssl.SSLPeerUnverifiedException("Fallo en verificación de hostname TLS para $host")
-                }
-                sslSocket
-            } catch (e: Exception) {
-                runCatching { baseSocket.close() }
-                throw e
+                candidato.connect(destino, 2_000)
+                candidato
+            } catch (_: java.io.IOException) {
+                candidato.close()
+                null
             }
-        } else {
-            val s = Socket()
-            try {
-                s.connect(java.net.InetSocketAddress(host, port), 4000)
-                s
-            } catch (e: Exception) {
-                runCatching { s.close() }
-                throw e
+        } ?: throw java.io.IOException("No se pudo conectar al relay")
+        val socket = try {
+            val sslFactory = SSLSocketFactory.getDefault() as SSLSocketFactory
+            (sslFactory.createSocket(baseSocket, host, port, true) as SSLSocket).apply {
+                soTimeout = 4000
+                val params = sslParameters
+                params.endpointIdentificationAlgorithm = "HTTPS"
+                params.serverNames = listOf(SNIHostName(host))
+                sslParameters = params
+                startHandshake()
             }
+        } catch (e: Exception) {
+            runCatching { baseSocket.close() }
+            throw e
         }
         try {
             socket.soTimeout = 4000

@@ -321,6 +321,13 @@ class TacticalNotificationManager(
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle(titulo)
                 .setContentText(notif.subtitulo)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(
+                    NotificationCompat.Builder(ctx, channelId)
+                        .setSmallIcon(R.mipmap.ic_launcher)
+                        .setContentTitle("Notificación de Aréte")
+                        .build()
+                )
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setOnlyAlertOnce(soloAlertarUnaVez)
                 .setAutoCancel(true)

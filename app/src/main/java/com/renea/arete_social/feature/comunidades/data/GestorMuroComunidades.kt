@@ -32,7 +32,12 @@ object GestorMuroComunidades {
         val sp = prefs ?: return emptyList()
         val raw = sp.getString("$KEY_PUBLICACIONES_PREFIX$comunidadId", null) ?: return emptyList()
         return runCatching {
-            json.decodeFromString<List<PublicacionMuro>>(raw)
+            json.decodeFromString<List<PublicacionMuro>>(raw).map { publicacion ->
+                val imagen = publicacion.imagenUri?.let {
+                    com.renea.arete_social.data.local.media.AlmacenMediaPerfil.archivoImagenLocal(it)?.absolutePath
+                }
+                publicacion.copy(imagenUri = imagen)
+            }
         }.getOrDefault(emptyList())
     }
 
@@ -43,7 +48,8 @@ object GestorMuroComunidades {
         if (index >= 0) {
             // Preservar likedPorMi local si la publicación viene de la red
             val local = actuales[index]
-            val fusionada = if (publicacion.autorId != local.autorId || publicacion.likedPorMi != local.likedPorMi) {
+            if (publicacion.autorId != local.autorId) return
+            val fusionada = if (publicacion.likedPorMi != local.likedPorMi) {
                 publicacion.copy(likedPorMi = local.likedPorMi)
             } else {
                 publicacion

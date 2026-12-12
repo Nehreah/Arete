@@ -4,6 +4,8 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -14,6 +16,18 @@ class GattFramerTest {
     @Before
     fun setup() {
         GattFramer.limpiarTodo()
+    }
+
+    @Test
+    fun `ATT 23 no acepta mas fragmentos de los que puede ensamblar`() {
+        val payload = ByteArray(13 * 2_048) { it.toByte() }
+        assertTrue(GattFramer.soporta(payload.size, 20))
+        assertFalse(GattFramer.soporta(payload.size + 1, 20))
+        var resultado: ByteArray? = null
+        for (frame in GattFramer.fragmentar(payload, mtu = 20)) {
+            resultado = GattFramer.ensamblar(macTest, frame)
+        }
+        assertArrayEquals(payload, resultado)
     }
 
     @Test

@@ -728,7 +728,7 @@ fun ChatScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         val mensajesVisibles = actual.mensajes.distinctBy { it.id }
-                        itemsIndexed(mensajesVisibles, key = { _, m -> m.id }) { indice, mensaje ->
+                        itemsIndexed(mensajesVisibles, key = { _, m -> "${m.remitenteId}:${m.id}" }) { indice, mensaje ->
                             // Como en cualquier red social: foto + nombre solo en el primer mensaje
                             // de una racha de la misma persona; los siguientes quedan alineados debajo.
                             val primeroDeRacha = indice == 0 ||

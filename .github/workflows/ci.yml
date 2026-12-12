@@ -11,6 +11,14 @@ permissions:
   pull-requests: read
 
 jobs:
+  dependency_review:
+    name: Revisar dependencias nuevas
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v4
+
   # ─── Paso 0: Detección de secretos ──────────────────────────────────────────
   # Analiza TODO el historial de commits, no solo el diff del PR.
   # Bloquea el merge si encuentra claves de API, tokens, o credenciales hardcoded.
@@ -36,6 +44,8 @@ jobs:
     needs: [gitleaks]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Dar permisos de ejecución a gradlew
         run: chmod +x gradlew
@@ -43,7 +53,7 @@ jobs:
       - name: Validar arquitectura descentralizada soberana y contratos de calidad
         run: |
           python3 scripts/validar-descentralizacion-soberana.py
-          python3 scripts/miausnake/phase7_check.py .
+          python3 scripts/miausnake/phase7_check.py . --ci
 
       - name: Validar integridad de entrega (sin local.properties)
         run: python3 scripts/validar-integridad-entrega.py
@@ -56,6 +66,27 @@ jobs:
 
       - name: Aceptar licencias de Android SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+
+      - name: Verificar el APK si cambia el archivo de distribución
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          ARETE_RELEASE_SHA256: ${{ vars.ARETE_RELEASE_SHA256 }}
+        run: |
+          if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            BASE_SHA=$(git merge-base HEAD "refs/remotes/origin/$DEFAULT_BRANCH" || true)
+          fi
+          if [[ -f docs/arete.apk ]] && { ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git diff --quiet "$BASE_SHA" HEAD -- docs/arete.apk; }; then
+            SDK_TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+            version=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+)$/\1/p' app/build.gradle.kts)
+            bash scripts/verificar-apk-distribucion.sh "$SDK_TOOLS" docs/arete.apk "$version"
+            python3 scripts/miausnake/phase7_check.py .
+            if git cat-file -e "$BASE_SHA:docs/arete.apk" 2>/dev/null; then
+              git show "$BASE_SHA:docs/arete.apk" > "$RUNNER_TEMP/arete-anterior.apk"
+              anterior=$("$SDK_TOOLS/aapt" dump badging "$RUNNER_TEMP/arete-anterior.apk" | sed -nE "s/^package:.*versionCode='([0-9]+)'.*/\1/p")
+              [[ -n "$anterior" && "$version" -gt "$anterior" ]]
+            fi
+          fi
 
       - name: Cache Gradle
         uses: actions/cache@v4

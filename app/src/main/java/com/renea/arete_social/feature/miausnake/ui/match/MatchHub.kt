@@ -131,22 +131,22 @@ fun MatchHub(
                 key(v.sessionId) {
                     val title = "Mapa ${v.challenge.mapNo} · Vs ${v.peerName}"
                     if (v.role == MatchRole.HOST) {
+                        val timing = remember(v.sessionId) { coordinator.liveTiming(v.peerId) }
                         MiauSnakeCompetitiveScreen(
                             level = level,
                             settings = settings.copy(competitiveCollision = v.snakeCollision),
                             onExit = { coordinator.leave() },
                             onResult = { r ->
-                                coordinator.liveMatchFinished(r.won, r.bites, r.rivalBites, r.elapsedMs)
+                                coordinator.liveMatchFinished(v.sessionId, r.won, r.bites, r.rivalBites, r.elapsedMs)
                             },
                             theme = theme,
                             levelTitle = title,
                             fixedSeed = v.challenge.seed,
                             rivalLabel = v.peerName,
                             snakeCollisionOverride = v.snakeCollision,
-                            remoteControlledRival = true,
+                            liveTiming = timing,
                             remoteRivalTurns = coordinator.liveTurns,
-                            onLocalTurn = { dir -> coordinator.sendLiveTurn(dir) },
-                            onPublishSnapshot = { snap, imp -> coordinator.broadcastLiveState(snap, imp) },
+                            onPublishSnapshot = { snap, imp -> coordinator.broadcastLiveState(v.sessionId, snap, imp) },
                             allowPause = false
                         )
                     } else {
@@ -156,14 +156,13 @@ fun MatchHub(
                             snakeCollision = v.snakeCollision,
                             seed = v.challenge.seed,
                             hostName = v.peerName,
-                            onSendTurn = { dir -> coordinator.sendLiveTurn(dir) },
+                            onSendTurn = { turn -> coordinator.sendLiveTurn(v.sessionId, turn) },
                             onFinished = { wonByGuest, guestBites, hostBites, elapsedMs ->
-                                coordinator.liveMatchFinished(wonByGuest, guestBites, hostBites, elapsedMs)
+                                coordinator.liveMatchFinished(v.sessionId, wonByGuest, guestBites, hostBites, elapsedMs)
                             },
                             onExit = { coordinator.leave() },
                             theme = theme,
                             levelTitle = title,
-                            remoteHostTurns = coordinator.liveTurns,
                             liveSnapshots = coordinator.liveSnapshots
                         )
                     }
@@ -363,7 +362,7 @@ private fun Inicio(
                     selected = linkPref,
                     label = {
                         when (it) {
-                            MatchLinkPreference.AUTO -> "BT + Wi‑Fi"
+                            MatchLinkPreference.AUTO -> "Wi‑Fi preferido"
                             MatchLinkPreference.BLUETOOTH -> "Bluetooth"
                             MatchLinkPreference.WIFI -> "Wi‑Fi"
                         }

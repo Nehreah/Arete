@@ -11,9 +11,11 @@ import com.renea.arete_social.feature.miausnake.core.CompetitiveStatus
 import com.renea.arete_social.feature.miausnake.core.CompetitorId
 import com.renea.arete_social.feature.miausnake.core.Direction
 import com.renea.arete_social.feature.miausnake.core.Level
+import com.renea.arete_social.feature.miausnake.core.ScheduledCompetitiveTurn
 import com.renea.arete_social.feature.miausnake.core.TurnInput
 import com.renea.arete_social.feature.miausnake.core.bot.CompetitiveBot
 import com.renea.arete_social.feature.miausnake.match.LiveCompetitiveSnapshot
+import com.renea.arete_social.feature.miausnake.match.LiveMatchTiming
 import com.renea.arete_social.feature.miausnake.ui.render.Mood
 
 enum class CompetitivePlayEvent { PlayerBite, RivalBite, PlayerCrash, RivalCrash, WonPlayer, WonRival }
@@ -27,16 +29,17 @@ class CompetitivePlayController(
     val level: Level,
     val seed: Long,
     val snakeCollision: Boolean,
-    val remoteControlledRival: Boolean = false,
+    private val liveTiming: LiveMatchTiming? = null,
     private val countdownStepNs: Long = SnakePlayController.COUNTDOWN_STEP_NS,
     private val eatingMoodNs: Long = SnakePlayController.EATING_MOOD_NS,
-    skipCountdown: Boolean = remoteControlledRival
+    skipCountdown: Boolean = liveTiming != null
 ) {
     val engine = CompetitiveEngine(
         level = level,
         seed = seed,
         snakeCollision = snakeCollision,
-        rivalDecision = if (remoteControlledRival) {
+        minStepMs = liveTiming?.minStepMs ?: 0,
+        rivalDecision = if (liveTiming != null) {
             { st, _ -> st.rival.direction }
         } else {
             { st, lv -> CompetitiveBot.nextDirection(st, lv) }
@@ -92,7 +95,6 @@ class CompetitivePlayController(
 
     var onEvent: (CompetitivePlayEvent) -> Unit = {}
     var onSnapshotStep: ((LiveCompetitiveSnapshot, Boolean) -> Unit)? = null
-    var onLocalTurn: ((Direction) -> Unit)? = null
 
     private var dirty = true
     private var countdownAccNs = 0L
@@ -101,6 +103,7 @@ class CompetitivePlayController(
     private var rivalEatingUntilNs = 0L
     private var crashBannerUntilNs = 0L
     private var nowNs = 0L
+    private var lastSnapshotMs = -LIVE_HEARTBEAT_MS
 
     val playerInputs: List<TurnInput> get() = recordedInputs
 
@@ -133,30 +136,23 @@ class CompetitivePlayController(
 
     fun turn(d: Direction) {
         if (phase == PlayPhase.Paused || phase == PlayPhase.Finished) return
-        val tickActual = engine.state.player.ticksMoved
         val p = engine.state.player
+        if (liveTiming != null) {
+            val turn = liveTiming.planTurn(
+                p, d, engine.pendingPlayerTurns(), engine.playerTickMs(), engine.currentPlayerAccMs
+            ) ?: return
+            engine.scheduleTurn(CompetitorId.PLAYER, turn)
+            return
+        }
         val ref = p.queue.lastOrNull() ?: p.direction
         if (p.queue.size < 2 && d != ref && d != ref.opposite) {
-            recordedInputs.add(TurnInput(tickActual, d))
+            recordedInputs.add(TurnInput(p.ticksMoved, d))
             engine.playerTurn(d)
-            onLocalTurn?.invoke(d)
-            if (remoteControlledRival && phase == PlayPhase.Playing) {
-                onSnapshotStep?.invoke(
-                    LiveCompetitiveSnapshot.fromState(engine.state, engine.currentPlayerAccMs, engine.currentRivalAccMs),
-                    true
-                )
-            }
         }
     }
 
-    fun remoteRivalTurn(d: Direction) {
-        if (phase == PlayPhase.Finished) return
-        if (engine.rivalTurnAccepted(d) && phase == PlayPhase.Playing) {
-            onSnapshotStep?.invoke(
-                LiveCompetitiveSnapshot.fromState(engine.state, engine.currentPlayerAccMs, engine.currentRivalAccMs),
-                false
-            )
-        }
+    fun remoteRivalTurn(turn: ScheduledCompetitiveTurn) {
+        if (liveTiming != null && phase == PlayPhase.Playing) engine.scheduleTurn(CompetitorId.RIVAL, turn)
     }
 
     fun pause() {
@@ -188,10 +184,7 @@ class CompetitivePlayController(
                 engine.resume()
                 subMsAccNs = 0L
                 phase = PlayPhase.Playing
-                onSnapshotStep?.invoke(
-                    LiveCompetitiveSnapshot.fromState(engine.state, engine.currentPlayerAccMs, engine.currentRivalAccMs),
-                    true
-                )
+                publishSnapshot(important = true)
                 return
             }
         }
@@ -201,13 +194,15 @@ class CompetitivePlayController(
         val clamped = minOf(dtNs.coerceAtLeast(0L), MAX_GAME_DT_NS)
         subMsAccNs += clamped
         val ms = subMsAccNs / 1_000_000L
-        if (ms <= 0L) return
         subMsAccNs %= 1_000_000L
 
-        snapPose = false
+        if (ms > 0L) snapPose = false
         val before = engine.state
         val stepped = engine.advanceMs(ms)
         if (stepped.isEmpty() && !engine.state.isFinished) {
+            if (liveTiming != null && engine.state.elapsedMs - lastSnapshotMs >= LIVE_HEARTBEAT_MS) {
+                publishSnapshot(important = false)
+            }
             return
         }
         val after = engine.state
@@ -241,24 +236,27 @@ class CompetitivePlayController(
             onEvent(CompetitivePlayEvent.RivalBite)
         }
 
-        val snapshotListener = onSnapshotStep
-        if (snapshotListener != null) {
-            val crashedOrAte = after.player.crashes != before.player.crashes ||
-                after.rival.crashes != before.rival.crashes ||
-                after.player.foodEaten != before.player.foodEaten ||
-                after.rival.foodEaten != before.rival.foodEaten ||
-                after.status != CompetitiveStatus.Running
-            snapshotListener(
-                LiveCompetitiveSnapshot.fromState(after, engine.currentPlayerAccMs, engine.currentRivalAccMs),
-                crashedOrAte
-            )
-        }
+        val crashedOrAte = after.player.crashes != before.player.crashes ||
+            after.rival.crashes != before.rival.crashes ||
+            after.player.foodEaten != before.player.foodEaten ||
+            after.rival.foodEaten != before.rival.foodEaten ||
+            after.status != CompetitiveStatus.Running
+        publishSnapshot(crashedOrAte)
 
         when (after.status) {
             CompetitiveStatus.WonPlayer -> finish(CompetitivePlayEvent.WonPlayer)
             CompetitiveStatus.WonRival -> finish(CompetitivePlayEvent.WonRival)
             else -> Unit
         }
+    }
+
+    private fun publishSnapshot(important: Boolean) {
+        val listener = onSnapshotStep ?: return
+        lastSnapshotMs = engine.state.elapsedMs
+        listener(
+            LiveCompetitiveSnapshot.fromState(engine.state, engine.currentPlayerAccMs, engine.currentRivalAccMs, liveTiming),
+            important
+        )
     }
 
     private fun finish(event: CompetitivePlayEvent) {
@@ -270,6 +268,7 @@ class CompetitivePlayController(
     companion object {
         private const val MAX_COUNTDOWN_DT_NS = 250_000_000L
         private const val MAX_GAME_DT_NS = 100_000_000L
+        private const val LIVE_HEARTBEAT_MS = 160L
         private const val CRASH_BANNER_NS = 2_000_000_000L
     }
 }

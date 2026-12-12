@@ -713,7 +713,11 @@ fun ContenidoRadar(
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
-                                                    text = persona.distanciaMetros?.let { "A ${it.toInt()} m" } ?: "Cerca de ti",
+                                                    text = when {
+                                                        persona.detectadoPorLan -> "En tu red local"
+                                                        persona.distanciaMetros != null -> "A ${persona.distanciaMetros.toInt()} m"
+                                                        else -> "Cerca de ti"
+                                                    },
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     fontSize = 10.5.sp
                                                 )

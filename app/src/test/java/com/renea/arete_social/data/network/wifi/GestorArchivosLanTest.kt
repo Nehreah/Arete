@@ -53,7 +53,6 @@ class GestorArchivosLanTest {
         entrantes = MutableSharedFlow(extraBufferCapacity = 32)
         router = mockk(relaxed = true)
         every { router.todosLosPaquetesEntrantes() } returns entrantes
-        coEvery { router.enviarADestino(any(), any()) } returns true
     }
 
     @After
@@ -67,14 +66,15 @@ class GestorArchivosLanTest {
         val commId = "comm_test_1"
         val archId = "arch_1"
         val dir = File(tempDir, "media/comunidades/$commId").apply { mkdirs() }
-        File(dir, "$archId.dat").writeBytes(ByteArray(25_000) { 0x41 })
+        val archivo = ByteArray(25_000) { 0x41 }
+        File(dir, "$archId.dat").writeBytes(archivo)
         GestorMuroComunidades.guardarArchivo(
             commId,
             ArchivoComunidad(id = archId, comunidadId = commId, nombre = "doc.pdf", tamanoBytes = 25_000L, autorNombre = "Yo")
         )
 
         val paquetesEnviados = mutableListOf<PaqueteMesh>()
-        coEvery { router.enviarADestino(any(), capture(paquetesEnviados)) } returns true
+        coEvery { router.enviarPorTransporte(any(), capture(paquetesEnviados), setOf("wifi")) } returns true
 
         val dispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
         val gestor = GestorArchivosLan(
@@ -110,19 +110,27 @@ class GestorArchivosLanTest {
         )
         advanceUntilIdle()
         assertTrue(paquetesEnviados.size >= 3)
+        coVerify(exactly = 0) { router.enviarADestino(any(), any()) }
+        val hash = com.renea.arete_social.data.local.media.AlmacenMediaPerfil.calcularHashSha256(archivo)
+        assertTrue(paquetesEnviados.all { it.contenido.removePrefix("CHUNK_FILE:").split(':', limit = 6)[4] == hash })
+        val cifrador = com.renea.arete_social.data.crypto.CifradorE2eeAndroid(prefsOverride = FakeSharedPreferences())
+        cifrador.guardarClavePublicaConocida("miembro-ok", cifrador.obtenerClavePublicaPropia("miembro-ok"))
+        val proteccion = com.renea.arete_social.data.mesh.ProteccionMesh(cifrador)
         assertTrue(
-            "Todo chunk debe caber bajo MAX_CONTENIDO_MESH_CHARS (16000)",
-            paquetesEnviados.all { it.contenido.length <= PaqueteMesh.MAX_CONTENIDO_MESH_CHARS }
+            "El chunk cifrado debe caber bajo MAX_CONTENIDO_MESH_CHARS",
+            paquetesEnviados.all { proteccion.proteger(it) != null }
         )
 
         // Chunk no solicitado localmente no se escribe a disco
-        val b64 = java.util.Base64.getEncoder().encodeToString("intruso".toByteArray())
+        val noSolicitado = "intruso".toByteArray()
+        val b64 = java.util.Base64.getEncoder().encodeToString(noSolicitado)
+        val hashNoSolicitado = com.renea.arete_social.data.local.media.AlmacenMediaPerfil.calcularHashSha256(noSolicitado)
         entrantes.emit(
             PaqueteMesh(
                 id = "chunk-unsol",
                 chatId = "${GestorArchivosLan.CHAT_PREFIX}$commId",
                 remitenteId = "miembro-ok",
-                contenido = "CHUNK_FILE:$commId:archivo_no_pedido:0:1:$b64"
+                contenido = "CHUNK_FILE:$commId:archivo_no_pedido:0:1:$hashNoSolicitado:$b64"
             )
         )
         advanceUntilIdle()

@@ -25,6 +25,16 @@ object AjustesRed {
         prefsOverride ?: context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private const val CLAVE_RELAYS = "relays_comunitarios"
+    private const val CLAVE_RELAY_ACTIVO = "relay_activo"
+    private val cambiosRelay = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val configuracionRelay: kotlinx.coroutines.flow.Flow<Long> = cambiosRelay
+
+    fun relayActivo(context: Context): Boolean = prefs(context).getBoolean(CLAVE_RELAY_ACTIVO, false)
+
+    fun definirRelayActivo(context: Context, activo: Boolean) {
+        prefs(context).edit().putBoolean(CLAVE_RELAY_ACTIVO, activo).apply()
+        cambiosRelay.value = System.nanoTime()
+    }
 
     /**
      * Relays públicos y comunitarios abiertos de la red global federada Nostr.
@@ -53,7 +63,7 @@ object AjustesRed {
      */
     fun obtenerRelaysConfigurados(context: Context): List<String> {
         val guardados = prefs(context).getStringSet(CLAVE_RELAYS, null)
-        return if (guardados.isNullOrEmpty()) {
+        return if (guardados == null) {
             RELAYS_POR_DEFECTO
         } else {
             guardados.toList()
@@ -64,11 +74,16 @@ object AjustesRed {
      * Guarda la lista completa de relays comunitarios autorizados.
      */
     fun guardarRelays(context: Context, relays: List<String>) {
-        val limpiados = relays.map { it.trim().trimEnd('/') }.filter { it.isNotBlank() }.toSet()
+        val limpiados = relays.mapNotNull { raw ->
+            val limpia = raw.trim().trimEnd('/')
+            val uri = runCatching { java.net.URI(limpia) }.getOrNull() ?: return@mapNotNull null
+            limpia.takeIf { uri.scheme in setOf("https", "wss") && uri.host != null && uri.userInfo == null }
+        }.toSet()
         prefs(context)
             .edit()
             .putStringSet(CLAVE_RELAYS, limpiados)
             .apply()
+        cambiosRelay.value = System.nanoTime()
     }
 
     /**

@@ -120,7 +120,8 @@ add(not infr, "Sin arte ni audio propios (gate de la Fase 7)", "; ".join(infr))
 # 4. Función cercana apagada por defecto
 ff = read(os.path.join(SRC, "main/java/com/renea/arete_social/domain/model/FeatureFlags.kt"))
 add(bool(re.search(r"var\s+MIAUSNAKE_CERCANIA\s*:\s*Boolean\s*=\s*false", ff)),
-    "MIAUSNAKE_CERCANIA = false (la Fase 6 no pasó su puerta)")
+    "MIAUSNAKE_CERCANIA = false (la Fase 6 no pasó su puerta)",
+    "Pendiente de validación física antes de distribuir", "AVISO" if "--ci" in sys.argv[2:] else "BLOQUEO")
 
 # 5. Nada de permisos nuevos en el código del juego
 perm = [os.path.basename(p) for p in kt_files() if MS in p.replace("\\", "/") and "android.permission" in read(p)

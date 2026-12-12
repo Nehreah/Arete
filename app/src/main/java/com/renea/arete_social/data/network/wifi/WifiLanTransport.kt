@@ -40,7 +40,9 @@ class WifiLanTransport(
     // S-02: Validar que la clave pública del handshake coincida con el pin TOFU del peer.
     // Si devuelve null = peer desconocido (aceptar provisionalmente); false = conflicto TOFU (rechazar).
     private val validarClavePeer: ((peerId: String, clavePublicaBase64: String) -> Boolean?)? = null,
-    private val onPeerLost: ((peerId: String) -> Unit)? = null
+    private val onPeerLost: ((peerId: String) -> Unit)? = null,
+    private val onFalloLocal: () -> Unit = {},
+    private val anunciar: Boolean = true
 ) : AutoCloseable {
     data class WifiLanPeer(val id: String, val host: InetAddress, val port: Int)
 
@@ -97,10 +99,11 @@ class WifiLanTransport(
             val listo = portReadyLatch.await(3000, java.util.concurrent.TimeUnit.MILLISECONDS)
             val port = server?.localPort
             if (listo && port != null && running.get()) {
-                registerService(port)
+                if (anunciar) registerService(port)
                 startDiscovery()
             } else if (running.get()) {
                 onState("No se pudo iniciar el servidor TCP local")
+                onFalloLocal()
             }
         }, "antired-nsd-start").start()
     }
@@ -133,6 +136,7 @@ class WifiLanTransport(
             if (running.get()) {
                 Log.w(TAG, "Servidor LAN detenido: ${e.message}")
                 onState("Error en servidor LAN: ${e.localizedMessage ?: "desconocido"}")
+                onFalloLocal()
             }
         }
     }
@@ -151,6 +155,7 @@ class WifiLanTransport(
             }
             override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
                 onState("No se pudo anunciar el servicio LAN (código $errorCode)")
+                if (running.get()) onFalloLocal()
             }
             override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) = Unit
             override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
@@ -159,7 +164,10 @@ class WifiLanTransport(
         }
         registrationListener = listener
         try { nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener) }
-        catch (e: Exception) { onState("NSD no disponible: ${e.localizedMessage}") }
+        catch (e: Exception) {
+            onState("NSD no disponible: ${e.localizedMessage}")
+            if (running.get()) onFalloLocal()
+        }
     }
 
     @SuppressLint("NewApi")
@@ -188,6 +196,7 @@ class WifiLanTransport(
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
                 onState("Falló el descubrimiento Wi-Fi (código $errorCode)")
                 runCatching { nsd.stopServiceDiscovery(this) }
+                if (running.get()) onFalloLocal()
             }
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
                 Log.w(TAG, "No se pudo detener NSD: $errorCode")
@@ -195,7 +204,10 @@ class WifiLanTransport(
         }
         discoveryListener = listener
         try { nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener) }
-        catch (e: Exception) { onState("No se pudo iniciar NSD: ${e.localizedMessage}") }
+        catch (e: Exception) {
+            onState("No se pudo iniciar NSD: ${e.localizedMessage}")
+            if (running.get()) onFalloLocal()
+        }
     }
 
     private fun procesarColaResolucionNsd() {
@@ -207,21 +219,25 @@ class WifiLanTransport(
             return
         }
         var timeoutResolve: java.util.concurrent.ScheduledFuture<*>? = null
+        val finalizado = AtomicBoolean(false)
         try {
             timeoutResolve = watchdog?.schedule({
-                if (resolviendoNsd.compareAndSet(true, false)) {
+                if (finalizado.compareAndSet(false, true)) {
                     Log.w(TAG, "Timeout resolviendo NSD para ${siguiente.serviceName}; continuando cola")
+                    resolviendoNsd.set(false)
                     procesarColaResolucionNsd()
                 }
             }, 5, java.util.concurrent.TimeUnit.SECONDS)
             nsd.resolveService(siguiente, object : NsdManager.ResolveListener {
                 override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
+                    if (!finalizado.compareAndSet(false, true) || !running.get()) return
                     timeoutResolve?.cancel(false)
                     Log.d(TAG, "NSD resolve falló: $errorCode")
                     resolviendoNsd.set(false)
                     procesarColaResolucionNsd()
                 }
                 override fun onServiceResolved(info: NsdServiceInfo) {
+                    if (!finalizado.compareAndSet(false, true) || !running.get()) return
                     timeoutResolve?.cancel(false)
                     val id = info.attributes["peer"]?.toString(Charsets.UTF_8) ?: info.serviceName
                     val host = info.host
@@ -240,6 +256,7 @@ class WifiLanTransport(
                 }
             })
         } catch (e: Exception) {
+            if (!finalizado.compareAndSet(false, true) || !running.get()) return
             timeoutResolve?.cancel(false)
             Log.d(TAG, "No se pudo resolver NSD: ${e.message}")
             resolviendoNsd.set(false)

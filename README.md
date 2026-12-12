@@ -6,12 +6,11 @@
 
 <p align="center">
   <strong>La red social libre que funciona sin internet, sin saldo y sin servidores centrales.</strong><br>
-  Comunícate directamente de celular a celular con las personas a tu alrededor con total privacidad.
+  Comunícate directamente de celular a celular con las personas a tu alrededor.
 </p>
 
 <p align="center">
   <a href="https://nehreah.github.io/Arete/"><img alt="Sitio Web" src="https://img.shields.io/badge/Sitio%20Web-GitHub%20Pages-941b2c?style=for-the-badge&logo=githubpages&logoColor=white"/></a>
-  <a href="docs/arete.apk"><img alt="Descargar APK" src="https://img.shields.io/badge/Descargar-APK%20Directo-success?style=for-the-badge&logo=android&logoColor=white"/></a>
   <a href="docs/EULA.md"><img alt="Normas y EULA" src="https://img.shields.io/badge/Normas-Adultos%20(%2B18)-orange?style=for-the-badge"/></a>
   <a href="LICENSE"><img alt="Licencia GPL-3.0" src="https://img.shields.io/badge/Licencia-GPL--3.0-blue?style=for-the-badge"/></a>
 </p>
@@ -20,38 +19,17 @@
 
 ## 📥 Descargar la Aplicación (Para tu Celular Android)
 
-¡No necesitas saber nada de programación para probar Aréte! Puedes descargar el archivo de instalación (`.apk`) directamente a tu teléfono:
-
-<p align="center">
-  <a href="docs/arete.apk">
-    <img src="https://img.shields.io/badge/📥%20DESCARGAR%20APK%20DIRECTO-(arete.apk)-2ea44f?style=for-the-badge&logo=android&logoColor=white" alt="Descargar arete.apk"/>
-  </a>
-</p>
-
-> 🔗 **Opciones de descarga directa:**
-> - 📦 **[Descarga directa desde este repositorio (`docs/arete.apk`)](docs/arete.apk)**
-> - 🌐 **[Descarga desde la web de GitHub Pages](https://nehreah.github.io/Arete/arete.apk)**
-> - ⚡ **[Enlace directo crudo (Raw)](https://github.com/Nehreah/Arete/raw/main/docs/arete.apk)**
-> - 🌍 **[Visitar la página web del proyecto](https://nehreah.github.io/Arete/)**
+La descarga directa está pausada mientras se valida la firma del APK de distribución y la actualización de instalaciones existentes. Consulta el [plan de validación](docs/PLAN_IMPLEMENTACION_AUDITORIA.md).
 
 > ⚠️ **Aviso de Estado del Proyecto**: Esta versión es **Alpha** y **no ha sido lanzada oficialmente**. Se encuentra en desarrollo activo y pruebas comunitarias experimentales.
 
 | Característica | Detalle |
 |---|---|
-| **Archivo de descarga** | `arete.apk` (compilación experimental) |
 | **Versión** | `Alpha` (Génesis — Pre-lanzamiento / No lanzada) |
 | **Requisito del teléfono** | Cualquier celular con Android 8.0 o superior |
 | **Costo** | 100% Gratis, sin pagos, sin suscripciones y sin anuncios |
 | **Conexión requerida** | **Ninguna**. Funciona sin internet, sin wifi y sin saldo móvil |
 | **Edad requerida** | Exclusiva para mayores de 18 años (+18) |
-
----
-
-### 📲 Cómo instalar Aréte en 3 pasos sencillos:
-
-1. **Descarga el archivo:** Pulsa en el enlace verde de arriba **[Descargar arete.apk](docs/arete.apk)** desde el navegador de tu celular.
-2. **Acepta la advertencia:** Android te mostrará el mensaje habitual: *«Este tipo de archivo puede ser dañino»*. No te preocupes: es el aviso automático de Android para cualquier aplicación que se descargue fuera de Google Play. Elige **«Descargar de todos modos»**.
-3. **Instala y abre:** Toca el archivo descargado para abrirlo. Si tu teléfono te pide permiso para *«Instalar aplicaciones de fuentes desconocidas»*, actívalo en los ajustes de pantalla. Presiona **Instalar**, ¡y listo! Abre Aréte y empieza a explorar.
 
 ---
 

@@ -6,18 +6,15 @@ import com.renea.arete_social.feature.miausnake.core.ChallengePacket
 import com.renea.arete_social.feature.miausnake.core.CompetitiveState
 import com.renea.arete_social.feature.miausnake.core.CompetitiveStatus
 import com.renea.arete_social.feature.miausnake.core.Direction
+import com.renea.arete_social.feature.miausnake.core.ScheduledCompetitiveTurn
 import com.renea.arete_social.feature.miausnake.core.SnakeCompetitor
 
 const val MATCH_PROTOCOL_VERSION = 1
 const val MATCH_GAME_ID = "miausnake"
 
 /**
- * Tipos de mensaje (plan V9, sección 00.7). Fase 6 = duelo por resultados: cada teléfono juega SU tablero
- * con la misma semilla y se comparan las repeticiones. No hay INPUT/STATE_CHECK/SNAPSHOT: eso es la
- * carrera simultánea («futuro», fuera de alcance).
- *
- * Flujo: INV (anfitrión) → ACC (invitado) → RDY (invitado) → GO (anfitrión) → RES (ambos) → END (ambos).
- * LEFT cierra en cualquier punto. PING/PONG solo sirven al spike de transporte.
+ * INV, ACC, RDY y GO abren la partida. En vivo, el invitado envía LT y el anfitrión devuelve
+ * el tablero (LS). El reto paralelo conserva RES. LEFT cierra y PING/PONG miden el enlace.
  */
 enum class MatchType(val wire: String) {
     LOBBY_INVITE("INV"),
@@ -84,14 +81,15 @@ data class LobbyConfig(
     val challenge: Challenge,
     val hostName: String,
     val liveCompetitive: Boolean = false,
-    val snakeCollision: Boolean = true
+    val snakeCollision: Boolean = true,
+    val scheduledTurns: Boolean = liveCompetitive
 ) {
     fun encode(): String = buildString {
         append(challenge.toCode())
         append(';')
         append(MatchText.cleanName(hostName))
         if (liveCompetitive) {
-            append(";C")
+            append(if (scheduledTurns) ";T" else ";C")
             append(if (snakeCollision) '1' else '0')
         }
     }
@@ -106,8 +104,8 @@ data class LobbyConfig(
             if (parts.size == 2) return LobbyConfig(c, name)
             val flag = parts[2]
             return when (flag) {
-                "C1" -> LobbyConfig(c, name, liveCompetitive = true, snakeCollision = true)
-                "C0" -> LobbyConfig(c, name, liveCompetitive = true, snakeCollision = false)
+                "T1", "T0" -> LobbyConfig(c, name, liveCompetitive = true, snakeCollision = flag[1] == '1')
+                "C1", "C0" -> LobbyConfig(c, name, liveCompetitive = true, snakeCollision = flag[1] == '1', scheduledTurns = false)
                 else -> null
             }
         }
@@ -116,6 +114,18 @@ data class LobbyConfig(
 
 /** Giro remoto en tiempo real para duelo competitivo en el mismo tablero. */
 object LiveTurnCodec {
+    fun encode(turn: ScheduledCompetitiveTurn): String =
+        "${turn.tick},${turn.crashes},${encode(turn.dir)}"
+
+    fun parseTurn(payload: String): ScheduledCompetitiveTurn? {
+        val parts = payload.split(',', limit = 3)
+        if (parts.size != 3) return null
+        val tick = parts[0].toLongOrNull()?.takeIf { it in 1..MatchLimits.MAX_SEQUENCE } ?: return null
+        val crashes = parts[1].toIntOrNull()?.takeIf { it >= 0 } ?: return null
+        val direction = parse(parts[2]) ?: return null
+        return ScheduledCompetitiveTurn(tick, crashes, direction)
+    }
+
     fun encode(dir: Direction): String = when (dir) {
         Direction.UP -> "U"
         Direction.DOWN -> "D"
@@ -140,7 +150,8 @@ data class LiveCompetitiveSnapshot(
     val host: SnakeCompetitor,
     val guest: SnakeCompetitor,
     val hostAccMs: Long = -1L,
-    val guestAccMs: Long = -1L
+    val guestAccMs: Long = -1L,
+    val timing: LiveMatchTiming? = null
 ) {
     fun encode(): String = buildString {
         append(when (status) {
@@ -155,7 +166,7 @@ data class LiveCompetitiveSnapshot(
         append(';').append(encodeSnake(guest))
         if (hostAccMs >= 0L || guestAccMs >= 0L ||
             host.queue.isNotEmpty() || guest.queue.isNotEmpty() ||
-            host.ticksMoved > 0L || guest.ticksMoved > 0L
+            host.ticksMoved > 0L || guest.ticksMoved > 0L || timing != null
         ) {
             append(';').append(hostAccMs.coerceAtLeast(-1L))
             append(',').append(guestAccMs.coerceAtLeast(-1L))
@@ -163,6 +174,7 @@ data class LiveCompetitiveSnapshot(
             append(',').append(encodeQueue(guest.queue))
             append(',').append(host.ticksMoved.coerceAtLeast(0L))
             append(',').append(guest.ticksMoved.coerceAtLeast(0L))
+            timing?.let { append(',').append(it.wire) }
         }
     }
 
@@ -181,7 +193,8 @@ data class LiveCompetitiveSnapshot(
         fun fromState(
             st: CompetitiveState,
             hostAccMs: Long = -1L,
-            guestAccMs: Long = -1L
+            guestAccMs: Long = -1L,
+            timing: LiveMatchTiming? = null
         ): LiveCompetitiveSnapshot = LiveCompetitiveSnapshot(
             status = st.status,
             elapsedMs = st.elapsedMs,
@@ -189,7 +202,8 @@ data class LiveCompetitiveSnapshot(
             host = st.player,
             guest = st.rival,
             hostAccMs = hostAccMs,
-            guestAccMs = guestAccMs
+            guestAccMs = guestAccMs,
+            timing = timing
         )
 
         private fun encodeQueue(q: List<Direction>): String = buildString(q.size) {
@@ -229,7 +243,6 @@ data class LiveCompetitiveSnapshot(
         }
 
         private fun parseSnake(raw: String): SnakeCompetitor? {
-            val parts = raw.split(',')
             // format: food,crashes,invul,flash,pending,dir,x0,y0:x1,y1... -> last field contains colons
             val headParts = raw.split(',', limit = 7)
             if (headParts.size != 7) return null
@@ -275,18 +288,21 @@ data class LiveCompetitiveSnapshot(
             if (parts.size == 5) {
                 return LiveCompetitiveSnapshot(status, elapsed, food, host, guest)
             }
-            val meta = parts[5].split(',', limit = 6)
-            if (meta.size != 4 && meta.size != 6) return null
+            val meta = parts[5].split(',', limit = 7)
+            if (meta.size != 4 && meta.size !in 6..7) return null
             val hAcc = meta[0].toLongOrNull()?.takeIf { it >= -1L } ?: return null
             val gAcc = meta[1].toLongOrNull()?.takeIf { it >= -1L } ?: return null
             val hQ = parseQueue(meta[2]) ?: return null
             val gQ = parseQueue(meta[3]) ?: return null
-            val hTicks = if (meta.size == 6) {
+            val hTicks = if (meta.size >= 6) {
                 meta[4].toLongOrNull()?.takeIf { it >= 0L } ?: return null
             } else 0L
-            val gTicks = if (meta.size == 6) {
+            val gTicks = if (meta.size >= 6) {
                 meta[5].toLongOrNull()?.takeIf { it >= 0L } ?: return null
             } else 0L
+            val timing = if (meta.size == 7) {
+                LiveMatchTiming.entries.firstOrNull { it.wire == meta[6] } ?: return null
+            } else null
             return LiveCompetitiveSnapshot(
                 status = status,
                 elapsedMs = elapsed,
@@ -294,7 +310,8 @@ data class LiveCompetitiveSnapshot(
                 host = host.copy(queue = hQ, ticksMoved = hTicks),
                 guest = guest.copy(queue = gQ, ticksMoved = gTicks),
                 hostAccMs = hAcc,
-                guestAccMs = gAcc
+                guestAccMs = gAcc,
+                timing = timing
             )
         }
     }
@@ -420,7 +437,7 @@ object MatchCodec {
         MatchType.PLAYER_LEFT -> LeftReason.fromWire(payload) != null
         MatchType.PING, MatchType.PONG ->
             payload.length <= MatchLimits.MAX_PING_PAYLOAD && MatchLimits.TOKEN.matches(payload)
-        MatchType.LIVE_TURN -> LiveTurnCodec.parse(payload) != null
+        MatchType.LIVE_TURN -> LiveTurnCodec.parseTurn(payload) != null
         MatchType.LIVE_STATE -> LiveCompetitiveSnapshot.parse(payload) != null
         MatchType.LIVE_RESULT -> LiveResultPayload.parse(payload) != null
     }

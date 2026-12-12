@@ -334,24 +334,23 @@ object GestorEncuentros {
         destinatarioId: String,
         payloadBuilder: JSONObject.() -> Unit
     ) {
-        if (d.transmisorUdp == null && d.router == null) return
+        if (d.router == null) return
         val jsonStr = runCatching {
             val obj = JSONObject().apply(payloadBuilder)
             @Suppress("USELESS_CAST")
             (obj.toString() as String?).takeUnless { it.isNullOrBlank() }
         }.getOrNull() ?: return
-        runCatching { d.transmisorUdp?.invoke(jsonStr) }
         d.router?.let { router ->
             val paquete = PaqueteMesh(
                 id = UUID.randomUUID().toString(),
                 chatId = CHAT_ID_ENCUENTROS_MESH,
                 remitenteId = d.miId,
                 destinatarioId = destinatarioId,
-                contenido = jsonStr
+                contenido = jsonStr,
+                ttl = 1
             )
             runCatching {
-                val entregado = router.enviarADestino(destinatarioId, paquete)
-                if (!entregado) router.reenviarLocal(paquete)
+                router.enviarPorTransporte(destinatarioId, paquete, setOf("ble", "wifi"))
             }
         }
     }
@@ -378,6 +377,9 @@ object GestorEncuentros {
 
         runCatching {
             val json = JSONObject(p.contenido)
+            if (!p.remitenteId.mismoId(json.optString("remitenteId"))) return@runCatching
+            val destino = json.optString("targetId")
+            if (destino.isNotBlank() && !destino.mismoId(d.miId)) return@runCatching
             when (json.optString("type")) {
                 "ENCUENTRO_SOLICITUD" -> {
                     val encuentroId = json.optString("encuentroId")

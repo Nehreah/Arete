@@ -111,13 +111,15 @@ object BuzonCiegoCripto {
      */
     fun removerPadding(datos: ByteArray): ByteArray {
         if (datos.isEmpty()) return datos
-        val padLen = datos.last().toInt() and 0xFF
+        val marca = datos.last().toInt() and 0xFF
+        // Una marca de 0 representa un bloque completo de 256 bytes, también en sobres v2 anteriores.
+        val padLen = if (marca == 0) TAMANO_BLOQUE_PADDING else marca
         if (padLen <= 0 || padLen > TAMANO_BLOQUE_PADDING || padLen > datos.size) {
             return datos
         }
         // Validar integridad de todos los bytes de relleno
         for (i in (datos.size - padLen) until datos.size) {
-            if ((datos[i].toInt() and 0xFF) != padLen) {
+            if ((datos[i].toInt() and 0xFF) != marca) {
                 return datos // Padding inválido: devolver sin recortar
             }
         }

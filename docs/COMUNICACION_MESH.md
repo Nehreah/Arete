@@ -44,7 +44,7 @@ El transporte por Bluetooth Low Energy es la columna vertebral offline de Aréte
 
 #### A. Publicidad y Descubrimiento Pasivo (`ProximityManagerBle`)
 - **Balizas Efímeras (*Beacons*):** El dispositivo emite paquetes de anuncio BLE (`ScanRecord`) en los canales de publicidad estándar (37, 38 y 39).
-- **Prevención de desbordamiento:** Se empaqueta un UUID de servicio único (`0000FD6F-...`) y una carga útil compacta (hash truncado de identidad de usuario y banderas de visibilidad). Esto previene errores del chip Bluetooth como `ADVERTISE_FAILED_DATA_TOO_LARGE`.
+- **Publicidad compacta:** Se usa el servicio BLE `0xFED0` y una carga compacta. El radar puede incorporar presencia visible firmada recibida por un enlace GATT entrante, incluso si no vio el anuncio del otro teléfono.
 - **Escaneo Compartido:** Se utiliza un flujo frío compartido (`shareIn` / `WhileSubscribed`) para evitar el error `ADVERTISE_FAILED_TOO_MANY_ADVERTISERS` y los estrangulamientos de Android (máximo 5 reinicios de escaneo cada 30 segundos).
 
 #### B. Servidor y Cliente GATT (`GattMensajeriaManager`)
@@ -62,12 +62,11 @@ El transporte por Bluetooth Low Energy es la columna vertebral offline de Aréte
 Cuando dos o más dispositivos se encuentran conectados a la misma red Wi-Fi (en un campus universitario, una oficina, un hogar o un router comunitario sin acceso a internet):
 
 #### A. Descubrimiento Zero-Config (`WifiLanTransport`)
-- **mDNS / DNS-SD:** Emplea Android Network Service Discovery (NSD) para registrar y resolver el servicio `_arete-mesh._tcp`.
-- **Apertura de Sockets TCP:** Cada nodo abre un `ServerSocket` local protegido por timeout (`soTimeout = 15000 ms`).
-- **Autenticación Mutua:** Al abrir la conexión TCP se realiza un intercambio de claves públicas con firma digital ECDSA y protección contra repetición (*anti-replay window* de 60 segundos). Paquetes con firmas inválidas se descartan de inmediato sin contaminar las tablas de confianza.
+- **mDNS / DNS-SD:** Android NSD anuncia y resuelve `_antired._tcp.`. La detección indica una red compartida, sin estimar distancia física.
+- **TCP:** El receptor verifica la firma y la clave conocida del handshake entrante y el router valida por separado cada paquete mesh. La autenticación mutua de enlace con desafío está pendiente.
 
 #### B. Transferencia Rápida de Archivos (`GestorArchivosLan`)
-- Las fotos de perfil, imágenes de publicaciones y archivos de comunidad se sirven localmente mediante endpoints HTTP seguros en el puerto local, transfiriéndose a máxima velocidad de red Wi-Fi sin tocar internet.
+- Los archivos de comunidad se transfieren en tramas cifradas por Wi‑Fi LAN. El receptor verifica el SHA‑256 antes de sustituir el archivo local.
 
 ---
 
@@ -81,23 +80,21 @@ Para intercambios masivos de datos en el campo o en áreas sin router:
 
 ### 2.4. Internet (Wi-Fi y Datos Móviles)
 
-El adaptador `InternetMeshBridge` permite que cualquier teléfono que disponga de conectividad a internet (bien sea por un router Wi-Fi con salida al exterior o mediante su plan de datos móviles 4G/5G) funcione como nodo de enlace global.
+Con Internet validado y los relays habilitados en «Radar y red», `InternetMeshBridge` permite intercambiar mensajes cifrados con contactos cuyas claves ya se conocen. Enviar a un buzón de Internet no descubre desconocidos ni crea una red Wi‑Fi local.
 
 #### A. Superación de CGNAT (Carrier-Grade NAT)
 - En redes móviles o redes residenciales, los teléfonos no tienen direcciones IP públicas estáticas y las operadoras bloquean las conexiones entrantes directas.
-- Aréte utiliza **Buzones Ciegos / Relays Ultralivianos**: servidores de relevo de código abierto donde los nodos se suscriben a canales temáticos o de pares mediante WebSockets o HTTP seguro.
-- **Privacidad estricta:** Los servidores relay son «ciegos»; solo ven hashes opacos de canal (`opId` o `communityId`) y texto cifrado de punto a punto (E2EE). No pueden leer mensajes, ni identificar los perfiles, ni alterar el contenido sin invalidar la firma criptográfica.
+- Aréte usa buzones de relevo Nostr por WebSocket seguro (`wss://`). Un relay puede observar la IP de conexión, el horario, las etiquetas de buzón, la frecuencia y el tamaño aproximado de las tramas. El contenido de los mensajes directos viaja cifrado.
+- Un depósito aceptado deja el mensaje «Esperando recibo». El estado «Entregado» de un mensaje directo requiere un recibo firmado después de que el destinatario lo guarda.
 
 #### B. Protección de Saldo y Batería
-- La aplicación permite definir políticas de uso en datos móviles:
-  * *Modo Ahorro:* En datos móviles solo se sincronizan notificaciones y mensajes de texto ligeros ($\le 8\text{ KB}$).
-  * *Modo Multimedia:* Las fotos pesadas y descargas de gacetas completas se postergan hasta conectarse a una red Wi-Fi.
+- «Solo texto en datos móviles» limita los envíos por relay a paquetes ligeros en redes medidas. Los archivos de comunidad siguen usando el enlace LAN.
 
 ---
 
 ## 3. El Rol de los Nodos Pasarela (*Gateways*) y Mulas de Datos (*Data Mules*)
 
-Uno de los mayores poderes de la arquitectura híbrida de Aréte es la **sincronización asimétrica** entre celulares desconectados y la red global:
+Un par que recibe un paquete cifrado por BLE puede intentar reenviarlo a un buzón de Internet si habilitó los relays y conoce la clave del destinatario:
 
 ```
 [ Celular A: Sin Internet ]  
@@ -112,17 +109,7 @@ Uno de los mayores poderes de la arquitectura híbrida de Aréte es la **sincron
 [ Celular C: En otra ciudad ]
 ```
 
-### ¿Cómo opera el flujo?
-
-1. **De Offline a Online (Carga Oportunista):**
-   - El *Usuario A* está en una zona rural o en un túnel sin señal ni saldo. Escribe una carta o mensaje firmado y su teléfono lo emite por Bluetooth.
-   - El *Usuario B* camina cerca de A. Su teléfono recibe el paquete cifrado por BLE y lo almacena en su cola local (`GestorOutboxLocal`).
-   - Al llegar a una zona con cobertura de datos o Wi-Fi, el nodo B (actuando como **Mula de Datos**) retransmite el sobre hacia Internet de forma transparente. El mensaje llega a su destinatario al otro lado del planeta.
-
-2. **De Online a Offline (Descarga y Derramamiento Local):**
-   - El *Usuario B* descarga a través de Internet la nueva edición de la **Gaceta de una Comunidad** o los mensajes de un mural temático.
-   - Cuando B se cruza más tarde con el *Usuario A* (que solo tiene Bluetooth), el nodo B detecta que A está suscrito a esa comunidad y le entrega por el aire vía BLE los paquetes faltantes.
-   - ¡El *Usuario A* puede leer información de internet sin haber tenido conexión nunca!
+El teléfono del remitente conserva el mensaje pendiente. La retransmisión de un tercero es oportunista y no implica una copia persistente en ese teléfono ni confirma la entrega.
 
 ---
 
@@ -132,9 +119,9 @@ Para evitar la saturación de la malla y garantizar privacidad y orden, Aréte s
 
 | Ámbito | Criterio de Enrutamiento | Límite Físico / Distancia | Transporte Típico | Privacidad / Cifrado |
 |---|---|---|---|---|
-| **1. Radar de Cercanos** | Proximidad Geográfica | **Estrictamente $\le 2\text{ km}$** | BLE + Celdas Geográficas en Internet | Coordenadas difusas / `APROXIMADA` (50-100 m) o `INVISIBLE` |
-| **2. Amistades (1-a-1)** | Clave Pública de Identidad (`IK`) | **Sin límite (Global)** | BLE si están cerca; Internet si están lejos | Cifrado E2EE v4 (ECDH P-256 + AES-256-GCM + AAD) |
-| **3. Comunidades y Gacetas** | Identificador de Comunidad (`communityId`) | **Global + Derramamiento Local** | Internet (Relay) + Mulas de Datos por BLE | Firmas de Autoridad en Ledger (`SPEC.md`) |
+| **1. Radar de Cercanos** | Anuncios locales y ubicación conocida | Hasta 2 km cuando hay coordenadas; alcance de radio en BLE | BLE y Wi‑Fi LAN | Invisible retira los anuncios de presencia |
+| **2. Amistades (1-a-1)** | Identidad y clave conocida | Puede cruzar redes con relay | BLE o LAN; relay opcional | Cifrado E2EE (ECDH P-256 + AES-256-GCM + AAD) |
+| **3. Comunidades y Gacetas** | Identificador y membresía de comunidad | Según enlaces y claves disponibles | Sincronización mesh; archivos por LAN | Firmas de autoridad y cifrado de época para comunidades privadas |
 
 ---
 
@@ -142,29 +129,26 @@ Para evitar la saturación de la malla y garantizar privacidad y orden, Aréte s
 
 - **Propósito:** Conocer personas del entorno físico inmediato, interactuar con mascotas Michi vecinas y descubrir eventos hiperlocales.
 - **Filtro estricto de 2 km:**
-  - Todo dispositivo detectado por GPS o anunciado por internet es evaluado mediante la fórmula matemática de la distancia ortodrómica (**Haversine**):
+  - Las posiciones conocidas en el dispositivo se pueden evaluar mediante la fórmula de la distancia ortodrómica (**Haversine**):
     $$d = 2R \arcsin\left(\sqrt{\sin^2\left(\frac{\Delta \varphi}{2}\right) + \cos(\varphi_1)\cos(\varphi_2)\sin^2\left(\frac{\Delta \lambda}{2}\right)}\right)$$
   - Si $d > 2.000\text{ metros}$, el dispositivo, evento o lugar es **tajantemente ignorado** y no aparece en la pantalla de radar.
 - **Protección contra rastreo:**
   - El usuario puede elegir su modo de visibilidad:
-    * `VISIBLE`: Coordenadas emitidas normalmente.
-    * `APROXIMADA`: Se añade un sesgo estocástico (redondeo de latitud/longitud a 3 decimales $\approx 100\text{ m}$) para impedir la triangulación exacta de su domicilio.
-    * `INVISIBLE`: Apaga la baliza por completo; el usuario puede ver el mapa pero nadie lo ve a él.
+    * `VISIBLE`: Permite anunciar presencia local.
+    * `APROXIMADA`: Reduce la precisión al mostrar ubicación de perfil.
+    * `INVISIBLE`: Retira los anuncios de presencia; la comunicación que inicias puede identificarte al otro participante.
 
 ---
 
 ### 4.2. Amistades a Distancia (1 a 1)
 
 - **Propósito:** Mantener conversaciones directas privadas con amigos de confianza sin importar en qué parte del mundo se encuentren.
-- **Blindaje de Privacidad Táctica (Cero Ubicación en Internet):**
-  - **Regla estricta:** La ubicación física de un usuario **NUNCA** se transmite por Internet (Wi-Fi o Datos Móviles).
-  - Si dos amigos conversan a través de Internet (estén lejos o dentro de los 2 km pero comunicándose por datos), el `InternetMeshBridge` filtra y descarta cualquier paquete que contenga coordenadas de latitud, longitud o balizas de radar.
-  - La cercanía física solo se determina de forma local en el dispositivo (cruce físico BLE o GPS local soberano), jamás enviando la posición a través de la red IP pública.
+- **Privacidad de ubicación:** El puente de Internet excluye radar y encuentros por canal. La posición del encuentro viaja cifrada por enlace local. El mapa puede hacer solicitudes de teselas de la zona que estás viendo.
 - **Enrutamiento por Identidad:**
   - La conversación no está vinculada a una coordenada geográfica sino al par de identidades:
     $$\text{Canal} = \text{SHA-256}(\min(IK_A, IK_B) \mathbin{\Vert} \max(IK_A, IK_B))$$
   - Si ambos amigos tienen internet, sus teléfonos se conectan a ese canal privado.
-  - Si se encuentran físicamente en el mismo vagón de metro o auditorio, el sistema conmuta instantáneamente a enlace BLE directo, ahorrando datos móviles sin que la conversación se interrumpa.
+  - Si hay un enlace local disponible, el router lo intenta primero. Un cambio de red puede dejar un mensaje esperando recibo mientras la outbox vuelve a enviarlo.
 
 ---
 
@@ -172,10 +156,10 @@ Para evitar la saturación de la malla y garantizar privacidad y orden, Aréte s
 
 - **Comunidades Hiperlocales vs. Remotas:**
   - Existen comunidades circunscritas a un barrio o campus (cuyos anuncios solo viajan en el radio de 2 km).
-  - Existen comunidades temáticas globales (cultura, filosofía, tecnología, desarrollo libre de Aréte) donde los libros mayores de operaciones (`CommunityLedger`) y las publicaciones del mural se sincronizan por Internet.
+  - Los dispositivos sincronizan inventarios y publicaciones mediante mesh. Las comunidades privadas requieren un registro de membresía y una clave de época; la entrega entre relays todavía está en validación.
 - **Gacetas:**
   - Boletines o publicaciones compuestas distribuidas de forma periódica.
-  - Quien crea una gaceta la firma digitalmente con su clave de autoridad. Cualquier nodo conectado a internet puede descargarla y los nodos itinerantes la diseminan localmente por Bluetooth entre sus vecinos desconectados.
+  - La capacidad de distribuir una gaceta depende del canal, la autorización y de que haya pares alcanzables.
 
 ---
 

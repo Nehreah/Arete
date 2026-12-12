@@ -15,7 +15,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -40,7 +39,8 @@ class WifiLanMeshBridge(
     private val miClavePublica: (() -> String)? = null,
     private val verificarFirma: ((datos: ByteArray, firmaBase64: String, clavePublicaBase64: String) -> Boolean)? = null,
     // S-02: TOFU — compara la clave pública del handshake con el pin almacenado del peer.
-    private val validarClavePeer: ((peerId: String, clavePublicaBase64: String) -> Boolean?)? = null
+    private val validarClavePeer: ((peerId: String, clavePublicaBase64: String) -> Boolean?)? = null,
+    private val puedeAnunciar: () -> Boolean = { true }
 ) : AutoCloseable {
     data class PeerLanInfo(
         val peer: WifiLanTransport.WifiLanPeer,
@@ -54,16 +54,16 @@ class WifiLanMeshBridge(
     private val flows = ConcurrentHashMap<String, MutableSharedFlow<PaqueteMesh>>()
     private val peers = ConcurrentHashMap<String, PeerLanInfo>()
     private val consecutiveSendFailures = ConcurrentHashMap<String, Int>()
-    private val inboundChannel = Channel<Pair<PaqueteMesh, String>>(
-        capacity = 512,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
+    private val inboundChannel = Channel<Triple<PaqueteMesh, String, Long>>(capacity = 512)
     private var inboundJob: Job? = null
     private val _dispositivos = MutableStateFlow<List<Dispositivo>>(emptyList())
     val dispositivos: StateFlow<List<Dispositivo>> = _dispositivos.asStateFlow()
     @Volatile private var transport: WifiLanTransport? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var watchdogJob: Job? = null
+    private var reinicioJob: Job? = null
+    @Volatile private var generacion = 0L
+    private var anunciado = false
 
     private fun estaEnWifi(): Boolean {
         val allNets = cm?.allNetworks.orEmpty()
@@ -89,11 +89,12 @@ class WifiLanMeshBridge(
                 Dispositivo(
                     id = p.peer.id,
                     nombre = "Aréte (${p.peer.id.take(8)})",
-                    señal = -40,
+                    señal = null,
                     ultimaConexion = p.lastSeen,
                     usuarioId = p.peer.id,
-                    distanciaMetros = 1.0,
-                    macAddress = null
+                    distanciaMetros = null,
+                    macAddress = null,
+                    detectadoPorLan = true
                 )
             }
     }
@@ -104,8 +105,8 @@ class WifiLanMeshBridge(
         if (id == null) { onState("Wi-Fi local: esperando identidad de usuario"); return }
         if (inboundJob?.isActive != true) {
             inboundJob = scope.launch {
-                for ((packet, origin) in inboundChannel) {
-                    runCatching { router.enrutar(packet, origin) }
+                for ((packet, origin, vigente) in inboundChannel) {
+                    if (vigente == generacion) runCatching { router.enrutar(packet, origin) }
                 }
             }
         }
@@ -116,9 +117,16 @@ class WifiLanMeshBridge(
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                 .build()
             val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    synchronized(this@WifiLanMeshBridge) {
+                        if (networkCallback === this && estaEnWifi()) programarReinicio(generacion, 500L)
+                    }
+                }
+
                 override fun onLost(network: Network) {
-                    Log.d(TAG, "Conexión Wi-Fi perdida: limpiando todos los peers LAN")
-                    peers.keys.toList().forEach(::remove)
+                    synchronized(this@WifiLanMeshBridge) {
+                        if (networkCallback === this) programarReinicio(generacion, 500L)
+                    }
                 }
             }
             networkCallback = cb
@@ -127,10 +135,42 @@ class WifiLanMeshBridge(
             Log.w(TAG, "No se pudo registrar NetworkCallback para Wi-Fi: ${e.message}")
         }
 
+        crearTransporte(id)
+
+        // Watchdog periódico: verifica alcance Wi-Fi y hace ping a peers inactivos.
+        watchdogJob = scope.launch {
+            while (isActive) {
+                delay(5_000L)
+                synchronized(this@WifiLanMeshBridge) {
+                    if (anunciado != puedeAnunciar()) programarReinicio(generacion, 0L)
+                }
+                if (!estaEnWifi()) {
+                    peers.keys.toList().forEach(::remove)
+                    continue
+                }
+                val ahora = System.currentTimeMillis()
+                for ((peerId, peerInfo) in peers) {
+                    if (ahora - peerInfo.lastSeen > 20_000L) {
+                        if (transport?.ping(peerInfo.peer) == true) {
+                            peerInfo.lastSeen = System.currentTimeMillis()
+                        } else if (peers[peerId] === peerInfo) {
+                            remove(peerId)
+                        }
+                    }
+                }
+                actualizarDispositivos()
+            }
+        }
+    }
+
+    private fun crearTransporte(id: String) {
+        val vigente = ++generacion
+        anunciado = puedeAnunciar()
         val t = WifiLanTransport(
             context = appContext,
             peerId = id,
-            onPeerFound = { peer ->
+            onPeerFound = par@{ peer ->
+                if (generacion != vigente) return@par
                 peers[peer.id] = PeerLanInfo(peer, System.currentTimeMillis())
                 actualizarDispositivos()
                 val flow = flows.getOrPut(peer.id) { MutableSharedFlow(extraBufferCapacity = 128) }
@@ -138,7 +178,8 @@ class WifiLanMeshBridge(
                 router.registrarPeer(connection)
                 onState("Teléfono cercano encontrado por Wi-Fi local")
             },
-            onPayload = { peer, payload ->
+            onPayload = recibir@{ peer, payload ->
+                if (generacion != vigente) return@recibir
                 val info = peers[peer.id]
                 if (info == null) {
                     peers[peer.id] = PeerLanInfo(peer, System.currentTimeMillis())
@@ -152,7 +193,7 @@ class WifiLanMeshBridge(
                 try {
                     val packet = json.decodeFromString<PaqueteMesh>(payload.toString(Charsets.UTF_8))
                     flows.getOrPut(peer.id) { MutableSharedFlow(extraBufferCapacity = 128) }.tryEmit(packet)
-                    inboundChannel.trySend(packet to "wifi:${peer.id}")
+                    inboundChannel.trySend(Triple(packet, "wifi:${peer.id}", vigente))
                 } catch (e: Exception) {
                     Log.w(TAG, "Paquete LAN inválido descartado", e)
                 }
@@ -163,37 +204,29 @@ class WifiLanMeshBridge(
             verificarFirma = verificarFirma,
             validarClavePeer = validarClavePeer,
             onPeerLost = { peerId ->
-                Log.d(TAG, "onPeerLost recibido para peer LAN $peerId")
-                remove(peerId)
-            }
+                if (generacion == vigente) remove(peerId)
+            },
+            onFalloLocal = { programarReinicio(vigente, 10_000L) },
+            anunciar = anunciado
         )
         transport = t
         t.start()
 
-        // Watchdog periódico: verifica alcance Wi-Fi y hace ping a peers inactivos
-        watchdogJob = scope.launch {
-            while (isActive) {
-                delay(10_000L)
-                if (!estaEnWifi()) {
-                    if (peers.isNotEmpty()) {
-                        Log.d(TAG, "Dispositivo no conectado a Wi-Fi: purgando ${peers.size} peers LAN")
-                        peers.keys.toList().forEach(::remove)
-                    }
-                    continue
-                }
-                val ahora = System.currentTimeMillis()
-                for ((peerId, peerInfo) in peers) {
-                    if (ahora - peerInfo.lastSeen > 20_000L) {
-                        val vivo = transport?.ping(peerInfo.peer) == true
-                        if (vivo) {
-                            peerInfo.lastSeen = System.currentTimeMillis()
-                        } else {
-                            Log.d(TAG, "Ping falló para peer LAN $peerId: removiendo por inactividad")
-                            remove(peerId)
-                        }
-                    }
-                }
-                actualizarDispositivos()
+    }
+
+    @Synchronized
+    private fun programarReinicio(esperada: Long, esperaMs: Long) {
+        if (generacion != esperada) return
+        reinicioJob?.cancel()
+        reinicioJob = scope.launch {
+            delay(esperaMs)
+            synchronized(this@WifiLanMeshBridge) {
+                if (generacion != esperada) return@synchronized
+                val id = peerIdProvider() ?: return@synchronized
+                generacion++
+                transport?.close()
+                peers.keys.toList().forEach(::remove)
+                crearTransporte(id)
             }
         }
     }
@@ -233,7 +266,11 @@ class WifiLanMeshBridge(
         actualizarDispositivos()
     }
 
+    @Synchronized
     override fun close() {
+        generacion++
+        reinicioJob?.cancel()
+        reinicioJob = null
         watchdogJob?.cancel()
         watchdogJob = null
         inboundJob?.cancel()

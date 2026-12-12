@@ -143,6 +143,8 @@ class GestorLlamadasYAudio(
     // frame se decodificaba antes en todos los dispositivos de la red, no solo en el
     // del contacto.
     private val direccionesConocidas = ConcurrentHashMap<String, InetAddress>()
+    @Volatile private var cifradorAudio: CifradorE2ee? = null
+    private val ultimaTramaAudio = java.util.concurrent.atomic.AtomicLong(-1)
     private var gestorIdentidad: com.renea.arete_social.data.crypto.GestorIdentidadEcdsa? = null
     private var pinesIdentidad: com.renea.arete_social.data.crypto.PinesIdentidad? = null
     private var resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
@@ -714,6 +716,7 @@ class GestorLlamadasYAudio(
         resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
     ) {
         this.routerMesh = messageRouter
+        this.cifradorAudio = cifradorE2ee
         this.gestorIdentidad = gestorIdentidad
         this.pinesIdentidad = pinesIdentidad
         this.resolverIdentidad = resolverIdentidad
@@ -863,6 +866,10 @@ class GestorLlamadasYAudio(
     }
 
     fun iniciarTransmisionVoz() {
+        if (_audioChatEstado.value.canalActivoId != ID_CHAT_GENERAL) {
+            context?.let { android.widget.Toast.makeText(it, "PTT en vivo solo en el canal público.", android.widget.Toast.LENGTH_SHORT).show() }
+            return
+        }
         _audioChatEstado.update {
             it.copy(transmitiendoVoz = true)
         }
@@ -871,6 +878,7 @@ class GestorLlamadasYAudio(
     }
 
     fun detenerTransmisionVoz() {
+        if (!_audioChatEstado.value.transmitiendoVoz) return
         _audioChatEstado.update {
             it.copy(transmitiendoVoz = false)
         }
@@ -1111,12 +1119,12 @@ class GestorLlamadasYAudio(
     // a toda la red como transmitirPaqueteUdpWifi(). Lo usa enviarFrameVideo() para
     // que el video de una llamada 1 a 1 ya no sature al resto de dispositivos de la
     // red WiFi.
-    private fun transmitirPaqueteUnicast(jsonString: String, destino: InetAddress) {
+    private fun transmitirPaqueteUnicast(jsonString: String, destino: InetAddress, firmar: Boolean = true) {
         scope.launch(Dispatchers.IO) {
             runCatching {
                 val jsonFinal = runCatching {
                     val j = JSONObject(jsonString)
-                    if (!j.has("sig")) firmarJsonUdpSiEsPosible(j) else jsonString
+                    if (firmar && !j.has("sig")) firmarJsonUdpSiEsPosible(j) else jsonString
                 }.getOrDefault(jsonString)
                 val data = jsonFinal.toByteArray(Charsets.UTF_8)
                 val activeSocket = socketUdp
@@ -1307,7 +1315,6 @@ class GestorLlamadasYAudio(
             if (nonce.isNotBlank()) {
                 val claveNonce = "$remitenteId:$nonce"
                 if (paquetesProcesados.containsKey(claveNonce)) return@runCatching
-                paquetesProcesados[claveNonce] = ahora
             }
 
             val sig = json.optString("sig")
@@ -1352,6 +1359,9 @@ class GestorLlamadasYAudio(
                 android.util.Log.w("GestorLlamadas", "Señal sensible '$tipo' de $remitenteId rechazada: sin autenticación.")
                 return@runCatching
             }
+            if (remitenteAutenticado && nonce.isNotBlank() &&
+                paquetesProcesados.putIfAbsent("$remitenteId:$nonce", ahora) != null
+            ) return@runCatching
 
             // Seguridad Wi-Fi: SOLO se asocia o actualiza la IP en direccionesConocidas si el paquete
             // fue estrictamente autenticado criptográficamente. Esto previene el secuestro de llamadas (call hijacking).
@@ -1376,7 +1386,9 @@ class GestorLlamadasYAudio(
                 }
                 "PCM_CHUNK" -> {
                     val canalId = json.optString("canalId")
-                    if (estado.canalActivoId == canalId && estado.chatAudioActivo && !estado.transmitiendoVoz) {
+                    if (remitenteAutenticado && canalId == ID_CHAT_GENERAL && estado.canalActivoId == canalId &&
+                        estado.chatAudioActivo && !estado.transmitiendoVoz
+                    ) {
                         // H-02: Solo procesar PCM si el remitente fue autorizado previamente por un STREAM_START firmado
                         if (_audioChatEstado.value.hablantes.any { it.usuarioId == remitenteId }) {
                             val dataB64 = json.optString("data")
@@ -1407,20 +1419,26 @@ class GestorLlamadasYAudio(
                 }
 
                 // 2. AUDIO Y VIDEO DÚPLEX EN LLAMADA 1-A-1
-                "CALL_AUDIO" -> {
+                "CALL_AUDIO_SEGURO" -> {
                     val callId = json.optString("callId")
-                    val llamada = _llamadaActual.value
-                    if (llamada != null && llamada.estado == EstadoLlamada.EN_LLAMADA && (llamada.id == callId || coincidenIds(llamada.remoto.id, remitenteId))) {
-                        // H-02: Validar que el UDP provenga de la IP autenticada o sesión autenticada
-                        val ipEsperada = direccionesConocidas[llamada.remoto.id]
-                        if (origen != null && !remitenteAutenticado && (ipEsperada == null || origen != ipEsperada)) {
-                            android.util.Log.w("GestorLlamadas", "CALL_AUDIO de IP no verificada ($origen vs esperada=$ipEsperada). Descartado.")
-                            return@runCatching
-                        }
-                        val dataB64 = json.optString("data")
-                        val pcmBytes = Base64.decode(dataB64, Base64.NO_WRAP)
-                        canalColaAudio.trySend(pcmBytes)
-                    }
+                    val llamada = _llamadaActual.value ?: return@runCatching
+                    val destino = json.optString("targetId")
+                    if (origen == null || llamada.estado != EstadoLlamada.EN_LLAMADA || llamada.id != callId ||
+                        !coincidenIds(llamada.remoto.id, remitenteId) || !coincidenIds(destino, miId)
+                    ) return@runCatching
+                    val secuencia = json.optLong("seq", -1)
+                    val anterior = ultimaTramaAudio.get()
+                    if (secuencia <= anterior) return@runCatching
+                    val cifrador = cifradorAudio ?: return@runCatching
+                    val clave = cifrador.obtenerClavePublicaConocida(remitenteId) ?: return@runCatching
+                    val cifrado = json.optString("data")
+                    if (cifrado.length > 6_000 || !cifrador.esCifrado(cifrado)) return@runCatching
+                    val audio = cifrador.descifrarVerificado(cifrado, clave, miId, remitenteId, destino, "audio:$callId:$secuencia")
+                        ?: return@runCatching
+                    val pcm = runCatching { Base64.decode(audio, Base64.NO_WRAP) }.getOrNull() ?: return@runCatching
+                    if (pcm.size in 2..4_096 && _llamadaActual.value?.id == callId &&
+                        ultimaTramaAudio.compareAndSet(anterior, secuencia)
+                    ) canalColaAudio.trySend(pcm)
                 }
                 "CALL_VIDEO_FRAME" -> {
                     val callId = json.optString("callId")
@@ -1506,9 +1524,6 @@ class GestorLlamadasYAudio(
                         android.util.Log.d("GestorLlamadas", "CANCELAR_SOLICITUD_AMISTAD recibido de $remitenteId: removiendo solicitud")
                         com.renea.arete_social.feature.auth.GestorAmistades.rechazarSolicitud(remitenteId)
                     }
-                }
-                "ENCUENTRO_SOLICITUD", "ENCUENTRO_RESPUESTA", "ENCUENTRO_UBICACION", "ENCUENTRO_TERMINAR" -> {
-                    com.renea.arete_social.feature.encuentros.GestorEncuentros.procesarPaqueteJson(json)
                 }
                 "REGALO_MASCOTA" -> {
                     if (coincidenIds(json.optString("targetId"), miId)) {
@@ -1944,22 +1959,10 @@ class GestorLlamadasYAudio(
             val archivoLocalPorHash = fotoHash?.let {
                 com.renea.arete_social.data.local.media.AlmacenMediaPerfil.obtenerArchivoPorHash(it)?.absolutePath
             }
-            if (archivoLocalPorHash != null) {
-                archivoLocalPorHash
-            } else {
-                if (fotoHash != null) {
-                    onMediaBitacoraFaltante?.invoke(pubUserId, fotoHash)
-                }
-                when {
-                    pubContenidoCrudo.startsWith("data:image/") ->
-                        com.renea.arete_social.data.local.media.AlmacenMediaPerfil.migrarSiEsDataUrl(
-                            pubContenidoCrudo,
-                            esAvatar = false
-                        ) ?: pubContenidoCrudo
-                    pubContenidoCrudo.startsWith("/") || pubContenidoCrudo.startsWith("file:") -> ""
-                    else -> pubContenidoCrudo
-                }
-            }
+            val adjunto = pubContenidoCrudo.takeIf { it.startsWith("data:image/") && archivoLocalPorHash == null }
+            archivoLocalPorHash ?: adjunto?.let {
+                com.renea.arete_social.data.local.media.AlmacenMediaPerfil.migrarSiEsDataUrl(it, esAvatar = false)
+            }.orEmpty()
         } else {
             pubContenidoCrudo
         }
@@ -1985,6 +1988,11 @@ class GestorLlamadasYAudio(
                 usuariosLike = emptySet()
             )
         )
+        if (pubTipo == com.renea.arete_social.domain.model.TipoPublicacionPerfil.FOTO_MATRIX &&
+            contenidoFinal.isBlank() && fotoHash != null
+        ) {
+            onMediaBitacoraFaltante?.invoke(pubUserId, fotoHash)
+        }
     }
 
 
@@ -2081,6 +2089,10 @@ class GestorLlamadasYAudio(
     // ========================================================
 
     fun iniciarLlamadaAudio(contacto: ContactoLlamada) {
+        if (runCatching { cifradorAudio?.obtenerClavePublicaConocida(contacto.id) }.getOrNull() == null) {
+            context?.let { android.widget.Toast.makeText(it, "Falta la clave segura de este contacto.", android.widget.Toast.LENGTH_SHORT).show() }
+            return
+        }
         cronometroJob?.cancel()
         detenerTimbreLlamada()
         sonarClickBoton()
@@ -2193,6 +2205,8 @@ class GestorLlamadasYAudio(
     }
 
     private fun establecerLlamadaConectada() {
+        if (_llamadaActual.value?.estado == EstadoLlamada.EN_LLAMADA) return
+        ultimaTramaAudio.set(-1)
         activarModoLlamada()  // Activa altavoz y modo comunicación solo al conectar
         _llamadaActual.update { it?.copy(estado = EstadoLlamada.EN_LLAMADA, duracionSegundos = 0) }
         iniciarCronometro()
@@ -2240,6 +2254,7 @@ class GestorLlamadasYAudio(
                     val chunkShorts = 320
                     val buffer = ShortArray(chunkShorts)
                     val byteBuffer = ByteArray(chunkShorts * 2)
+                    var secuencia = 0L
 
                     while (isActive && _llamadaActual.value?.estado == EstadoLlamada.EN_LLAMADA) {
                         val leidos = recordLocal.read(buffer, 0, buffer.size)
@@ -2256,14 +2271,22 @@ class GestorLlamadasYAudio(
 
                             val base64Chunk = Base64.encodeToString(byteBuffer, 0, bytesTotal, Base64.NO_WRAP)
                             val miId = usuarioIdActualProveedor()
+                            val remoto = llamada.remoto.id
+                            val direccion = direccionesConocidas[remoto] ?: continue
+                            val cifrador = cifradorAudio ?: continue
+                            val clave = cifrador.obtenerClavePublicaConocida(remoto) ?: continue
+                            val numeroTrama = secuencia++
+                            val cifrado = cifrador.cifrar(base64Chunk, clave, miId, remoto, "audio:${llamada.id}:$numeroTrama")
                             val jsonChunk = JSONObject().apply {
-                                put("type", "CALL_AUDIO")
+                                put("type", "CALL_AUDIO_SEGURO")
                                 put("callId", llamada.id)
                                 put("remitenteId", miId)
-                                put("data", base64Chunk)
+                                put("targetId", remoto)
+                                put("seq", numeroTrama)
+                                put("data", cifrado)
                             }.toString()
 
-                            transmitirPaqueteUdpWifi(jsonChunk)
+                            transmitirPaqueteUnicast(jsonChunk, direccion, firmar = false)
                         }
                     }
                 }

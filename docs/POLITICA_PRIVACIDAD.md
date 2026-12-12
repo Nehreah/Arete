@@ -21,11 +21,11 @@ Esta política explica el tratamiento de datos en una arquitectura **100% local-
 1. **Almacenamiento 100% en tu Dispositivo:**
    Toda tu información (identidad criptográfica, perfil, mensajes, notas de voz, publicaciones locales, cartas, amistades y datos de Michi) se almacena exclusivamente en la memoria interna de tu dispositivo Android mediante bases de datos locales (SQLite/Room) y almacenamiento seguro protegido por Android Keystore.
 2. **Comunicaciones Directas Peer-to-Peer (P2P):**
-   Las interacciones se realizan directamente de teléfono a teléfono mediante Bluetooth Low Energy (BLE) y Wi-Fi LAN / Wi-Fi Direct. No existen servidores intermediarios ni nubes centrales.
+   Bluetooth Low Energy y Wi‑Fi LAN permiten intercambiar datos directamente entre teléfonos. Si habilitas los relays comunitarios en «Radar y red», Aréte puede depositar sobres cifrados en relays Nostr externos. Los relays pueden registrar IP, horarios, etiquetas y tamaño aproximado de los sobres.
 3. **Cero Rastreo, Cero Analítica y Cero Publicidad:**
    Aréte no incluye bibliotecas ni SDKs de analítica, telemetría, publicidad ni servicios de seguimiento (cumplimiento estricto de las directrices de inclusión de F-Droid).
 4. **Cifrado Extremo a Extremo (E2EE):**
-   Todas las comunicaciones privadas están cifradas de extremo a extremo utilizando curvas elípticas ECDH P-256 y AES-256-GCM. Tu clave privada nunca sale de tu dispositivo.
+   Los mensajes directos se cifran mediante ECDH P-256 y AES-256-GCM. Tu clave privada permanece en el dispositivo. El PTT en vivo del canal público es audible para sus participantes y no está cifrado como un mensaje directo.
 
 ---
 
@@ -34,7 +34,7 @@ Esta política explica el tratamiento de datos en una arquitectura **100% local-
 Aréte solicita únicamente los permisos indispensables para la operación de la red de malla local:
 
 - **Bluetooth (BLE - Escaneo, Anuncio y Conexión):** Requerido para descubrir otros dispositivos cercanos con Aréte y transmitir paquetes directamente a través de la red mesh sin necesidad de internet.
-- **Ubicación (GPS Nativo del Sistema):** Utilizado de manera estrictamente local en tu dispositivo para renderizar el radar de cercanía y situarte en el mapa local (OpenStreetMap / osmdroid). Tu ubicación exacta **nunca se envía a servidores centrales** y solo se comparte de forma efímera y consentida con amistades explícitas durante un encuentro activo.
+- **Ubicación (GPS nativo):** Se usa para situarte en el radar. El mapa puede solicitar teselas de OpenStreetMap: el proveedor recibe la zona de las teselas y la IP. Las rutas de encuentros se estiman localmente por defecto, sin enviar sus puntos a OSRM; los participantes pueden compartir posición cifrada por BLE o Wi‑Fi local durante el encuentro activo.
 - **Wi-Fi / Red Local:** Necesario para el transporte LAN local de alta velocidad entre dispositivos conectados a la misma red local o punto de acceso móvil.
 - **Cámara y Micrófono:** Requeridos exclusivamente cuando tú decides tomar fotos de perfil o participar en llamadas de audio/video y notas de voz P2P.
 - **Servicio en Primer Plano:** Permite mantener viva la recepción de paquetes de malla BLE mientras la aplicación está en segundo plano.

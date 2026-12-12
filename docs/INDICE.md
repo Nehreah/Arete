@@ -16,6 +16,8 @@ Los documentos fundamentales que describen la ingeniería, protocolos y superfic
 |---|---|
 | [**ARQUITECTURA.md**](ARQUITECTURA.md) | Arquitectura técnica 100% local, Clean Architecture, capas del sistema (Dominio puro, Datos y Presentación Compose), criptografía E2EE v4, protocolos BLE/GATT y Wi-Fi LAN. |
 | [**COMUNICACION_MESH.md**](COMUNICACION_MESH.md) | Guía integral de comunicaciones: Bluetooth Low Energy, Wi-Fi LAN, Wi-Fi Direct, Internet (Wi-Fi/Datos), nodos pasarela, mulas de datos, filtro de 2 km en radar y gacetas a distancia. |
+| [**Auditoría de conectividad y seguridad**](AUDITORIA_CONECTIVIDAD_SEGURIDAD.md) | Hallazgos sobre Bluetooth, Wi-Fi, relay, privacidad y persistencia, con evidencia del código y validaciones realizadas. |
+| [**Plan de implementación de la auditoría**](PLAN_IMPLEMENTACION_AUDITORIA.md) | Fases de crítico a bajo y matriz de pruebas para descubrimiento, latencia y entrega de mensajes. |
 | [**seguridad/MODELO_DE_AMENAZAS.md**](seguridad/MODELO_DE_AMENAZAS.md) | Análisis de superficie de ataque, vectores de amenaza en redes ad-hoc, firmas ECDSA, mitigaciones TOFU, replay protection y privacidad en radar. |
 | [**POLITICA_PRIVACIDAD.md**](POLITICA_PRIVACIDAD.md) | Política de privacidad integral: cero servidores centrales, cero telemetría, almacenamiento estrictamente local, conforme a directrices de F-Droid y software libre. |
 | [**EULA.md**](EULA.md) | Términos de Servicio, Acuerdo de Licencia de Usuario Final (EULA) y Normas Comunitarias (+18, tolerancia cero CSAM/acoso, moderación humana y descargo de responsabilidad). |

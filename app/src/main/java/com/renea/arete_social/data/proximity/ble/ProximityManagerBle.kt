@@ -32,10 +32,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -120,6 +122,7 @@ class ProximityManagerBle(
     private val advertiserScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val discoveryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var advertiserJob: Job? = null
+    private var advertiserTimeout: Job? = null
     private var advertiser: BluetoothLeAdvertiser? = null
     private var advertiseCallback: AdvertiseCallback? = null
     private var ultimoUsuarioAnunciado: String? = null
@@ -134,9 +137,35 @@ class ProximityManagerBle(
 
     private val dispositivosDescubiertos = ConcurrentHashMap<String, Dispositivo>()
     private val dispositivosBt = ConcurrentHashMap<String, android.bluetooth.BluetoothDevice>()
+    private val paquetesConectables = ConcurrentHashMap<String, Boolean>()
+    private val activo = MutableStateFlow(true)
     private val estadosLocalesPorUsuario = ConcurrentHashMap<String, Pair<String, Long>>()
 
     fun obtenerBluetoothDevice(mac: String): android.bluetooth.BluetoothDevice? = dispositivosBt[mac]
+    fun permiteConexion(mac: String): Boolean = paquetesConectables[mac] == true
+
+    fun iniciar() {
+        activo.value = true
+    }
+
+    @SuppressLint("MissingPermission")
+    fun registrarPresenciaVerificada(usuarioId: String, dispositivo: android.bluetooth.BluetoothDevice) {
+        if (!activo.value) return
+        val mac = dispositivo.address
+        if (!dispositivosDescubiertos.containsKey(mac)) {
+            dispositivosDescubiertos[mac] = Dispositivo(
+                id = usuarioId, nombre = resolverNombreProveedor?.invoke(usuarioId) ?: "Cargando…",
+                señal = null, ultimaConexion = System.currentTimeMillis(), usuarioId = usuarioId,
+                distanciaMetros = null, macAddress = mac
+            )
+            dispositivosBt[mac] = dispositivo
+            limpiarDispositivosExpirados()
+            emisorDescubrimiento?.trySend(dispositivosDescubiertos.values.toList())
+            onDispositivoDetectado?.invoke(usuarioId, null)
+        } else {
+            dispositivosDescubiertos.computeIfPresent(mac) { _, previo -> previo.copy(ultimaConexion = System.currentTimeMillis()) }
+        }
+    }
 
     private fun tienePermisosBle(): Boolean {
         val hasLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
@@ -165,7 +194,7 @@ class ProximityManagerBle(
     @SuppressLint("MissingPermission")
     private fun iniciarPublicidad() {
         val adapter = bluetoothAdapter ?: return
-        if (!adapter.isEnabled || !tienePermisosBle()) return
+        if (!activo.value || !tienePermisosBle() || !adapter.isEnabled) return
 
         // H-03: si el modo es INVISIBLE, detener de inmediato cualquier anuncio para
         // evitar fugar el ID de usuario estable y el nombre por radiofrecuencia BLE
@@ -318,7 +347,7 @@ class ProximityManagerBle(
             publicidadIniciandose = false
             return
         }
-        if (!adapter.isEnabled || !tienePermisosBle() ||
+        if (!activo.value || !tienePermisosBle() || !adapter.isEnabled ||
             visibilidadProveedor() == com.renea.arete_social.domain.model.Visibilidad.INVISIBLE
         ) {
             publicidadIniciandose = false
@@ -341,6 +370,8 @@ class ProximityManagerBle(
         lateinit var callback: AdvertiseCallback
         callback = object : AdvertiseCallback() {
             override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
+                if (advertiseCallback !== callback || !activo.value) return
+                advertiserTimeout?.cancel()
                 Log.d(TAG, "Publicidad BLE iniciada exitosamente (Tier $tier) para $usuarioId")
                 publicidadActiva = true
                 publicidadIniciandose = false
@@ -350,6 +381,8 @@ class ProximityManagerBle(
             }
 
             override fun onStartFailure(errorCode: Int) {
+                if (advertiseCallback !== callback || !activo.value) return
+                advertiserTimeout?.cancel()
                 val errorMsg = when (errorCode) {
                     ADVERTISE_FAILED_DATA_TOO_LARGE -> "ADVERTISE_FAILED_DATA_TOO_LARGE (1)"
                     ADVERTISE_FAILED_TOO_MANY_ADVERTISERS -> "ADVERTISE_FAILED_TOO_MANY_ADVERTISERS (2)"
@@ -382,6 +415,18 @@ class ProximityManagerBle(
             }
         }
         advertiseCallback = callback
+        advertiserTimeout?.cancel()
+        advertiserTimeout = advertiserScope.launch {
+            delay(2_000L)
+            if (advertiseCallback === callback && publicidadIniciandose && activo.value) {
+                advertiseCallback = null
+                runCatching { adv.stopAdvertising(callback) }
+                if (tier < 4) {
+                    delay(350L)
+                    ejecutarTierPublicidad(usuarioId, tier + 1)
+                } else publicidadIniciandose = false
+            }
+        }
 
         runCatching {
             Log.d(TAG, "Invocando startAdvertising Tier $tier (conScanResponse=${scanResponse != null})...")
@@ -432,6 +477,8 @@ class ProximityManagerBle(
 
     @SuppressLint("MissingPermission")
     private fun detenerPublicidadInterno() {
+        advertiserTimeout?.cancel()
+        advertiserTimeout = null
         runCatching {
             advertiseCallback?.let { advertiser?.stopAdvertising(it) }
         }
@@ -446,10 +493,13 @@ class ProximityManagerBle(
     @Volatile
     private var emisorDescubrimiento: kotlinx.coroutines.channels.SendChannel<List<Dispositivo>>? = null
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val flujoCompartido: SharedFlow<List<Dispositivo>> by lazy {
-        crearFlujoDescubrimiento().shareIn(
+        activo.flatMapLatest { vigente ->
+            if (vigente) crearFlujoDescubrimiento() else kotlinx.coroutines.flow.flowOf(emptyList())
+        }.shareIn(
             scope = discoveryScope,
-            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 2_000L),
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 2_000L, replayExpirationMillis = 0L),
             replay = 1
         )
     }
@@ -466,35 +516,32 @@ class ProximityManagerBle(
         // Bluetooth encendido. Con flujo compartido, solo existe una única instancia activa de
         // escáner y publicidad BLE para toda la app.
         var adapter = bluetoothAdapter
-        var scanner: BluetoothLeScanner? = adapter?.bluetoothLeScanner
+        var scanner: BluetoothLeScanner? = if (tienePermisosBle()) adapter?.bluetoothLeScanner else null
         var avisado = false
-        while (adapter == null || !adapter.isEnabled || scanner == null ||
-            !tienePermisosBle() ||
+        while (!tienePermisosBle() || adapter == null || !adapter.isEnabled || scanner == null ||
             !com.renea.arete_social.util.GestorCompatibilidadFabricantes.estaUbicacionHabilitada(context) ||
             usuarioIdProveedor() == null
         ) {
             if (!avisado) {
                 val ubiActiva = com.renea.arete_social.util.GestorCompatibilidadFabricantes.estaUbicacionHabilitada(context)
-                Log.d(TAG, "BLE en espera: adapter=${adapter != null}, isEnabled=${adapter?.isEnabled}, scanner=${scanner != null}, permisos=${tienePermisosBle()}, ubiSistema=$ubiActiva, usuarioId=${usuarioIdProveedor()}")
+                Log.d(TAG, "BLE en espera: adaptador=${adapter != null}, scanner=${scanner != null}, permisos=${tienePermisosBle()}, ubicación=$ubiActiva")
                 avisado = true
             }
             delay(REINTENTO_REQUISITOS_MS)
             adapter = bluetoothAdapter
-            scanner = adapter?.bluetoothLeScanner
+            scanner = if (tienePermisosBle()) adapter?.bluetoothLeScanner else null
         }
 
-        Log.d(TAG, "Requisitos BLE cumplidos para usuario=${usuarioIdProveedor()}. Iniciando publicidad y escáner...")
+        Log.d(TAG, "Requisitos BLE cumplidos. Iniciando publicidad y escáner...")
         iniciarPublicidad()
         val scannerListo = scanner
 
         // ── Escaneo por filtro de servicio AntiRed (0xFED0) ──────────────────────────
-        // NOTA: Se usa un único ScanFilter por UUID de servicio para máxima compatibilidad.
-        // Si tras 5 s el hardware MediaTek/Vivo ignora silenciosamente el filtro sin disparar
-        // onScanFailed, el watchdog BLE conmuta automáticamente a emptyList() (filtrado software).
+        // El filtro de servicio permite conservar el escaneo cuando se apaga la pantalla.
         val filtros = listOf(
             ScanFilter.Builder().setServiceUuid(ANTIRED_PARCEL_UUID).build()
         )
-        var filtrosActuales = filtros
+        val filtrosActuales = filtros
 
         val settingsAgresivos = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
@@ -541,11 +588,6 @@ class ProximityManagerBle(
                             Log.d(TAG, "BLE aún no disponible en reintento de scan, esperando ${esperaMs}ms más")
                         } else {
                             runCatching { sc.stopScan(scanCallback) }
-                            // Si falla con código 5 (OUT_OF_HARDWARE_RESOURCES) o tras varios reintentos,
-                            // degradar a filtros vacíos para forzar filtrado software en procesarResultadoScan
-                            if (errorCode == ScanCallback.SCAN_FAILED_OUT_OF_HARDWARE_RESOURCES || intentos >= 2) {
-                                filtrosActuales = emptyList()
-                            }
                             val r = runCatching { sc.startScan(filtrosActuales, settingsActivos, scanCallback) }
                             if (r.isSuccess) {
                                 Log.d(TAG, "Escaneo BLE recuperado tras $intentos reintento(s) (backoff=${esperaMs}ms, filtros=${filtrosActuales.size})")
@@ -670,6 +712,7 @@ class ProximityManagerBle(
                 val esNuevo = !dispositivosDescubiertos.containsKey(deviceAddress)
                 dispositivosDescubiertos[deviceAddress] = dispositivo
                 result.device?.let { dispositivosBt[deviceAddress] = it }
+                if (serviceData != null) paquetesConectables[deviceAddress] = result.isConnectable
                 val huboExpirados = limpiarDispositivosExpirados()
                 val ahoraMsEmision = System.currentTimeMillis()
                 if (esNuevo || huboExpirados || ahoraMsEmision - ultimaEmisionScanMs >= 400L) {
@@ -686,41 +729,31 @@ class ProximityManagerBle(
             Log.e(TAG, "Error al iniciar escaneo BLE: ${it.message}")
         }
 
-        // Watchdog para controladores con filtrado hardware silenciosamente defectuoso (MediaTek/Vivo/Exynos):
-        // Si tras 5 s no hay pares detectados y seguimos usando filtro hardware, conmutar a emptyList()
-        // para filtrar por software en procesarResultadoScan().
-        launch {
-            delay(5_000L)
-            if (dispositivosDescubiertos.isEmpty() && isActive && filtrosActuales.isNotEmpty()) {
-                val sc = bluetoothAdapter?.bluetoothLeScanner ?: scannerListo
-                Log.i(TAG, "Watchdog BLE: 0 pares detectados tras 5s; conmutando a filtrado software compatible (emptyList)")
-                runCatching { sc.stopScan(scanCallback) }
-                delay(200L)
-                filtrosActuales = emptyList()
-                runCatching {
-                    sc.startScan(filtrosActuales, settingsActivos, scanCallback)
-                    Log.i(TAG, "Watchdog BLE: escaneo reactivado exitosamente con filtrado software")
-                }.onFailure {
-                    Log.e(TAG, "Watchdog BLE: error al reiniciar escaneo: ${it.message}")
-                }
-            }
-        }
-
-        // Fase 2: tras DISCOVERY_LATENCY_MS, bajar a BALANCED para ahorrar batería
+        // Mantener escaneo filtrado y rápido con la app visible, aunque se haya abierto antes que el par.
         launch {
             delay(DISCOVERY_LATENCY_MS)
-            val currentScanner = bluetoothAdapter?.bluetoothLeScanner ?: scannerListo
-            runCatching { currentScanner.stopScan(scanCallback) }
             val settingsBalanceados = ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
                 .setReportDelay(0L)
                 .build()
-            runCatching {
-                currentScanner.startScan(filtrosActuales, settingsBalanceados, scanCallback)
-                settingsActivos = settingsBalanceados   // actualizar referencia activa
-                Log.d(TAG, "Escaneo BLE cambiado a modo BALANCED (filtros=${filtrosActuales.size})")
-            }.onFailure {
-                Log.e(TAG, "No se pudo reiniciar en modo BALANCED: ${it.message}")
+            var ultimoCambio = 0L
+            while (isActive) {
+                val visible = androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState
+                    .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                val deseado = if (visible) settingsAgresivos else settingsBalanceados
+                val ahora = android.os.SystemClock.elapsedRealtime()
+                if (settingsActivos !== deseado && ahora - ultimoCambio >= 6_000L && tienePermisosBle()) {
+                    val actual = bluetoothAdapter?.bluetoothLeScanner
+                    if (actual != null) {
+                        ultimoCambio = ahora
+                        runCatching {
+                            actual.stopScan(scanCallback)
+                            actual.startScan(filtrosActuales, deseado, scanCallback)
+                            settingsActivos = deseado
+                        }
+                    }
+                }
+                delay(2_000L)
             }
         }
 
@@ -764,13 +797,16 @@ class ProximityManagerBle(
                 }
             }
         }
-        val filtroSistema = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED).apply {
-            addAction(android.location.LocationManager.PROVIDERS_CHANGED_ACTION)
-        }
         ContextCompat.registerReceiver(
             context,
             receptorBt,
-            filtroSistema,
+            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            ContextCompat.RECEIVER_EXPORTED
+        )
+        ContextCompat.registerReceiver(
+            context,
+            receptorBt,
+            IntentFilter(android.location.LocationManager.PROVIDERS_CHANGED_ACTION),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
@@ -805,7 +841,7 @@ class ProximityManagerBle(
                 contadorFallback += 5
                 if (contadorFallback >= 60) {
                     contadorFallback = 0
-                    if ((cayoEnFallback || !publicidadActiva) && visActual != com.renea.arete_social.domain.model.Visibilidad.INVISIBLE) {
+                    if (!publicidadActiva && !publicidadIniciandose && visActual != com.renea.arete_social.domain.model.Visibilidad.INVISIBLE) {
                         Log.d(TAG, "Reintentando publicidad BLE óptima (cayoEnFallback=$cayoEnFallback, activa=$publicidadActiva)...")
                         iniciarPublicidad()
                     }
@@ -949,6 +985,7 @@ class ProximityManagerBle(
 
         // Sincronizar dispositivosBt con las claves vigentes
         dispositivosBt.keys.retainAll(dispositivosDescubiertos.keys)
+        paquetesConectables.keys.retainAll(dispositivosDescubiertos.keys)
         estadosLocalesPorUsuario.entries.removeIf { it.value.second <= ahora }
         if (estadosLocalesPorUsuario.size > MAX_DISPOSITIVOS_BLE * 4) {
             estadosLocalesPorUsuario.clear()
@@ -967,9 +1004,11 @@ class ProximityManagerBle(
     }
 
     override fun detener() {
+        activo.value = false
         detenerPublicidad()
         dispositivosDescubiertos.clear()
         dispositivosBt.clear()
+        paquetesConectables.clear()
         estadosLocalesPorUsuario.clear()
         emisorDescubrimiento?.trySend(emptyList())
         Log.d(TAG, "ProximityManagerBle detenido")

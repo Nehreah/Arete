@@ -24,10 +24,10 @@ import java.util.Locale
  *
  * Sin red o con el servicio caído devuelve una línea recta, marcada con porCalles = false.
  */
-class CalculadorRutaOsrm : CalculadorRuta {
+class CalculadorRutaOsrm(private val permitirProveedorExterno: Boolean = false) : CalculadorRuta {
 
     override suspend fun calcular(origen: Ubicacion, destino: Ubicacion, modo: ModoRuta): RutaEncuentro =
-        withContext(Dispatchers.IO) {
+        if (!permitirProveedorExterno) lineaRecta(origen, destino) else withContext(Dispatchers.IO) {
             runCatching { consultar(origen, destino, modo) }.getOrNull()
                 ?: lineaRecta(origen, destino)
         }

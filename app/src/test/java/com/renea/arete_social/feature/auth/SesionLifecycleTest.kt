@@ -50,7 +50,7 @@ class SesionLifecycleTest {
     }
 
     @Test
-    fun `eliminarCuenta purga outbox, ejecuta limpieza completa y notifica completado`() = runTest(testDispatcher) {
+    fun `eliminarCuenta delega el borrado completo una sola vez y notifica completado`() = runTest(testDispatcher) {
         val outbox = mockk<GestorOutboxLocal>(relaxed = true)
         val cacheUsuarios = CacheUsuariosLocal(FakeSharedPreferences())
         val vm = SesionViewModel()
@@ -68,7 +68,7 @@ class SesionLifecycleTest {
 
         assertTrue(limpiaApp)
         assertTrue(completado)
-        coVerify(exactly = 1) { outbox.purgarTodo() }
+        coVerify(exactly = 0) { outbox.purgarTodo() }
         assertEquals(SesionUiState.Inactivo, vm.estado.value)
     }
 }

@@ -85,17 +85,6 @@ class ProximityManagerHibrido(
                 }
             }
 
-            fun truncarSeguro(clave: String): String {
-                if (clave.isEmpty()) return ""
-                return when {
-                    clave.startsWith("invitado-local-") ->
-                        "invitado-local-" + clave.removePrefix("invitado-local-").take(16)
-                    clave.startsWith("usuario-local-") ->
-                        "usuario-local-" + clave.removePrefix("usuario-local-").take(16)
-                    else -> clave.take(16)
-                }
-            }
-
             val blePorClave = mutableMapOf<String, Dispositivo>()
             for (ble in dispositivosBle) {
                 val claveUsuario = normalizar(ble.usuarioId)
@@ -103,11 +92,9 @@ class ProximityManagerHibrido(
                 val claveMac = normalizar(ble.macAddress)
                 if (claveUsuario.isNotEmpty()) {
                     blePorClave[claveUsuario] = ble
-                    blePorClave[truncarSeguro(claveUsuario)] = ble
                 }
                 if (claveId.isNotEmpty()) {
                     blePorClave[claveId] = ble
-                    blePorClave[truncarSeguro(claveId)] = ble
                 }
                 if (claveMac.isNotEmpty()) {
                     blePorClave[claveMac] = ble
@@ -123,9 +110,7 @@ class ProximityManagerHibrido(
                 val claveId = normalizar(persona.id)
                 val claveMac = normalizar(persona.macAddress)
                 val matchBle = blePorClave[claveUsuario]
-                    ?: blePorClave[truncarSeguro(claveUsuario)]
                     ?: blePorClave[claveId]
-                    ?: blePorClave[truncarSeguro(claveId)]
                     ?: (if (claveMac.isNotEmpty()) blePorClave[claveMac] else null)
 
                 if (matchBle != null) {
@@ -157,11 +142,9 @@ class ProximityManagerHibrido(
 
                 if (claveUsuario.isNotEmpty()) {
                     procesados.add(claveUsuario)
-                    procesados.add(truncarSeguro(claveUsuario))
                 }
                 if (claveId.isNotEmpty()) {
                     procesados.add(claveId)
-                    procesados.add(truncarSeguro(claveId))
                 }
             }
 
@@ -174,12 +157,8 @@ class ProximityManagerHibrido(
                 val claveUsuario = normalizar(ble.usuarioId)
                 val claveId = normalizar(ble.id)
                 val clavePrincipal = if (claveUsuario.isNotEmpty()) claveUsuario else claveId
-                val claveTruncada = truncarSeguro(clavePrincipal)
-
-                if (clavePrincipal.isNotEmpty() && clavePrincipal !in procesados && clavePrincipal !in yaAgregadosBle && claveTruncada !in procesados && claveTruncada !in yaAgregadosBle) {
+                if (clavePrincipal.isNotEmpty() && clavePrincipal !in procesados && yaAgregadosBle.add(clavePrincipal)) {
                     resultado += ble
-                    yaAgregadosBle.add(clavePrincipal)
-                    yaAgregadosBle.add(claveTruncada)
                 }
             }
 
@@ -189,16 +168,12 @@ class ProximityManagerHibrido(
                 val claveUsuario = normalizar(wifi.usuarioId)
                 val claveId = normalizar(wifi.id)
                 val clavePrincipal = if (claveUsuario.isNotEmpty()) claveUsuario else claveId
-                val claveTruncada = truncarSeguro(clavePrincipal)
-
-                if (clavePrincipal.isNotEmpty() && clavePrincipal !in procesados && clavePrincipal !in yaAgregadosBle && claveTruncada !in procesados && claveTruncada !in yaAgregadosBle) {
+                if (clavePrincipal.isNotEmpty() && clavePrincipal !in procesados && yaAgregadosBle.add(clavePrincipal)) {
                     resultado += wifi
-                    yaAgregadosBle.add(clavePrincipal)
-                    yaAgregadosBle.add(claveTruncada)
                 }
             }
 
-            resultado.distinctBy { truncarSeguro(normalizar(it.usuarioId ?: it.id)) }
+            resultado.distinctBy { normalizar(it.usuarioId ?: it.id) }
                 .sortedBy { it.distanciaMetros ?: Double.MAX_VALUE }
         }
 

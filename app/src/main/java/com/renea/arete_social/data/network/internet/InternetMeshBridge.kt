@@ -8,12 +8,14 @@ import android.net.NetworkRequest
 import android.util.Log
 import com.renea.arete_social.data.local.ajustes.AjustesRed
 import com.renea.arete_social.data.remote.BuzonCiegoCripto
-import com.renea.arete_social.data.remote.HttpRelayTransport
 import com.renea.arete_social.data.remote.NostrRelayTransport
 import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.mesh.PeerConnection
+import com.renea.arete_social.domain.mesh.TransporteMesh
 import com.renea.arete_social.domain.model.Dispositivo
+import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
+import com.renea.arete_social.data.mesh.MessageRouterMesh
 import com.renea.arete_social.data.proximity.gps.RADIO_CERCANOS_METROS
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
@@ -101,6 +103,8 @@ class InternetMeshBridge(
 
     private val _esDatosMoviles = MutableStateFlow(false)
     val esDatosMoviles: StateFlow<Boolean> = _esDatosMoviles.asStateFlow()
+    @Volatile private var redRelay: Network? = null
+    @Volatile private var redMedida = true
 
     private val paquetesEntrantesInternet = MutableSharedFlow<PaqueteMesh>(extraBufferCapacity = 256)
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -114,29 +118,12 @@ class InternetMeshBridge(
     private val INTERVALO_RELAY_DATOS_S = 12.seconds
     private val senalFetchInmediato = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
 
-    private val nostrTransport = NostrRelayTransport(
-        relaysProvider = { AjustesRed.obtenerRelaysConfigurados(appContext) }
-    )
-    private val httpTransport = HttpRelayTransport(
-        relayUrlsProveedor = { AjustesRed.obtenerRelaysConfigurados(appContext) }
-    )
+    private val relayTransport = NostrRelayTransport(::relaysPermitidos) { redRelay }
 
-    /** Selección automática de transporte: si el relay inicia con wss:// o ws:// usa Nostr; si no, HTTP. */
-    private val relayTransport = object : com.renea.arete_social.data.remote.RelayTransport {
-        private fun transportActivo(): com.renea.arete_social.data.remote.RelayTransport {
-            val urls = AjustesRed.obtenerRelaysConfigurados(appContext)
-            return if (urls.any { it.startsWith("wss://") || it.startsWith("ws://") }) nostrTransport else httpTransport
-        }
-
-        override suspend fun deposit(mailboxTagHex: String, envelopeBytes: ByteArray, ttlSeconds: Long): Boolean =
-            transportActivo().deposit(mailboxTagHex, envelopeBytes, ttlSeconds)
-
-        override suspend fun fetch(mailboxTagHex: String, afterTimestampMs: Long): List<com.renea.arete_social.data.remote.RelayEnvelope> =
-            transportActivo().fetch(mailboxTagHex, afterTimestampMs)
-
-        override suspend fun ack(mailboxTagHex: String, envelopeIds: List<String>): Boolean =
-            transportActivo().ack(mailboxTagHex, envelopeIds)
-    }
+    private fun relaysPermitidos(): List<String> =
+        if (AjustesRed.relayActivo(appContext)) {
+            AjustesRed.obtenerRelaysConfigurados(appContext).filter { it.startsWith("wss://") }
+        } else emptyList()
 
     /** Registro de marca temporal del último sobre por tag (persistido en SharedPreferences). */
     private val ultimoFetchPorTag = ConcurrentHashMap<String, Long>()
@@ -150,8 +137,9 @@ class InternetMeshBridge(
 
     // Conexión virtual de tipo PeerConnection que representa el enlace con la red Internet
     private val relayPeerConnection = object : PeerConnection {
+        override val transporte = TransporteMesh.INTERNET
         override val dispositivo: Dispositivo = Dispositivo(
-            id = "internet-relay-gateway",
+            id = "internet:relay",
             nombre = "Pasarela Internet (Wi-Fi / Datos)",
             señal = -30,
             ultimaConexion = System.currentTimeMillis(),
@@ -173,61 +161,23 @@ class InternetMeshBridge(
                 return false
             }
 
-            // Evaluar elegibilidad según el ámbito del paquete:
-            val dest = paquete.destinatarioId
-            val tieneDestinatarioDirecto = dest != null
-            val esParaAmigo = tieneDestinatarioDirecto && (esAmigo(dest) || paquete.chatId.startsWith("dm_") || !paquete.chatId.startsWith("radar_"))
-            val esComunidadOGaceta = paquete.chatId.startsWith("comunidad_") ||
-                    paquete.chatId.startsWith("mural_") ||
-                    paquete.chatId.startsWith("gaceta_") ||
-                    paquete.chatId.startsWith("community:sync:")
-            val esCanalGeneralOArea = paquete.chatId == "radar_general" || paquete.chatId.startsWith("local-")
-            // PRIVACIDAD TÁCTICA Y TIEMPO REAL: Jamás transmitir ubicación, balizas locales ni tramas de
-            // juegos/visitas en tiempo real sobre Internet Relay (evita fugas de privacidad y saturar Nostr).
-            val esJuegoOEspacioLocal =
-                paquete.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH ||
-                paquete.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_AHORCADO_MATCH ||
-                paquete.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_VISITA_SYNC ||
-                paquete.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_AMBIENTE_SYNC ||
-                paquete.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_ENCUENTROS_MESH
-            if (esJuegoOEspacioLocal) {
-                return false
-            }
-
-            val contieneDatosUbicacion = paquete.contenido.contains("\"latitud\"") ||
-                    paquete.contenido.contains("\"longitud\"") ||
-                    paquete.contenido.startsWith("LOC:") ||
-                    paquete.contenido.startsWith("GPS:") ||
-                    paquete.chatId.startsWith("geo_")
-
-            if (contieneDatosUbicacion) {
-                Log.d(TAG, "Privacidad Táctica: Paquete ${paquete.id.take(8)} descartado para Internet (contiene datos de ubicación)")
-                return false
-            }
-
-            return when {
-                tieneDestinatarioDirecto -> {
-                    // Mensajes directos cifrados de punto a punto (E2EE) o sincronización de pares
-                    transmitirHaciaInternet(paquete)
-                }
-                esComunidadOGaceta -> {
-                    // Comunidades/Gacetas a distancia: alcance temático distribuido
-                    transmitirHaciaInternet(paquete)
-                }
-                esCanalGeneralOArea -> {
-                    // Radar local: No se retransmite hacia internet
-                    Log.d(TAG, "Privacidad: Canal radar hiperlocal descartado para transmisión por Internet")
-                    false
-                }
-                else -> {
-                    transmitirHaciaInternet(paquete)
-                }
-            }
+            return permitidoPorInternet(paquete) && transmitirHaciaInternet(paquete)
         }
 
         override fun observarPaquetes(): Flow<PaqueteMesh> = paquetesEntrantesInternet
 
         override fun estaConectado(): Boolean = _conectadoAInternet.value
+    }
+
+    private fun permitidoPorInternet(paquete: PaqueteMesh): Boolean {
+        val canal = paquete.chatId
+        return when {
+            canal.startsWith("local-dm-") -> paquete.destinatarioId != null && cifradorE2ee?.esCifrado(paquete.contenido) == true
+            canal == ProtocoloCanalesMesh.CANAL_RECIBO_DM -> paquete.destinatarioId != null &&
+                paquete.contenido.length in 1..64
+            canal.startsWith("community:sync:") -> paquete.contenido.startsWith("COMM_CIFRADO:")
+            else -> false
+        }
     }
 
     /**
@@ -237,28 +187,26 @@ class InternetMeshBridge(
     fun start() {
         if (networkCallback != null) return
 
-        p2pTransport.iniciar()
-        actualizarEstadoRed()
-
         val request = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .build()
 
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                actualizarEstadoRed()
+                actualizarEstadoRed(this)
             }
 
             override fun onLost(network: Network) {
-                actualizarEstadoRed()
+                actualizarEstadoRed(this)
             }
 
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                actualizarEstadoRed()
+                actualizarEstadoRed(this)
             }
         }
 
         networkCallback = cb
+        scope.launch { AjustesRed.configuracionRelay.collect { actualizarEstadoRed(cb) } }
         runCatching {
             cm?.registerNetworkCallback(request, cb)
         }.onFailure {
@@ -266,26 +214,41 @@ class InternetMeshBridge(
         }
     }
 
-    private fun actualizarEstadoRed() {
-        val activeNet = cm?.activeNetwork
-        val caps = activeNet?.let { cm.getNetworkCapabilities(it) }
+    @Synchronized
+    private fun actualizarEstadoRed(origen: ConnectivityManager.NetworkCallback) {
+        if (networkCallback !== origen) return
+        val predeterminada = cm?.activeNetwork
+        val capsPredeterminada = predeterminada?.let { cm.getNetworkCapabilities(it) }
+        // Si el sistema eligió una VPN, no se salta esa ruta aunque todavía no esté validada.
+        val alternativas = if (capsPredeterminada?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
+            listOfNotNull(predeterminada)
+        } else {
+            (listOfNotNull(predeterminada) + cm?.allNetworks.orEmpty()).distinct()
+        }
+        val seleccion = alternativas.firstNotNullOfOrNull { red ->
+            val capacidades = cm?.getNetworkCapabilities(red)
+            if (capacidades != null && capacidades.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capacidades.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED) &&
+                capacidades.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+                !capacidades.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) &&
+                (permitirEnDatosMoviles() || !capacidades.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
+            ) red to capacidades else null
+        }
+        redRelay = seleccion?.first
+        val caps = seleccion?.second
+        redMedida = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) != true
 
         val esWifiActivo = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
         val esCelularActivo = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
-
-        // Consideramos internet activo si no hay portal cautivo, no está suspendida la red,
-        // y está validada (o en datos móviles donde algunos operadores retrasan la validación HTTP).
-        val tieneInternet = caps != null &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED) &&
-                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) &&
-                (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) || esCelularActivo)
+        val tieneInternet = seleccion != null
 
         _conectadoAInternet.value = tieneInternet
         _esWifi.value = esWifiActivo
         _esDatosMoviles.value = esCelularActivo
 
-        if (tieneInternet) {
+        if (tieneInternet && peerIdProvider() != null && relaysPermitidos().isNotEmpty() &&
+            (!esCelularActivo || permitirEnDatosMoviles())
+        ) {
             val tipoMedio = when {
                 esWifiActivo -> "Wi-Fi"
                 esCelularActivo -> "Datos Móviles"
@@ -329,7 +292,7 @@ class InternetMeshBridge(
      */
     private suspend fun transmitirHaciaInternet(paquete: PaqueteMesh): Boolean {
         // En datos móviles, respetar política de ahorro de datos: posponer paquetes pesados
-        if (_esDatosMoviles.value && AjustesRed.soloTextoEnDatosMoviles(appContext)) {
+        if (redMedida && AjustesRed.soloTextoEnDatosMoviles(appContext)) {
             val tamanoAprox = paquete.contenido.length * 2
             if (tamanoAprox > AjustesRed.LIMITE_PAQUETE_LIGERO_BYTES) {
                 Log.d(TAG, "Ahorro de datos: Paquete pesado (${tamanoAprox}B) pospuesto en conexión móvil para Wi-Fi/BLE")
@@ -337,21 +300,7 @@ class InternetMeshBridge(
             }
         }
 
-        val destino = paquete.destinatarioId
-        if (destino != null) {
-            // Intentar entrega directa P2P (endpoint activo en caché)
-            val enviado = p2pTransport.enviarDirecto(destino, paquete)
-            if (enviado) {
-                Log.d(TAG, "Paquete ${paquete.id.take(8)} entregado directamente por P2P a $destino")
-                return true
-            }
-            // Fallback: depositar en buzón ciego del destinatario
-            Log.d(TAG, "P2P no disponible para $destino → depositando en Relay Ciego")
-            return depositarEnRelay(paquete, destinatarioId = destino)
-        } else {
-            // Canal grupal / comunidad: depositar en buzón de comunidad
-            return depositarEnRelay(paquete, destinatarioId = null)
-        }
+        return depositarEnRelay(paquete, destinatarioId = paquete.destinatarioId)
     }
 
     /**
@@ -402,7 +351,7 @@ class InternetMeshBridge(
             return false
         }
         val padded = BuzonCiegoCripto.aplicarPadding(sobreCifrado)
-        val ttl = if (_esDatosMoviles.value) 24 * 3600L else 72 * 3600L // 24h en datos, 72h en Wi-Fi
+        val ttl = 24 * 3600L // Coincide con la vigencia del mensaje en el router.
         val exito = relayTransport.deposit(tagHex, padded, ttl)
         if (exito) {
             Log.d(TAG, "Sobre v2 ${paquete.id.take(8)} depositado en relay (tag=${tagHex.take(12)}...)")
@@ -450,6 +399,7 @@ class InternetMeshBridge(
                     val (sobresPorTag, consultaExitosa) = relayTransport.fetchMany(tagsConDesde)
                     for (tag in tagsAConsultar) {
                         val sobres = sobresPorTag[tag].orEmpty()
+                        var todosProcesados = true
                         if (sobres.isNotEmpty()) {
                             val ids = mutableListOf<String>()
                             for (sobre in sobres) {
@@ -468,14 +418,14 @@ class InternetMeshBridge(
                                         try {
                                             val jsonStr = String(res.payloadBytes, Charsets.UTF_8)
                                             val paquete = json.decodeFromString<PaqueteMesh>(jsonStr)
-                                            inyectarPaqueteDesdeInternet(paquete)
-                                            ids.add(sobre.id)
+                                            if (ingerirDesdeRelay(paquete)) ids.add(sobre.id)
+                                            else todosProcesados = false
                                         } catch (e: Exception) {
-                                            Log.w(TAG, "Error deserializando paquete v2 ${sobre.id.take(8)}: ${e.message}")
+                                            todosProcesados = false
+                                            Log.w(TAG, "Error procesando un sobre v2")
                                         }
                                     }
                                     is BuzonCiegoCripto.ResultadoDesenvolverSobre.VersionAntiguaSinCifrar -> {
-                                        ids.add(sobre.id)
                                         if (sobresIncompatiblesVistos.add(sobre.id)) {
                                             Log.w(TAG, "Sobre v1 sin cifrar rechazado por corte limpio: ${sobre.id.take(8)}")
                                             emitirAlertaCompatibilidad(
@@ -486,6 +436,7 @@ class InternetMeshBridge(
                                         }
                                     }
                                     is BuzonCiegoCripto.ResultadoDesenvolverSobre.AppPropiaDesactualizada -> {
+                                        todosProcesados = false
                                         if (sobresIncompatiblesVistos.add(sobre.id)) {
                                             Log.w(TAG, "Sobre de versión más reciente detectado: ${sobre.id.take(8)}")
                                             emitirAlertaCompatibilidad(
@@ -496,6 +447,7 @@ class InternetMeshBridge(
                                         }
                                     }
                                     is BuzonCiegoCripto.ResultadoDesenvolverSobre.FalloDescifradoContacto -> {
+                                        todosProcesados = false
                                         if (sobresIncompatiblesVistos.add(sobre.id)) {
                                             Log.w(TAG, "No se pudo descifrar sobre v2 ${sobre.id.take(8)} en buzón ${tag.take(12)}")
                                             emitirAlertaCompatibilidad(
@@ -512,9 +464,10 @@ class InternetMeshBridge(
                             }
                             if (ids.isNotEmpty()) relayTransport.ack(tag, ids)
                         }
-                        if (consultaExitosa) {
-                            ultimoFetchPorTag[tag] = ahora
-                            prefsRelay.edit().putLong("fetch_tag_$tag", ahora).apply()
+                        val ultimoConfirmado = sobres.maxOfOrNull { it.timestampMs }?.coerceAtMost(ahora)
+                        if (consultaExitosa && todosProcesados && ultimoConfirmado != null) {
+                            ultimoFetchPorTag[tag] = ultimoConfirmado
+                            prefsRelay.edit().putLong("fetch_tag_$tag", ultimoConfirmado).apply()
                         }
                     }
                     podarPrefsRelayObsoletas(System.currentTimeMillis())
@@ -539,10 +492,12 @@ class InternetMeshBridge(
      * Esto permite que este nodo lo redistribuya por BLE hacia celulares sin conexión.
      */
     fun inyectarPaqueteDesdeInternet(paquete: PaqueteMesh) {
-        paquetesEntrantesInternet.tryEmit(paquete)
-        scope.launch {
-            router.enrutar(paquete, "internet:relay")
-        }
+        scope.launch { ingerirDesdeRelay(paquete) }
+    }
+
+    private suspend fun ingerirDesdeRelay(paquete: PaqueteMesh): Boolean {
+        if (!permitidoPorInternet(paquete)) return false
+        return (router as? MessageRouterMesh)?.recibirDesdeRelay(paquete) ?: false
     }
 
     private fun podarPrefsRelayObsoletas(ahoraMs: Long) {
@@ -561,6 +516,7 @@ class InternetMeshBridge(
         if (huboCambios) editor.apply()
     }
 
+    @Synchronized
     override fun close() {
         detenerBucleRelay()
         scope.coroutineContext.cancelChildren()
@@ -573,5 +529,6 @@ class InternetMeshBridge(
             router.removerPeer(relayPeerConnection.dispositivo.id)
         }
         _conectadoAInternet.value = false
+        redRelay = null
     }
 }

@@ -47,6 +47,19 @@ interface CifradorE2ee {
         chatId: String = ""
     ): String
 
+    /** Contexto original autenticado por el cifrado v4 cuando se verifica el mensaje. */
+    fun chatIdCifrado(contenido: String): String? = null
+
+    /** Devuelve null si el contenido no es un criptograma válido de la contraparte. */
+    fun descifrarVerificado(
+        textoCifrado: String,
+        clavePublicaContraparteBase64: String,
+        miUsuarioId: String,
+        remitenteOriginalId: String,
+        destinatarioOriginalId: String,
+        chatId: String
+    ): String? = null
+
     /**
      * Determina si [contenido] corresponde a un mensaje cifrado E2EE v3.
      */

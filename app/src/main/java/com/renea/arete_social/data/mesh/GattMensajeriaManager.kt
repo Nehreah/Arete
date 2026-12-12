@@ -91,7 +91,9 @@ class GattMensajeriaManager(
     private val onEstadoPeerRecibido: (mac: String, usuarioId: String?, estado: String?, vence: Long?) -> Unit = { _, _, _, _ -> },
     private val usuarioIdProveedor: () -> String? = { null },
     private val dispositivoBtProveedor: ((mac: String) -> BluetoothDevice?)? = null,
-    private val onPeerConectado: ((usuarioId: String?, mac: String) -> Unit)? = null
+    private val onPeerConectado: ((usuarioId: String?, mac: String) -> Unit)? = null,
+    private val onPresenciaVerificada: ((usuarioId: String, dispositivo: BluetoothDevice) -> Unit)? = null,
+    private val permiteConexionSaliente: (String) -> Boolean = { true }
 ) {
     private val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
     private var managerJob = SupervisorJob()
@@ -102,6 +104,8 @@ class GattMensajeriaManager(
     private var gattServer: BluetoothGattServer? = null
     private var caracteristicaMensajesServidor: BluetoothGattCharacteristic? = null
     private val servidoresPeers = ConcurrentHashMap<String, PeerConnection>()
+    private val centralesSuscritas = ConcurrentHashMap<String, BluetoothDevice>()
+    private val generacionServidor = java.util.concurrent.atomic.AtomicLong()
     private val mtuPorCentral = ConcurrentHashMap<String, Int>()
     private val notifAck = ConcurrentHashMap<String, CompletableDeferred<Int>>()
     private val notifMutex = ConcurrentHashMap<String, Mutex>()
@@ -152,7 +156,19 @@ class GattMensajeriaManager(
         if (jobInbound?.isActive != true) {
             jobInbound = scope.launch {
                 for ((pkt, mac) in inboundChannel) {
-                    runCatching { messageRouter.enrutar(pkt, origenMac = mac) }
+                    runCatching {
+                        val router = messageRouter as? MessageRouterMesh
+                        if (router != null && mac != null && pkt.chatId == "DIRECTO" &&
+                            pkt.contenido in setOf("[PING_DIRECTO]", "[PING_DIRECTO:VISIBLE]")
+                        ) {
+                            if (router.verificarPresenciaGatt(pkt, mac)) centralesSuscritas[mac]?.let { device ->
+                                registrarClienteComoPeer(device, pkt.remitenteId)
+                                if (pkt.contenido == "[PING_DIRECTO:VISIBLE]") onPresenciaVerificada?.invoke(pkt.remitenteId, device)
+                            }
+                        } else {
+                            messageRouter.enrutar(pkt, origenMac = mac)
+                        }
+                    }
                 }
             }
         }
@@ -207,7 +223,8 @@ class GattMensajeriaManager(
             return
         }
         try {
-            val server = btManager.openGattServer(context, serverCallback)
+            val generacion = generacionServidor.incrementAndGet()
+            val server = btManager.openGattServer(context, crearCallbackServidor(generacion))
             if (server == null) {
                 Log.e(TAG, "openGattServer devolvió null")
                 return
@@ -226,7 +243,6 @@ class GattMensajeriaManager(
             )
             carMsg.addDescriptor(cccd)
             service.addCharacteristic(carMsg)
-            caracteristicaMensajesServidor = carMsg
 
             val carLoc = BluetoothGattCharacteristic(
                 ANTIRED_GATT_LOC_UUID,
@@ -242,9 +258,14 @@ class GattMensajeriaManager(
             )
             service.addCharacteristic(carEstado)
 
-            server.addService(service)
             gattServer = server
-            Log.d(TAG, "Servidor GATT iniciado con características de mensajería (write+notify), ubicación y estado")
+            if (!server.addService(service)) cerrarServidor()
+            else scope.launch {
+                delay(3_000L)
+                synchronized(this@GattMensajeriaManager) {
+                    if (generacion == generacionServidor.get() && caracteristicaMensajesServidor == null) cerrarServidor()
+                }
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Error al abrir servidor GATT: ${e.message}")
         }
@@ -252,10 +273,12 @@ class GattMensajeriaManager(
 
     @Synchronized
     private fun cerrarServidor() {
+        generacionServidor.incrementAndGet()
         servidoresPeers.keys.forEach { peerId ->
             messageRouter.removerPeer(peerId)
         }
         servidoresPeers.clear()
+        centralesSuscritas.clear()
         mtuPorCentral.clear()
         notifAck.values.forEach { it.complete(-1) }
         notifAck.clear()
@@ -266,7 +289,16 @@ class GattMensajeriaManager(
         gattServer = null
     }
 
-    private val serverCallback = object : BluetoothGattServerCallback() {
+    private fun crearCallbackServidor(generacion: Long) = object : BluetoothGattServerCallback() {
+        override fun onServiceAdded(status: Int, service: BluetoothGattService) {
+            synchronized(this@GattMensajeriaManager) {
+                if (generacion != generacionServidor.get()) return
+                if (status == BluetoothGatt.GATT_SUCCESS && service.uuid == ANTIRED_GATT_SERVICE_UUID) {
+                    caracteristicaMensajesServidor = service.getCharacteristic(ANTIRED_GATT_MSG_UUID)
+                } else cerrarServidor()
+            }
+        }
+
         override fun onDescriptorWriteRequest(
             device: BluetoothDevice,
             requestId: Int,
@@ -276,16 +308,19 @@ class GattMensajeriaManager(
             offset: Int,
             value: ByteArray
         ) {
-            if (responseNeeded) {
-                runCatching {
-                    gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, value)
-                }
+            if (generacion != generacionServidor.get()) return
+            val activar = value.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+            val desactivar = value.contentEquals(BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE)
+            val valido = descriptor.uuid == ANTIRED_CCCD_UUID && !preparedWrite && offset == 0 && (activar || desactivar)
+            if (responseNeeded) runCatching {
+                gattServer?.sendResponse(device, requestId, if (valido) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE, 0, null)
             }
-            if (descriptor.uuid == ANTIRED_CCCD_UUID &&
-                java.util.Arrays.equals(value, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-            ) {
-                Log.d(TAG, "GattServer: Cliente ${device.address} habilitó notificaciones CCCD. Registrando como peer de retorno.")
-                registrarClienteComoPeer(device, device.address)
+            if (valido && activar) {
+                centralesSuscritas[device.address] = device
+            } else if (valido) {
+                centralesSuscritas.remove(device.address)
+                val id = "srv-${device.address}"
+                if (servidoresPeers.remove(id) != null) messageRouter.removerPeer(id)
             }
         }
 
@@ -293,6 +328,7 @@ class GattMensajeriaManager(
             device: BluetoothDevice, requestId: Int,
             offset: Int, characteristic: BluetoothGattCharacteristic
         ) {
+            if (generacion != generacionServidor.get()) return
             if (characteristic.uuid == ANTIRED_GATT_LOC_UUID) {
                 val mac = device.address
                 if (!esPeerAutorizadoParaUbicacion(mac)) {
@@ -354,10 +390,12 @@ class GattMensajeriaManager(
             preparedWrite: Boolean, responseNeeded: Boolean,
             offset: Int, value: ByteArray
         ) {
+            if (generacion != generacionServidor.get()) return
             Log.d(TAG, "GattServer onCharacteristicWriteRequest: dev=${device.address} prep=$preparedWrite resp=$responseNeeded off=$offset len=${value.size}")
             // Escrituras "preparadas"/con desplazamiento y tramas enormes no forman parte del
             // protocolo: se rechazan (cualquier dispositivo BLE puede escribir en esta característica).
-            val aceptable = !preparedWrite && offset == 0 && value.size in 1..MAX_TRAMA_BYTES
+            val aceptable = characteristic.uuid == ANTIRED_GATT_MSG_UUID && !preparedWrite &&
+                offset == 0 && value.size in 1..MAX_TRAMA_BYTES
             if (aceptable) {
                 val payloadCompleto = GattFramer.ensamblar(device.address, value)
                 if (payloadCompleto != null) {
@@ -366,9 +404,6 @@ class GattMensajeriaManager(
                     }.getOrNull()
                     if (paquete != null) {
                         encolarEntrante(paquete, device.address)
-                        // Registrar este cliente conectado en el Servidor como peer de retorno inmediato
-                        // sin abrir una segunda conexión ClienteGatt inversa (evita colisiones status=133).
-                        registrarClienteComoPeer(device, paquete.remitenteId)
                     } else {
                         Log.w(TAG, "[${device.address}] Paquete ensamblado no deserializable")
                     }
@@ -388,19 +423,23 @@ class GattMensajeriaManager(
         }
 
         override fun onMtuChanged(device: BluetoothDevice, mtu: Int) {
+            if (generacion != generacionServidor.get()) return
             Log.d(TAG, "GattServer onMtuChanged: dev=${device.address} mtu=$mtu")
             mtuPorCentral[device.address] = mtu
         }
 
         override fun onNotificationSent(device: BluetoothDevice, status: Int) {
+            if (generacion != generacionServidor.get()) return
             Log.d(TAG, "GattServer onNotificationSent: dev=${device.address} status=$status")
             notifAck.remove(device.address)?.complete(status)
         }
 
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
+            if (generacion != generacionServidor.get()) return
             Log.d(TAG, "GattServer onConnectionStateChange: dev=${device.address} status=$status newState=$newState")
             if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 val peerId = "srv-${device.address}"
+                centralesSuscritas.remove(device.address)
                 GattFramer.limpiarSesion(device.address)
                 mtuPorCentral.remove(device.address)
                 notifAck.remove(device.address)?.complete(-1)
@@ -489,6 +528,7 @@ class GattMensajeriaManager(
             }
             val mtu = mtuPorCentral[device.address] ?: 23
             val tamanoFragmento = (mtu - 3).coerceIn(20, 512)
+            if (!GattFramer.soporta(jsonBytes.size, tamanoFragmento)) return@withLock false
             val trozos = GattFramer.fragmentar(jsonBytes, mtu = tamanoFragmento)
 
             for (trozo in trozos) {
@@ -574,6 +614,7 @@ class GattMensajeriaManager(
             } ?: return@launch
 
             val mac = disp.macAddress ?: return@launch
+            if (!permiteConexionSaliente(mac)) return@launch
             val cliExistente = clientes[mac]
             if (cliExistente != null) {
                 if (!cliExistente.estaListo()) {
@@ -599,6 +640,7 @@ class GattMensajeriaManager(
                     ultimosDispositivos[dispositivo.id] = dispositivo
                     dispositivo.macAddress?.let { ultimosDispositivos[it] = dispositivo }
                     val mac = dispositivo.macAddress ?: return@forEach
+                    if (!permiteConexionSaliente(mac)) return@forEach
                     val uid = dispositivo.usuarioId
 
                     // Limpiar sesiones previas asociadas al mismo usuario con MAC rotada
@@ -683,6 +725,7 @@ class GattMensajeriaManager(
         private val cola = ArrayDeque<PaqueteMesh>()           // protegido con synchronized(cola)
         private val senal = Channel<Unit>(Channel.CONFLATED)
         private var jobMtuTimeout: Job? = null
+        private var jobConexionTimeout: Job? = null
         private var jobSetup: Job? = null
         private var jobEnvio: Job? = null
         private var jobLecturaUbicacion: Job? = null
@@ -710,7 +753,7 @@ class GattMensajeriaManager(
                 }
             }
 
-        private val maxPayload get() = (mtu - 3).coerceAtLeast(20)
+        private val maxPayload get() = (mtu - 3).coerceIn(20, 512)
 
         fun estaListo() = listo.get() && !cerrado
 
@@ -751,6 +794,7 @@ class GattMensajeriaManager(
                 gatt = null
             }
             val intentoId = secuenciaConexion.incrementAndGet()
+            val inicioConexion = android.os.SystemClock.elapsedRealtime()
             ultimoIntentoConexion = ahora
             val device = dispositivoBtProveedor?.invoke(mac)
                 ?: runCatching { bluetoothAdapter.getRemoteDevice(mac) }.getOrNull()
@@ -759,9 +803,18 @@ class GattMensajeriaManager(
                 return
             }
             listo.set(false)
+            mtu = 23
             Log.d(TAG, "[$mac] Iniciando conexión GATT (fallos=$fallosSeguidos, intento=$intentoId)")
 
             val cb = object : BluetoothGattCallback() {
+                private val serviciosSolicitados = AtomicBoolean(false)
+
+                private fun descubrir(g: BluetoothGatt) {
+                    if (serviciosSolicitados.compareAndSet(false, true) && !g.discoverServices()) {
+                        alDesconectar(g, BluetoothGatt.GATT_FAILURE, intentoId)
+                    }
+                }
+
                 override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
                     if (intentoId != secuenciaConexion.get()) {
                         runCatching { g.close() }
@@ -772,13 +825,13 @@ class GattMensajeriaManager(
                         gatt = g
                         jobMtuTimeout?.cancel()
                         if (!g.requestMtu(512)) {
-                            g.discoverServices()   // → onMtuChanged / onServicesDiscovered
+                            descubrir(g)
                         } else {
                             jobMtuTimeout = scope.launch {
                                 delay(3_000L)
                                 if (!cerrado && intentoId == secuenciaConexion.get() && gatt === g && !listo.get()) {
                                     Log.w(TAG, "[$mac] Timeout en requestMtu; forzando discoverServices()")
-                                    runCatching { g.discoverServices() }
+                                    runCatching { descubrir(g) }
                                 }
                             }
                         }
@@ -792,7 +845,7 @@ class GattMensajeriaManager(
                     Log.d(TAG, "ClienteGatt onMtuChanged: mac=$mac mtuSize=$mtuSize status=$status")
                     jobMtuTimeout?.cancel()
                     if (status == BluetoothGatt.GATT_SUCCESS) mtu = mtuSize
-                    g.discoverServices()
+                    descubrir(g)
                 }
 
                 override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
@@ -806,56 +859,54 @@ class GattMensajeriaManager(
                         alDesconectar(g, status, intentoId)
                         return
                     }
-                    fallosSeguidos = 0
-                    conectando.set(false)
-                    listo.set(true)
-                    if (modoTiempoRealActivo) {
-                        val target = peerTiempoRealNorm
-                        if (target == null || coincideCon(target)) {
-                            solicitarPrioridadTiempoReal(true)
-                        }
-                    }
-                    val self = this@ClienteGatt
-                    val idPeerCli = "cli-$mac"
-                    val dispCli = self.dispositivo.copy(id = idPeerCli)
-                    messageRouter.registrarPeer(object : PeerConnection {
-                        override val dispositivo = dispCli
-                        override fun estaConectado() = self.estaListo()
-                        override suspend fun conectar(): Boolean {
-                            if (!self.estaListo()) self.conectar()
-                            return self.estaListo()
-                        }
-                        override suspend fun desconectar() { self.listo.set(false) }
-                        override fun observarPaquetes() = emptyFlow<PaqueteMesh>()
-                        override suspend fun enviar(paquete: PaqueteMesh): Boolean = self.encolar(paquete)
-                    })
-
                     jobSetup?.cancel()
                     jobSetup = scope.launch {
-                        // 1. Confirmar registro de notificaciones CCCD antes de saturar el stack GATT
-                        habilitarCccd(g, char)
-                        if (!isActive || !estaListo() || intentoId != secuenciaConexion.get()) return@launch
+                        val bidireccional = habilitarCccd(g, char)
+                        if (!isActive || cerrado || intentoId != secuenciaConexion.get()) return@launch
+                        if (!bidireccional) {
+                            alDesconectar(g, BluetoothGatt.GATT_FAILURE, intentoId)
+                            return@launch
+                        }
+                        jobConexionTimeout?.cancel()
+                        if (com.renea.arete_social.BuildConfig.DEBUG) {
+                            val duracion = android.os.SystemClock.elapsedRealtime() - inicioConexion
+                            Log.d(TAG, "GATT listo para ida y vuelta: ${duracion} ms, ATT MTU=$mtu")
+                        }
+                        fallosSeguidos = 0
+                        listo.set(true)
+                        conectando.set(false)
+                        if (modoTiempoRealActivo && (peerTiempoRealNorm?.let(::coincideCon) != false)) {
+                            solicitarPrioridadTiempoReal(true)
+                        }
+                        val self = this@ClienteGatt
+                        val dispCli = self.dispositivo.copy(id = "cli-$mac")
+                        messageRouter.registrarPeer(object : PeerConnection {
+                            override val dispositivo = dispCli
+                            override fun estaConectado() = self.estaListo()
+                            override suspend fun conectar() = self.estaListo()
+                            override suspend fun desconectar() { self.listo.set(false) }
+                            override fun observarPaquetes() = emptyFlow<PaqueteMesh>()
+                            override suspend fun enviar(paquete: PaqueteMesh): Boolean = self.encolar(paquete)
+                        })
 
                         // 2. Iniciar transmisión serial
                         iniciarEnvio(g, char)
 
                         // 3. Autenticar enlace punto a punto emitiendo un PING directo firmado
-                        val miId = usuarioIdProveedor()
                         val peerUid = self.dispositivo.usuarioId
-                        if (miId != null && peerUid != null && miId.isNotBlank() && peerUid.isNotBlank()) {
-                            val ping = PaqueteMesh(
-                                id = "ping-${java.util.UUID.randomUUID()}",
+                        fun enviarPresencia() {
+                            val miId = usuarioIdProveedor() ?: return
+                            if (peerUid.isNullOrBlank()) return
+                            self.encolar(messageRouter.firmarPaquete(PaqueteMesh(
+                                id = "ping-${UUID.randomUUID()}",
                                 chatId = "DIRECTO",
                                 remitenteId = miId,
                                 destinatarioId = peerUid,
-                                contenido = "[PING_DIRECTO]",
-                                ttl = 1,
-                                saltosRealizados = 0,
-                                timestamp = System.currentTimeMillis()
-                            )
-                            val pingFirmado = messageRouter.firmarPaquete(ping)
-                            self.encolar(pingFirmado)
+                                contenido = if (puedeCompartirEstadoPublico()) "[PING_DIRECTO:VISIBLE]" else "[PING_DIRECTO]",
+                                ttl = 1
+                            )))
                         }
+                        enviarPresencia()
                         onPeerConectado?.invoke(peerUid, mac)
 
                         // 4. Iniciar keepalive y lectura de ubicación/estado
@@ -866,6 +917,7 @@ class GattMensajeriaManager(
                             delay(700L) // Dar margen a que el PING_DIRECTO registre la sesión del par antes del 1er readCharacteristic
                             var paso = 0
                             while (isActive && estaListo() && intentoId == secuenciaConexion.get()) {
+                                if (paso > 0 && paso % 4 == 0 && !modoTiempoRealActivo) enviarPresencia()
                                 val caracteristica = if (paso % 2 == 0) charLoc else charEstado
                                 val inactivoReciente = System.currentTimeMillis() - ultimoEnvioMs >= 2_000L
                                 if (!modoTiempoRealActivo && caracteristica != null && inactivoReciente && synchronized(cola) { cola.isEmpty() }) {
@@ -894,6 +946,7 @@ class GattMensajeriaManager(
                 }
 
                 override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+                    if (intentoId != secuenciaConexion.get() || gatt !== g) return
                     Log.d(TAG, "ClienteGatt onDescriptorWrite: mac=$mac desc=${descriptor.uuid} status=$status")
                     if (descriptor.uuid == ANTIRED_CCCD_UUID) {
                         cccdAck?.complete(status == BluetoothGatt.GATT_SUCCESS)
@@ -901,12 +954,14 @@ class GattMensajeriaManager(
                 }
 
                 override fun onCharacteristicWrite(g: BluetoothGatt, char: BluetoothGattCharacteristic, status: Int) {
+                    if (intentoId != secuenciaConexion.get() || gatt !== g) return
                     Log.d(TAG, "ClienteGatt onCharacteristicWrite: mac=$mac status=$status")
                     ackPendiente?.complete(status)
                 }
 
                 @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
                 override fun onCharacteristicChanged(g: BluetoothGatt, char: BluetoothGattCharacteristic) {
+                    if (intentoId != secuenciaConexion.get() || gatt !== g) return
                     if (char.uuid == ANTIRED_GATT_MSG_UUID) {
                         val datos = char.value
                         procesarNotificacionEntrante(mac, datos)
@@ -914,6 +969,7 @@ class GattMensajeriaManager(
                 }
 
                 override fun onCharacteristicChanged(g: BluetoothGatt, char: BluetoothGattCharacteristic, value: ByteArray) {
+                    if (intentoId != secuenciaConexion.get() || gatt !== g) return
                     if (char.uuid == ANTIRED_GATT_MSG_UUID) {
                         procesarNotificacionEntrante(mac, value)
                     }
@@ -921,6 +977,7 @@ class GattMensajeriaManager(
 
                 @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
                 override fun onCharacteristicRead(g: BluetoothGatt, char: BluetoothGattCharacteristic, status: Int) {
+                    if (intentoId != secuenciaConexion.get() || gatt !== g) return
                     procesarLecturaCaracteristica(char, char.value, status)
                 }
 
@@ -930,6 +987,7 @@ class GattMensajeriaManager(
                     value: ByteArray,
                     status: Int
                 ) {
+                    if (intentoId != secuenciaConexion.get() || gatt !== g) return
                     procesarLecturaCaracteristica(char, value, status)
                 }
 
@@ -980,7 +1038,18 @@ class GattMensajeriaManager(
                 device.connectGatt(context, false, cb, BluetoothDevice.TRANSPORT_LE)
             }.onFailure { Log.e(TAG, "[$mac] Error en connectGatt: ${it.message}") }.getOrNull()
             if (nuevoGatt != null) {
+                if (cerrado || intentoId != secuenciaConexion.get()) {
+                    nuevoGatt.close()
+                    return
+                }
                 gatt = nuevoGatt
+                jobConexionTimeout?.cancel()
+                jobConexionTimeout = scope.launch {
+                    delay(12_000L)
+                    if (!estaListo() && intentoId == secuenciaConexion.get()) {
+                        alDesconectar(nuevoGatt, BluetoothGatt.GATT_FAILURE, intentoId)
+                    }
+                }
             } else {
                 conectando.set(false)
             }
@@ -1009,6 +1078,7 @@ class GattMensajeriaManager(
             Log.d(TAG, "[$mac] Desconectado (status=$status)")
             conectando.set(false)
             listo.set(false)
+            jobConexionTimeout?.cancel()
             jobMtuTimeout?.cancel()
             jobSetup?.cancel()
             jobEnvio?.cancel()
@@ -1044,6 +1114,7 @@ class GattMensajeriaManager(
             secuenciaConexion.incrementAndGet()
             conectando.set(false)
             listo.set(false)
+            jobConexionTimeout?.cancel()
             jobMtuTimeout?.cancel()
             jobSetup?.cancel()
             jobEnvio?.cancel()
@@ -1070,7 +1141,7 @@ class GattMensajeriaManager(
                         if (esJuegoLiveState(it.next())) it.remove()
                     }
                 }
-                if (cola.size >= MAX_COLA_POR_PEER) cola.removeFirst()   // descarta el más antiguo
+                if (cola.size >= MAX_COLA_POR_PEER) return false
                 if (esJuegoLiveTurn(paquete)) {
                     var turnsEnFrente = 0
                     for (item in cola) {
@@ -1107,10 +1178,9 @@ class GattMensajeriaManager(
                         senal.receive()
                         continue
                     }
-                    if (!enviarPaquete(g, char, paquete)) {
-                        synchronized(cola) { cola.addFirst(paquete) }
-                        delay(REINTENTO_ENVIO_MS)
-                    }
+                    // Snake repone el tablero y reintenta giros por paso. Reinsertar un paquete
+                    // efímero fallido al frente podía dejar bloqueados los paquetes más recientes.
+                    if (!enviarPaquete(g, char, paquete)) delay(REINTENTO_ENVIO_MS)
                 }
             }
         }
@@ -1119,11 +1189,14 @@ class GattMensajeriaManager(
             val bytes = runCatching { json.encodeToString(paquete).toByteArray(Charsets.UTF_8) }.getOrNull()
                 ?: return true   // no serializable: descartar (reintentar no lo arreglaría)
             ultimoEnvioMs = System.currentTimeMillis()
-            val tipoEscritura = if (esCanalBajaLatencia(paquete.chatId)) {
+            // Una instantánea nueva sustituye a la anterior. Para un giro, GATT confirma
+            // la escritura: si falla, el juego puede reintentar ese mismo paso.
+            val tipoEscritura = if (esCanalBajaLatencia(paquete.chatId) && !esJuegoLiveTurn(paquete)) {
                 BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
             } else {
                 BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
             }
+            if (!GattFramer.soporta(bytes.size, maxPayload)) return false
             val fragmentos = GattFramer.fragmentar(bytes, maxPayload)
             for (fragmento in fragmentos) {
                 val okFrag = gattOpMutex.withLock {

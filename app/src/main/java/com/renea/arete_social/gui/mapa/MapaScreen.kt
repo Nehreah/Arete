@@ -144,8 +144,7 @@ fun MapaScreen(
                 (perfilViewModel.estado.value as? com.renea.arete_social.feature.auth.PerfilUiState.Listo)?.usuario?.nombre?.takeIf { it.isNotBlank() }
                     ?: com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimoNombre()
                     ?: "Usuario"
-            },
-            transmisorUdp = { json -> contenedor.gestorLlamadas.enviarPaqueteUdp(json) }
+            }
         )
         onDispose { GestorEncuentros.detener() }
     }
@@ -287,7 +286,10 @@ fun MapaScreen(
         }
     }
 
-    val debeIniciar = permisoConcedido || (permisoBleConcedido && bluetoothActivo)
+    val permisoLan = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(contexto, Manifest.permission.NEARBY_WIFI_DEVICES) ==
+        PackageManager.PERMISSION_GRANTED
+    val debeIniciar = permisoLan || permisoConcedido || (permisoBleConcedido && bluetoothActivo)
     LaunchedEffect(Unit) {
         if (!permisoConcedido || !permisoBleConcedido) {
             lanzadorPermisos.launch(permisosRequeridos)

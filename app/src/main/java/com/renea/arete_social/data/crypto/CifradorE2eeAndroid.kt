@@ -166,11 +166,12 @@ class CifradorE2eeAndroid(
             val pubBase64 = Base64.getEncoder().encodeToString(parClaves.public.encoded)
             val privBase64 = Base64.getEncoder().encodeToString(parClaves.private.encoded)
 
-            prefs.edit()
+            val guardado = prefs.edit()
                 .putString("pub_$usuarioId", pubBase64)
                 .putString("priv_$usuarioId", privBase64)
                 .commit()
 
+            if (!guardado) throw CifradoE2eeException("No se pudo persistir el par de claves E2EE")
             return pubBase64
         }
     }
@@ -299,15 +300,37 @@ class CifradorE2eeAndroid(
         chatId: String
     ): String {
         if (!esCifrado(textoCifrado)) {
-            if (textoCifrado.startsWith(PREFIX_E2EE_V4) || textoCifrado.startsWith(PREFIX_E2EE_V3)) {
-                return "[🔒 Mensaje cifrado - Formato inválido]"
-            }
-            return textoCifrado
+            return if (textoCifrado.startsWith(PREFIX_E2EE_V4) || textoCifrado.startsWith(PREFIX_E2EE_V3)) {
+                "[🔒 Mensaje cifrado - Formato inválido]"
+            } else textoCifrado
+        }
+        if (chatId.isNotBlank() && chatIdCifrado(textoCifrado)?.let { it != chatId } == true) {
+            return "[🔒 Mensaje cifrado para otra conversación]"
+        }
+        if (obtenerClavePrivadaPropia(miUsuarioId) == null) return "[🔒 Mensaje cifrado - Clave local no disponible]"
+        return descifrarVerificado(
+            textoCifrado, clavePublicaContraparteBase64, miUsuarioId, remitenteOriginalId, destinatarioOriginalId, chatId
+        ) ?: "[🔒 Mensaje cifrado E2EE]"
+    }
+
+    override fun chatIdCifrado(contenido: String): String? =
+        if (contenido.startsWith(PREFIX_E2EE_V4)) parsearV4DesdeDerecha(contenido.removePrefix(PREFIX_E2EE_V4))?.first
+        else null
+
+    override fun descifrarVerificado(
+        textoCifrado: String,
+        clavePublicaContraparteBase64: String,
+        miUsuarioId: String,
+        remitenteOriginalId: String,
+        destinatarioOriginalId: String,
+        chatId: String
+    ): String? {
+        if (!esCifrado(textoCifrado)) {
+            return null
         }
 
         return runCatching {
-            val miPrivada = obtenerClavePrivadaPropia(miUsuarioId)
-                ?: return "[🔒 Mensaje cifrado - Clave local no disponible]"
+            val miPrivada = obtenerClavePrivadaPropia(miUsuarioId) ?: return null
             val miPublicaBase64 = obtenerClavePublicaPropia(miUsuarioId)
             val publicaContraparte = decodificarClavePublica(clavePublicaContraparteBase64)
 
@@ -325,13 +348,13 @@ class CifradorE2eeAndroid(
             val cipherB64: String
             if (esV4) {
                 val parsed = parsearV4DesdeDerecha(textoCifrado.removePrefix(PREFIX_E2EE_V4))
-                    ?: return "[🔒 Mensaje cifrado - Formato inválido]"
+                    ?: return null
                 aadChatId = parsed.first
                 ivB64 = parsed.second
                 cipherB64 = parsed.third
             } else {
                 val partes = textoCifrado.removePrefix(PREFIX_E2EE_V3).split(":")
-                if (partes.size != 2) return "[🔒 Mensaje cifrado - Formato inválido]"
+                if (partes.size != 2) return null
                 aadChatId = ""
                 ivB64 = partes[0]
                 cipherB64 = partes[1]
@@ -339,8 +362,7 @@ class CifradorE2eeAndroid(
 
             // H-09: En formato v4, validar que el chatId del payload coincida con el chatId de la conversación actual
             if (esV4 && chatId.isNotBlank() && aadChatId != chatId) {
-                Log.w(TAG, "Rechazado descifrado E2EE v4: chatId de AAD '$aadChatId' no coincide con el chatId esperado '$chatId'")
-                return "[🔒 Mensaje cifrado para otra conversación]"
+                return null
             }
 
             val iv = Base64.getDecoder().decode(ivB64)
@@ -360,9 +382,7 @@ class CifradorE2eeAndroid(
 
             val plainBytes = cipher.doFinal(cipherBytes)
             String(plainBytes, Charsets.UTF_8)
-        }.getOrElse {
-            "[🔒 Mensaje cifrado E2EE]"
-        }
+        }.getOrNull()
     }
 
     override fun esCifrado(contenido: String): Boolean {

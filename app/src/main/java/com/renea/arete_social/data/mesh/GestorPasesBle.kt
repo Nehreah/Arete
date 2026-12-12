@@ -109,11 +109,7 @@ class GestorPasesBle(
             ttl = 1,
             timestamp = ahora
         )
-        return runCatching {
-            router.reenviar(paquete)
-            router.enrutar(paquete)
-            true
-        }.getOrDefault(false)
+        return router.enviarPorTransporte(usuarioId, paquete, setOf("ble", "wifi"))
     }
 
     private suspend fun recibir(p: PaqueteMesh, miId: String) {

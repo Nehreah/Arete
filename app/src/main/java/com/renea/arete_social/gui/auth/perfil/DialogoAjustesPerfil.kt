@@ -77,6 +77,8 @@ internal fun DialogoAjustesPerfil(
     onMinutosInactividadCambia: (Int) -> Unit = {},
     soloTextoEnDatosMoviles: Boolean = true,
     onSoloTextoEnDatosMovilesCambia: (Boolean) -> Unit = {},
+    relayActivo: Boolean = false,
+    onRelayActivoCambia: (Boolean) -> Unit = {},
     guardando: Boolean,
     onGuardar: () -> Unit,
     onEditarGustos: () -> Unit,
@@ -289,6 +291,14 @@ internal fun DialogoAjustesPerfil(
                                     subtitulo = "En conexión celular se envían mensajes ligeros. Fotos e imágenes se reservan para Wi-Fi o Bluetooth.",
                                     checked = soloTextoEnDatosMoviles,
                                     onCheckedChange = onSoloTextoEnDatosMovilesCambia
+                                )
+                            }
+                            SeccionCardAjustes(titulo = "Mensajes por Internet") {
+                                FilaSwitchAjustes(
+                                    titulo = "Usar relays comunitarios",
+                                    subtitulo = "Permite mensajes cifrados a contactos conocidos. El relay ve tu IP, el horario y las etiquetas de buzón.",
+                                    checked = relayActivo,
+                                    onCheckedChange = onRelayActivoCambia
                                 )
                             }
                         }

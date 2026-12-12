@@ -32,14 +32,4 @@ class NostrRelayTransportTest {
         assertTrue("Ack debe retornar true", ackOk)
     }
 
-    @Test
-    fun testLiveDepositAndFetch() = runTest {
-        val transport = NostrRelayTransport(relaysProvider = { listOf("wss://nos.lol", "wss://relay.primal.net") })
-        val tag = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-        val payload = "Prueba en vivo Aréte ${System.currentTimeMillis()}".toByteArray()
-        val depositOk = transport.deposit(tag, payload, 3600)
-        println("Deposit result: $depositOk")
-        val fetched = transport.fetch(tag, System.currentTimeMillis() - 60_000)
-        println("Fetched envelopes: ${fetched.size}")
-    }
 }

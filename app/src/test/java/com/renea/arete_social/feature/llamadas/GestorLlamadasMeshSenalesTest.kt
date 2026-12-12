@@ -7,6 +7,7 @@ import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
 import com.renea.arete_social.domain.model.SenalLlamada
 import com.renea.arete_social.feature.auth.GestorAmistades
 import com.renea.arete_social.testutils.FakeSharedPreferences
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -16,10 +17,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -158,14 +161,12 @@ class GestorLlamadasMeshSenalesTest {
 
     @Test
     fun `paquete PUB_PERFIL conserva id y solicita media faltante sin guardar rutas ajenas`() = kotlinx.coroutines.runBlocking {
-        var solicitadaPeer: String? = null
-        var solicitadaHash: String? = null
+        val solicitud = CompletableDeferred<Pair<String, String>>()
         gestor.onMediaBitacoraFaltante = { p, h ->
-            solicitadaPeer = p
-            solicitadaHash = h
+            solicitud.complete(p to h)
         }
         gestor.conectarConMesh(messageRouter = router)
-        withContext(Dispatchers.IO) { delay(50) }
+        withTimeout(2_000L) { router.entrantes.subscriptionCount.first { it > 0 } }
 
         val senalFoto = SenalLlamada(
             id = "sig-pub-1",
@@ -192,14 +193,7 @@ class GestorLlamadasMeshSenalesTest {
             )
         )
 
-        withContext(Dispatchers.IO) {
-            repeat(20) {
-                if (solicitadaHash != null) return@withContext
-                delay(25)
-            }
-        }
-        assertEquals("invitado-local-emisor", solicitadaPeer)
-        assertEquals("abc123hash", solicitadaHash)
+        assertEquals("invitado-local-emisor" to "abc123hash", withTimeout(2_000L) { solicitud.await() })
         val recibida = com.renea.arete_social.feature.auth.GestorPerfilEfemero.publicaciones.value
             .firstOrNull { it.id == "pub-foto-42" }
         assertTrue(recibida != null)

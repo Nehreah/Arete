@@ -83,10 +83,9 @@ class ContenedorApp(private val context: Context) {
             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }.getOrDefault(false)
 
-    // Proveedor del usuario activo con fallback al ID criptográfico local.
+    // La identidad del dispositivo no sustituye una sesión activa en los transportes.
     private val usuarioIdConFallback: () -> String? = {
         com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimoUsuario()
-            ?: identityManager.getOrLoadDeviceId(context).toString()
     }
 
     val cacheUsuarios = com.renea.arete_social.data.local.perfil.CacheUsuariosLocal(
@@ -189,7 +188,12 @@ class ContenedorApp(private val context: Context) {
         resolverClaveRemota = null,
         e2eePubProveedor   = { usuarioIdConFallback()?.let { cifradorE2ee.obtenerClavePublicaPropia(it) } },
         gestorOutboxLocal  = gestorOutboxLocal,
-        resolverIdentidad  = resolverIdentidad
+        resolverIdentidad  = resolverIdentidad,
+        cifradorE2ee       = cifradorE2ee,
+        puedeAnunciarIdentidad = {
+            com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimaVisibilidad() !=
+                com.renea.arete_social.domain.model.Visibilidad.INVISIBLE
+        }
     )
 
 
@@ -201,7 +205,8 @@ class ContenedorApp(private val context: Context) {
             miUsuarioIdProveedor     = usuarioIdConFallback,
             communityRepositoryLocal = communityRepositoryLocal,
             resolverIdentidad        = resolverIdentidad,
-            signatureManager         = signatureManager
+            signatureManager         = signatureManager,
+            clavesEpoca              = epochKeyManager
         )
     }
 
@@ -312,12 +317,7 @@ class ContenedorApp(private val context: Context) {
         context = context.applicationContext,
         router = messageRouter,
         miIdProveedor = usuarioIdConFallback,
-        esMiembroComunidad = { comunidadId, usuarioId ->
-            val comm = localDatabase.communityDao().getCommunity(comunidadId) ?: return@GestorArchivosLan false
-            if (resolverIdentidad.mismoUsuario(comm.ownerIkHex, usuarioId)) return@GestorArchivosLan true
-            localDatabase.communityDao().getActiveMembers(comunidadId)
-                .any { it.status == "ACTIVE" && resolverIdentidad.mismoUsuario(it.authorIkHex, usuarioId) }
-        }
+        esMiembroComunidad = communityMeshSyncManager::esMiembroConAcceso
     ).also {
         com.renea.arete_social.feature.auth.GestorAmistades.configurarResolver(resolverIdentidad)
         it.iniciar()
@@ -374,7 +374,10 @@ class ContenedorApp(private val context: Context) {
         esSoloLocal            = esSoloLocalProveedor,
         pinesIdentidad         = pinesIdentidad,
         resolverIdentidad      = resolverIdentidad,
-        gestorIdentidad        = gestorIdentidad
+        gestorIdentidad        = gestorIdentidad,
+        estaBloqueado          = { id ->
+            modulo.moderacion.obtenerUsuariosBloqueados().any { resolverIdentidad.mismoUsuario(it, id) }
+        }
     )
 
     val mensajes: RepositorioMensajes = mensajesHibrido
@@ -430,9 +433,11 @@ class ContenedorApp(private val context: Context) {
         firmarHandshake = { datos -> gestorIdentidad.firmar(datos.toString(Charsets.UTF_8)) ?: "" },
         miClavePublica = { gestorIdentidad.obtenerClavePublicaBase64() ?: "" },
         verificarFirma = { datos, firma, clave -> gestorIdentidad.verificarFirma(datos.toString(Charsets.UTF_8), firma, clave) },
-        // S-02: TOFU se delega al MessageRouterMesh centralizado para que ambos transportes
-        // (BLE y Wi-Fi LAN) muestren la alerta TOFU y permitan confiar/actualizar la identidad en caso de reinstalación.
-        validarClavePeer = null
+        validarClavePeer = { id, clave -> pinesIdentidad.obtener(id)?.let { it == clave } },
+        puedeAnunciar = {
+            com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimaVisibilidad() !=
+                com.renea.arete_social.domain.model.Visibilidad.INVISIBLE
+        }
     )
 
     // ─── Internet Mesh: Puente sobre Wi-Fi y Datos Móviles (Amigos, Gacetas y Radar 2 km) ───
@@ -556,33 +561,6 @@ class ContenedorApp(private val context: Context) {
                 bluetoothAdapter = adapter,
                 detectorProximidad = detectorBle,
                 messageRouter = messageRouter,
-                ubicacionPropiaProveedor = {
-                    // Si la ubicación está pausada por inactividad, no compartirla
-                    if (gestorAutoPausaUbicacion.estaPausado()) return@GattMensajeriaManager null
-                    val visibilidad = com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimaVisibilidad()
-                    if (visibilidad == com.renea.arete_social.domain.model.Visibilidad.INVISIBLE) {
-                        null
-                    } else {
-                        val loc = detectorGps.ultimaUbicacionConocida
-                        if (loc != null && visibilidad == com.renea.arete_social.domain.model.Visibilidad.APROXIMADA) {
-                            val latAprox = Math.round(loc.latitud * 1000.0) / 1000.0
-                            val lonAprox = Math.round(loc.longitud * 1000.0) / 1000.0
-                            loc.copy(latitud = latAprox, longitud = lonAprox)
-                        } else {
-                            loc
-                        }
-                    }
-                },
-                onUbicacionPeerRecibida = { mac, usuarioId, ubi ->
-                    detectorBle.actualizarUbicacionDispositivo(usuarioId ?: mac, ubi, macAlternativa = mac)
-                },
-                esPeerAutorizadoParaUbicacion = { mac ->
-                    val visibilidad = com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimaVisibilidad()
-                    val uid = messageRouter.usuarioAutenticadoDe(mac)
-                    !gestorAutoPausaUbicacion.estaPausado() &&
-                        visibilidad != com.renea.arete_social.domain.model.Visibilidad.INVISIBLE &&
-                        uid != null && com.renea.arete_social.feature.auth.GestorAmistades.esAmigo(uid)
-                },
                 puedeCompartirEstadoPublico = {
                     com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimaVisibilidad() !=
                         com.renea.arete_social.domain.model.Visibilidad.INVISIBLE
@@ -592,8 +570,11 @@ class ContenedorApp(private val context: Context) {
                 },
                 usuarioIdProveedor = usuarioIdConFallback,
                 dispositivoBtProveedor = { mac -> detectorBle.obtenerBluetoothDevice(mac) },
+                onPresenciaVerificada = detectorBle::registrarPresenciaVerificada,
+                permiteConexionSaliente = detectorBle::permiteConexion,
                 onPeerConectado = { targetUid, _ ->
                     if (targetUid != null && targetUid.isNotBlank()) {
+                        sincronizadorCercanos.onParDetectado(targetUid)
                         // Si hay una solicitud de amistad enviada hacia este par que aún no tenga ACK (no entregada),
                         // reintentar el envío inmediatamente ahora que hay conexión física GATT establecida.
                         if (com.renea.arete_social.feature.auth.GestorAmistades.tieneSolicitudEnviada(targetUid) &&
@@ -665,6 +646,7 @@ class ContenedorApp(private val context: Context) {
             com.renea.arete_social.data.mesh.MeshForegroundService.iniciar(context.applicationContext)
         }
         if (tienePermisoBleMinimo()) {
+            detectorBle.iniciar()
             gattMensajeria?.iniciar()
             // Mantener el BLE activo a nivel de app: una suscripción persistente al flujo compartido
             // garantiza que el scan+advertise no se detenga cuando el MapaViewModel se destruye.
@@ -734,9 +716,9 @@ class ContenedorApp(private val context: Context) {
             val appCtx = context.applicationContext
             val devId = runCatching { identityManager.getOrLoadDeviceId(appCtx).toString() }.getOrNull()
 
-            runCatching { gestorOutboxLocal.purgarTodo() }
+            gestorOutboxLocal.purgarTodo()
             runCatching { (petRepository as? com.renea.arete_social.feature.tamagotchi.data.PetRepositoryLocal)?.limpiarTodo() }
-            runCatching { localDatabase.clearAllTables() }
+            localDatabase.clearAllTables()
             communityLedgers.clear()
             epochKeyManager.clear()
             runCatching { (modulo.lugares as? com.renea.arete_social.data.local.lugares.RepositorioLugaresLocal)?.limpiarTodo() }
@@ -765,7 +747,9 @@ class ContenedorApp(private val context: Context) {
                 "antired_salas_local_prefs"
             )
             prefsFijas.forEach { nombre ->
-                runCatching { appCtx.getSharedPreferences(nombre, Context.MODE_PRIVATE).edit().clear().commit() }
+                check(appCtx.getSharedPreferences(nombre, Context.MODE_PRIVATE).edit().clear().commit()) {
+                    "No se pudo borrar una preferencia local"
+                }
             }
             val sharedPrefsDir = java.io.File(appCtx.applicationInfo.dataDir, "shared_prefs")
             sharedPrefsDir.listFiles()?.forEach { archivo ->
@@ -774,14 +758,17 @@ class ContenedorApp(private val context: Context) {
                     base.startsWith("arete_miausnake") ||
                     base.startsWith("arete_ahorcado")
                 ) {
-                    runCatching { appCtx.getSharedPreferences(base, Context.MODE_PRIVATE).edit().clear().commit() }
+                    check(appCtx.getSharedPreferences(base, Context.MODE_PRIVATE).edit().clear().commit()) {
+                        "No se pudo borrar una preferencia de sesión"
+                    }
                 }
             }
 
-            runCatching { java.io.File(appCtx.filesDir, "media").deleteRecursively() }
-            runCatching { java.io.File(appCtx.filesDir, "libreria_pdfs").deleteRecursively() }
-            runCatching { java.io.File(appCtx.filesDir, "crypto").deleteRecursively() }
-            runCatching { appCtx.cacheDir.deleteRecursively() }
+            for (dir in listOf("media", "libreria_pdfs", "crypto")) {
+                val archivos = java.io.File(appCtx.filesDir, dir)
+                check(!archivos.exists() || archivos.deleteRecursively()) { "No se pudo borrar el almacén local" }
+            }
+            check(appCtx.cacheDir.deleteRecursively()) { "No se pudo borrar la caché" }
 
             identityManager.wipePersisted(appCtx)
             devId?.let { runCatching { deviceKeyManager.deleteDeviceKeys(it) } }

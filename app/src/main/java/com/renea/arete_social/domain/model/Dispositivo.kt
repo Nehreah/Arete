@@ -21,5 +21,6 @@ data class Dispositivo(
     val macAddress: String? = null,
     val parcheActivo: Boolean = false,
     val estadoMichi: String? = null,
-    val estadoMichiHasta: Long? = null
+    val estadoMichiHasta: Long? = null,
+    val detectadoPorLan: Boolean = false
 )

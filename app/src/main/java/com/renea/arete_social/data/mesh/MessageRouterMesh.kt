@@ -8,6 +8,7 @@ import com.renea.arete_social.data.local.outbox.GestorOutboxLocal
 import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.mesh.PeerConnection
+import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -48,9 +49,13 @@ class MessageRouterMesh(
     private val resolverClaveRemota: (suspend (String) -> String?)? = null,
     private val e2eePubProveedor: (() -> String?)? = null,
     private val gestorOutboxLocal: GestorOutboxLocal? = null,
-    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
+    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
+    cifradorE2ee: com.renea.arete_social.domain.crypto.CifradorE2ee? = null,
+    private val puedeAnunciarIdentidad: () -> Boolean = { true }
 ) : MessageRouter {
 
+    private val proteccion = cifradorE2ee?.let(::ProteccionMesh)
+    internal var recibirDirecto: (suspend (PaqueteMesh) -> Boolean)? = null
     private val paquetesVistos     = ConcurrentHashMap<String, Long>()
     private val mensajesPendientes = ConcurrentHashMap<String, PaqueteMesh>()
     private val peers              = ConcurrentHashMap<String, PeerConnection>()
@@ -161,43 +166,63 @@ class MessageRouterMesh(
     }
 
     override suspend fun enrutar(paquete: PaqueteMesh, origenMac: String?) {
+        enrutarInterno(paquete, origenMac)
+    }
+
+    internal suspend fun recibirDesdeRelay(paquete: PaqueteMesh): Boolean =
+        enrutarInterno(paquete, "internet:relay")
+
+    internal suspend fun verificarPresenciaGatt(paquete: PaqueteMesh, mac: String): Boolean =
+        enrutarInterno(paquete, mac)
+
+    private suspend fun enrutarInterno(paquete: PaqueteMesh, origenMac: String?): Boolean {
         val miId = usuarioIdProveedor()
         val esPropio = coincidenIds(paquete.remitenteId, miId)
+        if (!esPropio && miId == null && gestorIdentidad != null) return false
+        val esArchivoLan = paquete.chatId.startsWith(ProtocoloCanalesMesh.CANAL_ARCHIVOS_LAN_PREFIX)
+        if (esArchivoLan && (origenMac?.startsWith("wifi:") != true || !coincidenIds(paquete.destinatarioId, miId))) {
+            return false
+        }
+        if (!esPropio && proteccion?.requiereSobre(paquete) == true && !proteccion.tieneSobre(paquete)) return false
+        val receptor = recibirDirecto.takeIf {
+            !esPropio && origenMac != null && coincidenIds(paquete.destinatarioId, miId) &&
+                (paquete.chatId.startsWith("local-dm-") || paquete.chatId == ProtocoloCanalesMesh.CANAL_RECIBO_DM)
+        }
 
         val esJuegoRapidoHmac = paquete.firma?.startsWith("HMAC1:") == true && esPaqueteRapidoJuego(paquete)
         // M-02: Rate limit por origen para mitigar inundación y DoS de verificación ECDSA
         if (origenMac != null && !permitir(origenMac, esJuegoRapidoHmac)) {
             Log.w(TAG, "Rate-limit superado para peer ${anonimizarMac(origenMac)}. Paquete descartado.")
-            return
+            return false
         }
 
         // M-02: Clave de deduplicación compuesta (remitenteId:id) para evitar que terceros secuestren IDs
         val claveDedupe = "${paquete.remitenteId}:${paquete.id}"
 
         // 0. Consulta barata de duplicado en memoria
-        if (paquetesVistos.containsKey(claveDedupe)) {
+        if (receptor == null && paquetesVistos.containsKey(claveDedupe)) {
             Log.d(TAG, "[dedup-mem] Paquete $claveDedupe ya visto, descartado")
-            return
+            return false
         }
 
         val esEfimeroDirecto = paquete.ttl <= 1 && esCanalEfimero(paquete.chatId)
 
         // 0b. Consulta persistente SQLite (omitida en canales efímeros TTL 1 para evitar latencia de disco por tick)
-        if (!esEfimeroDirecto && gestorOutboxLocal?.esPaqueteVisto(claveDedupe) == true) {
+        if (receptor == null && !esEfimeroDirecto && gestorOutboxLocal?.esPaqueteVisto(claveDedupe) == true) {
             Log.d(TAG, "[dedup-sqlite] Paquete $claveDedupe ya visto en historial persistente, descartado")
-            return
+            return false
         }
 
         // Un paquete que llega POR LA RED diciendo ser mío es un eco o falsificación: nunca se firma ni procesa
         if (esPropio && origenMac != null) {
             Log.d(TAG, "Paquete propio ${paquete.id.take(8)} devuelto por la red, ignorado")
-            return
+            return false
         }
 
         // 1. Validación estructural de paquetes ajenos (rechaza futuros y edad > 24h)
         if (!esPropio && !estructuraValida(paquete)) {
             Log.w(TAG, "Paquete ${paquete.id.take(8)} con estructura o timestamp inválido, descartado")
-            return
+            return false
         }
 
         // 1b. Firma criptográfica (obligatoria en paquetes ajenos)
@@ -212,6 +237,10 @@ class MessageRouterMesh(
                 val clavePublicaMsg = paquete.clavePublicaRemitente
                 var clavePublica = clavePublicaMsg
                 val aceptaHmac = firma != null && firma.startsWith("HMAC1:") && esPaqueteRapidoJuego(paquete)
+                if (paquete.chatId == ProtocoloCanalesMesh.CANAL_RECIBO_DM &&
+                    pinesIdentidad.obtener(paquete.remitenteId) == null &&
+                    resolverClaveRemota?.invoke(paquete.remitenteId) == null
+                ) return false
                 val valida = if (aceptaHmac) {
                     val pinHmac = pinesIdentidad.obtener(paquete.remitenteId)
                     val estadoHmac = pinesIdentidad.obtenerEstado(paquete.remitenteId)
@@ -233,7 +262,7 @@ class MessageRouterMesh(
                 }
                 if (!valida || clavePublica == null) {
                     Log.w(TAG, "⚠️ Paquete ${paquete.id.take(8)} de ${anonimizarId(paquete.remitenteId)} sin firma válida. Descartado por seguridad.")
-                    return
+                    return false
                 }
 
                 // TOFU: verificación contra PinesIdentidad local (si HMAC ya validó contra pinHmac, ya está verificado)
@@ -291,7 +320,7 @@ class MessageRouterMesh(
                         pinesIdentidad.actualizarEstado(paquete.remitenteId, EstadoVerificacionIdentidad.ALERTA_CONFLICTO)
                     }
                     scope.launch { _alertaClaveTofu.emit(paquete.remitenteId) }
-                    return
+                    return false
                 }
 
                 // H-04 + H-GPS + S-01: Asignar MAC a remitente verificado SOLO si:
@@ -309,6 +338,17 @@ class MessageRouterMesh(
             }
         }
 
+        // Los DMs repetidos deben volver a emitir su recibo, pero solo tras verificar firma y disco.
+        if (receptor != null) return receptor(paqueteProcesado)
+
+        if (paquete.chatId == "DIRECTO" && paquete.contenido in setOf("[PING_DIRECTO]", "[PING_DIRECTO:VISIBLE]")) {
+            return gestorIdentidad != null && !esPropio && paquete.ttl == 1 && paquete.saltosRealizados == 0 &&
+                origenMac != null && usuarioAutenticadoDe(origenMac) == paquete.remitenteId &&
+                coincidenIds(paquete.destinatarioId, miId) &&
+                kotlin.math.abs(System.currentTimeMillis() - paquete.timestamp) <= 60_000L &&
+                paquetesVistos.putIfAbsent(claveDedupe, System.currentTimeMillis()) == null
+        }
+
         // 1c. Marcar visto atómicamente en memoria y persistir en SQLite
         if (paquetesVistos.size > 10_000) {
             // Evicción de emergencia contra ráfagas de flood DoS
@@ -319,7 +359,7 @@ class MessageRouterMesh(
                 primeraClave.forEach { paquetesVistos.remove(it) }
             }
         }
-        if (paquetesVistos.putIfAbsent(claveDedupe, System.currentTimeMillis()) != null) return
+        if (paquetesVistos.putIfAbsent(claveDedupe, System.currentTimeMillis()) != null) return false
         if (!esEfimeroDirecto) {
             gestorOutboxLocal?.marcarPaqueteVisto(claveDedupe, System.currentTimeMillis())
 
@@ -329,7 +369,7 @@ class MessageRouterMesh(
             val tiempoVisto = ecoMulaVentana[claveEco]
             if (tiempoVisto != null && (ahoraMsActual - tiempoVisto) < VENTANA_SUPRESION_MULA_MS) {
                 Log.d(TAG, "Paquete ${paqueteProcesado.id.take(8)} suprimido por ventana anti-mula ($origenMac)")
-                return
+                return false
             }
             ecoMulaVentana[claveEco] = ahoraMsActual
         }
@@ -337,7 +377,12 @@ class MessageRouterMesh(
         // 2. Entrega local: para mí, o difusión (grupal/lugar/evento).
         val esParaMi = paqueteProcesado.destinatarioId == null || coincidenIds(paqueteProcesado.destinatarioId, miId)
         if (esParaMi && !paqueteProcesado.contenido.startsWith("[PING_DIRECTO")) {
-            _paquetesEntrantes.emit(paqueteProcesado)
+            val entrega = if (!esPropio && proteccion != null && miId != null) {
+                proteccion.abrir(paqueteProcesado, miId)
+            } else {
+                paqueteProcesado
+            }
+            if (entrega != null) _paquetesEntrantes.emit(entrega)
         }
 
         // 3. Retransmitir si quedan saltos (TTL adaptativo)
@@ -346,13 +391,14 @@ class MessageRouterMesh(
         val maxTtlPermitido = if (esHiperlocal) 3 else PaqueteMesh.TTL_POR_DEFECTO
         val ttlEntrante = paqueteProcesado.ttl.coerceAtMost(maxTtlPermitido)
 
-        if (ttlEntrante > 1 && !esPropio) {
+        if (ttlEntrante > 1 && !esPropio && !esArchivoLan) {
             val paqueteRetransmision = paqueteProcesado.copy(
                 ttl              = ttlEntrante - 1,
                 saltosRealizados = paqueteProcesado.saltosRealizados + 1
             )
             reenviarConExclusion(paqueteRetransmision, origenPeerId = origenMac)
         }
+        return false // Los demás canales no confirman almacenamiento durable al relay.
     }
 
     private fun estructuraValida(p: PaqueteMesh): Boolean {
@@ -405,10 +451,12 @@ class MessageRouterMesh(
         }
     }
 
-    private fun canalDePeer(peer: PeerConnection): String = when {
-        peer.dispositivo.id.startsWith("wifi:") -> "wifi"
-        peer.dispositivo.id.startsWith("internet:") -> "internet"
-        else -> "ble"
+    private fun canalDePeer(peer: PeerConnection): String = peer.transporte.canal
+
+    private fun prepararSalida(paquete: PaqueteMesh): PaqueteMesh? {
+        if (!coincidenIds(paquete.remitenteId, usuarioIdProveedor())) return paquete
+        val protegido = if (proteccion == null) paquete else proteccion.proteger(paquete) ?: return null
+        return if (protegido.firma == null) firmarPropio(protegido) else protegido
     }
 
     private fun prioridadCanal(canal: String): Int = when (canal) {
@@ -444,11 +492,7 @@ class MessageRouterMesh(
         paquete: PaqueteMesh,
         canalesPermitidos: Set<String>?
     ): Boolean {
-        val miId = usuarioIdProveedor()
-        var paqueteAEnviar = paquete
-        if (coincidenIds(paquete.remitenteId, miId) && paquete.firma == null && gestorIdentidad != null) {
-            paqueteAEnviar = firmarPropio(paquete)
-        }
+        val paqueteAEnviar = prepararSalida(paquete) ?: return false
         val candidatos = candidatosPara(destinatarioId).filter { peer ->
             canalesPermitidos == null || canalDePeer(peer) in canalesPermitidos
         }
@@ -477,11 +521,7 @@ class MessageRouterMesh(
         reenviarConConteo(paquete, origenPeerId = null) > 0
 
     override suspend fun reenviarLocal(paquete: PaqueteMesh, canalesPermitidos: Set<String>): Boolean {
-        var paqueteAEnviar = paquete
-        val miId = usuarioIdProveedor()
-        if (coincidenIds(paquete.remitenteId, miId) && paquete.firma == null && gestorIdentidad != null) {
-            paqueteAEnviar = firmarPropio(paquete)
-        }
+        val paqueteAEnviar = prepararSalida(paquete) ?: return false
         var enviados = 0
         for ((_, peer) in peers) {
             val canal = canalDePeer(peer)
@@ -507,11 +547,7 @@ class MessageRouterMesh(
     }
 
     private suspend fun reenviarConConteo(paquete: PaqueteMesh, origenPeerId: String? = null): Int {
-        var paqueteAEnviar = paquete
-        val miId = usuarioIdProveedor()
-        if (coincidenIds(paquete.remitenteId, miId) && paquete.firma == null && gestorIdentidad != null) {
-            paqueteAEnviar = firmarPropio(paquete)
-        }
+        val paqueteAEnviar = prepararSalida(paquete) ?: return 0
 
         // Relay probabilístico por densidad de red
         val probabilidad = when (peers.size) {
@@ -532,14 +568,19 @@ class MessageRouterMesh(
         }
 
         var enviados = 0
-        for ((clave, peer) in peers) {
+        for ((clave, peer) in peers.entries.sortedBy { prioridadCanal(canalDePeer(it.value)) }) {
             val esMismoOrigen = origenPeerId != null && (
                 clave == origenPeerId ||
+                (origenPeerId.startsWith("internet:") && canalDePeer(peer) == "internet") ||
                 clave.equals(origenPeerId, ignoreCase = true) ||
                 clave.endsWith(origenPeerId, ignoreCase = true) ||
                 peer.dispositivo.macAddress?.equals(origenPeerId, ignoreCase = true) == true
             )
             if (!esMismoOrigen) {
+                if (origenPeerId != null && canalDePeer(peer) == "internet") {
+                    scope.launch { runCatching { peer.enviar(paqueteAEnviar) } }
+                    continue
+                }
                 if (runCatching { peer.enviar(paqueteAEnviar) }.getOrDefault(false)) {
                     enviados++
                 }
@@ -602,12 +643,14 @@ class MessageRouterMesh(
 
     /** Emite un paquete IDENT v2 firmado para anunciar claves públicas de firma y E2EE en la malla. */
     fun anunciarIdentidad() {
-        val miId = usuarioIdProveedor()
+        if (!puedeAnunciarIdentidad()) return
+        val miId = usuarioIdProveedor() ?: return
         val pubFirma = gestorIdentidad?.obtenerClavePublicaBase64()
         val pubE2ee = e2eePubProveedor?.invoke()
 
-        if (miId != null && pubFirma != null && pubE2ee != null) {
+        if (pubFirma != null && pubE2ee != null) {
             scope.launch {
+                if (usuarioIdProveedor() != miId || !puedeAnunciarIdentidad()) return@launch
                 val paqueteIdent = PaqueteMesh(
                     id = "ident-${java.util.UUID.randomUUID()}",
                     chatId = com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_IDENT_SYNC,

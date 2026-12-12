@@ -47,7 +47,9 @@ object GattFramer {
         val total: Int,
         val fragments: Array<ByteArray?>,
         val receivedAt: Long = System.currentTimeMillis(),
-        var bytes: Int = 0
+        var bytes: Int = 0,
+        var ultimoFragmento: Long = receivedAt,
+        var recibidos: Int = 0
     )
 
     private val sessions = HashMap<String, Session>()
@@ -55,6 +57,10 @@ object GattFramer {
     // ─────────────────────────────────────────────────────────────────────────
     // FRAGMENTACIÓN
     // ─────────────────────────────────────────────────────────────────────────
+
+    fun soporta(tamano: Int, maxTrama: Int): Boolean =
+        maxTrama > HEADER_SIZE && tamano in 1..MAX_BYTES_MENSAJE &&
+            tamano <= (maxTrama - HEADER_SIZE) * MAX_FRAGMENTOS
 
     fun fragmentar(payload: ByteArray, mtu: Int): List<ByteArray> {
         val chunkSize = (mtu - HEADER_SIZE).coerceAtLeast(1)
@@ -101,7 +107,7 @@ object GattFramer {
         val esLast  = (flags.toInt() and FLAG_LAST.toInt()) != 0
 
         // Paquete de un único fragmento → atajo rápido sin crear sesión
-        if (esFirst && esLast && total == 1) {
+        if (esFirst && esLast && total == 1 && index == 0) {
             return chunk
         }
 
@@ -130,6 +136,8 @@ object GattFramer {
             if (session.fragments[index] == null) {
                 session.fragments[index] = chunk
                 session.bytes += chunk.size
+                session.recibidos++
+                session.ultimoFragmento = System.currentTimeMillis()
                 if (session.bytes > MAX_BYTES_MENSAJE) {
                     Log.w(TAG, "[$macAnonima] Mensaje excede $MAX_BYTES_MENSAJE bytes, descartado")
                     sessions.remove(sessionKey)
@@ -137,7 +145,7 @@ object GattFramer {
                 }
             }
 
-            if (session.fragments.all { it != null }) {
+            if (session.recibidos == session.total) {
                 sessions.remove(sessionKey)
                 val salida = java.io.ByteArrayOutputStream(session.bytes)
                 for (f in session.fragments) {
@@ -172,7 +180,9 @@ object GattFramer {
     @Synchronized
     private fun limpiarSesionesExpiradas() {
         val ahora     = System.currentTimeMillis()
-        val expiradas = sessions.entries.filter { ahora - it.value.receivedAt > WINDOW_TIMEOUT_MS }
+        val expiradas = sessions.entries.filter {
+            ahora - it.value.ultimoFragmento > WINDOW_TIMEOUT_MS || ahora - it.value.receivedAt > 60_000L
+        }
         expiradas.forEach {
             Log.d(TAG, "Sesión parcial expirada eliminada: ${it.key}")
             sessions.remove(it.key)
