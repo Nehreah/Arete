@@ -16,6 +16,8 @@ import com.renea.arete_social.feature.miausnake.ui.render.WallEdges
  */
 interface GameTheme {
     val palette: GamePalette
+    /** Opacidad de la serpiente compuesta, no de cada sprite. */
+    val snakeOpacity: Float get() = 1f
 
     /** Suelo de todo el tablero (con su damero). `cell` = lado de celda en px. */
     fun DrawScope.floor(board: Rect, cols: Int, rows: Int, cell: Float)

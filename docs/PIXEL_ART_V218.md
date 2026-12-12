@@ -1,0 +1,1 @@
+v218: seis insectos, ciclos visuales por especie y cuatro frames de recolección. Reloj monotónico de interfaz. Sin cambios de motor. Efecto inferido por contador y última comida visible; reconciliación competitiva puede omitir eventos. Compilación Android pendiente.

@@ -304,10 +304,12 @@ private fun TableroCoop(v: VistaCoop, c: CoopCoordinator) {
             ) {
                 Muneco(
                     etapa = etapa,
+                    fin = base.fin,
+                    animacionActiva = !terminada,
                     colorHorca = esquema.outline,
                     colorFigura = esquema.onSurface,
-                    descripcion = "Muñeco del equipo: $etapa de $ETAPAS_MUNECO partes. Tú ${v.erroresMios} errores, ${v.peerName} ${v.erroresRival} errores.",
-                    modifier = Modifier.fillMaxWidth(0.36f).widthIn(max = 148.dp)
+                    descripcion = "Corrupción digital del equipo: $etapa de $ETAPAS_MUNECO. Tú ${v.erroresMios} errores, ${v.peerName} ${v.erroresRival} errores.",
+                    modifier = Modifier.widthIn(max = 224.dp).fillMaxWidth(0.85f)
                 )
             }
 

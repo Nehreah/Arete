@@ -117,8 +117,9 @@ fun MiauSnakeCompetitiveScreen(
 ) {
     val palette = theme.palette
     val effectiveCollision = snakeCollisionOverride ?: settings.competitiveCollision
-    val rivalTheme = remember(palette, effectiveCollision) {
-        rivalThemeFor(palette, passThrough = !effectiveCollision)
+    val rivalTheme = remember(theme, effectiveCollision) {
+        if (theme is com.renea.arete_social.feature.miausnake.ui.theme.PixelArtTheme) theme.rivalVariant(!effectiveCollision)
+        else rivalThemeFor(palette, passThrough = !effectiveCollision)
     }
     var runId by remember { mutableIntStateOf(0) }
     val seed = remember(level, runId, fixedSeed) { fixedSeed ?: ((System.nanoTime() xor System.currentTimeMillis()) and 0xFFFFFFL) }
@@ -244,6 +245,7 @@ fun MiauSnakeCompetitiveScreen(
             ) {
                 if (controller.frame < 0L) return@Canvas
                 val layout = backdropCache.layoutFor(size.width, size.height, level.cols, level.rows)
+                (theme as? com.renea.arete_social.feature.miausnake.ui.theme.PixelArtTheme)?.beginCollectionSession(controller)
                 drawCompetitiveGame(
                     model = model,
                     state = controller.engine.state,
@@ -259,7 +261,8 @@ fun MiauSnakeCompetitiveScreen(
                     playerMood = controller.playerMood,
                     rivalMood = controller.rivalMood,
                     interpolate = settings.interpolate && !controller.snapPose,
-                    backdropCache = backdropCache
+                    backdropCache = backdropCache,
+                    visualMs = android.os.SystemClock.uptimeMillis()
                 )
             }
 
@@ -494,8 +497,9 @@ fun MiauSnakeLiveGuestScreen(
     liveSnapshots: StateFlow<LiveCompetitiveSnapshot?>
 ) {
     val palette = theme.palette
-    val rivalTheme = remember(palette, snakeCollision) {
-        rivalThemeFor(palette, passThrough = !snakeCollision)
+    val rivalTheme = remember(theme, snakeCollision) {
+        if (theme is com.renea.arete_social.feature.miausnake.ui.theme.PixelArtTheme) theme.rivalVariant(!snakeCollision)
+        else rivalThemeFor(palette, passThrough = !snakeCollision)
     }
     val initial = remember(level, seed, snakeCollision) {
         val engine = CompetitiveEngine(level, seed, snakeCollision)
@@ -651,6 +655,7 @@ fun MiauSnakeLiveGuestScreen(
                     now < clock.hostEatingUntilMs -> Mood.EATING
                     else -> Mood.NORMAL
                 }
+                (theme as? com.renea.arete_social.feature.miausnake.ui.theme.PixelArtTheme)?.beginCollectionSession(clock)
                 drawCompetitiveGame(
                     model = model,
                     state = viewState,
@@ -664,7 +669,8 @@ fun MiauSnakeLiveGuestScreen(
                     playerMood = guestMood,
                     rivalMood = hostMood,
                     interpolate = settings.interpolate,
-                    backdropCache = backdropCache
+                    backdropCache = backdropCache,
+                    visualMs = android.os.SystemClock.uptimeMillis()
                 )
             }
 

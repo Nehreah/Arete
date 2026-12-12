@@ -1,0 +1,78 @@
+[
+  {
+    "file": "pose_00.png",
+    "stage": "bebe",
+    "action": "descanso",
+    "order": 0,
+    "anchor": [
+      32,
+      59
+    ],
+    "duration_ms": 180,
+    "sha256": "50398d959ac4ea89f609576e5964918a87bfbcaf12c487201a472937b33ad3f3",
+    "bbox": [
+      21,
+      38,
+      42,
+      60
+    ],
+    "status": "prototipo no integrado"
+  },
+  {
+    "file": "pose_01.png",
+    "stage": "bebe",
+    "action": "descanso",
+    "order": 1,
+    "anchor": [
+      32,
+      59
+    ],
+    "duration_ms": 180,
+    "sha256": "99ae9b99b0ebfcdb6ff387b78dcd96888a4ab3fb0ab91cec8a0c1de745479869",
+    "bbox": [
+      21,
+      42,
+      43,
+      60
+    ],
+    "status": "prototipo no integrado"
+  },
+  {
+    "file": "pose_02.png",
+    "stage": "bebe",
+    "action": "descanso",
+    "order": 2,
+    "anchor": [
+      32,
+      59
+    ],
+    "duration_ms": 180,
+    "sha256": "c6935b19fae2aa93446cfb8656d80d8aef174d355ca8a190bcd886cd5796ce11",
+    "bbox": [
+      21,
+      45,
+      43,
+      60
+    ],
+    "status": "prototipo no integrado"
+  },
+  {
+    "file": "pose_03.png",
+    "stage": "bebe",
+    "action": "descanso",
+    "order": 3,
+    "anchor": [
+      32,
+      59
+    ],
+    "duration_ms": 180,
+    "sha256": "256bd990bc229741c75a8240ed9899dfe353d177acab3dcde37c2aa4fd81f945",
+    "bbox": [
+      20,
+      47,
+      43,
+      60
+    ],
+    "status": "prototipo no integrado"
+  }
+]

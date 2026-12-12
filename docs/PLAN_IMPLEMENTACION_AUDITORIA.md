@@ -24,7 +24,7 @@
 
 El APK histórico `docs/arete.apk` se conserva en el árbol de trabajo. Su URL directa puede seguir disponible mientras el archivo exista en la rama publicada. El verificador local lo rechaza por ser depurable. No se publicó una compilación nueva.
 
-**Comprobaciones locales:** la migración SQL v4→v5 se ejecutó con SQLite sobre una base sintética y conservó un mensaje histórico y uno pendiente. Se verificó que dos remitentes puedan guardar el mismo ID. Esta prueba no sustituye la apertura de la base con `SQLiteOpenHelper` en Android. Pasaron las comprobaciones estáticas de entrega y arquitectura; la revisión estática de Miau Snake dio 13 OK y un aviso por la puerta física.
+**Comprobaciones locales:** la suite unitaria completa terminó con 1244 pruebas y 0 fallos (`:app:testDebugUnitTest`). La migración SQL v4→v5 se ejecutó con SQLite sobre una base sintética y conservó un mensaje histórico y uno pendiente; se verificó que dos remitentes puedan guardar el mismo ID. Esta prueba no sustituye la apertura de la base con `SQLiteOpenHelper` en Android. Pasaron integridad de entrega (10/10) y descentralización (4/4); la revisión estática de Miau Snake dio 13 OK, 1 aviso y 0 bloqueos con `--ci` (sin `--ci` la puerta física bloquea la distribución, como se pretende). `git diff --check` no reporta problemas. No se ejecutó `lintDebug` ni pruebas instrumentadas; sigue sin haber dispositivos para la matriz física.
 
 ## Fase 1 · P0 — Contener fugas y pérdida silenciosa
 

@@ -89,6 +89,7 @@ import com.renea.arete_social.feature.miausnake.ui.play.SnakeProgressBar
 import com.renea.arete_social.feature.miausnake.ui.play.SnakeText
 import com.renea.arete_social.feature.miausnake.ui.spike.CellSizeSpike
 import com.renea.arete_social.feature.miausnake.ui.theme.GamePalette
+import com.renea.arete_social.feature.miausnake.ui.theme.PixelArtTheme
 import com.renea.arete_social.feature.miausnake.ui.theme.ProgrammaticTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -194,7 +195,9 @@ fun MiauSnakeEnMichi(
     }
 
     val palette = if (ajustes.highContrast) GamePalette.HighContrast else GamePalette.Olive
-    val tema = remember(ajustes.highContrast) { ProgrammaticTheme(palette) }
+    val tema = remember(contexto, ajustes.highContrast) {
+        if (ajustes.highContrast) ProgrammaticTheme(palette) else PixelArtTheme(contexto, palette)
+    }
     val cat = catalogo.getOrNull()
     val specSel: LevelSpec? = cat?.let { it.byId(mapaId) ?: it.levels.firstOrNull() }
     val prevSpec: LevelSpec? = cat?.previousBefore(specSel?.id)

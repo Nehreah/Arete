@@ -1,0 +1,448 @@
+{
+  "base": "Arete_PixelArt_A04_Contacto_Completo.zip",
+  "entries": 1595,
+  "michi_references": 524,
+  "missing": [],
+  "sprites": [
+    {
+      "stage": "bebe",
+      "pose": "rest_transition_1",
+      "bounds": [
+        22,
+        26,
+        41,
+        60
+      ],
+      "sha256": "7ae3b31c7a1f82145c35bd7415ea4b8eced74cf1f620ea16b920a141357b58f3"
+    },
+    {
+      "stage": "bebe",
+      "pose": "rest_transition_2",
+      "bounds": [
+        17,
+        29,
+        46,
+        60
+      ],
+      "sha256": "def292334d2676f58e1694de368f76688d24e37c919ec9262344729ce0ec4c97"
+    },
+    {
+      "stage": "bebe",
+      "pose": "rest_transition_3",
+      "bounds": [
+        17,
+        32,
+        46,
+        60
+      ],
+      "sha256": "c72e1ddcfb1583686c2b1ee7793eca994ce8288aefe6cc0343e9c0c16f4c3d5b"
+    },
+    {
+      "stage": "bebe",
+      "pose": "sleep_00",
+      "bounds": [
+        17,
+        33,
+        46,
+        60
+      ],
+      "sha256": "ed120163838530b87aa430d660e0806a24ac7e615d4bfa389ac43b066516375c"
+    },
+    {
+      "stage": "bebe",
+      "pose": "eat_east_01",
+      "bounds": [
+        14,
+        26,
+        50,
+        60
+      ],
+      "sha256": "36e5f6b7b0d75c1781c5f33ccaee4f05d979d2b1c0b808c06d0c6c854a4a2a3a"
+    },
+    {
+      "stage": "bebe",
+      "pose": "eat_east_02",
+      "bounds": [
+        14,
+        27,
+        50,
+        60
+      ],
+      "sha256": "d243158f51a458068e43a742982df275fc04d35b0094e218d57e27c7657efc67"
+    },
+    {
+      "stage": "bebe",
+      "pose": "eat_east_03",
+      "bounds": [
+        14,
+        28,
+        50,
+        60
+      ],
+      "sha256": "c1ff7a09ab34188c8cd57a2c8cc244688ed0e89babcd5f69303935fd91284141"
+    },
+    {
+      "stage": "bebe",
+      "pose": "eat_west_01",
+      "bounds": [
+        14,
+        26,
+        50,
+        60
+      ],
+      "sha256": "c2ffd9b88f3bec038ee788531cdb5fe7fb87a3b54500a817a2fa85caadff06a6"
+    },
+    {
+      "stage": "bebe",
+      "pose": "eat_west_02",
+      "bounds": [
+        14,
+        27,
+        50,
+        60
+      ],
+      "sha256": "b19138ca826e73b235f7a13732bf73754e7ec2e34d45818f082762dc6d0bafdb"
+    },
+    {
+      "stage": "bebe",
+      "pose": "eat_west_03",
+      "bounds": [
+        14,
+        28,
+        50,
+        60
+      ],
+      "sha256": "a686052f863574cbe90d2f6d2000c549a0218e9e72c693481a4182501ebcf1e6"
+    },
+    {
+      "stage": "nino",
+      "pose": "rest_transition_1",
+      "bounds": [
+        21,
+        20,
+        43,
+        60
+      ],
+      "sha256": "ebf4e9640a158703f05fbdcc6284cea9151e4402bb8e91ff7823af8514594c55"
+    },
+    {
+      "stage": "nino",
+      "pose": "rest_transition_2",
+      "bounds": [
+        15,
+        24,
+        49,
+        60
+      ],
+      "sha256": "a9aa5c6361430e92fc3f0ee19c658907ce96ce7f36f1868ba5f5f3d4c9887835"
+    },
+    {
+      "stage": "nino",
+      "pose": "rest_transition_3",
+      "bounds": [
+        15,
+        28,
+        49,
+        60
+      ],
+      "sha256": "c4beaedea04f19d1e32315d89d5ff3daae8f697deaf3cb56104fd6b271874a61"
+    },
+    {
+      "stage": "nino",
+      "pose": "sleep_00",
+      "bounds": [
+        15,
+        29,
+        49,
+        60
+      ],
+      "sha256": "0f7edc26304ef00eeccfb651daf8ed4d7051084d9ff87c3925da1eb97c4bf1e8"
+    },
+    {
+      "stage": "nino",
+      "pose": "eat_east_01",
+      "bounds": [
+        11,
+        21,
+        53,
+        60
+      ],
+      "sha256": "6f06090dac17fa9d45ba30527967c92c714c9950ac1558a54f4eca2cfc0cedeb"
+    },
+    {
+      "stage": "nino",
+      "pose": "eat_east_02",
+      "bounds": [
+        11,
+        21,
+        53,
+        60
+      ],
+      "sha256": "6d27e6127e7c2eb88231c4c25dea4d61a54bcba2f6068bf8366ac7d330e46c03"
+    },
+    {
+      "stage": "nino",
+      "pose": "eat_east_03",
+      "bounds": [
+        11,
+        22,
+        53,
+        60
+      ],
+      "sha256": "e11b4a7d34f9cdddd84d36aa4a2c0913e9d7d702c69925a3782d28a06dd76927"
+    },
+    {
+      "stage": "nino",
+      "pose": "eat_west_01",
+      "bounds": [
+        11,
+        21,
+        53,
+        60
+      ],
+      "sha256": "fe33d73d82607fab28fdf1132a5ffe0c966bda7dbfdc3ad03da831bfd6e43eba"
+    },
+    {
+      "stage": "nino",
+      "pose": "eat_west_02",
+      "bounds": [
+        11,
+        21,
+        53,
+        60
+      ],
+      "sha256": "2a52f50c0cf0bdc6bca83e0a976b94b1db763d0b4324a4e523eaec76fccffeef"
+    },
+    {
+      "stage": "nino",
+      "pose": "eat_west_03",
+      "bounds": [
+        11,
+        22,
+        53,
+        60
+      ],
+      "sha256": "f5e314b2152abc77adf5901f338d419d2515034bc47cc41e824aed4a6bdcc95e"
+    },
+    {
+      "stage": "adult",
+      "pose": "rest_transition_1",
+      "bounds": [
+        19,
+        9,
+        46,
+        58
+      ],
+      "sha256": "2c05292479e567b1765990fcbb19e32cb115aab3e404d9788b0a78b0b384f70b"
+    },
+    {
+      "stage": "adult",
+      "pose": "rest_transition_2",
+      "bounds": [
+        11,
+        14,
+        53,
+        58
+      ],
+      "sha256": "535ff5e0d2af32a4f22d82f4048c6a72cec03eeac45d20b22367f4ab10f538a6"
+    },
+    {
+      "stage": "adult",
+      "pose": "rest_transition_3",
+      "bounds": [
+        11,
+        19,
+        53,
+        58
+      ],
+      "sha256": "657fcb901512960a2c54ffb49a34f68003f597559c749f9ffaacc2e30d524399"
+    },
+    {
+      "stage": "adult",
+      "pose": "sleep_00",
+      "bounds": [
+        11,
+        20,
+        53,
+        58
+      ],
+      "sha256": "e36122efa40d774579a058ab2a2c51547d0b435c037cd1fb0fd9f840f038a2ac"
+    },
+    {
+      "stage": "adult",
+      "pose": "eat_east_01",
+      "bounds": [
+        6,
+        11,
+        57,
+        59
+      ],
+      "sha256": "af97222639b5d88bb25a9bcaf98062d2c5a420dce7263efe940271f5403b3b90"
+    },
+    {
+      "stage": "adult",
+      "pose": "eat_east_02",
+      "bounds": [
+        6,
+        12,
+        57,
+        59
+      ],
+      "sha256": "0ab4a9e07105b2f3606990ac373459d75bbd9f36f90db1408b32f3fe155afd5c"
+    },
+    {
+      "stage": "adult",
+      "pose": "eat_east_03",
+      "bounds": [
+        6,
+        13,
+        57,
+        59
+      ],
+      "sha256": "bdcc09a1e1c3546ad58b6d68bba37e55c86ec3cddb3e7c4bcdd356ef4e2e6635"
+    },
+    {
+      "stage": "adult",
+      "pose": "eat_west_01",
+      "bounds": [
+        7,
+        11,
+        58,
+        59
+      ],
+      "sha256": "2de031341f3bd3b5cee5ed598fd453ba946784dd241c53ebf529c5ec79530e98"
+    },
+    {
+      "stage": "adult",
+      "pose": "eat_west_02",
+      "bounds": [
+        7,
+        12,
+        58,
+        59
+      ],
+      "sha256": "d3f1d698cf682d3954ebd50c51215b1465f93b0b72f0c01f09c242b3b50d1614"
+    },
+    {
+      "stage": "adult",
+      "pose": "eat_west_03",
+      "bounds": [
+        7,
+        13,
+        58,
+        59
+      ],
+      "sha256": "9b0317c51da3451843e7d284e1ca070046bb0f08088b0331d71c99c205d5a15f"
+    },
+    {
+      "stage": "anciano",
+      "pose": "rest_transition_1",
+      "bounds": [
+        18,
+        11,
+        45,
+        60
+      ],
+      "sha256": "c0e7113a2e0ee7c2c1d69df3bf17c707ee84022539a23f84088dac7ff972266d"
+    },
+    {
+      "stage": "anciano",
+      "pose": "rest_transition_2",
+      "bounds": [
+        11,
+        16,
+        53,
+        60
+      ],
+      "sha256": "84dd9b88cdd0ef201d9d94b7cd3c8ada5673b8c195ff337c51931305065d8025"
+    },
+    {
+      "stage": "anciano",
+      "pose": "rest_transition_3",
+      "bounds": [
+        11,
+        21,
+        53,
+        60
+      ],
+      "sha256": "9d0486b9b5a826a869fb57f6e74f298be5608a72b87b916246bbf63b4947f5e2"
+    },
+    {
+      "stage": "anciano",
+      "pose": "sleep_00",
+      "bounds": [
+        11,
+        22,
+        53,
+        60
+      ],
+      "sha256": "0ddeb59949cca80870a2f712564b54555ce5bf7812f7668b172d0149e3f7339d"
+    },
+    {
+      "stage": "anciano",
+      "pose": "eat_east_01",
+      "bounds": [
+        6,
+        12,
+        57,
+        60
+      ],
+      "sha256": "bd379c5f0912c19c9bb57b11929dea6a1afc968ff45f4562681ab6b4567e2a51"
+    },
+    {
+      "stage": "anciano",
+      "pose": "eat_east_02",
+      "bounds": [
+        6,
+        13,
+        57,
+        60
+      ],
+      "sha256": "d0d9e1b2e5fa5dcb61877c7df817026f418872855545e550c78349e2697a94af"
+    },
+    {
+      "stage": "anciano",
+      "pose": "eat_east_03",
+      "bounds": [
+        6,
+        14,
+        57,
+        60
+      ],
+      "sha256": "544d9654d00724e451ac63c214542ba12c0ff5473b18a54820a8d55bc4ce20c0"
+    },
+    {
+      "stage": "anciano",
+      "pose": "eat_west_01",
+      "bounds": [
+        6,
+        12,
+        57,
+        60
+      ],
+      "sha256": "4889c5eddcb98f877f5a1604d34f926264ca4965a7cfa738ea04eea6f798bf51"
+    },
+    {
+      "stage": "anciano",
+      "pose": "eat_west_02",
+      "bounds": [
+        6,
+        13,
+        57,
+        60
+      ],
+      "sha256": "c8e9b0e9c5c78b7e1f252ebc51a330ecc646f9e550a1376d0655c92e94574f84"
+    },
+    {
+      "stage": "anciano",
+      "pose": "eat_west_03",
+      "bounds": [
+        6,
+        14,
+        57,
+        60
+      ],
+      "sha256": "a9f7cd171390b7d1e7f196526ab2028131f8d6424046b2a1c22083f778aa1b6e"
+    }
+  ]
+}

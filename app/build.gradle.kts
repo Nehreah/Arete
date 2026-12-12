@@ -87,6 +87,10 @@ android {
         disable.add("WrongConstant")
         disable.add("InvalidFragmentVersionForActivityResult")
         disable.add("NonObservableLocale")
+        // El detector experimental de opt-in revienta con AGP 9.3.1/Kotlin 2.4 (KaFirKotlinProperty).
+        // El compilador sigue exigiendo @OptIn para APIs experimentales; se desactiva solo el detector de lint.
+        disable.add("UnsafeOptInUsageError")
+        disable.add("UnsafeOptInUsageWarning")
     }
 }
 

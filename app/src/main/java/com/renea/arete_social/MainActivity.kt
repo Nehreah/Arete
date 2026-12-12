@@ -2,7 +2,6 @@ package com.renea.arete_social
 
 import android.app.Activity
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -29,8 +28,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // SEC-02: FLAG_SECURE previene capturas de pantalla y visualización en la lista de apps recientes
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // SEC-02: las capturas están permitidas en la app. Las pantallas con
+        // material sensible (Identidad) activan FLAG_SECURE por su cuenta con
+        // PantallaProtegida(), de modo que solo esas quedan en negro.
         enableEdgeToEdge()
 
         val app = application as AreteApp

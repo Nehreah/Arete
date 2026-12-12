@@ -1,0 +1,83 @@
+{
+  "cell_px": 32,
+  "head": {
+    "UP": "miau_pixel_head_n",
+    "RIGHT": "miau_pixel_head_e",
+    "DOWN": "miau_pixel_head_s",
+    "LEFT": "miau_pixel_head_w"
+  },
+  "tail_toward_neck": {
+    "UP": "miau_pixel_tail_s",
+    "RIGHT": "miau_pixel_tail_w",
+    "DOWN": "miau_pixel_tail_n",
+    "LEFT": "miau_pixel_tail_e"
+  },
+  "body": {
+    "HORIZONTAL": "miau_pixel_body_ew",
+    "VERTICAL": "miau_pixel_body_ns",
+    "CORNER_NE": "miau_pixel_body_ne",
+    "CORNER_NW": "miau_pixel_body_nw",
+    "CORNER_SE": "miau_pixel_body_se",
+    "CORNER_SW": "miau_pixel_body_ws"
+  },
+  "food": {
+    "bug_beetle": "miau_pixel_bug_beetle",
+    "bug_fly": "miau_pixel_bug_fly",
+    "bug_moth": "miau_pixel_bug_moth",
+    "bug_ladybug": "miau_pixel_bug_ladybug",
+    "bug_ant": "miau_pixel_bug_ant",
+    "bug_dragonfly": "miau_pixel_bug_dragonfly",
+    "bug_beetle_glitch": "miau_pixel_bug_beetle_glitch",
+    "bug_fly_glitch": "miau_pixel_bug_fly_glitch",
+    "bug_moth_glitch": "miau_pixel_bug_moth_glitch",
+    "bug_ladybug_glitch": "miau_pixel_bug_ladybug_glitch",
+    "bug_ant_glitch": "miau_pixel_bug_ant_glitch",
+    "bug_dragonfly_glitch": "miau_pixel_bug_dragonfly_glitch"
+  },
+  "effects": {
+    "fx_0": "miau_pixel_fx_0",
+    "fx_1": "miau_pixel_fx_1",
+    "fx_2": "miau_pixel_fx_2",
+    "fx_3": "miau_pixel_fx_3"
+  },
+  "floor": "miau_pixel_floor",
+  "fallback": [
+    "wall",
+    "tunnel",
+    "boardFrame",
+    "head mood variants"
+  ],
+  "sha256": {
+    "miau_pixel_head_n.png": "c1c9ad6f1635193a25f44d0398edece8d52c1b464c845abec719a602a7810d52",
+    "miau_pixel_head_e.png": "a4df31c93561a0eb67be451645dd135e8ffd6edf58130c08bd475952c6da3afa",
+    "miau_pixel_head_s.png": "1b67abf2d580cb17e707a2eed6c6505fbb0feaf05a80e4bb29d9b251588b37de",
+    "miau_pixel_head_w.png": "7a5a6b283fb46a194361255316040043c3484c0299c5f6ff2587bb674e3121a7",
+    "miau_pixel_body_ew.png": "6248d4ffcfe04f94cdd0da0aed93054e23320a1daeda9d8eef035ddc2d6c7929",
+    "miau_pixel_body_ns.png": "fde0d8c9d5d3b585a824ace4e8ad4af3c6d5617f5ff3615e28e2087bd181a8e0",
+    "miau_pixel_body_nw.png": "745bade2a6de42724b9e8cda4130fecebe66f6ab971c6184700bd1caea1cc09d",
+    "miau_pixel_body_ws.png": "f3c466d3ab842950d2597d757ba06e6079c3b9b8928a8738abe57111808d4bb6",
+    "miau_pixel_body_se.png": "ebefab7c5fedf198b294677b51b87dfeaa2918739378df689583add69dd1150d",
+    "miau_pixel_body_ne.png": "d1d4fc6e309b23e5730f0b48c083c2f75d5d6aa0ed1bb44131511d2a28961884",
+    "miau_pixel_tail_n.png": "9e94c4880a1327116bbf6b94cace64e9ca0c48e61a4b336d0012e8b0e275a3d7",
+    "miau_pixel_tail_e.png": "364e88a5924cf22b03af986123c62b35c15bbf4a2d06bb7e877ba499489595ad",
+    "miau_pixel_tail_s.png": "962488ddfa3388bbed5a51dc951a6082c3ba1a67c70601c6f4635391f20cb0f8",
+    "miau_pixel_tail_w.png": "87d030f78453f1940da4dd69b99a7f300fcdcf4d446ff7106535375b52fad180",
+    "miau_pixel_bug_beetle.png": "f85c2ec12cd8b0175e9a55ef691bbe15a0773a10c03a7528db680f41864082f1",
+    "miau_pixel_bug_fly.png": "19fb0ba4b5ac27a9c45c942ec8752ca61ff40002c2caf86408215697ba08acf3",
+    "miau_pixel_bug_moth.png": "c719dd34c2fdb4bdd442d1a5a723397eff27073a7ee4622f4e276aad06e8cd68",
+    "miau_pixel_bug_ladybug.png": "d9c7af70ce5183c6d8e1b60d2f2f30f044c01e8a65bd4ca9a8213e9542c5f8a7",
+    "miau_pixel_bug_ant.png": "5b468fe9f9468cfa3fd40b5eb78db07b095cbe6e30eb4fd5ffbc4c302602c0c8",
+    "miau_pixel_bug_dragonfly.png": "7062dd43d7d5fbfcf8f6083afe0b86ddc4b9c48379850df31f26d2f372f1d3f1",
+    "miau_pixel_fx_0.png": "42c5d3394ee08cdc8b58966cf995ea5a8032f6611cb53e3aa3e7de866b73ccc1",
+    "miau_pixel_fx_1.png": "9d00a6d0a38f890e86aaf6a75106141147f9c801f7e82348ee254960e293cb53",
+    "miau_pixel_fx_2.png": "c020ab4807a38b2f404df98f7fbcfe4051e944f6ed756f8bcabdfa49988ea41a",
+    "miau_pixel_fx_3.png": "3883bfd7c119cd5213e20758bbaac5f0dd962c6bfeeeeb182407c5400bbe5702",
+    "miau_pixel_bug_beetle_glitch.png": "ae6e7e55bdbca74f85e13208735200467ad8c521666bee4098e626ac3e63a18b",
+    "miau_pixel_bug_fly_glitch.png": "982c3bb9e828fd02ca98c42b1b180cea783ff36c5a00f5ec5b10c3a149c6d66b",
+    "miau_pixel_bug_moth_glitch.png": "f2a0149cdfbcd01454c8985f3a4495b9205349c676f2adf16de0911cfb1724d6",
+    "miau_pixel_bug_ladybug_glitch.png": "f52fd7f1fcbf3b58a20d0f49b3b03e3c46a9bbd1643eda368bdcef7e4a1f591d",
+    "miau_pixel_bug_ant_glitch.png": "16a728a2989dbf291bd2c0a0ee6cfcaffcdbd2c61f807bf13832db17a5b2c946",
+    "miau_pixel_bug_dragonfly_glitch.png": "13b4e07236247bd5da1ebc6b6cd10f04a5658e66f0dd919df343556b334df30a",
+    "miau_pixel_floor.png": "657abfd2778dfe32a6717986566bef2b7607612d8df9cf8e952580c03ffd5e99"
+  }
+}

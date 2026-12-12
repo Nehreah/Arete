@@ -1,0 +1,182 @@
+{
+  "assets": {
+    "michi_idle": {
+      "size": [
+        64,
+        64
+      ],
+      "source": "release/v18/candidate/idle_south.png",
+      "sha256": "5e70c70447d6bb80667b7d8d4a6c7d5b78830ddb783e27a6f03e65090b1a713e"
+    },
+    "face_normal": {
+      "size": [
+        32,
+        32
+      ],
+      "source": "v0.1: retrato heredado con edici\u00f3n localizada",
+      "sha256": "749201137a66fb49492e723930693ff0788c6c1c6c8177bd883dc5dbfad15afd"
+    },
+    "face_thinking": {
+      "size": [
+        32,
+        32
+      ],
+      "source": "v0.1: retrato heredado con edici\u00f3n localizada",
+      "sha256": "982b3c1b5fabd385e2315b228ffcb350e980852be28fbfae319859644a3bc775"
+    },
+    "face_correct": {
+      "size": [
+        32,
+        32
+      ],
+      "source": "v0.1: retrato heredado con edici\u00f3n localizada",
+      "sha256": "d4f7ea8c87349d6bc09de46766b696603a277249ac52e0436aa3c3ef248bb100"
+    },
+    "face_error": {
+      "size": [
+        32,
+        32
+      ],
+      "source": "v0.1: retrato heredado con edici\u00f3n localizada",
+      "sha256": "72a2de3e53543eee6bf8186d0884a76e7b340868c19d02461a713aba8bbf997e"
+    },
+    "face_defeat": {
+      "size": [
+        32,
+        32
+      ],
+      "source": "v0.1: retrato heredado con edici\u00f3n localizada",
+      "sha256": "33616f03cfec0534d639e7a781c6f707026f1aa80dc35f402ccb231e8e0fd932"
+    },
+    "face_victory": {
+      "size": [
+        32,
+        32
+      ],
+      "source": "v0.1: retrato heredado con edici\u00f3n localizada",
+      "sha256": "167eebca8dc0639a7eb6dc26f18f33b7306b09f4b14fed90bd4b3b252f9c8e9c"
+    },
+    "floor": {
+      "size": [
+        32,
+        32
+      ],
+      "source": "release/v23/santuario/suelos/metal_panel.png",
+      "sha256": "46ef0b3719f553c503ae1e35d53a633f2b191d462c5ab2593397565c4f344785"
+    },
+    "floor_neon": {
+      "size": [
+        32,
+        32
+      ],
+      "source": "release/v23/santuario/suelos/neon_violet.png",
+      "sha256": "361e884dc672fba93d83468ae069f14039da1113bb88ef505807d88e02d8af06"
+    },
+    "wall": {
+      "size": [
+        64,
+        64
+      ],
+      "source": "release/v27/santuario/architecture/metal_panel.png",
+      "sha256": "e311f7d9fb6665caf85266f3c53f4a1eeb8760ce5973cf8cbd171a18fcd12969"
+    },
+    "terminal": {
+      "size": [
+        128,
+        128
+      ],
+      "source": "release/v48/mobiliario_estados/terminal_vacio.png",
+      "sha256": "c5ae82558d5d4fc57cb374b888e93c1482d46ac54dd2bdb4434e8c2ddecf8060"
+    },
+    "corruption_0": {
+      "size": [
+        64,
+        64
+      ],
+      "source": "procedural v220",
+      "sha256": "8d447892b6efbc450beab391a7003090694cfcd0014d20766150112cab1675a0"
+    },
+    "corruption_1": {
+      "size": [
+        64,
+        64
+      ],
+      "source": "procedural v220",
+      "sha256": "77e9169d1533f4c0ea0de7ef9a5da96e302e5c10708d04e1adb560c664cb4ee3"
+    },
+    "corruption_2": {
+      "size": [
+        64,
+        64
+      ],
+      "source": "procedural v220",
+      "sha256": "ecbfdd584f8fc0ef80d91e841d615d3a9a7782e2941bbe52b88792308e3a7765"
+    },
+    "corruption_3": {
+      "size": [
+        64,
+        64
+      ],
+      "source": "procedural v220",
+      "sha256": "44c4cbbc156851967d84c71ff708f5ced8bd44523806a3d9189d4c4f98b55afb"
+    },
+    "corruption_4": {
+      "size": [
+        64,
+        64
+      ],
+      "source": "procedural v220",
+      "sha256": "a74d36cab2605b8eebc9ae08034981377344d4f154aed4a3d7c5cb6101d1c0ba"
+    },
+    "corruption_5": {
+      "size": [
+        64,
+        64
+      ],
+      "source": "procedural v220",
+      "sha256": "95673139f1a8fe7be2a19de4abb06926cecc97a430a374f5e834671fe1685164"
+    },
+    "corruption_6": {
+      "size": [
+        64,
+        64
+      ],
+      "source": "procedural v220",
+      "sha256": "5e7a684b3ef302dd71b29cdc38b9e1c3d1ae6519d589729cae2ffd865af70632"
+    },
+    "key_normal": {
+      "size": [
+        32,
+        32
+      ],
+      "source": "procedural v220",
+      "sha256": "40f158dbe61ccb9f2434020cd41ec670034329e504761ed1527ea0c7f84b164f"
+    },
+    "key_correct": {
+      "size": [
+        32,
+        32
+      ],
+      "source": "procedural v220",
+      "sha256": "f58433c02c8cedeeb9908d86f9136af6e0e9380fb1f70dc02dfea62c35604c11"
+    },
+    "key_error": {
+      "size": [
+        32,
+        32
+      ],
+      "source": "procedural v220",
+      "sha256": "aeedc0cf8b9470cd0667831004e2555659032acd8d47aec22bec94cd3f7d6621"
+    },
+    "key_disabled": {
+      "size": [
+        32,
+        32
+      ],
+      "source": "procedural v220",
+      "sha256": "46907db6f13cb212095c284d3d0a7229acdb51a9cbb6df8839d59a6ec417d8d0"
+    }
+  },
+  "corruption_stages": 7,
+  "note": "Six distinct provisional portraits, displayed as separate UI indicators; not full body animations."
+}

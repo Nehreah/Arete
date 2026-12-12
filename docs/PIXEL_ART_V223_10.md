@@ -1,0 +1,2 @@
+# v223.10
+Biblioteca arquitectónica compartida: 13 PNG recuperados de v215, 50 instancias de borde superior en cinco mapas. Caché por identificador dentro del hábitat. Colisión de dos casillas en fila superior; puerta decorativa, no transición. Esquinas interiores disponibles pero no colocadas. Altura proporcional, pendiente revisión visual y compilación Android. No incluye estanterías nuevas ni máscaras de emisión. Requiere v223.9.

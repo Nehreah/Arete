@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import com.renea.arete_social.feature.tamagotchi.logic.modoSuperActivo
 import com.renea.arete_social.feature.tamagotchi.model.PetEntity
 import com.renea.arete_social.feature.tamagotchi.model.PetMood
+import com.renea.arete_social.feature.tamagotchi.model.PetType
 import com.renea.arete_social.feature.tamagotchi.model.PetStage
 import com.renea.arete_social.gui.tamagotchi.theme.PetPalette
 import com.renea.arete_social.gui.theme.CicloDia
@@ -70,7 +71,9 @@ internal fun PetScene(
     onCuddle: () -> Unit,
     modifier: Modifier = Modifier,
     accionEstado: @Composable () -> Unit = {},
-    barraNivel: @Composable () -> Unit = {}
+    barraNivel: @Composable () -> Unit = {},
+    onHabitatAction: (String) -> Unit = {},
+    habitatOwner: Boolean = false
 ) {
     var ultimoMensaje by remember { mutableStateOf("") }
     LaunchedEffect(mensaje) { if (mensaje != null) ultimoMensaje = mensaje }
@@ -196,6 +199,24 @@ internal fun PetScene(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
+                if (pet.petType == PetType.GATO && pet.stage != PetStage.HUEVO) {
+                    PixelHabitatBackground(
+                        habitat = if (pet.isSleeping) "lounge" else "sanctuary",
+                        modifier = Modifier.fillMaxSize(), night = esNoche,
+                        movable = habitatOwner && !pet.isSleeping && !pet.isCorrupted && activeAnimation == null,
+                        onPropAction = onHabitatAction
+                    ) { facing, walkFrame, contextAction, contextFrame ->
+                PetView(
+                    pet = pet,
+                    mood = mood,
+                    activeAnimation = activeAnimation,
+                    onAnimationEnd = onAnimationEnd,
+                    onTap = onCuddle,
+                    habitatFacing = facing, habitatWalkFrame = walkFrame,
+                    habitatAction = contextAction, habitatActionFrame = contextFrame
+                )
+                    }
+                } else {
                 PetView(
                     pet = pet,
                     mood = mood,
@@ -203,6 +224,7 @@ internal fun PetScene(
                     onAnimationEnd = onAnimationEnd,
                     onTap = onCuddle
                 )
+                }
             }
 
             // ── Franja inferior: mensaje contextual + barra de nivel ultra-fina ──

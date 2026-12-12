@@ -88,7 +88,7 @@ class TextoVisibleTest {
 
     @Test fun `las teclas nunca bajan de 48 dp de ancho en pantallas normales`() {
         assertEquals(6, columnasTeclado(344f))
-        assertEquals(4, columnasTeclado(100f))
+        assertEquals(2, columnasTeclado(100f))
         assertEquals(9, columnasTeclado(1200f))
         var w = 220
         while (w <= 900) {

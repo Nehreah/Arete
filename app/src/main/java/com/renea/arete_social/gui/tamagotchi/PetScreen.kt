@@ -450,6 +450,16 @@ private fun PetScreenContent(
                             activeAnimation = ui.activeAnimation,
                             onAnimationEnd = vm::clearAnimation,
                             onCuddle = vm::cuddle,
+                            habitatOwner = ui.isOwner,
+                            onHabitatAction = { id ->
+                                if (mostrarCuidados && ui.activeAnimation == null && !pet.isSleeping) {
+                                    when (id) {
+                                        "bed" -> if (pet.energy < PetBalance.NOT_SLEEPY_THRESHOLD) vm.toggleSleep()
+                                        "scratch" -> if (pet.canPlay() && ui.cooldownJugarSecs == 0) vm.play()
+                                        "terminal" -> if (pet.hygiene < 95 && ui.cooldownLimpiarSecs == 0) selectorAnalizar.abrir()
+                                    }
+                                }
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth(),

@@ -1,0 +1,2 @@
+# v223.3 — Navegación visual experimental
+Aplicar sobre v223.2. El mapa y PetView comparten coordenadas en el área central. Toque en suelo transitable, BFS y pasos de 140 ms. Cámara limitada al mapa; se omiten tiles fuera del lienzo. Se conserva PetView y su interacción original. No se modifica la simulación. Huevo y otras especies conservan vista original. No se añade arte. Orientaciones, interpolación suave, mobiliario y oclusión pendientes. No compilado con Android SDK.

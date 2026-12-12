@@ -1,8 +1,19 @@
 package com.renea.arete_social.gui.tamagotchi
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import com.renea.arete_social.R
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -50,8 +61,679 @@ fun PetCanvas(
     animTime: Float,
     isBlinking: Boolean,
     mood: PetMood = PetMood.from(pet),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    previewAdultPixelArt: Boolean = false,
+    habitatFacing: HabitatFacing? = null,
+    habitatWalkFrame: Int? = null,
+    activeAction: PetActionType? = null,
+    actionFrame: Int = 0,
+    habitatAction: String? = null,
+    habitatActionFrame: Int = 0
 ) {
+    // Visual transition only; the persisted stage remains authoritative.
+    val previousStage = remember { mutableStateOf(pet.stage) }
+    val evolutionReveal = remember { Animatable(1f) }
+    LaunchedEffect(pet.stage, pet.petType) {
+        if (previousStage.value != pet.stage && pet.petType == PetType.GATO) {
+            previousStage.value = pet.stage
+            evolutionReveal.snapTo(0.35f)
+            evolutionReveal.animateTo(1f, tween(420))
+        } else {
+            previousStage.value = pet.stage
+            evolutionReveal.snapTo(1f)
+        }
+    }
+    val spriteId = when (habitatFacing ?: HabitatFacing.SOUTH) {
+        HabitatFacing.NORTH -> when (habitatWalkFrame) {
+            0 -> R.drawable.michi_adult_walk_north_00
+            1 -> R.drawable.michi_adult_walk_north_01
+            2 -> R.drawable.michi_adult_walk_north_02
+            3 -> R.drawable.michi_adult_walk_north_03
+            else -> R.drawable.michi_adult_idle_north
+        }
+        HabitatFacing.SOUTH -> when (habitatWalkFrame) {
+            0 -> R.drawable.michi_adult_walk_south_00
+            1 -> R.drawable.michi_adult_walk_south_01
+            2 -> R.drawable.michi_adult_walk_south_02
+            3 -> R.drawable.michi_adult_walk_south_03
+            else -> R.drawable.michi_adult_idle_south
+        }
+        HabitatFacing.EAST -> when (habitatWalkFrame) {
+            0 -> R.drawable.michi_adult_walk_east_00
+            1 -> R.drawable.michi_adult_walk_east_01
+            2 -> R.drawable.michi_adult_walk_east_02
+            3 -> R.drawable.michi_adult_walk_east_03
+            else -> R.drawable.michi_adult_idle_east
+        }
+        HabitatFacing.WEST -> when (habitatWalkFrame) {
+            0 -> R.drawable.michi_adult_walk_west_00
+            1 -> R.drawable.michi_adult_walk_west_01
+            2 -> R.drawable.michi_adult_walk_west_02
+            3 -> R.drawable.michi_adult_walk_west_03
+            else -> R.drawable.michi_adult_idle_west
+        }
+    }
+    val restStep = remember(pet.petType, pet.stage) { mutableStateOf(if (pet.isSleeping) 4 else 0) }
+    LaunchedEffect(pet.isSleeping, pet.petType, pet.stage) {
+        if (pet.petType == PetType.GATO && pet.stage != PetStage.HUEVO) {
+            val target = if (pet.isSleeping) 4 else 0
+            while (restStep.value != target) {
+                kotlinx.coroutines.delay(120L)
+                restStep.value += if (target > restStep.value) 1 else -1
+            }
+        } else restStep.value = if (pet.isSleeping) 4 else 0
+    }
+    val interactionSpriteId = when {
+        habitatWalkFrame != null && !pet.isSleeping -> null
+        restStep.value in 1..3 && habitatWalkFrame == null && pet.petType == PetType.GATO -> when (restStep.value) {
+            1 -> R.drawable.michi_adult_rest_transition_1
+            2 -> R.drawable.michi_adult_rest_transition_2
+            else -> R.drawable.michi_adult_rest_transition_3
+        }
+        !pet.isSleeping && restStep.value == 4 && habitatWalkFrame == null && pet.petType == PetType.GATO -> R.drawable.michi_adult_sleep_00
+        pet.isSleeping && restStep.value == 0 && pet.petType == PetType.GATO -> R.drawable.michi_adult_idle_south
+        pet.isSleeping -> when (listOf(0, 1, 2, 3, 2, 1)[actionFrame % 6]) {
+            0 -> R.drawable.michi_adult_sleep_00
+            1 -> R.drawable.michi_adult_sleep_01
+            2 -> R.drawable.michi_adult_sleep_02
+            else -> R.drawable.michi_adult_sleep_03
+        }
+        habitatWalkFrame != null -> null
+        habitatAction == "bowl" || (activeAction == PetActionType.FEED && habitatAction == null) -> {
+            val frame = if (habitatAction == "bowl") habitatActionFrame.coerceIn(0, 7) else actionFrame % 8
+            when (habitatFacing ?: HabitatFacing.SOUTH) {
+                HabitatFacing.NORTH -> when (frame) {
+                    0, 7 -> R.drawable.michi_adult_idle_north
+                    1, 6 -> R.drawable.michi_adult_eat_north_01
+                    2, 4 -> R.drawable.michi_adult_eat_north_02
+                    3, 5 -> R.drawable.michi_adult_eat_north_03
+                    else -> R.drawable.michi_adult_idle_north
+                }
+                HabitatFacing.SOUTH -> when (frame) {
+                    0, 7 -> R.drawable.michi_adult_idle_south
+                    1, 6 -> R.drawable.michi_adult_eat_01
+                    2, 4 -> R.drawable.michi_adult_eat_02
+                    3, 5 -> R.drawable.michi_adult_eat_03
+                    else -> R.drawable.michi_adult_idle_south
+                }
+                HabitatFacing.EAST -> when (frame) {
+                    0, 7 -> R.drawable.michi_adult_idle_east
+                    1, 6 -> R.drawable.michi_adult_eat_east_01
+                    2, 4 -> R.drawable.michi_adult_eat_east_02
+                    3, 5 -> R.drawable.michi_adult_eat_east_03
+                    else -> R.drawable.michi_adult_idle_east
+                }
+                HabitatFacing.WEST -> when (frame) {
+                    0, 7 -> R.drawable.michi_adult_idle_west
+                    1, 6 -> R.drawable.michi_adult_eat_west_01
+                    2, 4 -> R.drawable.michi_adult_eat_west_02
+                    3, 5 -> R.drawable.michi_adult_eat_west_03
+                    else -> R.drawable.michi_adult_idle_west
+                }
+            }
+        }
+        habitatAction == "fountain" && habitatFacing != null -> when (habitatFacing) {
+            HabitatFacing.SOUTH -> when (habitatActionFrame.coerceIn(0, 7)) {
+                0 -> R.drawable.michi_adult_idle_south
+                1 -> R.drawable.michi_adult_drink_south_01
+                2 -> R.drawable.michi_adult_drink_south_02
+                3 -> R.drawable.michi_adult_drink_south_03
+                4 -> R.drawable.michi_adult_drink_south_04
+                5 -> R.drawable.michi_adult_drink_south_02
+                6 -> R.drawable.michi_adult_drink_south_04
+                else -> R.drawable.michi_adult_idle_south
+            }
+            HabitatFacing.NORTH -> when (habitatActionFrame.coerceIn(0, 7)) {
+                0 -> R.drawable.michi_adult_idle_north
+                1 -> R.drawable.michi_adult_drink_north_01
+                2 -> R.drawable.michi_adult_drink_north_02
+                3 -> R.drawable.michi_adult_drink_north_03
+                4 -> R.drawable.michi_adult_drink_north_04
+                5 -> R.drawable.michi_adult_drink_north_02
+                6 -> R.drawable.michi_adult_drink_north_04
+                else -> R.drawable.michi_adult_idle_north
+            }
+            HabitatFacing.EAST -> when (habitatActionFrame.coerceIn(0, 7)) {
+                0 -> R.drawable.michi_adult_idle_east
+                1 -> R.drawable.michi_adult_drink_east_01
+                2 -> R.drawable.michi_adult_drink_east_02
+                3 -> R.drawable.michi_adult_drink_east_03
+                4 -> R.drawable.michi_adult_drink_east_04
+                5 -> R.drawable.michi_adult_drink_east_02
+                6 -> R.drawable.michi_adult_drink_east_04
+                else -> R.drawable.michi_adult_idle_east
+            }
+            HabitatFacing.WEST -> when (habitatActionFrame.coerceIn(0, 7)) {
+                0 -> R.drawable.michi_adult_idle_west
+                1 -> R.drawable.michi_adult_drink_west_01
+                2 -> R.drawable.michi_adult_drink_west_02
+                3 -> R.drawable.michi_adult_drink_west_03
+                4 -> R.drawable.michi_adult_drink_west_04
+                5 -> R.drawable.michi_adult_drink_west_02
+                6 -> R.drawable.michi_adult_drink_west_04
+                else -> R.drawable.michi_adult_idle_west
+            }
+        }
+        (habitatAction == "scratch") && habitatFacing != null -> when (habitatFacing) {
+            HabitatFacing.SOUTH -> when (habitatActionFrame.coerceIn(0, 7)) {
+                0 -> R.drawable.michi_adult_scratch_south_00
+                1 -> R.drawable.michi_adult_scratch_south_01
+                2 -> R.drawable.michi_adult_scratch_south_02
+                3 -> R.drawable.michi_adult_scratch_south_03
+                4 -> R.drawable.michi_adult_scratch_south_04
+                5 -> R.drawable.michi_adult_scratch_south_02
+                6 -> R.drawable.michi_adult_scratch_south_04
+                else -> R.drawable.michi_adult_scratch_south_05
+            }
+            HabitatFacing.NORTH -> when (habitatActionFrame.coerceIn(0, 7)) {
+                0 -> R.drawable.michi_adult_scratch_north_00
+                1 -> R.drawable.michi_adult_scratch_north_01
+                2 -> R.drawable.michi_adult_scratch_north_02
+                3 -> R.drawable.michi_adult_scratch_north_03
+                4 -> R.drawable.michi_adult_scratch_north_04
+                5 -> R.drawable.michi_adult_scratch_north_02
+                6 -> R.drawable.michi_adult_scratch_north_04
+                else -> R.drawable.michi_adult_scratch_north_05
+            }
+            HabitatFacing.EAST -> when (habitatActionFrame.coerceIn(0, 7)) {
+                0 -> R.drawable.michi_adult_scratch_east_00
+                1 -> R.drawable.michi_adult_scratch_east_01
+                2 -> R.drawable.michi_adult_scratch_east_02
+                3 -> R.drawable.michi_adult_scratch_east_03
+                4 -> R.drawable.michi_adult_scratch_east_04
+                5 -> R.drawable.michi_adult_scratch_east_02
+                6 -> R.drawable.michi_adult_scratch_east_04
+                else -> R.drawable.michi_adult_scratch_east_05
+            }
+            HabitatFacing.WEST -> when (habitatActionFrame.coerceIn(0, 7)) {
+                0 -> R.drawable.michi_adult_scratch_west_00
+                1 -> R.drawable.michi_adult_scratch_west_01
+                2 -> R.drawable.michi_adult_scratch_west_02
+                3 -> R.drawable.michi_adult_scratch_west_03
+                4 -> R.drawable.michi_adult_scratch_west_04
+                5 -> R.drawable.michi_adult_scratch_west_02
+                6 -> R.drawable.michi_adult_scratch_west_04
+                else -> R.drawable.michi_adult_scratch_west_05
+            }
+        }
+        habitatAction == "terminal" && habitatFacing != null -> when (habitatFacing) {
+            HabitatFacing.NORTH -> when (habitatActionFrame % 4) {
+                0 -> R.drawable.michi_adult_terminal_north_00
+                1 -> R.drawable.michi_adult_terminal_north_01
+                2 -> R.drawable.michi_adult_terminal_north_02
+                else -> R.drawable.michi_adult_terminal_north_03
+            }
+            HabitatFacing.SOUTH -> when (habitatActionFrame % 4) {
+                0 -> R.drawable.michi_adult_terminal_south_00
+                1 -> R.drawable.michi_adult_terminal_south_01
+                2 -> R.drawable.michi_adult_terminal_south_02
+                else -> R.drawable.michi_adult_terminal_south_03
+            }
+            HabitatFacing.EAST -> when (habitatActionFrame % 4) {
+                0 -> R.drawable.michi_adult_terminal_east_00
+                1 -> R.drawable.michi_adult_terminal_east_01
+                2 -> R.drawable.michi_adult_terminal_east_02
+                else -> R.drawable.michi_adult_terminal_east_03
+            }
+            HabitatFacing.WEST -> when (habitatActionFrame % 4) {
+                0 -> R.drawable.michi_adult_terminal_west_00
+                1 -> R.drawable.michi_adult_terminal_west_01
+                2 -> R.drawable.michi_adult_terminal_west_02
+                else -> R.drawable.michi_adult_terminal_west_03
+            }
+        }
+        else -> null
+    }
+    val moodSpriteId = if (habitatWalkFrame == null) when (mood) {
+        PetMood.FELIZ -> when (habitatFacing ?: HabitatFacing.SOUTH) {
+            HabitatFacing.SOUTH -> R.drawable.michi_adult_mood_feliz_south
+            HabitatFacing.NORTH -> R.drawable.michi_adult_mood_feliz_north
+            HabitatFacing.EAST -> R.drawable.michi_adult_mood_feliz_east
+            HabitatFacing.WEST -> R.drawable.michi_adult_mood_feliz_west
+        }
+        PetMood.HAMBRIENTO -> when (habitatFacing ?: HabitatFacing.SOUTH) {
+            HabitatFacing.SOUTH -> R.drawable.michi_adult_mood_hambriento_south
+            HabitatFacing.NORTH -> R.drawable.michi_adult_mood_hambriento_north
+            HabitatFacing.EAST -> R.drawable.michi_adult_mood_hambriento_east
+            HabitatFacing.WEST -> R.drawable.michi_adult_mood_hambriento_west
+        }
+        PetMood.SUCIO -> when (habitatFacing ?: HabitatFacing.SOUTH) {
+            HabitatFacing.SOUTH -> R.drawable.michi_adult_mood_sucio_south
+            HabitatFacing.NORTH -> R.drawable.michi_adult_mood_sucio_north
+            HabitatFacing.EAST -> R.drawable.michi_adult_mood_sucio_east
+            HabitatFacing.WEST -> R.drawable.michi_adult_mood_sucio_west
+        }
+        PetMood.CANSADO -> when (habitatFacing ?: HabitatFacing.SOUTH) {
+            HabitatFacing.SOUTH -> R.drawable.michi_adult_mood_cansado_south
+            HabitatFacing.NORTH -> R.drawable.michi_adult_mood_cansado_north
+            HabitatFacing.EAST -> R.drawable.michi_adult_mood_cansado_east
+            HabitatFacing.WEST -> R.drawable.michi_adult_mood_cansado_west
+        }
+        PetMood.TRISTE -> when (habitatFacing ?: HabitatFacing.SOUTH) {
+            HabitatFacing.SOUTH -> R.drawable.michi_adult_mood_triste_south
+            HabitatFacing.NORTH -> R.drawable.michi_adult_mood_triste_north
+            HabitatFacing.EAST -> R.drawable.michi_adult_mood_triste_east
+            HabitatFacing.WEST -> R.drawable.michi_adult_mood_triste_west
+        }
+        PetMood.ENFERMO -> when (habitatFacing ?: HabitatFacing.SOUTH) {
+            HabitatFacing.SOUTH -> R.drawable.michi_adult_mood_enfermo_south
+            HabitatFacing.NORTH -> R.drawable.michi_adult_mood_enfermo_north
+            HabitatFacing.EAST -> R.drawable.michi_adult_mood_enfermo_east
+            HabitatFacing.WEST -> R.drawable.michi_adult_mood_enfermo_west
+        }
+        else -> null
+    } else null
+    val adultSprite = if ((previewAdultPixelArt || habitatFacing != null) && pet.petType == PetType.GATO && pet.stage == PetStage.ADULTO && (!pet.isSleeping || interactionSpriteId != null) && pet.health > 0 && !pet.isCorrupted && (interactionSpriteId != null || habitatFacing != null || (!isBlinking && (mood == PetMood.NORMAL || moodSpriteId != null)))) ImageBitmap.imageResource(interactionSpriteId ?: (if (habitatWalkFrame != null) spriteId else moodSpriteId ?: spriteId)) else null
+    val selectedAdultId = interactionSpriteId ?: (if (habitatWalkFrame != null) spriteId else moodSpriteId ?: spriteId)
+    val evolutionSpriteId = if ((previewAdultPixelArt || habitatFacing != null) && pet.petType == PetType.GATO && pet.health > 0 && !pet.isCorrupted) when (pet.stage) {
+        PetStage.BEBE -> when (selectedAdultId) {
+            R.drawable.michi_adult_drink_east_00 -> R.drawable.michi_bebe_drink_east_00
+            R.drawable.michi_adult_drink_east_01 -> R.drawable.michi_bebe_drink_east_01
+            R.drawable.michi_adult_drink_east_02 -> R.drawable.michi_bebe_drink_east_02
+            R.drawable.michi_adult_drink_east_03 -> R.drawable.michi_bebe_drink_east_03
+            R.drawable.michi_adult_drink_east_04 -> R.drawable.michi_bebe_drink_east_04
+            R.drawable.michi_adult_drink_east_05 -> R.drawable.michi_bebe_drink_east_05
+            R.drawable.michi_adult_drink_north_00 -> R.drawable.michi_bebe_drink_north_00
+            R.drawable.michi_adult_drink_north_01 -> R.drawable.michi_bebe_drink_north_01
+            R.drawable.michi_adult_drink_north_02 -> R.drawable.michi_bebe_drink_north_02
+            R.drawable.michi_adult_drink_north_03 -> R.drawable.michi_bebe_drink_north_03
+            R.drawable.michi_adult_drink_north_04 -> R.drawable.michi_bebe_drink_north_04
+            R.drawable.michi_adult_drink_north_05 -> R.drawable.michi_bebe_drink_north_05
+            R.drawable.michi_adult_drink_south_00 -> R.drawable.michi_bebe_drink_south_00
+            R.drawable.michi_adult_drink_south_01 -> R.drawable.michi_bebe_drink_south_01
+            R.drawable.michi_adult_drink_south_02 -> R.drawable.michi_bebe_drink_south_02
+            R.drawable.michi_adult_drink_south_03 -> R.drawable.michi_bebe_drink_south_03
+            R.drawable.michi_adult_drink_south_04 -> R.drawable.michi_bebe_drink_south_04
+            R.drawable.michi_adult_drink_south_05 -> R.drawable.michi_bebe_drink_south_05
+            R.drawable.michi_adult_drink_west_00 -> R.drawable.michi_bebe_drink_west_00
+            R.drawable.michi_adult_drink_west_01 -> R.drawable.michi_bebe_drink_west_01
+            R.drawable.michi_adult_drink_west_02 -> R.drawable.michi_bebe_drink_west_02
+            R.drawable.michi_adult_drink_west_03 -> R.drawable.michi_bebe_drink_west_03
+            R.drawable.michi_adult_drink_west_04 -> R.drawable.michi_bebe_drink_west_04
+            R.drawable.michi_adult_drink_west_05 -> R.drawable.michi_bebe_drink_west_05
+            R.drawable.michi_adult_eat_north_01 -> R.drawable.michi_bebe_eat_north_01
+            R.drawable.michi_adult_eat_north_02 -> R.drawable.michi_bebe_eat_north_02
+            R.drawable.michi_adult_eat_north_03 -> R.drawable.michi_bebe_eat_north_03
+            R.drawable.michi_adult_eat_east_01 -> R.drawable.michi_bebe_eat_east_01
+            R.drawable.michi_adult_eat_east_02 -> R.drawable.michi_bebe_eat_east_02
+            R.drawable.michi_adult_eat_east_03 -> R.drawable.michi_bebe_eat_east_03
+            R.drawable.michi_adult_eat_west_01 -> R.drawable.michi_bebe_eat_west_01
+            R.drawable.michi_adult_eat_west_02 -> R.drawable.michi_bebe_eat_west_02
+            R.drawable.michi_adult_eat_west_03 -> R.drawable.michi_bebe_eat_west_03
+            R.drawable.michi_adult_eat_00 -> R.drawable.michi_bebe_eat_00
+            R.drawable.michi_adult_eat_01 -> R.drawable.michi_bebe_eat_01
+            R.drawable.michi_adult_eat_02 -> R.drawable.michi_bebe_eat_02
+            R.drawable.michi_adult_eat_03 -> R.drawable.michi_bebe_eat_03
+            R.drawable.michi_adult_eat_04 -> R.drawable.michi_bebe_eat_04
+            R.drawable.michi_adult_eat_05 -> R.drawable.michi_bebe_eat_05
+            R.drawable.michi_adult_idle_east -> R.drawable.michi_bebe_idle_east
+            R.drawable.michi_adult_idle_north -> R.drawable.michi_bebe_idle_north
+            R.drawable.michi_adult_idle_south -> R.drawable.michi_bebe_idle_south
+            R.drawable.michi_adult_idle_west -> R.drawable.michi_bebe_idle_west
+            R.drawable.michi_adult_mood_cansado_east -> R.drawable.michi_bebe_mood_cansado_east
+            R.drawable.michi_adult_mood_cansado_north -> R.drawable.michi_bebe_mood_cansado_north
+            R.drawable.michi_adult_mood_cansado_south -> R.drawable.michi_bebe_mood_cansado_south
+            R.drawable.michi_adult_mood_cansado_west -> R.drawable.michi_bebe_mood_cansado_west
+            R.drawable.michi_adult_mood_enfermo_east -> R.drawable.michi_bebe_mood_enfermo_east
+            R.drawable.michi_adult_mood_enfermo_north -> R.drawable.michi_bebe_mood_enfermo_north
+            R.drawable.michi_adult_mood_enfermo_south -> R.drawable.michi_bebe_mood_enfermo_south
+            R.drawable.michi_adult_mood_enfermo_west -> R.drawable.michi_bebe_mood_enfermo_west
+            R.drawable.michi_adult_mood_feliz_east -> R.drawable.michi_bebe_mood_feliz_east
+            R.drawable.michi_adult_mood_feliz_north -> R.drawable.michi_bebe_mood_feliz_north
+            R.drawable.michi_adult_mood_feliz_south -> R.drawable.michi_bebe_mood_feliz_south
+            R.drawable.michi_adult_mood_feliz_west -> R.drawable.michi_bebe_mood_feliz_west
+            R.drawable.michi_adult_mood_hambriento_east -> R.drawable.michi_bebe_mood_hambriento_east
+            R.drawable.michi_adult_mood_hambriento_north -> R.drawable.michi_bebe_mood_hambriento_north
+            R.drawable.michi_adult_mood_hambriento_south -> R.drawable.michi_bebe_mood_hambriento_south
+            R.drawable.michi_adult_mood_hambriento_west -> R.drawable.michi_bebe_mood_hambriento_west
+            R.drawable.michi_adult_mood_sucio_east -> R.drawable.michi_bebe_mood_sucio_east
+            R.drawable.michi_adult_mood_sucio_north -> R.drawable.michi_bebe_mood_sucio_north
+            R.drawable.michi_adult_mood_sucio_south -> R.drawable.michi_bebe_mood_sucio_south
+            R.drawable.michi_adult_mood_sucio_west -> R.drawable.michi_bebe_mood_sucio_west
+            R.drawable.michi_adult_mood_triste_east -> R.drawable.michi_bebe_mood_triste_east
+            R.drawable.michi_adult_mood_triste_north -> R.drawable.michi_bebe_mood_triste_north
+            R.drawable.michi_adult_mood_triste_south -> R.drawable.michi_bebe_mood_triste_south
+            R.drawable.michi_adult_mood_triste_west -> R.drawable.michi_bebe_mood_triste_west
+            R.drawable.michi_adult_scratch_east_00 -> R.drawable.michi_bebe_scratch_east_00
+            R.drawable.michi_adult_scratch_east_01 -> R.drawable.michi_bebe_scratch_east_01
+            R.drawable.michi_adult_scratch_east_02 -> R.drawable.michi_bebe_scratch_east_02
+            R.drawable.michi_adult_scratch_east_03 -> R.drawable.michi_bebe_scratch_east_03
+            R.drawable.michi_adult_scratch_east_04 -> R.drawable.michi_bebe_scratch_east_04
+            R.drawable.michi_adult_scratch_east_05 -> R.drawable.michi_bebe_scratch_east_05
+            R.drawable.michi_adult_scratch_north_00 -> R.drawable.michi_bebe_scratch_north_00
+            R.drawable.michi_adult_scratch_north_01 -> R.drawable.michi_bebe_scratch_north_01
+            R.drawable.michi_adult_scratch_north_02 -> R.drawable.michi_bebe_scratch_north_02
+            R.drawable.michi_adult_scratch_north_03 -> R.drawable.michi_bebe_scratch_north_03
+            R.drawable.michi_adult_scratch_north_04 -> R.drawable.michi_bebe_scratch_north_04
+            R.drawable.michi_adult_scratch_north_05 -> R.drawable.michi_bebe_scratch_north_05
+            R.drawable.michi_adult_scratch_south_00 -> R.drawable.michi_bebe_scratch_south_00
+            R.drawable.michi_adult_scratch_south_01 -> R.drawable.michi_bebe_scratch_south_01
+            R.drawable.michi_adult_scratch_south_02 -> R.drawable.michi_bebe_scratch_south_02
+            R.drawable.michi_adult_scratch_south_03 -> R.drawable.michi_bebe_scratch_south_03
+            R.drawable.michi_adult_scratch_south_04 -> R.drawable.michi_bebe_scratch_south_04
+            R.drawable.michi_adult_scratch_south_05 -> R.drawable.michi_bebe_scratch_south_05
+            R.drawable.michi_adult_scratch_west_00 -> R.drawable.michi_bebe_scratch_west_00
+            R.drawable.michi_adult_scratch_west_01 -> R.drawable.michi_bebe_scratch_west_01
+            R.drawable.michi_adult_scratch_west_02 -> R.drawable.michi_bebe_scratch_west_02
+            R.drawable.michi_adult_scratch_west_03 -> R.drawable.michi_bebe_scratch_west_03
+            R.drawable.michi_adult_scratch_west_04 -> R.drawable.michi_bebe_scratch_west_04
+            R.drawable.michi_adult_scratch_west_05 -> R.drawable.michi_bebe_scratch_west_05
+            R.drawable.michi_adult_rest_transition_1 -> R.drawable.michi_bebe_rest_transition_1
+            R.drawable.michi_adult_rest_transition_2 -> R.drawable.michi_bebe_rest_transition_2
+            R.drawable.michi_adult_rest_transition_3 -> R.drawable.michi_bebe_rest_transition_3
+            R.drawable.michi_adult_sleep_00 -> R.drawable.michi_bebe_sleep_00
+            R.drawable.michi_adult_sleep_01 -> R.drawable.michi_bebe_sleep_01
+            R.drawable.michi_adult_sleep_02 -> R.drawable.michi_bebe_sleep_02
+            R.drawable.michi_adult_sleep_03 -> R.drawable.michi_bebe_sleep_03
+            R.drawable.michi_adult_terminal_east_00 -> R.drawable.michi_bebe_terminal_east_00
+            R.drawable.michi_adult_terminal_east_01 -> R.drawable.michi_bebe_terminal_east_01
+            R.drawable.michi_adult_terminal_east_02 -> R.drawable.michi_bebe_terminal_east_02
+            R.drawable.michi_adult_terminal_east_03 -> R.drawable.michi_bebe_terminal_east_03
+            R.drawable.michi_adult_terminal_north_00 -> R.drawable.michi_bebe_terminal_north_00
+            R.drawable.michi_adult_terminal_north_01 -> R.drawable.michi_bebe_terminal_north_01
+            R.drawable.michi_adult_terminal_north_02 -> R.drawable.michi_bebe_terminal_north_02
+            R.drawable.michi_adult_terminal_north_03 -> R.drawable.michi_bebe_terminal_north_03
+            R.drawable.michi_adult_terminal_south_00 -> R.drawable.michi_bebe_terminal_south_00
+            R.drawable.michi_adult_terminal_south_01 -> R.drawable.michi_bebe_terminal_south_01
+            R.drawable.michi_adult_terminal_south_02 -> R.drawable.michi_bebe_terminal_south_02
+            R.drawable.michi_adult_terminal_south_03 -> R.drawable.michi_bebe_terminal_south_03
+            R.drawable.michi_adult_terminal_west_00 -> R.drawable.michi_bebe_terminal_west_00
+            R.drawable.michi_adult_terminal_west_01 -> R.drawable.michi_bebe_terminal_west_01
+            R.drawable.michi_adult_terminal_west_02 -> R.drawable.michi_bebe_terminal_west_02
+            R.drawable.michi_adult_terminal_west_03 -> R.drawable.michi_bebe_terminal_west_03
+            R.drawable.michi_adult_walk_east_00 -> R.drawable.michi_bebe_walk_east_00
+            R.drawable.michi_adult_walk_east_01 -> R.drawable.michi_bebe_walk_east_01
+            R.drawable.michi_adult_walk_east_02 -> R.drawable.michi_bebe_walk_east_02
+            R.drawable.michi_adult_walk_east_03 -> R.drawable.michi_bebe_walk_east_03
+            R.drawable.michi_adult_walk_north_00 -> R.drawable.michi_bebe_walk_north_00
+            R.drawable.michi_adult_walk_north_01 -> R.drawable.michi_bebe_walk_north_01
+            R.drawable.michi_adult_walk_north_02 -> R.drawable.michi_bebe_walk_north_02
+            R.drawable.michi_adult_walk_north_03 -> R.drawable.michi_bebe_walk_north_03
+            R.drawable.michi_adult_walk_south_00 -> R.drawable.michi_bebe_walk_south_00
+            R.drawable.michi_adult_walk_south_01 -> R.drawable.michi_bebe_walk_south_01
+            R.drawable.michi_adult_walk_south_02 -> R.drawable.michi_bebe_walk_south_02
+            R.drawable.michi_adult_walk_south_03 -> R.drawable.michi_bebe_walk_south_03
+            R.drawable.michi_adult_walk_west_00 -> R.drawable.michi_bebe_walk_west_00
+            R.drawable.michi_adult_walk_west_01 -> R.drawable.michi_bebe_walk_west_01
+            R.drawable.michi_adult_walk_west_02 -> R.drawable.michi_bebe_walk_west_02
+            R.drawable.michi_adult_walk_west_03 -> R.drawable.michi_bebe_walk_west_03
+            else -> null
+        }
+        PetStage.NINO -> when (selectedAdultId) {
+            R.drawable.michi_adult_drink_east_00 -> R.drawable.michi_nino_drink_east_00
+            R.drawable.michi_adult_drink_east_01 -> R.drawable.michi_nino_drink_east_01
+            R.drawable.michi_adult_drink_east_02 -> R.drawable.michi_nino_drink_east_02
+            R.drawable.michi_adult_drink_east_03 -> R.drawable.michi_nino_drink_east_03
+            R.drawable.michi_adult_drink_east_04 -> R.drawable.michi_nino_drink_east_04
+            R.drawable.michi_adult_drink_east_05 -> R.drawable.michi_nino_drink_east_05
+            R.drawable.michi_adult_drink_north_00 -> R.drawable.michi_nino_drink_north_00
+            R.drawable.michi_adult_drink_north_01 -> R.drawable.michi_nino_drink_north_01
+            R.drawable.michi_adult_drink_north_02 -> R.drawable.michi_nino_drink_north_02
+            R.drawable.michi_adult_drink_north_03 -> R.drawable.michi_nino_drink_north_03
+            R.drawable.michi_adult_drink_north_04 -> R.drawable.michi_nino_drink_north_04
+            R.drawable.michi_adult_drink_north_05 -> R.drawable.michi_nino_drink_north_05
+            R.drawable.michi_adult_drink_south_00 -> R.drawable.michi_nino_drink_south_00
+            R.drawable.michi_adult_drink_south_01 -> R.drawable.michi_nino_drink_south_01
+            R.drawable.michi_adult_drink_south_02 -> R.drawable.michi_nino_drink_south_02
+            R.drawable.michi_adult_drink_south_03 -> R.drawable.michi_nino_drink_south_03
+            R.drawable.michi_adult_drink_south_04 -> R.drawable.michi_nino_drink_south_04
+            R.drawable.michi_adult_drink_south_05 -> R.drawable.michi_nino_drink_south_05
+            R.drawable.michi_adult_drink_west_00 -> R.drawable.michi_nino_drink_west_00
+            R.drawable.michi_adult_drink_west_01 -> R.drawable.michi_nino_drink_west_01
+            R.drawable.michi_adult_drink_west_02 -> R.drawable.michi_nino_drink_west_02
+            R.drawable.michi_adult_drink_west_03 -> R.drawable.michi_nino_drink_west_03
+            R.drawable.michi_adult_drink_west_04 -> R.drawable.michi_nino_drink_west_04
+            R.drawable.michi_adult_drink_west_05 -> R.drawable.michi_nino_drink_west_05
+            R.drawable.michi_adult_eat_north_01 -> R.drawable.michi_nino_eat_north_01
+            R.drawable.michi_adult_eat_north_02 -> R.drawable.michi_nino_eat_north_02
+            R.drawable.michi_adult_eat_north_03 -> R.drawable.michi_nino_eat_north_03
+            R.drawable.michi_adult_eat_east_01 -> R.drawable.michi_nino_eat_east_01
+            R.drawable.michi_adult_eat_east_02 -> R.drawable.michi_nino_eat_east_02
+            R.drawable.michi_adult_eat_east_03 -> R.drawable.michi_nino_eat_east_03
+            R.drawable.michi_adult_eat_west_01 -> R.drawable.michi_nino_eat_west_01
+            R.drawable.michi_adult_eat_west_02 -> R.drawable.michi_nino_eat_west_02
+            R.drawable.michi_adult_eat_west_03 -> R.drawable.michi_nino_eat_west_03
+            R.drawable.michi_adult_eat_00 -> R.drawable.michi_nino_eat_00
+            R.drawable.michi_adult_eat_01 -> R.drawable.michi_nino_eat_01
+            R.drawable.michi_adult_eat_02 -> R.drawable.michi_nino_eat_02
+            R.drawable.michi_adult_eat_03 -> R.drawable.michi_nino_eat_03
+            R.drawable.michi_adult_eat_04 -> R.drawable.michi_nino_eat_04
+            R.drawable.michi_adult_eat_05 -> R.drawable.michi_nino_eat_05
+            R.drawable.michi_adult_idle_east -> R.drawable.michi_nino_idle_east
+            R.drawable.michi_adult_idle_north -> R.drawable.michi_nino_idle_north
+            R.drawable.michi_adult_idle_south -> R.drawable.michi_nino_idle_south
+            R.drawable.michi_adult_idle_west -> R.drawable.michi_nino_idle_west
+            R.drawable.michi_adult_mood_cansado_east -> R.drawable.michi_nino_mood_cansado_east
+            R.drawable.michi_adult_mood_cansado_north -> R.drawable.michi_nino_mood_cansado_north
+            R.drawable.michi_adult_mood_cansado_south -> R.drawable.michi_nino_mood_cansado_south
+            R.drawable.michi_adult_mood_cansado_west -> R.drawable.michi_nino_mood_cansado_west
+            R.drawable.michi_adult_mood_enfermo_east -> R.drawable.michi_nino_mood_enfermo_east
+            R.drawable.michi_adult_mood_enfermo_north -> R.drawable.michi_nino_mood_enfermo_north
+            R.drawable.michi_adult_mood_enfermo_south -> R.drawable.michi_nino_mood_enfermo_south
+            R.drawable.michi_adult_mood_enfermo_west -> R.drawable.michi_nino_mood_enfermo_west
+            R.drawable.michi_adult_mood_feliz_east -> R.drawable.michi_nino_mood_feliz_east
+            R.drawable.michi_adult_mood_feliz_north -> R.drawable.michi_nino_mood_feliz_north
+            R.drawable.michi_adult_mood_feliz_south -> R.drawable.michi_nino_mood_feliz_south
+            R.drawable.michi_adult_mood_feliz_west -> R.drawable.michi_nino_mood_feliz_west
+            R.drawable.michi_adult_mood_hambriento_east -> R.drawable.michi_nino_mood_hambriento_east
+            R.drawable.michi_adult_mood_hambriento_north -> R.drawable.michi_nino_mood_hambriento_north
+            R.drawable.michi_adult_mood_hambriento_south -> R.drawable.michi_nino_mood_hambriento_south
+            R.drawable.michi_adult_mood_hambriento_west -> R.drawable.michi_nino_mood_hambriento_west
+            R.drawable.michi_adult_mood_sucio_east -> R.drawable.michi_nino_mood_sucio_east
+            R.drawable.michi_adult_mood_sucio_north -> R.drawable.michi_nino_mood_sucio_north
+            R.drawable.michi_adult_mood_sucio_south -> R.drawable.michi_nino_mood_sucio_south
+            R.drawable.michi_adult_mood_sucio_west -> R.drawable.michi_nino_mood_sucio_west
+            R.drawable.michi_adult_mood_triste_east -> R.drawable.michi_nino_mood_triste_east
+            R.drawable.michi_adult_mood_triste_north -> R.drawable.michi_nino_mood_triste_north
+            R.drawable.michi_adult_mood_triste_south -> R.drawable.michi_nino_mood_triste_south
+            R.drawable.michi_adult_mood_triste_west -> R.drawable.michi_nino_mood_triste_west
+            R.drawable.michi_adult_scratch_east_00 -> R.drawable.michi_nino_scratch_east_00
+            R.drawable.michi_adult_scratch_east_01 -> R.drawable.michi_nino_scratch_east_01
+            R.drawable.michi_adult_scratch_east_02 -> R.drawable.michi_nino_scratch_east_02
+            R.drawable.michi_adult_scratch_east_03 -> R.drawable.michi_nino_scratch_east_03
+            R.drawable.michi_adult_scratch_east_04 -> R.drawable.michi_nino_scratch_east_04
+            R.drawable.michi_adult_scratch_east_05 -> R.drawable.michi_nino_scratch_east_05
+            R.drawable.michi_adult_scratch_north_00 -> R.drawable.michi_nino_scratch_north_00
+            R.drawable.michi_adult_scratch_north_01 -> R.drawable.michi_nino_scratch_north_01
+            R.drawable.michi_adult_scratch_north_02 -> R.drawable.michi_nino_scratch_north_02
+            R.drawable.michi_adult_scratch_north_03 -> R.drawable.michi_nino_scratch_north_03
+            R.drawable.michi_adult_scratch_north_04 -> R.drawable.michi_nino_scratch_north_04
+            R.drawable.michi_adult_scratch_north_05 -> R.drawable.michi_nino_scratch_north_05
+            R.drawable.michi_adult_scratch_south_00 -> R.drawable.michi_nino_scratch_south_00
+            R.drawable.michi_adult_scratch_south_01 -> R.drawable.michi_nino_scratch_south_01
+            R.drawable.michi_adult_scratch_south_02 -> R.drawable.michi_nino_scratch_south_02
+            R.drawable.michi_adult_scratch_south_03 -> R.drawable.michi_nino_scratch_south_03
+            R.drawable.michi_adult_scratch_south_04 -> R.drawable.michi_nino_scratch_south_04
+            R.drawable.michi_adult_scratch_south_05 -> R.drawable.michi_nino_scratch_south_05
+            R.drawable.michi_adult_scratch_west_00 -> R.drawable.michi_nino_scratch_west_00
+            R.drawable.michi_adult_scratch_west_01 -> R.drawable.michi_nino_scratch_west_01
+            R.drawable.michi_adult_scratch_west_02 -> R.drawable.michi_nino_scratch_west_02
+            R.drawable.michi_adult_scratch_west_03 -> R.drawable.michi_nino_scratch_west_03
+            R.drawable.michi_adult_scratch_west_04 -> R.drawable.michi_nino_scratch_west_04
+            R.drawable.michi_adult_scratch_west_05 -> R.drawable.michi_nino_scratch_west_05
+            R.drawable.michi_adult_rest_transition_1 -> R.drawable.michi_nino_rest_transition_1
+            R.drawable.michi_adult_rest_transition_2 -> R.drawable.michi_nino_rest_transition_2
+            R.drawable.michi_adult_rest_transition_3 -> R.drawable.michi_nino_rest_transition_3
+            R.drawable.michi_adult_sleep_00 -> R.drawable.michi_nino_sleep_00
+            R.drawable.michi_adult_sleep_01 -> R.drawable.michi_nino_sleep_01
+            R.drawable.michi_adult_sleep_02 -> R.drawable.michi_nino_sleep_02
+            R.drawable.michi_adult_sleep_03 -> R.drawable.michi_nino_sleep_03
+            R.drawable.michi_adult_terminal_east_00 -> R.drawable.michi_nino_terminal_east_00
+            R.drawable.michi_adult_terminal_east_01 -> R.drawable.michi_nino_terminal_east_01
+            R.drawable.michi_adult_terminal_east_02 -> R.drawable.michi_nino_terminal_east_02
+            R.drawable.michi_adult_terminal_east_03 -> R.drawable.michi_nino_terminal_east_03
+            R.drawable.michi_adult_terminal_north_00 -> R.drawable.michi_nino_terminal_north_00
+            R.drawable.michi_adult_terminal_north_01 -> R.drawable.michi_nino_terminal_north_01
+            R.drawable.michi_adult_terminal_north_02 -> R.drawable.michi_nino_terminal_north_02
+            R.drawable.michi_adult_terminal_north_03 -> R.drawable.michi_nino_terminal_north_03
+            R.drawable.michi_adult_terminal_south_00 -> R.drawable.michi_nino_terminal_south_00
+            R.drawable.michi_adult_terminal_south_01 -> R.drawable.michi_nino_terminal_south_01
+            R.drawable.michi_adult_terminal_south_02 -> R.drawable.michi_nino_terminal_south_02
+            R.drawable.michi_adult_terminal_south_03 -> R.drawable.michi_nino_terminal_south_03
+            R.drawable.michi_adult_terminal_west_00 -> R.drawable.michi_nino_terminal_west_00
+            R.drawable.michi_adult_terminal_west_01 -> R.drawable.michi_nino_terminal_west_01
+            R.drawable.michi_adult_terminal_west_02 -> R.drawable.michi_nino_terminal_west_02
+            R.drawable.michi_adult_terminal_west_03 -> R.drawable.michi_nino_terminal_west_03
+            R.drawable.michi_adult_walk_east_00 -> R.drawable.michi_nino_walk_east_00
+            R.drawable.michi_adult_walk_east_01 -> R.drawable.michi_nino_walk_east_01
+            R.drawable.michi_adult_walk_east_02 -> R.drawable.michi_nino_walk_east_02
+            R.drawable.michi_adult_walk_east_03 -> R.drawable.michi_nino_walk_east_03
+            R.drawable.michi_adult_walk_north_00 -> R.drawable.michi_nino_walk_north_00
+            R.drawable.michi_adult_walk_north_01 -> R.drawable.michi_nino_walk_north_01
+            R.drawable.michi_adult_walk_north_02 -> R.drawable.michi_nino_walk_north_02
+            R.drawable.michi_adult_walk_north_03 -> R.drawable.michi_nino_walk_north_03
+            R.drawable.michi_adult_walk_south_00 -> R.drawable.michi_nino_walk_south_00
+            R.drawable.michi_adult_walk_south_01 -> R.drawable.michi_nino_walk_south_01
+            R.drawable.michi_adult_walk_south_02 -> R.drawable.michi_nino_walk_south_02
+            R.drawable.michi_adult_walk_south_03 -> R.drawable.michi_nino_walk_south_03
+            R.drawable.michi_adult_walk_west_00 -> R.drawable.michi_nino_walk_west_00
+            R.drawable.michi_adult_walk_west_01 -> R.drawable.michi_nino_walk_west_01
+            R.drawable.michi_adult_walk_west_02 -> R.drawable.michi_nino_walk_west_02
+            R.drawable.michi_adult_walk_west_03 -> R.drawable.michi_nino_walk_west_03
+            else -> null
+        }
+        PetStage.ANCIANO -> when (selectedAdultId) {
+            R.drawable.michi_adult_drink_east_00 -> R.drawable.michi_anciano_drink_east_00
+            R.drawable.michi_adult_drink_east_01 -> R.drawable.michi_anciano_drink_east_01
+            R.drawable.michi_adult_drink_east_02 -> R.drawable.michi_anciano_drink_east_02
+            R.drawable.michi_adult_drink_east_03 -> R.drawable.michi_anciano_drink_east_03
+            R.drawable.michi_adult_drink_east_04 -> R.drawable.michi_anciano_drink_east_04
+            R.drawable.michi_adult_drink_east_05 -> R.drawable.michi_anciano_drink_east_05
+            R.drawable.michi_adult_drink_north_00 -> R.drawable.michi_anciano_drink_north_00
+            R.drawable.michi_adult_drink_north_01 -> R.drawable.michi_anciano_drink_north_01
+            R.drawable.michi_adult_drink_north_02 -> R.drawable.michi_anciano_drink_north_02
+            R.drawable.michi_adult_drink_north_03 -> R.drawable.michi_anciano_drink_north_03
+            R.drawable.michi_adult_drink_north_04 -> R.drawable.michi_anciano_drink_north_04
+            R.drawable.michi_adult_drink_north_05 -> R.drawable.michi_anciano_drink_north_05
+            R.drawable.michi_adult_drink_south_00 -> R.drawable.michi_anciano_drink_south_00
+            R.drawable.michi_adult_drink_south_01 -> R.drawable.michi_anciano_drink_south_01
+            R.drawable.michi_adult_drink_south_02 -> R.drawable.michi_anciano_drink_south_02
+            R.drawable.michi_adult_drink_south_03 -> R.drawable.michi_anciano_drink_south_03
+            R.drawable.michi_adult_drink_south_04 -> R.drawable.michi_anciano_drink_south_04
+            R.drawable.michi_adult_drink_south_05 -> R.drawable.michi_anciano_drink_south_05
+            R.drawable.michi_adult_drink_west_00 -> R.drawable.michi_anciano_drink_west_00
+            R.drawable.michi_adult_drink_west_01 -> R.drawable.michi_anciano_drink_west_01
+            R.drawable.michi_adult_drink_west_02 -> R.drawable.michi_anciano_drink_west_02
+            R.drawable.michi_adult_drink_west_03 -> R.drawable.michi_anciano_drink_west_03
+            R.drawable.michi_adult_drink_west_04 -> R.drawable.michi_anciano_drink_west_04
+            R.drawable.michi_adult_drink_west_05 -> R.drawable.michi_anciano_drink_west_05
+            R.drawable.michi_adult_eat_north_01 -> R.drawable.michi_anciano_eat_north_01
+            R.drawable.michi_adult_eat_north_02 -> R.drawable.michi_anciano_eat_north_02
+            R.drawable.michi_adult_eat_north_03 -> R.drawable.michi_anciano_eat_north_03
+            R.drawable.michi_adult_eat_east_01 -> R.drawable.michi_anciano_eat_east_01
+            R.drawable.michi_adult_eat_east_02 -> R.drawable.michi_anciano_eat_east_02
+            R.drawable.michi_adult_eat_east_03 -> R.drawable.michi_anciano_eat_east_03
+            R.drawable.michi_adult_eat_west_01 -> R.drawable.michi_anciano_eat_west_01
+            R.drawable.michi_adult_eat_west_02 -> R.drawable.michi_anciano_eat_west_02
+            R.drawable.michi_adult_eat_west_03 -> R.drawable.michi_anciano_eat_west_03
+            R.drawable.michi_adult_eat_00 -> R.drawable.michi_anciano_eat_00
+            R.drawable.michi_adult_eat_01 -> R.drawable.michi_anciano_eat_01
+            R.drawable.michi_adult_eat_02 -> R.drawable.michi_anciano_eat_02
+            R.drawable.michi_adult_eat_03 -> R.drawable.michi_anciano_eat_03
+            R.drawable.michi_adult_eat_04 -> R.drawable.michi_anciano_eat_04
+            R.drawable.michi_adult_eat_05 -> R.drawable.michi_anciano_eat_05
+            R.drawable.michi_adult_idle_east -> R.drawable.michi_anciano_idle_east
+            R.drawable.michi_adult_idle_north -> R.drawable.michi_anciano_idle_north
+            R.drawable.michi_adult_idle_south -> R.drawable.michi_anciano_idle_south
+            R.drawable.michi_adult_idle_west -> R.drawable.michi_anciano_idle_west
+            R.drawable.michi_adult_mood_cansado_east -> R.drawable.michi_anciano_mood_cansado_east
+            R.drawable.michi_adult_mood_cansado_north -> R.drawable.michi_anciano_mood_cansado_north
+            R.drawable.michi_adult_mood_cansado_south -> R.drawable.michi_anciano_mood_cansado_south
+            R.drawable.michi_adult_mood_cansado_west -> R.drawable.michi_anciano_mood_cansado_west
+            R.drawable.michi_adult_mood_enfermo_east -> R.drawable.michi_anciano_mood_enfermo_east
+            R.drawable.michi_adult_mood_enfermo_north -> R.drawable.michi_anciano_mood_enfermo_north
+            R.drawable.michi_adult_mood_enfermo_south -> R.drawable.michi_anciano_mood_enfermo_south
+            R.drawable.michi_adult_mood_enfermo_west -> R.drawable.michi_anciano_mood_enfermo_west
+            R.drawable.michi_adult_mood_feliz_east -> R.drawable.michi_anciano_mood_feliz_east
+            R.drawable.michi_adult_mood_feliz_north -> R.drawable.michi_anciano_mood_feliz_north
+            R.drawable.michi_adult_mood_feliz_south -> R.drawable.michi_anciano_mood_feliz_south
+            R.drawable.michi_adult_mood_feliz_west -> R.drawable.michi_anciano_mood_feliz_west
+            R.drawable.michi_adult_mood_hambriento_east -> R.drawable.michi_anciano_mood_hambriento_east
+            R.drawable.michi_adult_mood_hambriento_north -> R.drawable.michi_anciano_mood_hambriento_north
+            R.drawable.michi_adult_mood_hambriento_south -> R.drawable.michi_anciano_mood_hambriento_south
+            R.drawable.michi_adult_mood_hambriento_west -> R.drawable.michi_anciano_mood_hambriento_west
+            R.drawable.michi_adult_mood_sucio_east -> R.drawable.michi_anciano_mood_sucio_east
+            R.drawable.michi_adult_mood_sucio_north -> R.drawable.michi_anciano_mood_sucio_north
+            R.drawable.michi_adult_mood_sucio_south -> R.drawable.michi_anciano_mood_sucio_south
+            R.drawable.michi_adult_mood_sucio_west -> R.drawable.michi_anciano_mood_sucio_west
+            R.drawable.michi_adult_mood_triste_east -> R.drawable.michi_anciano_mood_triste_east
+            R.drawable.michi_adult_mood_triste_north -> R.drawable.michi_anciano_mood_triste_north
+            R.drawable.michi_adult_mood_triste_south -> R.drawable.michi_anciano_mood_triste_south
+            R.drawable.michi_adult_mood_triste_west -> R.drawable.michi_anciano_mood_triste_west
+            R.drawable.michi_adult_scratch_east_00 -> R.drawable.michi_anciano_scratch_east_00
+            R.drawable.michi_adult_scratch_east_01 -> R.drawable.michi_anciano_scratch_east_01
+            R.drawable.michi_adult_scratch_east_02 -> R.drawable.michi_anciano_scratch_east_02
+            R.drawable.michi_adult_scratch_east_03 -> R.drawable.michi_anciano_scratch_east_03
+            R.drawable.michi_adult_scratch_east_04 -> R.drawable.michi_anciano_scratch_east_04
+            R.drawable.michi_adult_scratch_east_05 -> R.drawable.michi_anciano_scratch_east_05
+            R.drawable.michi_adult_scratch_north_00 -> R.drawable.michi_anciano_scratch_north_00
+            R.drawable.michi_adult_scratch_north_01 -> R.drawable.michi_anciano_scratch_north_01
+            R.drawable.michi_adult_scratch_north_02 -> R.drawable.michi_anciano_scratch_north_02
+            R.drawable.michi_adult_scratch_north_03 -> R.drawable.michi_anciano_scratch_north_03
+            R.drawable.michi_adult_scratch_north_04 -> R.drawable.michi_anciano_scratch_north_04
+            R.drawable.michi_adult_scratch_north_05 -> R.drawable.michi_anciano_scratch_north_05
+            R.drawable.michi_adult_scratch_south_00 -> R.drawable.michi_anciano_scratch_south_00
+            R.drawable.michi_adult_scratch_south_01 -> R.drawable.michi_anciano_scratch_south_01
+            R.drawable.michi_adult_scratch_south_02 -> R.drawable.michi_anciano_scratch_south_02
+            R.drawable.michi_adult_scratch_south_03 -> R.drawable.michi_anciano_scratch_south_03
+            R.drawable.michi_adult_scratch_south_04 -> R.drawable.michi_anciano_scratch_south_04
+            R.drawable.michi_adult_scratch_south_05 -> R.drawable.michi_anciano_scratch_south_05
+            R.drawable.michi_adult_scratch_west_00 -> R.drawable.michi_anciano_scratch_west_00
+            R.drawable.michi_adult_scratch_west_01 -> R.drawable.michi_anciano_scratch_west_01
+            R.drawable.michi_adult_scratch_west_02 -> R.drawable.michi_anciano_scratch_west_02
+            R.drawable.michi_adult_scratch_west_03 -> R.drawable.michi_anciano_scratch_west_03
+            R.drawable.michi_adult_scratch_west_04 -> R.drawable.michi_anciano_scratch_west_04
+            R.drawable.michi_adult_scratch_west_05 -> R.drawable.michi_anciano_scratch_west_05
+            R.drawable.michi_adult_rest_transition_1 -> R.drawable.michi_anciano_rest_transition_1
+            R.drawable.michi_adult_rest_transition_2 -> R.drawable.michi_anciano_rest_transition_2
+            R.drawable.michi_adult_rest_transition_3 -> R.drawable.michi_anciano_rest_transition_3
+            R.drawable.michi_adult_sleep_00 -> R.drawable.michi_anciano_sleep_00
+            R.drawable.michi_adult_sleep_01 -> R.drawable.michi_anciano_sleep_01
+            R.drawable.michi_adult_sleep_02 -> R.drawable.michi_anciano_sleep_02
+            R.drawable.michi_adult_sleep_03 -> R.drawable.michi_anciano_sleep_03
+            R.drawable.michi_adult_terminal_east_00 -> R.drawable.michi_anciano_terminal_east_00
+            R.drawable.michi_adult_terminal_east_01 -> R.drawable.michi_anciano_terminal_east_01
+            R.drawable.michi_adult_terminal_east_02 -> R.drawable.michi_anciano_terminal_east_02
+            R.drawable.michi_adult_terminal_east_03 -> R.drawable.michi_anciano_terminal_east_03
+            R.drawable.michi_adult_terminal_north_00 -> R.drawable.michi_anciano_terminal_north_00
+            R.drawable.michi_adult_terminal_north_01 -> R.drawable.michi_anciano_terminal_north_01
+            R.drawable.michi_adult_terminal_north_02 -> R.drawable.michi_anciano_terminal_north_02
+            R.drawable.michi_adult_terminal_north_03 -> R.drawable.michi_anciano_terminal_north_03
+            R.drawable.michi_adult_terminal_south_00 -> R.drawable.michi_anciano_terminal_south_00
+            R.drawable.michi_adult_terminal_south_01 -> R.drawable.michi_anciano_terminal_south_01
+            R.drawable.michi_adult_terminal_south_02 -> R.drawable.michi_anciano_terminal_south_02
+            R.drawable.michi_adult_terminal_south_03 -> R.drawable.michi_anciano_terminal_south_03
+            R.drawable.michi_adult_terminal_west_00 -> R.drawable.michi_anciano_terminal_west_00
+            R.drawable.michi_adult_terminal_west_01 -> R.drawable.michi_anciano_terminal_west_01
+            R.drawable.michi_adult_terminal_west_02 -> R.drawable.michi_anciano_terminal_west_02
+            R.drawable.michi_adult_terminal_west_03 -> R.drawable.michi_anciano_terminal_west_03
+            R.drawable.michi_adult_walk_east_00 -> R.drawable.michi_anciano_walk_east_00
+            R.drawable.michi_adult_walk_east_01 -> R.drawable.michi_anciano_walk_east_01
+            R.drawable.michi_adult_walk_east_02 -> R.drawable.michi_anciano_walk_east_02
+            R.drawable.michi_adult_walk_east_03 -> R.drawable.michi_anciano_walk_east_03
+            R.drawable.michi_adult_walk_north_00 -> R.drawable.michi_anciano_walk_north_00
+            R.drawable.michi_adult_walk_north_01 -> R.drawable.michi_anciano_walk_north_01
+            R.drawable.michi_adult_walk_north_02 -> R.drawable.michi_anciano_walk_north_02
+            R.drawable.michi_adult_walk_north_03 -> R.drawable.michi_anciano_walk_north_03
+            R.drawable.michi_adult_walk_south_00 -> R.drawable.michi_anciano_walk_south_00
+            R.drawable.michi_adult_walk_south_01 -> R.drawable.michi_anciano_walk_south_01
+            R.drawable.michi_adult_walk_south_02 -> R.drawable.michi_anciano_walk_south_02
+            R.drawable.michi_adult_walk_south_03 -> R.drawable.michi_anciano_walk_south_03
+            R.drawable.michi_adult_walk_west_00 -> R.drawable.michi_anciano_walk_west_00
+            R.drawable.michi_adult_walk_west_01 -> R.drawable.michi_anciano_walk_west_01
+            R.drawable.michi_adult_walk_west_02 -> R.drawable.michi_anciano_walk_west_02
+            R.drawable.michi_adult_walk_west_03 -> R.drawable.michi_anciano_walk_west_03
+            else -> null
+        }
+        PetStage.HUEVO -> when ((animTime * 4).toInt() % 4) {
+            0 -> R.drawable.michi_huevo_idle_00
+            1 -> R.drawable.michi_huevo_idle_01
+            2 -> R.drawable.michi_huevo_idle_02
+            else -> R.drawable.michi_huevo_idle_03
+        }
+        else -> null
+    } else null
+    val evolutionSprite = if (evolutionSpriteId != null) ImageBitmap.imageResource(evolutionSpriteId) else null
     Canvas(modifier = modifier.fillMaxSize()) {
         val cx = size.width / 2f
         val baseCy = size.height / 2f
@@ -81,6 +763,24 @@ fun PetCanvas(
         // Corrupción de datos: Glitch visual de jitter, aberración cromática y ruido digital
         if (pet.health <= 0 || pet.isCorrupted) {
             drawCorruptedGlitch(cx, cy, petSize, animTime, pet.petType, pet.stage, mood)
+            return@Canvas
+        }
+
+        if (evolutionSprite != null) {
+            val side = (petSize * 3.4f).toInt().coerceAtLeast(1)
+            drawImage(evolutionSprite, alpha = evolutionReveal.value, dstOffset = IntOffset((cx - side / 2f).toInt(), (baseCy + petSize * 0.95f - side).toInt()), dstSize = IntSize(side, side), filterQuality = FilterQuality.None)
+            return@Canvas
+        }
+
+        if (adultSprite != null) {
+            val side = (petSize * 3.4f).toInt().coerceAtLeast(1)
+            // Local visual gesture only: no changes to needs or rewards.
+            val gesture = if (interactionSpriteId == null && habitatWalkFrame == null && !pet.isSleeping && activeAction != PetActionType.FEED) when (habitatAction) {
+                "bowl", "fountain" -> if (habitatActionFrame in 1..6 && habitatActionFrame % 2 == 1) petSize * .08f else 0f
+                "scratch" -> if (habitatActionFrame in 1..6 && habitatActionFrame % 2 == 0) -petSize * .08f else 0f
+                else -> 0f
+            } else 0f
+            drawImage(adultSprite, alpha = evolutionReveal.value, dstOffset = IntOffset((cx - side / 2f).toInt(), (baseCy + petSize * 0.95f - side + gesture).toInt()), dstSize = IntSize(side, side), filterQuality = FilterQuality.None)
             return@Canvas
         }
 

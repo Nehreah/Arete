@@ -1,0 +1,48 @@
+{
+  "status": "experimental",
+  "base_sha256": "2a3bf2af7294d4c07c553e64fe139cbde8aead592a1eea337918c3acc74371f2",
+  "scale": 0.07920792079207921,
+  "anchor_bottom_exclusive": 59,
+  "frames": [
+    {
+      "file": "pose_00.png",
+      "bbox": [
+        19,
+        19,
+        44,
+        59
+      ],
+      "sha256": "b91006f49bf9dafefa3cff54f01f3bc92bcc93d17b0d95cefb4f0343eaa499b8"
+    },
+    {
+      "file": "pose_01.png",
+      "bbox": [
+        19,
+        21,
+        45,
+        59
+      ],
+      "sha256": "8879ec17cc044e88a39a96054070914bc51829d94748cc62648ef284097585e9"
+    },
+    {
+      "file": "pose_02.png",
+      "bbox": [
+        18,
+        24,
+        46,
+        59
+      ],
+      "sha256": "7133413f27af6423d12737381e181633494eeecbf9bde06d3a6f032da70dfe44"
+    },
+    {
+      "file": "pose_03.png",
+      "bbox": [
+        17,
+        27,
+        46,
+        59
+      ],
+      "sha256": "6a0971f7bcede6f28296b664e7247787eee07c6fb851e5ff38d90b54084d2082"
+    }
+  ]
+}

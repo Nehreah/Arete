@@ -1,0 +1,1 @@
+Recursos recuperados de v215. Fuente 6 frames, terminal 4, comedero lleno y 2 plantas. Recorte común por secuencia. Animación 180 ms por frame, sin modificar acciones. Comedero y fuente aún decorativos. Sin compilación Android. Aplicar sobre v223.6.

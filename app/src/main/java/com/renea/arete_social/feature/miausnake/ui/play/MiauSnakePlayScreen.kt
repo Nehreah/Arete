@@ -221,12 +221,14 @@ fun MiauSnakePlayScreen(
                     }
                     gd.tick = gd.track.tickAt(st.elapsedMs + inTick)
                 }
+                (theme as? com.renea.arete_social.feature.miausnake.ui.theme.PixelArtTheme)?.beginCollectionSession(controller)
                 drawGame(
                     model = model, state = controller.session.state, layout = layout, theme = theme,
                     alpha = controller.alpha, prevTail = controller.prevTail, mood = controller.mood,
                     interpolate = settings.interpolate && !controller.snapPose,
                     ghost = ghostDraw,
-                    backdropCache = backdropCache
+                    backdropCache = backdropCache,
+                    visualMs = android.os.SystemClock.uptimeMillis()
                 )
             }
 

@@ -277,6 +277,24 @@ private fun Cuerpo(
     val terminada = controlador.fase == FasePartida.Terminada
     val maxErrores = controlador.reglas.maxErrores
     val etapa = etapaMuneco(estado.errores, maxErrores)
+    var expresion by remember(controlador) { mutableStateOf("normal") }
+    var erroresPrevios by remember(controlador) { mutableStateOf(estado.errores) }
+    var turnosPrevios by remember(controlador) { mutableStateOf(estado.turnos) }
+    LaunchedEffect(controlador, estado.turnos, estado.errores, estado.fin, controlador.fase) {
+        expresion = when {
+            estado.fin == Fin.RESUELTO -> "victory"
+            estado.fin != null -> "defeat"
+            estado.errores > erroresPrevios -> "error"
+            estado.turnos > turnosPrevios -> "correct"
+            else -> "normal"
+        }
+        erroresPrevios = estado.errores
+        turnosPrevios = estado.turnos
+        if (estado.fin == null && controlador.fase == FasePartida.Jugando) {
+            kotlinx.coroutines.delay(900L)
+            expresion = "thinking"
+        }
+    }
 
     Column(
         modifier
@@ -296,10 +314,13 @@ private fun Cuerpo(
         ) {
             Muneco(
                 etapa = etapa,
+                fin = estado.fin,
+                expresion = expresion,
+                animacionActiva = controlador.fase == FasePartida.Jugando,
                 colorHorca = esquema.outline,
                 colorFigura = esquema.onSurface,
-                descripcion = "Muñeco: $etapa de $ETAPAS_MUNECO partes dibujadas. Errores ${estado.errores} de $maxErrores.",
-                modifier = Modifier.fillMaxWidth(0.38f).widthIn(max = 156.dp)
+                descripcion = "Corrupción digital: $etapa de $ETAPAS_MUNECO. Errores ${estado.errores} de $maxErrores.",
+                modifier = Modifier.widthIn(max = 224.dp).fillMaxWidth(0.85f)
             )
         }
 

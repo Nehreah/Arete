@@ -123,6 +123,9 @@ fun AreteNavHost(contenedor: ContenedorApp) {
             }
 
             composable<Identidad> {
+                // La frase semilla de 12 palabras no debe poder capturarse ni
+                // aparecer en la lista de apps recientes.
+                PantallaProtegida()
                 val identityVm: IdentityViewModel = viewModel(
                     factory = viewModelFactory {
                         initializer { IdentityViewModel(contenedor.identityManager) }

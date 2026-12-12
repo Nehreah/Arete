@@ -1,5 +1,6 @@
 package com.renea.arete_social.feature.ahorcado.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,10 +38,10 @@ const val TECLA_MIN_DP = 48f
 private const val SEPARACION_DP = 4f
 
 /**
- * Cuántas teclas caben por fila sin bajar de [TECLA_MIN_DP] de ancho (entre 4 y 9).
+ * Cuántas teclas caben por fila sin bajar de [TECLA_MIN_DP] de ancho (entre 1 y 9).
  */
 fun columnasTeclado(anchoDisponibleDp: Float): Int =
-    ((anchoDisponibleDp + SEPARACION_DP) / (TECLA_MIN_DP + SEPARACION_DP)).toInt().coerceIn(4, 9)
+    ((anchoDisponibleDp + SEPARACION_DP) / (TECLA_MIN_DP + SEPARACION_DP)).toInt().coerceIn(1, 9)
 
 private enum class EstadoTecla { Libre, Acertada, Fallada }
 
@@ -83,7 +84,12 @@ fun Teclado(
 @Composable
 private fun Tecla(letra: Char, estado: EstadoTecla, activa: Boolean, ancho: Dp, onClick: () -> Unit) {
     val esquema = MaterialTheme.colorScheme
-    val forma = RoundedCornerShape(12.dp)
+    val forma = RoundedCornerShape(2.dp)
+    val sprite = pixelAsset(when (estado) {
+        EstadoTecla.Acertada -> "key_correct"
+        EstadoTecla.Fallada -> "key_error"
+        EstadoTecla.Libre -> if (activa) "key_normal" else "key_disabled"
+    })
     val fondo: Color = when (estado) {
         EstadoTecla.Libre -> if (activa) esquema.surface else esquema.surface.copy(alpha = 0.5f)
         EstadoTecla.Acertada -> esquema.primary.copy(alpha = 0.16f)
@@ -94,10 +100,10 @@ private fun Tecla(letra: Char, estado: EstadoTecla, activa: Boolean, ancho: Dp, 
         EstadoTecla.Acertada -> esquema.primary.copy(alpha = 0.7f)
         EstadoTecla.Fallada -> esquema.outline.copy(alpha = 0.18f)
     }
-    val textoColor: Color = when (estado) {
-        EstadoTecla.Libre -> if (activa) esquema.onSurface else esquema.onSurface.copy(alpha = 0.45f)
-        EstadoTecla.Acertada -> esquema.primary
-        EstadoTecla.Fallada -> esquema.onSurfaceVariant.copy(alpha = 0.45f)
+    val textoColor = when (estado) {
+        EstadoTecla.Libre -> if (activa) Color(0xFFF8F2FF) else Color(0xFFD1C8DC)
+        EstadoTecla.Acertada -> Color(0xFFE1FFF8)
+        EstadoTecla.Fallada -> Color(0xFFFFE2EC)
     }
     val descripcion = when (estado) {
         EstadoTecla.Libre -> "Letra $letra"
@@ -118,6 +124,7 @@ private fun Tecla(letra: Char, estado: EstadoTecla, activa: Boolean, ancho: Dp, 
             .clickable(enabled = activa, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
+        Canvas(Modifier.matchParentSize()) { pixel(sprite, 0, 0, size.width.toInt(), size.height.toInt()) }
         Text(
             text = letra.toString(),
             fontSize = 19.sp,

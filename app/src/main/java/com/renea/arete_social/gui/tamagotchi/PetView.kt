@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,8 +59,22 @@ fun PetView(
     modifier: Modifier = Modifier,
     activeAnimation: PetActionType? = null,
     onAnimationEnd: () -> Unit = {},
-    onTap: () -> Unit = {}
+    onTap: () -> Unit = {},
+    habitatFacing: HabitatFacing? = null,
+    habitatWalkFrame: Int? = null,
+    habitatAction: String? = null,
+    habitatActionFrame: Int = 0
 ) {
+    var actionFrame by remember { mutableStateOf(0) }
+    LaunchedEffect(activeAnimation, pet.isSleeping, habitatWalkFrame != null) {
+        actionFrame = 0
+        if (pet.isSleeping || (activeAnimation == PetActionType.FEED && habitatWalkFrame == null)) {
+            while (true) {
+                delay(if (pet.isSleeping) 320L else 120L)
+                actionFrame = (actionFrame + 1) % (if (pet.isSleeping) 6 else 8)
+            }
+        }
+    }
     val scope = rememberCoroutineScope()
     var isTapped by remember { mutableStateOf(false) }
     var rascando by remember { mutableStateOf(false) }
@@ -73,9 +88,13 @@ fun PetView(
     )
 
     val quieta = pet.isSleeping || pet.isCorrupted || pet.stage == PetStage.HUEVO
-    val walkX = if (!quieta) sin(animTime * 0.8f) * 10f else 0f
-    val bounce = if (!quieta) sin(animTime * 2.4f) * 3f else sin(animTime) * 1.2f
-    val sway = if (!quieta) sin(animTime * 1.6f) * 2f else 0f
+    val walkX = if (!quieta && habitatFacing == null) sin(animTime * 0.8f) * 10f else 0f
+    // Raster frames already contain their own local motion. Keep the habitat anchor fixed.
+    val fixedRasterAnchor = pet.petType == com.renea.arete_social.feature.tamagotchi.model.PetType.GATO &&
+        habitatFacing != null && !pet.isCorrupted && pet.health > 0 &&
+        (pet.isSleeping || habitatAction != null || habitatWalkFrame != null || activeAnimation == PetActionType.FEED)
+    val bounce = if (fixedRasterAnchor) 0f else if (!quieta) sin(animTime * 2.4f) * 3f else sin(animTime) * 1.2f
+    val sway = if (!quieta && habitatFacing == null) sin(animTime * 1.6f) * 2f else 0f
     val parpadea = !pet.isSleeping && animTime > 5.95f && animTime < 6.2f
 
     val jump by animateFloatAsState(
@@ -138,9 +157,12 @@ fun PetView(
             animTime = animTime,
             isBlinking = parpadea,
             mood = mood,
+            habitatFacing = habitatFacing, habitatWalkFrame = habitatWalkFrame,
+            activeAction = activeAnimation, actionFrame = actionFrame,
+            habitatAction = habitatAction, habitatActionFrame = habitatActionFrame,
             modifier = Modifier
                 .fillMaxSize()
-                .offset { IntOffset(walkX.dp.roundToPx(), (bounce + jump).dp.roundToPx()) }
+                .offset { IntOffset(walkX.dp.roundToPx(), (bounce + if (fixedRasterAnchor) 0f else jump).dp.roundToPx()) }
                 .graphicsLayer { rotationZ = sway }
         )
 
