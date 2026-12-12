@@ -19,7 +19,7 @@
 
 ## 📥 Descargar la Aplicación (Para tu Celular Android)
 
-La descarga directa está pausada mientras se valida la firma del APK de distribución y la actualización de instalaciones existentes. Consulta el [plan de validación](docs/PLAN_IMPLEMENTACION_AUDITORIA.md).
+La descarga directa está disponible en la [página del proyecto](docs/index.html#descarga) o desde el archivo [`docs/arete.apk`](docs/arete.apk) (compilación release firmada, versionCode 2). Si tenías una compilación de prueba anterior con otra firma, desinstálala antes de instalar esta versión.
 
 > ⚠️ **Aviso de Estado del Proyecto**: Esta versión es **Alpha** y **no ha sido lanzada oficialmente**. Se encuentra en desarrollo activo y pruebas comunitarias experimentales.
 
