@@ -648,7 +648,7 @@ fun ContenidoRadar(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Escribe o envía ✦ chispa y 💊 medicina",
+                                    text = "Escribe o envía raciones solares y medicina",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 10.5.sp
                                 )
@@ -728,10 +728,10 @@ fun ContenidoRadar(
                                                         .size(30.dp)
                                                         .clip(CircleShape)
                                                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
-                                                        .clickable { enviarRegalo(persona.usuarioId, persona.nombre, TipoRegalo.CHISPA) },
+                                                        .clickable(onClickLabel = "Enviar ración solar") { enviarRegalo(persona.usuarioId, persona.nombre, TipoRegalo.CHISPA) },
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    Text("✦", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                                                    Text("☀", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp)
                                                 }
                                                 Box(
                                                     modifier = Modifier

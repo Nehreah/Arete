@@ -168,7 +168,21 @@ object PetIcons {
         }
     }
 
-    /** Chispa de 4 puntas con un puntito: moneda social de la mascota. */
+    /** Sol de ocho rayos para el alimento especial. */
+    @Composable
+    fun Solar(modifier: Modifier = DefaultSize, color: Color) {
+        Canvas(modifier = modifier) {
+            val r = size.minDimension / 2f
+            drawCircle(color, r * 0.48f, center)
+            repeat(8) { i ->
+                val angle = i * kotlin.math.PI / 4.0
+                val direction = Offset(cos(angle).toFloat(), sin(angle).toFloat())
+                drawLine(color, center + direction * (r * 0.66f), center + direction * (r * 0.94f), strokeWidth = r * 0.14f, cap = StrokeCap.Round)
+            }
+        }
+    }
+
+    /** Chispa de 4 puntas con un puntito: icono de eventos y análisis. */
     @Composable
     fun Spark(modifier: Modifier = DefaultSize, color: Color) {
         Canvas(modifier = modifier) {

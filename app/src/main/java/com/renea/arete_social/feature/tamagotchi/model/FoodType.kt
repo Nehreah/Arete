@@ -14,8 +14,8 @@ enum class FoodType(
     val costsSpark: Boolean
 ) {
     RACION_SOLAR(
-        title = "Ración solar",
-        desc = "Comida sencilla. Quita buena parte del hambre.",
+        title = "Croquetas de datos",
+        desc = "Comida habitual del Michi. Quita buena parte del hambre.",
         hungerGain = 50,
         energyGain = 3,
         happinessGain = 8,
@@ -23,8 +23,8 @@ enum class FoodType(
         costsSpark = false
     ),
     CHISPA_SOCIAL(
-        title = "Chispa social",
-        desc = "Un súper bocado. Llena mucho y da más experiencia.",
+        title = "Ración solar",
+        desc = "Pequeños soles dorados que puedes conseguir y compartir con amigos. Dan más energía y experiencia.",
         hungerGain = 70,
         energyGain = 8,
         happinessGain = 25,

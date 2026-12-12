@@ -16,7 +16,8 @@ data class PetResto(
     val happiness: Float = 0f,
     val hygiene: Float = 0f,
     val energy: Float = 0f,
-    val health: Float = 0f
+    val health: Float = 0f,
+    val hydration: Float = 0f
 )
 
 /**
@@ -35,6 +36,8 @@ data class PetResto(
  *       se calculan con PetBalance, así que cambiar esos valores no obliga a migrar datos.
  *  v7 — Mundo social (Pixel Chix): identificador público único desacoplado (`personajeId`) y
  *       personalidad innata (`temperamento`), con valores por defecto para migración segura.
+ *  v8 — hidratación independiente y resto decimal, sin cambiar higiene ni inventarios.
+ *  v9 — ubicación persistente de la cama del Michi.
  */
 @Serializable
 data class PetEntity(
@@ -112,5 +115,9 @@ data class PetEntity(
     /** Temperamento base que modula afinidades y compatibilidad social. */
     val temperamento: Temperamento = Temperamento.CURIOSO,
 
-    val schemaVersion: Int = 7
+    val schemaVersion: Int = 9,
+    // v8: hidratación independiente; los JSON antiguos empiezan hidratados.
+    val hydration: Int = 100,
+    // Ubicación del descanso físico; los guardados anteriores usan Lounge.
+    val habitatRestRoom: String = "lounge"
 )

@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,8 +64,12 @@ fun PetView(
     habitatFacing: HabitatFacing? = null,
     habitatWalkFrame: Int? = null,
     habitatAction: String? = null,
-    habitatActionFrame: Int = 0
+    habitatActionFrame: Int = 0,
+    onPettingChanged: (Boolean) -> Unit = {},
+    pettingEnabled: Boolean = true
 ) {
+    val latestTap by rememberUpdatedState(onTap)
+    val latestPetting by rememberUpdatedState(onPettingChanged)
     var actionFrame by remember { mutableStateOf(0) }
     LaunchedEffect(activeAnimation, pet.isSleeping, habitatWalkFrame != null) {
         actionFrame = 0
@@ -112,20 +117,20 @@ fun PetView(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(pet.isSleeping, pet.isCorrupted) {
-                if (!pet.isSleeping && !pet.isCorrupted) {
+            .pointerInput(pet.isSleeping, pet.isCorrupted, pettingEnabled) {
+                if (pettingEnabled && !pet.isSleeping && !pet.isCorrupted) {
                     val distanciaPorTanda = 90.dp.toPx()
                     var recorrido = 0f
                     detectDragGestures(
-                        onDragStart = { recorrido = 0f; rascando = true },
-                        onDragEnd = { rascando = false },
-                        onDragCancel = { rascando = false },
+                        onDragStart = { recorrido = 0f; rascando = true; latestPetting(true) },
+                        onDragEnd = { rascando = false; latestPetting(false) },
+                        onDragCancel = { rascando = false; latestPetting(false) },
                         onDrag = { change, delta ->
                             change.consume()
                             recorrido += delta.getDistance()
                             if (recorrido >= distanciaPorTanda) {
                                 recorrido = 0f
-                                onTap()
+                                latestTap()
                                 scope.launch {
                                     isTapped = true
                                     delay(450)

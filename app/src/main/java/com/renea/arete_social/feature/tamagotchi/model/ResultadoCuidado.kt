@@ -22,7 +22,9 @@ enum class ResultadoCuidado {
     LIMITE_DIARIO,
     SIN_MEDICINA,
     BOTIQUIN_LLENO,
-    NOMBRE_INVALIDO;
+    NOMBRE_INVALIDO,
+    NO_TIENE_SED,
+    NO_DISPONIBLE;
 
     val exito: Boolean get() = this == OK
 
@@ -35,13 +37,15 @@ enum class ResultadoCuidado {
         FUERA_DE_LINEA -> "$nombre está fuera de línea. Reiníciala para seguir."
         NO_ESTA_FUERA_DE_LINEA -> "$nombre está conectada, no hace falta reiniciarla."
         NO_TIENE_HAMBRE -> "$nombre no tiene hambre ahora."
+        NO_TIENE_SED -> "$nombre ya está hidratado."
+        NO_DISPONIBLE -> "Esta acción no está disponible."
         YA_LIMPIA -> "$nombre ya está limpia."
         TIENE_HAMBRE -> "$nombre tiene hambre. Dale de comer primero."
         POCA_ENERGIA -> "$nombre necesita más energía. Déjala descansar."
         NO_TIENE_SUENO -> "$nombre aún tiene energía, no tiene sueño."
         NO_ESTA_ENFERMA -> "$nombre está sana, no necesita medicina."
         EN_ESPERA -> "Espera un momento antes de repetirlo."
-        SIN_CHISPAS -> "No tienes chispas. Se ganan al encontrarte con amigos."
+        SIN_CHISPAS -> "No tienes raciones solares. Se consiguen al encontrarte con amigos."
         LIMITE_DIARIO -> "Por hoy ya fue suficiente. ¡Vuelve mañana!"
         SIN_MEDICINA -> "$nombre necesita medicina, pero nadie te ha enviado. Pídele a un amigo que te mande una desde el mapa."
         BOTIQUIN_LLENO -> "$nombre ya tiene toda la medicina que puede guardar."

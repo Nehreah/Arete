@@ -210,14 +210,96 @@ class PetViewModel(
     // ═════════════════════════════════════════════════════════════════════════
 
     fun feed(food: FoodType) = ejecutar(PetActionType.FEED) { repository.feed(ownerId, food) }
+
+    /** El hábitat ya animó la comida; no repetir la animación FEED.
+     * Una vez iniciada la confirmación, permitir que el repositorio termine de guardar.
+     */
+    suspend fun confirmHabitatFeed(food: FoodType): Boolean {
+        if (!isOwner || !isAppForeground) return false
+        kotlinx.coroutines.currentCoroutineContext().let { it[kotlinx.coroutines.Job]?.let { job ->
+            if (!job.isActive) return false
+        } }
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            val resultado = repository.feed(ownerId, food)
+            if (resultado.exito) {
+                mensajeJob?.cancel()
+                _mensaje.value = null
+            } else mostrarMensaje(resultado.texto(nombreMascota()))
+            resultado.exito
+        }
+    }
+    /** La fuente ya ejecutó la animación; confirmar una sola vez en el repositorio. */
+    suspend fun confirmHabitatDrink(): Boolean {
+        if (!isOwner || !isAppForeground) return false
+        if (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == false) return false
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            val resultado = repository.drink(ownerId)
+            if (resultado.exito) {
+                mensajeJob?.cancel()
+                _mensaje.value = null
+            } else mostrarMensaje(resultado.texto(nombreMascota()))
+            resultado.exito
+        }
+    }
+    /** El PC ya animó el análisis. Confirmar sin repetir CLEAN. */
+    suspend fun confirmHabitatAnalyze(): Boolean {
+        if (!isOwner || !isAppForeground) return false
+        if (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == false) return false
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            val resultado = repository.clean(ownerId)
+            if (resultado.exito) {
+                mensajeJob?.cancel()
+                _mensaje.value = null
+            } else mostrarMensaje(resultado.texto(nombreMascota()))
+            resultado.exito
+        }
+    }
+    /** El rascador ya ejecutó PLAY; no repetir la animación. */
+    suspend fun confirmHabitatPlay(): Boolean {
+        if (!isOwner || !isAppForeground) return false
+        if (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == false) return false
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            val resultado = repository.play(ownerId)
+            if (resultado.exito) {
+                mensajeJob?.cancel()
+                _mensaje.value = null
+            } else mostrarMensaje(resultado.texto(nombreMascota()))
+            resultado.exito
+        }
+    }
     fun play() = ejecutar(PetActionType.PLAY) { repository.play(ownerId) }
     fun clean() = ejecutar(PetActionType.CLEAN) { repository.clean(ownerId) }
+    /** El escáner ya animó la reparación. El repositorio valida y consume la medicina. */
+    suspend fun confirmHabitatHeal(): Boolean {
+        if (!isOwner || !isAppForeground) return false
+        if (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == false) return false
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            val resultado = repository.heal(ownerId)
+            if (resultado.exito) {
+                mensajeJob?.cancel()
+                _mensaje.value = null
+            } else mostrarMensaje(resultado.texto(nombreMascota()))
+            resultado.exito
+        }
+    }
     fun heal() = ejecutar(PetActionType.HEAL) { repository.heal(ownerId) }
 
     /**
      * Dormir / despertar. Si duerme lo suficiente y despierta, gana XP doble (modo turbo):
      * en ese caso se muestra la animación de turbo en vez de la de descanso.
      */
+    suspend fun confirmHabitatSleep(sleeping: Boolean, room: String): Boolean {
+        if (!isOwner || !isAppForeground) return false
+        if (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == false) return false
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            val result = repository.setHabitatSleep(ownerId, sleeping, room)
+            if (result.exito) {
+                mensajeJob?.cancel()
+                _mensaje.value = null
+            } else mostrarMensaje(result.texto(nombreMascota()))
+            result.exito
+        }
+    }
     fun toggleSleep() = runIfOwner {
         val antes = repository.observePet(ownerId).first()
         val resultado = repository.toggleSleep(ownerId)
@@ -340,7 +422,7 @@ class PetViewModel(
             val distancia = amigo.distanciaMetros?.toInt()
             val resultado = repository.earnSparkFromFriend(ownerId)
             val texto = PetNotificationHelper.textoAmigoCercano(mascota, amigoNombre, distancia)
-            val textoCompleto = if (resultado.exito) "$texto Ganaste chispas ✦" else texto
+            val textoCompleto = if (resultado.exito) "$texto Ganaste raciones solares ☀" else texto
             mostrarMensaje(textoCompleto, 7_000L)
             gestorHistorialMichi?.agregarMensaje(mascota, textoCompleto, TipoMensajeMichi.AMIGO)
             if (!isAppForeground) {

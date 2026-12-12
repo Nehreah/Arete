@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -134,7 +135,9 @@ fun PetScreen(
     repositorioEventos: RepositorioEventos? = null,
     repositorioUsuarios: RepositorioUsuarios? = null,
     repositorioLibreria: RepositorioLibreria? = null,
-    onEstadoCambiado: ((String?, Long?) -> Unit)? = null
+    onEstadoCambiado: ((String?, Long?) -> Unit)? = null,
+    inmersivo: Boolean = false,
+    onImmersiveAvailability: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current.applicationContext
     val factory = remember(repository, ownerId, viewerId, detectorProximidad, repositorioEventos, repositorioLibreria, context) {
@@ -142,6 +145,10 @@ fun PetScreen(
     }
     val vm: PetViewModel = viewModel(key = "pet_$ownerId", factory = factory)
     val uiState by vm.uiState.collectAsState()
+    val eligible = uiState.isOwner && uiState.pet?.let {
+        it.petType == com.renea.arete_social.feature.tamagotchi.model.PetType.GATO && it.stage != PetStage.HUEVO
+    } == true
+    LaunchedEffect(eligible) { onImmersiveAvailability(eligible) }
     val snakeFactory = remember(repository, ownerId) {
         MiauSnakeSesionViewModelFactory(MichiPlayBridgeLocal(repository, ownerId))
     }
@@ -152,15 +159,7 @@ fun PetScreen(
     val ahorcadoVm: AhorcadoSesionViewModel = viewModel(key = "ahorcado_$ownerId", factory = ahorcadoFactory)
     var refrescando by remember { mutableStateOf(false) }
 
-    PullToRefreshBox(
-        isRefreshing = refrescando,
-        onRefresh = {
-            refrescando = true
-            vm.recargar()
-            refrescando = false
-        },
-        modifier = modifier
-    ) {
+    val contenido: @Composable () -> Unit = {
         PetGameTheme {
             PetScreenContent(
                 ui = uiState,
@@ -171,9 +170,19 @@ fun PetScreen(
                 repositorioUsuarios = repositorioUsuarios,
                 coordinadorSnake = snakeVm.coordinator,
                 coordinadorAhorcado = ahorcadoVm.coordinator,
-                onEstadoCambiado = onEstadoCambiado
+                onEstadoCambiado = onEstadoCambiado,
+                inmersivo = inmersivo
             )
         }
+    }
+    if (inmersivo) {
+        Box(modifier) { contenido() }
+    } else {
+        PullToRefreshBox(
+            isRefreshing = refrescando,
+            onRefresh = { refrescando = true; vm.recargar(); refrescando = false },
+            modifier = modifier
+        ) { contenido() }
     }
 }
 
@@ -187,7 +196,8 @@ private fun PetScreenContent(
     repositorioUsuarios: RepositorioUsuarios?,
     coordinadorSnake: SnakeSessionCoordinator,
     coordinadorAhorcado: AhorcadoSessionCoordinator,
-    onEstadoCambiado: ((String?, Long?) -> Unit)? = null
+    onEstadoCambiado: ((String?, Long?) -> Unit)? = null,
+    inmersivo: Boolean = false
 ) {
     val scopeParche = rememberCoroutineScope()
     val context = LocalContext.current.applicationContext
@@ -201,6 +211,7 @@ private fun PetScreenContent(
     var dialogoEstadoParche by remember { mutableStateOf(false) }
     var chatMichiAbierto by remember { mutableStateOf(false) }
     var snakeAbierto by remember { mutableStateOf(false) }
+    var snakeDesdeTunel by remember { mutableStateOf(false) }
     var ahorcadoAbierto by remember { mutableStateOf(false) }
 
     var estadoParche by remember { mutableStateOf(AjustesParche.estado(context) ?: "") }
@@ -377,8 +388,10 @@ private fun PetScreenContent(
         MiauSnakeEnMichi(
             coordinator = coordinadorSnake,
             nombreMascota = pet.name,
+            iniciarDirecto = snakeDesdeTunel,
             onCerrar = { cierre ->
                 snakeAbierto = false
+                snakeDesdeTunel = false
                 if (cierre is CierreSnake.Recompensado) vm.celebrarJuegoExterno(cierre.texto(pet.name), PetActionType.FEED)
             }
         )
@@ -397,6 +410,35 @@ private fun PetScreenContent(
     val mostrarCuidados = pet != null && ui.isOwner && !pet.isCorrupted && pet.stage != PetStage.HUEVO
     val estadoPublicoActual = remember(revisionParche) { AjustesParche.estado(context) }
 
+    // El resto de las pantallas y las visitas conservan su interfaz original.
+    BackHandler(enabled = inmersivo) {
+        if (tabActual != PetTab.COMPANERO) tabActual = PetTab.COMPANERO else onAtras()
+    }
+    if (inmersivo && pet != null && pet.petType == com.renea.arete_social.feature.tamagotchi.model.PetType.GATO &&
+        pet.stage != PetStage.HUEVO && ui.isOwner && tabActual == PetTab.COMPANERO) {
+        MichiImmersiveScene(
+            pet = pet, ui = ui, vm = vm, onExit = onAtras,
+            onSpaces = { tabActual = PetTab.ESPACIOS },
+            onProgress = { tabActual = PetTab.PROGRESO },
+            onRename = { dialogoNombre = true },
+            onPublicStatus = { dialogoEstadoParche = true },
+            onMessages = { chatMichiAbierto = true },
+            parcheActivo = parcheActivo,
+            onParche = {
+                parcheActivo = !parcheActivo
+                AjustesParche.definirActivado(context, parcheActivo)
+                scopeParche.launch { runCatching { repositorioUsuarios?.actualizarParcheMichi(ownerId, parcheActivo) } }
+                revisionParche++
+            },
+            onSnake = { snakeDesdeTunel = false; snakeAbierto = true }, onHangman = { ahorcadoAbierto = true },
+            snakeOpen = snakeAbierto, hangmanOpen = ahorcadoAbierto,
+            externalOverlay = radarReport != null || chatMichiAbierto || dialogoNombre || dialogoEstadoParche || dialogoComida,
+            onTunnelEnter = { snakeDesdeTunel = true; snakeAbierto = true },
+            modifier = modifier
+        )
+        return
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -406,7 +448,7 @@ private fun PetScreenContent(
             pet = pet,
             ui = ui,
             estadoPublico = estadoPublicoActual,
-            onAtras = onAtras,
+            onAtras = { if (inmersivo && tabActual != PetTab.COMPANERO) tabActual = PetTab.COMPANERO else onAtras() },
             onEditarNombre = { dialogoNombre = true },
             onEstado = { dialogoEstadoParche = true },
             onMensajes = { chatMichiAbierto = true },

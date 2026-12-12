@@ -8,8 +8,10 @@ import com.renea.arete_social.feature.tamagotchi.logic.SesionesJuego
 import com.renea.arete_social.feature.tamagotchi.logic.acariciar
 import com.renea.arete_social.feature.tamagotchi.logic.alimentar
 import com.renea.arete_social.feature.tamagotchi.logic.alternarSueno
+import com.renea.arete_social.feature.tamagotchi.logic.setHabitatSleep
 import com.renea.arete_social.feature.tamagotchi.logic.applyTick
 import com.renea.arete_social.feature.tamagotchi.logic.banar
+import com.renea.arete_social.feature.tamagotchi.logic.beber
 import com.renea.arete_social.feature.tamagotchi.logic.curar
 import com.renea.arete_social.feature.tamagotchi.logic.ganarChispaPorEncuentro
 import com.renea.arete_social.feature.tamagotchi.logic.inicioDiaMillis
@@ -129,9 +131,11 @@ class PetRepositoryLocal(context: Context) : PetRepository {
 
     override suspend fun feed(ownerId: String, food: FoodType) = mutate(ownerId) { it.alimentar(food) }
     override suspend fun play(ownerId: String) = mutate(ownerId) { it.jugar() }
+    override suspend fun drink(ownerId: String) = mutate(ownerId) { it.beber() }
     override suspend fun clean(ownerId: String) = mutate(ownerId) { it.banar() }
     override suspend fun heal(ownerId: String) = mutate(ownerId) { it.curar() }
     override suspend fun toggleSleep(ownerId: String) = mutate(ownerId) { it.alternarSueno() }
+    override suspend fun setHabitatSleep(ownerId: String, sleeping: Boolean, room: String) = mutate(ownerId) { it.setHabitatSleep(sleeping, room) }
     override suspend fun cuddle(ownerId: String) = mutate(ownerId) { it.acariciar() }
     override suspend fun reboot(ownerId: String) = mutate(ownerId) { it.reiniciar() }
     override suspend fun earnSparkFromFriend(ownerId: String) = mutate(ownerId) { it.ganarChispaPorEncuentro() }
@@ -227,6 +231,6 @@ class PetRepositoryLocal(context: Context) : PetRepository {
     private fun claveLibro(ownerId: String) = "sesiones_juego_$ownerId"
 
     private companion object {
-        const val SCHEMA_ACTUAL = 7
+        const val SCHEMA_ACTUAL = 9
     }
 }

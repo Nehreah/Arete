@@ -75,7 +75,7 @@ internal fun PetBottomSheet(
     }
 }
 
-/** Elegir qué darle de comer: Ración solar, Chispa social (si hay) o jugar Miau Snake. */
+/** Elegir qué darle de comer: Croquetas de datos, Ración solar (si hay) o jugar Miau Snake. */
 @Composable
 fun FoodSelectorDialog(
     chispasDisponibles: Int,
@@ -127,7 +127,7 @@ private fun SnakeFoodRow(onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text("Miau Snake", color = scheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                "Tú controlas la partida. Si la juegas de verdad, alimenta igual que una ración solar.",
+                "Tú controlas la partida. Si la juegas de verdad, alimenta igual que una porción de croquetas de datos.",
                 color = scheme.onSurfaceVariant,
                 fontSize = 12.sp,
                 lineHeight = 16.sp
@@ -166,7 +166,7 @@ private fun FoodRow(food: FoodType, chispas: Int, usable: Boolean, onClick: () -
                 .background(acento.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
-            if (food.costsSpark) PetIcons.Spark(Modifier.size(20.dp), acento)
+            if (food.costsSpark) PetIcons.Solar(Modifier.size(20.dp), acento)
             else PetIcons.Feed(Modifier.size(20.dp), acento)
         }
         Spacer(Modifier.width(12.dp))
@@ -176,7 +176,7 @@ private fun FoodRow(food: FoodType, chispas: Int, usable: Boolean, onClick: () -
             Spacer(Modifier.height(4.dp))
             Text(
                 text = if (food.costsSpark) {
-                    if (chispas > 0) "Cuesta 1 chispa · tienes $chispas" else "Sin chispas: se ganan con amigos"
+                    if (chispas > 0) "Consume 1 ración solar · tienes $chispas" else "Sin raciones solares: consíguelas con amigos"
                 } else "Gratis",
                 color = if (food.costsSpark) PetPalette.Mood.copy(alpha = alfa) else scheme.primary,
                 fontSize = 11.sp,

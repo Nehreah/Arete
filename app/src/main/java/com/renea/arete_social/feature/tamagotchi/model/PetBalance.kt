@@ -42,6 +42,9 @@ object PetBalance {
     const val HUNGER_DECAY_PER_MIN = 0.065
     const val HAPPINESS_DECAY_PER_MIN = 0.05
     const val HYGIENE_DECAY_PER_MIN = 0.065
+    const val HYDRATION_DECAY_PER_MIN = 0.035
+    const val DRINK_GAIN = 45
+    const val HYDRATED_THRESHOLD = 90
 
     /** Energía: se gasta MUY lento despierta (≈ 3 por hora, ~48 en todo el día útil)... */
     const val ENERGY_DECAY_PER_MIN_AWAKE = 0.05

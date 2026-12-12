@@ -24,9 +24,11 @@ interface PetRepository {
 
     suspend fun feed(ownerId: String, food: FoodType): ResultadoCuidado
     suspend fun play(ownerId: String): ResultadoCuidado
+    suspend fun drink(ownerId: String): ResultadoCuidado = ResultadoCuidado.NO_DISPONIBLE
     suspend fun clean(ownerId: String): ResultadoCuidado
     suspend fun heal(ownerId: String): ResultadoCuidado
     suspend fun toggleSleep(ownerId: String): ResultadoCuidado
+    suspend fun setHabitatSleep(ownerId: String, sleeping: Boolean, room: String): ResultadoCuidado = ResultadoCuidado.NO_DISPONIBLE
     suspend fun cuddle(ownerId: String): ResultadoCuidado
     suspend fun reboot(ownerId: String): ResultadoCuidado
 

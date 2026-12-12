@@ -334,6 +334,9 @@ fun MapaScreen(
     }
 
     val tabActual = TabNavegacion.values()[pagerState.currentPage]
+    var michiDisponible by remember(usuarioIdActual) { mutableStateOf(false) }
+    val michiInmersivo = michiDisponible && tabActual == TabNavegacion.MASCOTA && pilaSecundaria.isEmpty()
+    com.renea.arete_social.gui.tamagotchi.MichiWindowMode(michiInmersivo && estado is MapaUiState.Listo)
     val backEnabled = seleccionEvento != null || pilaSecundaria.isNotEmpty() || chatEnParche || (tabActual == TabNavegacion.CHAT && chatEnFoco) || historial.actual != TabNavegacion.MAPA
 
     // BackHandler jerárquico profesional por pestaña
@@ -545,7 +548,9 @@ fun MapaScreen(
                                         contenedor.gestorLlamadas.transmitirEstadoMascota(texto, vence)
                                         contenedor.detectorProximidad.actualizarEstadoDispositivo(usuarioIdActual, texto, vence)
                                     },
-                                    onAtras = { scope.launch { pagerState.animateScrollToPage(TabNavegacion.MAPA.ordinal) } },
+                                    onAtras = { scope.launch { pagerState.scrollToPage(TabNavegacion.MAPA.ordinal) } },
+                                    inmersivo = michiInmersivo,
+                                    onImmersiveAvailability = { michiDisponible = it },
                                     modifier = Modifier.fillMaxSize()
                                 )
 
@@ -729,7 +734,7 @@ fun MapaScreen(
                         }
                     }
 
-                    AreteBottomBar(
+                    if (!michiInmersivo) AreteBottomBar(
                         tabActual = TabNavegacion.values()[pagerState.currentPage],
                         onTabSeleccionado = { tab ->
                             pilaSecundaria.clear()

@@ -112,6 +112,7 @@ import kotlinx.coroutines.launch
 fun MiauSnakeEnMichi(
     coordinator: SnakeSessionCoordinator,
     nombreMascota: String,
+    iniciarDirecto: Boolean = false,
     onCerrar: (CierreSnake?) -> Unit
 ) {
     val estado by coordinator.estado.collectAsState()
@@ -215,7 +216,15 @@ fun MiauSnakeEnMichi(
         store.savePrefs(SnakePrefs(ajustes, modo, specSel?.id))
     }
 
-    LaunchedEffect(Unit) { coordinator.volver() }
+    LaunchedEffect(Unit) {
+        coordinator.volver()
+        if (iniciarDirecto) {
+            nivel.fold(
+                onSuccess = { coordinator.jugarConMichi() },
+                onFailure = { coordinator.errorDeCarga(it) }
+            )
+        }
+    }
 
     fun irANivel(destino: LevelSpec, desdeVictoria: Boolean, cambioPrevio: RecordUpdate?, cierrePrevio: CierreSnake?) {
         val anterior = specSel

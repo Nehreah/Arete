@@ -63,7 +63,7 @@ object TextoMensaje {
     private fun textoRegalo(json: JSONObject, esPropio: Boolean): String {
         val cantidad = json.optInt("cantidad", 1).coerceAtLeast(1)
         val (emoji, singular, plural) = when (json.optString("regalo")) {
-            "CHISPA" -> Triple("✨", "una chispa", "chispas")
+            "CHISPA" -> Triple("☀", "una ración solar", "raciones solares")
             "MEDICINA" -> Triple("💊", "una medicina", "medicinas")
             else -> Triple("🎁", "un regalo", "regalos")
         }

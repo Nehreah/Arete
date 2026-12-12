@@ -250,7 +250,7 @@ class ModoSuperTest {
     @Test
     fun `pista de chispa social si le falta un poco mas de energia`() {
         val pista = adulta { copy(energy = 91, hunger = 95, chispas = 2) }.progresoSuper(t0).pista
-        assertEquals("Una Chispa social le sube la energía lo justo.", pista)
+        assertEquals("Una ración solar le sube la energía lo justo.", pista)
     }
 
     @Test
@@ -263,7 +263,7 @@ class ModoSuperTest {
     @Test
     fun `una racion no basta si el hambre es menor de 50`() {
         val pista = adulta { copy(energy = 100, hunger = 40) }.progresoSuper(t0).pista!!
-        assertTrue(pista, pista.contains("Chispa social"))
+        assertTrue(pista, pista.contains("ración solar"))
     }
 
     @Test

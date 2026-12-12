@@ -94,7 +94,7 @@ class GestorRegalosMascota(
             val mascota = repositorio.observePet(miId).first()?.name ?: PetBalance.DEFAULT_NAME
             val quien = regalo.remitenteNombre.ifBlank { "Alguien" }
             val texto = when (regalo.tipo) {
-                TipoRegalo.CHISPA -> "$quien le envió una chispa ✦ a $mascota"
+                TipoRegalo.CHISPA -> "$quien le envió una ración solar ☀ a $mascota"
                 TipoRegalo.MEDICINA -> "$quien le envió medicina 💊 a $mascota"
             }
             alNotificar(regalo, texto)

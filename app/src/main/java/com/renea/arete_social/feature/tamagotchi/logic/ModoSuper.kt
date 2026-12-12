@@ -156,9 +156,9 @@ private fun PetEntity.pistaSuper(now: Long): String? {
             faltaEnergia <= RACION_ENERGIA && hunger < PetBalance.FULL_THRESHOLD ->
                 "Comer le sube un poco la energía."
             faltaEnergia <= CHISPA_ENERGIA && chispas > 0 ->
-                "Una Chispa social le sube la energía lo justo."
+                "Una ración solar le sube la energía lo justo."
             else ->
-                "Su energía solo sube durmiendo y despertando sola. Una Chispa social da un margen."
+                "Su energía solo sube durmiendo y despertando sola. Una ración solar da un margen."
         }
     }
     // 2) Comida: hay una «zona muerta» entre 90 y 99 (no quiere comer).
@@ -169,11 +169,11 @@ private fun PetEntity.pistaSuper(now: Long): String? {
             return "Aún no tiene hambre; podrá comer en ${duracionLegible(espera)}."
         }
         if (hunger + RACION_HAMBRE < PetBalance.SUPER_STAT_REQUERIDA) {
-            return "Una ración no la dejará al 100: usa una Chispa social o espera a la siguiente comida."
+            return "Las croquetas de datos no la dejarán al 100: usa una ración solar o espera a la siguiente comida."
         }
         val espera = milisHasta(Cuidado.ALIMENTAR, now)
         if (espera > 0L) return "Podrá comer en ${duracionLegible(espera)}."
-        return "Dale de comer: una ración la deja al 100."
+        return "Dale croquetas de datos: la dejarán al 100."
     }
     // 3) Higiene: otra «zona muerta» entre 95 y 99 (ya está muy limpia para bañarla).
     if (hygiene < PetBalance.SUPER_STAT_REQUERIDA) {

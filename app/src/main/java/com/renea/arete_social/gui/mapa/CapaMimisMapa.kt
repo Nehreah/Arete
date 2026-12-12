@@ -710,7 +710,7 @@ private fun DialogoMimi(
                     }
                     // Chispas y medicina para su mascota (el otro teléfono las recibe y las aplica).
                     SeccionAcciones(titulo = "Para su Michi") {
-                        AccionMimi(texto = "✦  Chispa", onClick = onEnviarChispa, modifier = Modifier.weight(1f))
+                        AccionMimi(texto = "☀ Ración solar", onClick = onEnviarChispa, modifier = Modifier.weight(1f), maxLines = 2)
                         AccionMimi(texto = "💊  Medicina", onClick = onEnviarMedicina, modifier = Modifier.weight(1f))
                     }
                 }
@@ -736,7 +736,7 @@ private fun SeccionAcciones(titulo: String, contenido: @Composable androidx.comp
 }
 
 @Composable
-private fun AccionMimi(texto: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun AccionMimi(texto: String, onClick: () -> Unit, modifier: Modifier = Modifier, maxLines: Int = 1) {
     val radarColors = LocalRadarColors.current
     Box(
         modifier = modifier
@@ -753,7 +753,7 @@ private fun AccionMimi(texto: String, onClick: () -> Unit, modifier: Modifier = 
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
-            maxLines = 1
+            maxLines = maxLines
         )
     }
 }

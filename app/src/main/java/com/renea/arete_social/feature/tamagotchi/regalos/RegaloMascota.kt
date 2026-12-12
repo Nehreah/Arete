@@ -28,13 +28,13 @@ sealed interface ResultadoEnvioRegalo {
         val quien = nombreDestino.ifBlank { "esa persona" }
         return when (this) {
             Enviado -> when (tipo) {
-                TipoRegalo.CHISPA -> "✦ Chispa enviada a $quien."
+                TipoRegalo.CHISPA -> "☀ Ración solar enviada a $quien."
                 TipoRegalo.MEDICINA -> "💊 Medicina enviada a $quien."
             }
             SinSesion -> "Inicia sesión para enviar regalos."
             ATiMismo -> "No puedes enviarte regalos a ti."
             SinMascota -> "Todavía no tienes mascota. Abre su pantalla una vez para que nazca."
-            SinChispas -> "No tienes chispas. Se ganan al encontrarte con amigos."
+            SinChispas -> "No tienes raciones solares. Se consiguen al encontrarte con amigos."
             is EsperaMedicina -> {
                 val min = (segundos + 59) / 60
                 "Ya le enviaste medicina a $quien. Espera ${if (min <= 1) "1 minuto" else "$min minutos"}."

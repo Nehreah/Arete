@@ -5,6 +5,7 @@ import com.renea.arete_social.feature.tamagotchi.model.NivelCuidado
 import com.renea.arete_social.feature.tamagotchi.model.PetBalance
 import com.renea.arete_social.feature.tamagotchi.model.PetEntity
 import com.renea.arete_social.feature.tamagotchi.model.PetResto
+import com.renea.arete_social.feature.tamagotchi.model.PetType
 import com.renea.arete_social.feature.tamagotchi.model.PetStage
 import com.renea.arete_social.feature.tamagotchi.model.RasgoPet
 import com.renea.arete_social.feature.tamagotchi.model.ResultadoCuidado
@@ -180,6 +181,8 @@ private fun PetEntity.avanzar(minutos: Double, dormida: Boolean, pisoSalud: Int)
 
     val hambre = aplicarDelta(hunger, resto.hunger, -tasaHambre * minutos)
     val higiene = aplicarDelta(hygiene, resto.hygiene, -tasaHigiene * minutos)
+    val agua = if (petType == PetType.GATO) aplicarDelta(hydration, resto.hydration,
+        -PetBalance.HYDRATION_DECAY_PER_MIN * factorSueno * minutos) else Paso(hydration, resto.hydration)
 
     val deltaEnergia = if (dormida) {
         val bono = if (tieneRasgo(RasgoPet.NOCTAMBULA)) PetBalance.TRAIT_NIGHT_OWL_SLEEP_FACTOR else 1.0
@@ -215,6 +218,7 @@ private fun PetEntity.avanzar(minutos: Double, dormida: Boolean, pisoSalud: Int)
     return copy(
         hunger = hambre.valor,
         hygiene = higiene.valor,
+        hydration = agua.valor,
         happiness = animo.valor,
         energy = energia.valor,
         health = saludFinal,
@@ -226,6 +230,7 @@ private fun PetEntity.avanzar(minutos: Double, dormida: Boolean, pisoSalud: Int)
             hunger = hambre.resto,
             happiness = animo.resto,
             hygiene = higiene.resto,
+            hydration = agua.resto,
             energy = energia.resto,
             health = if (saludFinal != salud.valor) 0f else salud.resto
         )
@@ -424,6 +429,17 @@ fun PetEntity.alimentar(comida: FoodType, now: Long = System.currentTimeMillis()
     return AccionResultado(nueva.evaluarModoSuper(now), ResultadoCuidado.OK)
 }
 
+/** Beber no modifica higiene, experiencia, inventario ni salud directamente. */
+fun PetEntity.beber(now: Long = System.currentTimeMillis()): AccionResultado {
+    bloqueoGeneral()?.let { return rechazo(it) }
+    if (petType != PetType.GATO) return rechazo(ResultadoCuidado.NO_DISPONIBLE)
+    if (hydration >= PetBalance.HYDRATED_THRESHOLD) return rechazo(ResultadoCuidado.NO_TIENE_SED)
+    val base = resetDiarioSiNecesario(now)
+    val hidratado = base.copy(hydration = (base.hydration + PetBalance.DRINK_GAIN).coerceStat(),
+        resto = base.resto.copy(hydration = 0f)).registrarAtencion(now)
+    return AccionResultado(hidratado, ResultadoCuidado.OK)
+}
+
 /** Jugar: requiere energía y hambre suficientes; cansa, da hambre y ensucia un poco. */
 fun PetEntity.jugar(now: Long = System.currentTimeMillis()): AccionResultado {
     bloqueoGeneral()?.let { return rechazo(it) }
@@ -510,9 +526,17 @@ fun PetEntity.alternarSueno(now: Long = System.currentTimeMillis()): AccionResul
     if (isSleeping) return AccionResultado(despertar(now).registrarAtencion(now), ResultadoCuidado.OK)
     if (energy >= PetBalance.NOT_SLEEPY_THRESHOLD) return rechazo(ResultadoCuidado.NO_TIENE_SUENO)
     return AccionResultado(
-        copy(isSleeping = true, duermeDesdeMillis = now, resto = resto.copy(energy = 0f)).registrarAtencion(now),
+        copy(isSleeping = true, duermeDesdeMillis = now, habitatRestRoom = "lounge", resto = resto.copy(energy = 0f)).registrarAtencion(now),
         ResultadoCuidado.OK
     )
+}
+
+/** Cambio explícito e idempotente: no vuelve a dormir si despertó automáticamente. */
+fun PetEntity.setHabitatSleep(sleeping: Boolean, room: String, now: Long = System.currentTimeMillis()): AccionResultado {
+    if (petType != PetType.GATO || room !in setOf("sanctuary", "lounge", "arcade", "laboratory", "studio")) return rechazo(ResultadoCuidado.NO_DISPONIBLE)
+    if (isSleeping == sleeping) return rechazo(ResultadoCuidado.NO_DISPONIBLE)
+    val result = alternarSueno(now)
+    return if (result.resultado.exito && sleeping) result.copy(pet = result.pet.copy(habitatRestRoom = room)) else result
 }
 
 /** Mimos (rascarla en pantalla): suben bastante el ánimo, con pausa corta y tope diario. */
