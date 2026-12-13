@@ -13,11 +13,26 @@ import com.renea.arete_social.domain.model.Ubicacion
 import com.renea.arete_social.domain.proximity.DetectorProximidad
 import com.renea.arete_social.domain.repository.RepositorioEventos
 import com.renea.arete_social.feature.tamagotchi.data.PetRepository
+import com.renea.arete_social.feature.tamagotchi.brain.MichiMemory
+import com.renea.arete_social.feature.tamagotchi.brain.MichiChatCommand
+import com.renea.arete_social.feature.tamagotchi.brain.MichiChatResult
+import com.renea.arete_social.feature.tamagotchi.brain.MichiContextProvider
+import com.renea.arete_social.feature.tamagotchi.brain.MichiAccessPolicy
+import com.renea.arete_social.feature.tamagotchi.brain.MichiSocialPreview
+import com.renea.arete_social.feature.tamagotchi.brain.MichiSocialIntent
+import com.renea.arete_social.feature.auth.GestorSesionLocal
+import com.renea.arete_social.feature.tamagotchi.brain.MichiStoragePolicy
+import com.renea.arete_social.feature.tamagotchi.brain.MichiNeeds
+import com.renea.arete_social.feature.tamagotchi.brain.MichiSuggestedGame
+import com.renea.arete_social.feature.tamagotchi.brain.MichiSuggestionPolicy
+import kotlinx.coroutines.CancellationException
+import com.renea.arete_social.feature.tamagotchi.brain.MichiMemoryEdit
 import com.renea.arete_social.feature.tamagotchi.logic.Cuidado
 import com.renea.arete_social.feature.tamagotchi.logic.milisHasta
 import com.renea.arete_social.feature.tamagotchi.logic.modoSuperActivo
 import com.renea.arete_social.feature.tamagotchi.logic.milisHastaSiguienteEtapa
 import com.renea.arete_social.feature.tamagotchi.logic.necesidadUrgente
+import com.renea.arete_social.feature.tamagotchi.model.HabitatCareTicket
 import com.renea.arete_social.feature.tamagotchi.model.FoodType
 import com.renea.arete_social.feature.tamagotchi.model.PetBalance
 import com.renea.arete_social.feature.tamagotchi.model.PetEntity
@@ -71,7 +86,8 @@ class PetViewModel(
     private val detectorProximidad: DetectorProximidad? = null,
     private val repositorioEventos: RepositorioEventos? = null,
     private val repositorioLibreria: RepositorioLibreria? = null,
-    private val appContext: Context? = null
+    private val appContext: Context? = null,
+    private val michiContextProvider: MichiContextProvider? = null
 ) : ViewModel(), DefaultLifecycleObserver {
 
     private val isOwner = ownerId == viewerId
@@ -209,90 +225,91 @@ class PetViewModel(
     // 2. Cuidados
     // ═════════════════════════════════════════════════════════════════════════
 
+    private fun canAccessMichiPrivate(pet: PetEntity): Boolean =
+        MichiStoragePolicy.canAccess(isOwner, isAppForeground, ownerId, pet.ownerId, GestorSesionLocal.obtenerUltimoUsuario())
+
+    /** Recheck live account, pet identity and game conditions before presenting or opening a suggestion. */
+    internal fun canUseMichiSuggestion(pet: PetEntity, game: MichiSuggestedGame): Boolean {
+        if (!canAccessMichiPrivate(pet)) return false
+        val state = uiState.value
+        val current = state.pet ?: return false
+        if (current.ownerId != pet.ownerId || current.personajeId != pet.personajeId || current.birthMillis != pet.birthMillis ||
+            current.petType != PetType.GATO || current.stage == PetStage.HUEVO || current.isSleeping || current.isCorrupted ||
+            state.activeAnimation != null || _activeAnimation.value != null) return false
+        val snake = game == MichiSuggestedGame.SNAKE && state.cooldownAlimentarSecs == 0 && current.hunger < PetBalance.FULL_THRESHOLD
+        val hangman = game == MichiSuggestedGame.HANGMAN && state.cooldownLimpiarSecs == 0 && current.hygiene < 95
+        return MichiSuggestionPolicy.eligible(MichiNeeds(current.hunger, current.hydration, current.energy,
+            current.happiness, current.hygiene, current.health, current.isSick), true, true, true, snake, hangman)
+    }
+
+    suspend fun michiMemory(pet: PetEntity, edit: MichiMemoryEdit? = null): MichiMemory? {
+        if (!canAccessMichiPrivate(pet)) return null
+        val result = repository.michiMemory(ownerId, pet.personajeId, pet.birthMillis, edit)
+        return result.takeIf { canAccessMichiPrivate(pet) }
+    }
+
+    /** Explicit opt-in caller; never reads social context or returns data after account change. */
+    suspend fun michiInitiativeMemory(pet: PetEntity): MichiMemory? {
+        if (!isOwner || pet.ownerId != ownerId || !isAppForeground || GestorSesionLocal.obtenerUltimoUsuario() != ownerId) return null
+        val memory = michiMemory(pet)
+        return memory.takeIf { isAppForeground && GestorSesionLocal.obtenerUltimoUsuario() == ownerId }
+    }
+
+    internal fun michiSocialAccess(pet: PetEntity): Boolean {
+        val current = uiState.value.pet ?: return false
+        return canAccessMichiPrivate(pet) && current.ownerId == pet.ownerId && current.personajeId == pet.personajeId &&
+            current.birthMillis == pet.birthMillis && current.petType == PetType.GATO && current.stage != PetStage.HUEVO &&
+            GestorSesionLocal.obtenerUltimaVisibilidad() != com.renea.arete_social.domain.model.Visibilidad.INVISIBLE
+    }
+
+    internal suspend fun michiExchangeCandidates(pet: PetEntity): List<com.renea.arete_social.feature.tamagotchi.brain.MichiContextFact> {
+        if (!michiSocialAccess(pet)) return emptyList()
+        val provider = michiContextProvider as? com.renea.arete_social.feature.tamagotchi.brain.AreteMichiContextProvider ?: return emptyList()
+        val result = provider.exchangeCandidates(ownerId)
+        return if (michiSocialAccess(pet)) result else emptyList()
+    }
+
+    internal fun openMichiExchange(pet: PetEntity,
+        candidate: com.renea.arete_social.feature.tamagotchi.brain.MichiContextFact, initiator: Boolean,
+        consent: com.renea.arete_social.feature.tamagotchi.brain.MichiForegroundConsent
+    ): com.renea.arete_social.feature.tamagotchi.data.MichiIdentifiedExchange? {
+        if (!michiSocialAccess(pet)) return null
+        val localRepo = repository as? com.renea.arete_social.feature.tamagotchi.data.PetRepositoryLocal ?: return null
+        val provider = michiContextProvider as? com.renea.arete_social.feature.tamagotchi.brain.AreteMichiContextProvider ?: return null
+        return provider.openExchange(localRepo,
+            com.renea.arete_social.feature.tamagotchi.brain.MichiPeer(pet.ownerId, pet.personajeId, pet.birthMillis),
+            candidate, initiator, consent)
+    }
+
+    suspend fun michiChat(pet: PetEntity, command: MichiChatCommand, routine: String?): MichiChatResult? {
+        if (!isOwner || pet.ownerId != ownerId || !isAppForeground || GestorSesionLocal.obtenerUltimoUsuario() != ownerId) return null
+        val verified = if (command is MichiChatCommand.Send) {
+            val intent = MichiSocialPreview.intent(command.text)
+            val kinds = when (intent) {
+                MichiSocialIntent.HISTORY, MichiSocialIntent.EXCHANGE -> emptySet()
+                else -> MichiAccessPolicy.requested(command.text)
+            }
+            val snapshot = if (command.useContext && kinds.isNotEmpty() && isAppForeground && GestorSesionLocal.obtenerUltimoUsuario() == ownerId) {
+                try { michiContextProvider?.read(ownerId, kinds) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { null }
+            } else null
+            if (!isAppForeground || GestorSesionLocal.obtenerUltimoUsuario() != ownerId) return null
+            command.copy(context = snapshot)
+        } else command
+        val result = repository.michiChat(ownerId, pet.personajeId, pet.birthMillis, verified, routine)
+        return result.takeIf { canAccessMichiPrivate(pet) }
+    }
+
     fun feed(food: FoodType) = ejecutar(PetActionType.FEED) { repository.feed(ownerId, food) }
 
-    /** El hábitat ya animó la comida; no repetir la animación FEED.
-     * Una vez iniciada la confirmación, permitir que el repositorio termine de guardar.
-     */
-    suspend fun confirmHabitatFeed(food: FoodType): Boolean {
-        if (!isOwner || !isAppForeground) return false
-        kotlinx.coroutines.currentCoroutineContext().let { it[kotlinx.coroutines.Job]?.let { job ->
-            if (!job.isActive) return false
-        } }
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-            val resultado = repository.feed(ownerId, food)
-            if (resultado.exito) {
-                mensajeJob?.cancel()
-                _mensaje.value = null
-            } else mostrarMensaje(resultado.texto(nombreMascota()))
-            resultado.exito
-        }
-    }
-    /** La fuente ya ejecutó la animación; confirmar una sola vez en el repositorio. */
-    suspend fun confirmHabitatDrink(): Boolean {
+    /** La escena crea el ticket antes de animar. Solo el repositorio decide y registra el cuidado. */
+    suspend fun confirmHabitatCare(ticket: HabitatCareTicket): Boolean {
         if (!isOwner || !isAppForeground) return false
         if (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == false) return false
+        // Desde aquí la confirmación se considera iniciada, incluso si el usuario sale.
         return kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-            val resultado = repository.drink(ownerId)
-            if (resultado.exito) {
-                mensajeJob?.cancel()
-                _mensaje.value = null
-            } else mostrarMensaje(resultado.texto(nombreMascota()))
-            resultado.exito
-        }
-    }
-    /** El PC ya animó el análisis. Confirmar sin repetir CLEAN. */
-    suspend fun confirmHabitatAnalyze(): Boolean {
-        if (!isOwner || !isAppForeground) return false
-        if (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == false) return false
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-            val resultado = repository.clean(ownerId)
-            if (resultado.exito) {
-                mensajeJob?.cancel()
-                _mensaje.value = null
-            } else mostrarMensaje(resultado.texto(nombreMascota()))
-            resultado.exito
-        }
-    }
-    /** El rascador ya ejecutó PLAY; no repetir la animación. */
-    suspend fun confirmHabitatPlay(): Boolean {
-        if (!isOwner || !isAppForeground) return false
-        if (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == false) return false
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-            val resultado = repository.play(ownerId)
-            if (resultado.exito) {
-                mensajeJob?.cancel()
-                _mensaje.value = null
-            } else mostrarMensaje(resultado.texto(nombreMascota()))
-            resultado.exito
-        }
-    }
-    fun play() = ejecutar(PetActionType.PLAY) { repository.play(ownerId) }
-    fun clean() = ejecutar(PetActionType.CLEAN) { repository.clean(ownerId) }
-    /** El escáner ya animó la reparación. El repositorio valida y consume la medicina. */
-    suspend fun confirmHabitatHeal(): Boolean {
-        if (!isOwner || !isAppForeground) return false
-        if (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == false) return false
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-            val resultado = repository.heal(ownerId)
-            if (resultado.exito) {
-                mensajeJob?.cancel()
-                _mensaje.value = null
-            } else mostrarMensaje(resultado.texto(nombreMascota()))
-            resultado.exito
-        }
-    }
-    fun heal() = ejecutar(PetActionType.HEAL) { repository.heal(ownerId) }
-
-    /**
-     * Dormir / despertar. Si duerme lo suficiente y despierta, gana XP doble (modo turbo):
-     * en ese caso se muestra la animación de turbo en vez de la de descanso.
-     */
-    suspend fun confirmHabitatSleep(sleeping: Boolean, room: String): Boolean {
-        if (!isOwner || !isAppForeground) return false
-        if (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == false) return false
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-            val result = repository.setHabitatSleep(ownerId, sleeping, room)
+            val result = repository.confirmHabitatCare(ownerId, ticket)
             if (result.exito) {
                 mensajeJob?.cancel()
                 _mensaje.value = null
@@ -300,6 +317,10 @@ class PetViewModel(
             result.exito
         }
     }
+    fun play() = ejecutar(PetActionType.PLAY) { repository.play(ownerId) }
+    fun clean() = ejecutar(PetActionType.CLEAN) { repository.clean(ownerId) }
+    fun heal() = ejecutar(PetActionType.HEAL) { repository.heal(ownerId) }
+
     fun toggleSleep() = runIfOwner {
         val antes = repository.observePet(ownerId).first()
         val resultado = repository.toggleSleep(ownerId)
@@ -574,13 +595,14 @@ class PetViewModelFactory(
     private val detectorProximidad: DetectorProximidad? = null,
     private val repositorioEventos: RepositorioEventos? = null,
     private val repositorioLibreria: RepositorioLibreria? = null,
-    private val appContext: Context? = null
+    private val appContext: Context? = null,
+    private val michiContextProvider: MichiContextProvider? = null
 ) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         @Suppress("UNCHECKED_CAST")
         return PetViewModel(
             repository, ownerId, ownerNombre, viewerId,
-            detectorProximidad, repositorioEventos, repositorioLibreria, appContext
+            detectorProximidad, repositorioEventos, repositorioLibreria, appContext, michiContextProvider
         ) as T
     }
 }

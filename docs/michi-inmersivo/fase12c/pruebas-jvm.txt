@@ -1,0 +1,4 @@
+tools/michi-inmersivo/Check12C.kt:10:33: warning: the corresponding parameter in the supertype 'Continuation' is named 'result'. This may cause problems when calling this function with named arguments.
+        override fun resumeWith(value: Result<T>) { result = value }
+                                ^
+Fase 12C: 79 comprobaciones superadas (firmas ECDSA reales; almacenamiento simulado).

@@ -1,0 +1,4 @@
+Fase 15: 1064 comprobaciones JVM superadas (tama?o y acceso).
+Auto Backup: exclusiones de los tres almacenes verificadas.
+Cloud: exclusiones de los tres almacenes verificadas.
+Transfer: exclusiones de los tres almacenes verificadas.

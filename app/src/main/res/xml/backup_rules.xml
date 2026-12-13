@@ -23,6 +23,9 @@
     <exclude domain="sharedpref" path="antired_usuarios_cache_prefs.xml" />
     <exclude domain="sharedpref" path="antired_regalos_mascota.xml" />
     <exclude domain="sharedpref" path="antired_personajes_sociales.xml" />
+    <exclude domain="sharedpref" path="antired_tamagotchi_db.xml" />
+    <exclude domain="sharedpref" path="michi_personality_v1.xml" />
+    <exclude domain="sharedpref" path="michi_routine_v1.xml" />
 
     <!-- Exclusión de archivos privados y bases de datos locales (Room, Outbox, Descubrimientos) -->
     <exclude domain="file" path="crypto" />

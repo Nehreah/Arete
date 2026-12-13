@@ -24,8 +24,10 @@ class CrearComunidadViewModel(
         descripcion: String,
         tipo: String,
         fotoBytes: ByteArray? = null,
-        extension: String = "jpg"
+        extension: String = "jpg",
+        categoria: String = ""
     ) {
+        if (_estado.value == CrearComunidadUiState.Guardando) return
         if (nombre.isBlank()) {
             _estado.value = CrearComunidadUiState.Error("Ponle un nombre a la comunidad")
             return
@@ -33,7 +35,10 @@ class CrearComunidadViewModel(
         _estado.value = CrearComunidadUiState.Guardando
         viewModelScope.launch {
             val tipoEfectivo = tipo.ifBlank { "ABIERTA" }
-            runCatching { repositorioComunidades.crearComunidad(nombre, descripcion, tipoEfectivo, fotoBytes, extension) }
+            runCatching {
+                if (categoria.isBlank()) repositorioComunidades.crearComunidad(nombre, descripcion, tipoEfectivo, fotoBytes, extension)
+                else repositorioComunidades.crearComunidadConCategoria(nombre, descripcion, tipoEfectivo, categoria, fotoBytes, extension)
+            }
                 .onSuccess { comunidad -> _estado.value = CrearComunidadUiState.Creada(comunidad.id) }
                 .onFailure { error ->
                     _estado.value = CrearComunidadUiState.Error(error.message ?: "No se pudo crear la comunidad")

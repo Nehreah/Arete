@@ -3,6 +3,7 @@ package com.renea.arete_social.data.mesh
 import com.renea.arete_social.domain.crypto.CifradorE2ee
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
+import com.renea.arete_social.data.mesh.sync.CommunityMeshSyncManager
 import java.util.Base64
 
 /** Cifra protocolos dirigidos antes de firmarlos. El contenido sigue opaco al retransmitirse. */
@@ -14,6 +15,8 @@ internal class ProteccionMesh(private val cifrador: CifradorE2ee) {
             canal == ProtocoloCanalesMesh.CANAL_PERFIL_MEDIA ||
             canal == ProtocoloCanalesMesh.CANAL_PERFIL_SEC ||
             canal.startsWith(ProtocoloCanalesMesh.CANAL_ARCHIVOS_LAN_PREFIX) ||
+            (canal.startsWith(CommunityMeshSyncManager.CHAT_PREFIX) &&
+                (paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_CIFRADO) || tieneSobre(paquete))) ||
             (paquete.destinatarioId != null &&
                 (canal == ProtocoloCanalesMesh.CANAL_PERFIL_SYNC || canal == ProtocoloCanalesMesh.CANAL_EVENT_SYNC))
     }
@@ -46,6 +49,6 @@ internal class ProteccionMesh(private val cifrador: CifradorE2ee) {
         paquete.copy(contenido = "").datosFirmados().toByteArray(Charsets.UTF_8)
 
     companion object {
-        private const val PREFIJO = "PRIV:1:"
+        internal const val PREFIJO = "PRIV:1:"
     }
 }

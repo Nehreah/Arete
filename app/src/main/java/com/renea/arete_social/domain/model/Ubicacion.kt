@@ -16,4 +16,10 @@ data class Ubicacion(
     val longitud: Double,
     val timestamp: Long = System.currentTimeMillis(),
     val precisionMetros: Float? = null
-)
+) {
+    fun esPosicionReciente(ahora: Long = System.currentTimeMillis()): Boolean =
+        timestamp in (ahora - 120_000L)..ahora
+}
+
+internal fun coordenadasValidas(latitud: Double?, longitud: Double?): Boolean =
+    latitud != null && latitud in -90.0..90.0 && longitud != null && longitud in -180.0..180.0

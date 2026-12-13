@@ -13,6 +13,14 @@ interface RepositorioComunidades {
         fotoBytes: ByteArray? = null,
         extension: String = "jpg"
     ): Comunidad
+    suspend fun crearComunidadConCategoria(
+        nombre: String,
+        descripcion: String,
+        tipo: String,
+        categoria: String,
+        fotoBytes: ByteArray?,
+        extension: String
+    ): Comunidad = crearComunidad(nombre, descripcion, tipo, fotoBytes, extension)
     suspend fun listarComunidades(): List<Comunidad>
     suspend fun obtenerComunidad(id: String): Comunidad?
     fun observarComunidad(id: String): Flow<Comunidad?>

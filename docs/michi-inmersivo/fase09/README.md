@@ -1,0 +1,20 @@
+# Fase 09 — Memoria persistente local (primera implementación)
+
+Aplicar después de las fases 00–08, en la raíz que contiene `gradlew`. Parche diferencial sin carpeta exterior ni eliminaciones. Restaurar reemplazos de la fase 08 acumulada y retirar nuevos archivos para revertir código; los datos añadidos permanecen en el almacenamiento local, por lo que conviene borrarlos desde Recuerdos antes de revertir si se desea.
+
+## Alcance
+- `MichiMemory`: memoria episódica de cuidados inmersivos confirmados y sesiones con recompensa efectiva, tipos cerrados, identificador oficial de origen, instante de confirmación, habitación (solo cinco hábitats virtuales) o XP adicional real. No almacena una victoria que no esté registrada, mensajes libres, ubicación física ni información ajena. Los resultados de partidas sin recompensa y acciones del modo antiguo no entran todavía.
+- El repositorio guarda el recuerdo en la misma edición de SharedPreferences que la mascota y el recibo oficial, bajo su mutex existente. No se crean recuerdos por animaciones, recibos repetidos, abandono ni rechazo. Si el JSON opcional de memoria está dañado, no bloquea el cuidado y no se sobreescribe sin borrado explícito. La transacción conserva sus reglas previas; no se añaden XP ni consumo. El aislamiento usa SHA-256 de propietario/personaje/nacimiento y la API del ViewModel verifica propietario y la identidad actual.
+- Recuperación por tipo y orden reciente (20 por defecto); máximo 300 experiencias y ventana de 90 días. Se depuran al leer o escribir, no con tareas en segundo plano; la marca máxima del reloj impide que reaparezcan por retroceso y suspende nuevas capturas hasta alcanzar la marca anterior. El borrado no altera recibos oficiales ni estadísticas. Los tickets y sesiones ya cerrados no se reimportan. Aprendizaje de actividades virtuales activado por defecto; se puede desactivar sin borrar. La preferencia explícita de actividad favorita puede corregirse o quitarse y no caduca; no se confunde con inferencias de fase 07.
+- `Recuerdos`: acceso por menú de Michi propio, filtros, paginación de 20, borrado individual y total confirmado, control de aprendizaje y edición del dato explícito. Se bloquean movimiento, despertar, caricias y autonomía durante el diálogo. El borrado total afecta únicamente esta sección; las notas, hábitos, preferencias y registros sociales existentes tienen controles independientes. No se usa un servicio externo.
+- Exclusión explícita de `antired_tamagotchi_db.xml` de reglas de respaldo/transferencia (el manifiesto ya declaraba allowBackup=false); decisión conservadora que afecta a todo ese archivo, no solo a la nueva memoria. No es cifrado adicional.
+
+## Pruebas realizadas
+- `bash tools/michi-inmersivo/verificar_fase09.sh`: 6227 comprobaciones del dominio con anotación Serializable sustituida por stub; no comprueba serialización real. 1323 claves distintas de identidad.
+- Regresión de dominio de fase 04: 2918 comprobaciones. Regresión original: 2005. Auditoría de mapas: cinco mapas, 40 cuidados, 1009 casillas, 119 contactos.
+- PSI Kotlin: ocho archivos sin errores sintácticos; no equivale a compilación/resolución de símbolos.
+- Gradle: UnknownHostException services.gradle.org al descargar 9.5.0. Se añadieron tres casos Robolectric de persistencia, duplicados/borrado, sesiones y aislamiento; no ejecutados. No se generó APK.
+
+## Validación pendiente y continuación
+- Ejecutar `bash gradlew :app:compileDebugKotlin :app:testDebugUnitTest :app:assembleDebug` y probar el diálogo en Android horizontal, reinicio del proceso, cambio de cuenta, desactivación, borrado y fallos de disco. Probar las recompensas reales de ambos juegos y cancelaciones. Los cambios deben seguir aplicándose en orden.
+- No se migran las 120 notas ni los 50 recuerdos sociales a esta base: se mantienen en sus fuentes existentes, sin duplicación ni lectura nueva de terceros. La recuperación conversacional/turnos corresponde a fase 10; los adaptadores de permisos, visibilidad y referencias sociales a fases 11–12. No se da por completa toda la fase 09. Se mantiene el pendiente artístico de fase 05.

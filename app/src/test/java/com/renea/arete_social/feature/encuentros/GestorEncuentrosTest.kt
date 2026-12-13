@@ -1,5 +1,8 @@
 package com.renea.arete_social.feature.encuentros
 
+import com.renea.arete_social.data.local.encuentros.RepositorioEncuentrosLocal
+import com.renea.arete_social.domain.mesh.MessageRouter
+import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.model.EncuentroRemoto
 import com.renea.arete_social.domain.model.EstadoEncuentro
 import com.renea.arete_social.domain.model.ModoRuta
@@ -7,6 +10,20 @@ import com.renea.arete_social.domain.model.RutaEncuentro
 import com.renea.arete_social.domain.model.Ubicacion
 import com.renea.arete_social.domain.repository.RepositorioEncuentros
 import com.renea.arete_social.domain.ruta.CalculadorRuta
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -17,7 +34,7 @@ import org.junit.Test
 // ── Fakes mínimos: no llaman a red ni Android ──────────────────────────
 
 private object FakeRepo : RepositorioEncuentros {
-    override suspend fun solicitar(amigoId: String): String = "fake-id"
+    override suspend fun solicitar(amigoId: String, encuentroId: String) = Unit
     override suspend fun responder(encuentroId: String, acepta: Boolean) = EstadoEncuentro.ACTIVO
     override suspend fun terminar(encuentroId: String) = Unit
     override suspend fun publicarUbicacion(encuentroId: String, ubicacion: Ubicacion) = Unit
@@ -44,6 +61,79 @@ class GestorEncuentrosTest {
             miId = "yo-123",
             nombreDe = { null }
         )
+    }
+
+    @After
+    fun tearDown() {
+        GestorEncuentros.terminarEncuentro()
+        GestorEncuentros.detener()
+    }
+
+    @Test
+    fun `aceptar el id de la invitacion permite compartir coordenadas y calcular la ruta`() = runBlocking {
+        val yo = "solicitante"
+        val amigo = "invitado"
+        val repositorio = RepositorioEncuentrosLocal { yo }
+        val entrantes = MutableSharedFlow<PaqueteMesh>()
+        val salientes = Channel<PaqueteMesh>(Channel.UNLIMITED)
+        val router = mockk<MessageRouter>()
+        every { router.todosLosPaquetesEntrantes() } returns entrantes
+        coEvery { router.enviarPorTransporte(amigo, any(), setOf("ble", "wifi")) } coAnswers {
+            salientes.send(secondArg())
+            true
+        }
+        GestorEncuentros.detener()
+        GestorEncuentros.iniciar(repositorio, FakeCalculador, yo, { null }, router)
+        val origen = Ubicacion(4.5981, -74.076)
+        GestorEncuentros.actualizarMiUbicacion(origen)
+
+        withTimeout(5_000L) {
+            entrantes.subscriptionCount.first { it > 0 }
+            GestorEncuentros.solicitarEncuentro(amigo, "Ana")
+            val invitacion = salientes.receive()
+            val id = Json.parseToJsonElement(invitacion.contenido).jsonObject
+                .getValue("encuentroId").jsonPrimitive.content
+            assertEquals(id, repositorio.obtenerAbiertos().single().id)
+            assertEquals(id, GestorEncuentros.sesionActiva.value?.id)
+            assertNull(GestorEncuentros.sesionActiva.value?.ruta)
+
+            entrantes.emit(invitacion.copy(
+                id = "aceptacion",
+                remitenteId = amigo,
+                destinatarioId = yo,
+                contenido = buildJsonObject {
+                    put("type", "ENCUENTRO_RESPUESTA")
+                    put("encuentroId", id)
+                    put("remitenteId", amigo)
+                    put("targetId", yo)
+                    put("acepta", true)
+                }.toString()
+            ))
+            val ubicacionPropia = Json.parseToJsonElement(salientes.receive().contenido).jsonObject
+            assertEquals("ENCUENTRO_UBICACION", ubicacionPropia.getValue("type").jsonPrimitive.content)
+            assertEquals(id, ubicacionPropia.getValue("encuentroId").jsonPrimitive.content)
+
+            entrantes.emit(invitacion.copy(
+                id = "ubicacion",
+                remitenteId = amigo,
+                destinatarioId = yo,
+                contenido = buildJsonObject {
+                    put("type", "ENCUENTRO_UBICACION")
+                    put("encuentroId", id)
+                    put("remitenteId", amigo)
+                    put("targetId", yo)
+                    put("lat", 4.6158)
+                    put("lon", -74.0688)
+                }.toString()
+            ))
+            val sesion = GestorEncuentros.sesionActiva.first { it?.ruta != null }!!
+            val puntos = requireNotNull(sesion.ruta).puntos
+            assertEquals(EstadoEncuentro.ACTIVO, repositorio.obtener(id)?.estado)
+            assertEquals(EstadoEncuentro.ACTIVO, sesion.estado)
+            assertEquals(origen, puntos.first())
+            assertEquals(4.6158, puntos.last().latitud, 0.0001)
+            assertEquals(-74.0688, puntos.last().longitud, 0.0001)
+        }
     }
 
     @Test

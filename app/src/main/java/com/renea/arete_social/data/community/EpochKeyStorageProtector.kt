@@ -1,16 +1,13 @@
 package com.renea.arete_social.data.community
 
-import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.security.KeyStore
-import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
 
 /**
  * Protege en reposo las claves de época de comunidades (Ke, 32 bytes)
@@ -21,54 +18,51 @@ import javax.crypto.spec.SecretKeySpec
  * Soporta retrocompatibilidad con registros previos en texto claro hexadecimal.
  */
 class EpochKeyStorageProtector(
-    private val keyStoreProvider: String = ANDROID_KEYSTORE_PROVIDER
+    private val keyStoreProvider: String = ANDROID_KEYSTORE_PROVIDER,
+    private val alias: String = KEY_ALIAS
 ) {
     companion object {
         const val ANDROID_KEYSTORE_PROVIDER = "AndroidKeyStore"
         const val KEY_ALIAS = "arete_epoch_wrap_key"
         private const val PREFIX_V1 = "ENC:v1:"
         private const val GCM_TAG_LENGTH_BITS = 128
-        private const val IV_LENGTH_BYTES = 12
-    }
-
-    private val secureRandom = SecureRandom()
-
-    // Respaldo para pruebas unitarias JVM donde AndroidKeyStore no está registrado
-    private val fallbackKey: SecretKey by lazy {
-        val keyBytes = ByteArray(32) { (it * 31 + 17).toByte() }
-        SecretKeySpec(keyBytes, "AES")
+        private val keyStoreLock = Any()
+        private val jvmTestKey by lazy {
+            KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        }
     }
 
     private val isAndroidKeyStore: Boolean = keyStoreProvider == ANDROID_KEYSTORE_PROVIDER
 
-    private fun getOrCreateMasterKey(): SecretKey {
-        if (!isAndroidKeyStore) return fallbackKey
+    private fun masterKey(create: Boolean): SecretKey = synchronized(keyStoreLock) {
+        if (!isAndroidKeyStore) return@synchronized jvmTestKey
 
-        return try {
+        try {
             val ks = KeyStore.getInstance(ANDROID_KEYSTORE_PROVIDER).apply { load(null) }
-            if (ks.containsAlias(KEY_ALIAS)) {
-                val entry = ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry
-                if (entry != null) {
-                    return entry.secretKey
-                }
+            if (ks.containsAlias(alias)) {
+                val entry = ks.getEntry(alias, null) as? KeyStore.SecretKeyEntry
+                    ?: error("La clave de época almacenada no es AES")
+                return@synchronized entry.secretKey
             }
+            check(create) { "No se encontró la clave maestra de comunidades" }
 
             val keyGenerator = KeyGenerator.getInstance(
                 KeyProperties.KEY_ALGORITHM_AES,
                 ANDROID_KEYSTORE_PROVIDER
             )
             val spec = KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
+                alias,
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
             )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
                 .setKeySize(256)
                 .build()
             keyGenerator.init(spec)
             keyGenerator.generateKey()
         } catch (e: Exception) {
-            throw SecurityException("AndroidKeyStore no disponible para cifrar claves de época: ${e.message}", e)
+            throw SecurityException("No se pudo acceder a la clave de comunidades en Android Keystore", e)
         }
     }
 
@@ -76,10 +70,10 @@ class EpochKeyStorageProtector(
      * Cifra la clave de época Ke (32 bytes) antes de guardarla en la base de datos Room.
      */
     fun encryptKe(ke: ByteArray): String {
-        val key = getOrCreateMasterKey()
-        val iv = ByteArray(IV_LENGTH_BYTES).also { secureRandom.nextBytes(it) }
+        val key = masterKey(create = true)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val iv = cipher.iv
         val ciphertext = cipher.doFinal(ke)
 
         val ivB64 = Base64.getEncoder().encodeToString(iv)
@@ -104,7 +98,7 @@ class EpochKeyStorageProtector(
         val iv = Base64.getDecoder().decode(parts[0])
         val ciphertext = Base64.getDecoder().decode(parts[1])
 
-        val key = getOrCreateMasterKey()
+        val key = masterKey(create = false)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
         return cipher.doFinal(ciphertext)
@@ -114,10 +108,10 @@ class EpochKeyStorageProtector(
 
     fun deleteMasterKey() {
         if (!isAndroidKeyStore) return
-        runCatching {
+        synchronized(keyStoreLock) {
             val ks = KeyStore.getInstance(ANDROID_KEYSTORE_PROVIDER).apply { load(null) }
-            if (ks.containsAlias(KEY_ALIAS)) {
-                ks.deleteEntry(KEY_ALIAS)
+            if (ks.containsAlias(alias)) {
+                ks.deleteEntry(alias)
             }
         }
     }

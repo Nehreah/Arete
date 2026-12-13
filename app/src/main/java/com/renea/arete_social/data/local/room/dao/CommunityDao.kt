@@ -26,6 +26,9 @@ interface CommunityDao {
     @Query("SELECT * FROM community WHERE community_id_hex = :communityIdHex")
     suspend fun getCommunity(communityIdHex: String): CommunityEntity?
 
+    @Query("SELECT * FROM community WHERE community_id_hex = :communityIdHex")
+    fun observeCommunity(communityIdHex: String): Flow<CommunityEntity?>
+
     @Query("SELECT * FROM community WHERE is_dissolved = 0 ORDER BY updated_at_ms DESC")
     fun observeActiveCommunities(): Flow<List<CommunityEntity>>
 

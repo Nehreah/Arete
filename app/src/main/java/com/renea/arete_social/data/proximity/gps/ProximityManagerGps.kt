@@ -13,6 +13,7 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
@@ -68,12 +69,13 @@ class ProximityManagerGps(
 
         fun emitirLocation(loc: Location?) {
             if (loc == null) return
-            if (!loc.latitude.isFinite() || !loc.longitude.isFinite()) return
-            if (loc.latitude == 0.0 && loc.longitude == 0.0) return
+            if (loc.latitude !in -90.0..90.0 || loc.longitude !in -180.0..180.0) return
+            val edadMs = (SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos) / 1_000_000L
+            if (edadMs !in 0..120_000L) return
             val ubi = Ubicacion(
                 loc.latitude,
                 loc.longitude,
-                System.currentTimeMillis(),
+                System.currentTimeMillis() - edadMs,
                 precisionMetros = if (loc.hasAccuracy()) loc.accuracy else null
             )
             ultimaUbicacionConocida = ubi
@@ -103,7 +105,7 @@ class ProximityManagerGps(
                 }.mapNotNull { prov ->
                     runCatching { lm.getLastKnownLocation(prov) }.getOrNull()
                 }
-                val mejor = candidatos.maxByOrNull { it.time }
+                val mejor = candidatos.maxByOrNull { it.elapsedRealtimeNanos }
                 emitirLocation(mejor)
             }.onFailure {
                 Log.w(TAG, "Error obteniendo lastKnownLocation: ${it.message}")
@@ -181,7 +183,7 @@ class ProximityManagerGps(
     }
 
     override fun descubrir(): Flow<List<Dispositivo>> = callbackFlow {
-        var ultimaUbicacion: Ubicacion? = ultimaUbicacionConocida
+        var ultimaUbicacion: Ubicacion? = ultimaUbicacionConocida?.takeIf { it.esPosicionReciente() }
 
         suspend fun consultarYEnviar(origen: Ubicacion) {
             val miUsuarioId = usuarioIdProveedor?.invoke()
@@ -210,7 +212,7 @@ class ProximityManagerGps(
         trySend(emptyList())
 
         // Si ya teníamos una ubicación conocida, consultar de inmediato sin esperar al primer tick
-        ultimaUbicacionConocida?.let { loc ->
+        ultimaUbicacion?.let { loc ->
             launch { consultarYEnviar(loc) }
         }
 
@@ -226,9 +228,8 @@ class ProximityManagerGps(
         val trabajoSondeo = launch {
             while (isActive) {
                 delay(15_000L)
-                (ultimaUbicacion ?: ultimaUbicacionConocida)?.let { loc ->
-                    consultarYEnviar(loc)
-                }
+                val loc = ultimaUbicacion?.takeIf { it.esPosicionReciente() }
+                if (loc == null) trySend(emptyList()) else consultarYEnviar(loc)
             }
         }
 

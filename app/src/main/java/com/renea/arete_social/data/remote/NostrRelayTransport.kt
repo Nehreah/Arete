@@ -158,8 +158,6 @@ class NostrRelayTransport(
         val pubkeysPorTag = tags.associateWith { obtenerOGenerarKeyPair(it).pubKeyHex }
         val tagPorPubkey = pubkeysPorTag.entries.associate { (k, v) -> v to k }
         val minSinceSec = (tagsSinceMs.values.minOrNull() ?: 0L) / 1000L
-        val subId = "sub_${java.util.UUID.randomUUID().toString().take(8)}"
-
         val limite = (tags.size * 50).coerceIn(50, 200)
         val filterObj = buildJsonObject {
             putJsonArray("#t") { tags.forEach { add(it) } }
@@ -168,21 +166,15 @@ class NostrRelayTransport(
             if (minSinceSec > 0) put("since", minSinceSec)
             put("limit", limite)
         }
-        val reqMsg = buildJsonArray {
-            add("REQ")
-            add(subId)
-            add(filterObj)
-        }.toString()
-
         val exitos = AtomicInteger(0)
         val listasPorRelay = coroutineScope {
             uris.map { uri ->
                 async(Dispatchers.IO) {
                     semaforoConexiones.withPermit {
                         try {
-                            val res = consultarEventosNostr(uri, reqMsg, subId)
-                            if (res.size < limite) exitos.incrementAndGet()
-                            res
+                            val (eventos, completo) = consultarPaginas(uri, filterObj, limite)
+                            if (completo) exitos.incrementAndGet()
+                            eventos
                         } catch (e: Exception) {
                             Log.d(TAG, "Error consultando relay ${uri.host}: ${e.message}")
                             emptyList<JsonObject>()
@@ -200,7 +192,7 @@ class NostrRelayTransport(
             for (ev in eventos) {
                 try {
                     val id = ev["id"]?.jsonPrimitive?.content ?: ""
-                    if (id.length != 64 || id in idsVistos || !eventoValido(ev, id)) continue
+                    if (id.length != 64 || id in idsVistos) continue
 
                     var matchedTag: String? = null
                     val evTags = ev["tags"]?.jsonArray
@@ -240,6 +232,43 @@ class NostrRelayTransport(
             }
         }
         porTag to (exitos.get() == uris.size)
+    }
+
+    private fun consultarPaginas(uri: URI, filtro: JsonObject, limite: Int): Pair<List<JsonObject>, Boolean> {
+        val reunidos = LinkedHashMap<String, JsonObject>()
+        var hasta: Long? = null
+        repeat(5) {
+            val subId = "sub_${java.util.UUID.randomUUID().toString().take(8)}"
+            val filtroPagina = buildJsonObject {
+                filtro.forEach { (clave, valor) -> put(clave, valor) }
+                hasta?.let { put("until", it) }
+            }
+            val solicitud = buildJsonArray {
+                add("REQ")
+                add(subId)
+                add(filtroPagina)
+            }.toString()
+            val pagina = try {
+                consultarEventosNostr(uri, solicitud, subId)
+            } catch (e: java.io.IOException) {
+                if (reunidos.isEmpty()) throw e
+                return reunidos.values.toList() to false
+            }
+            for (evento in pagina) {
+                val id = evento["id"]?.jsonPrimitive?.content ?: continue
+                if (id !in reunidos && runCatching { eventoValido(evento, id) }.getOrDefault(false)) {
+                    reunidos[id] = evento
+                }
+            }
+            if (pagina.size < limite) return reunidos.values.toList() to true
+            val masAntiguo = pagina.minOfOrNull { it["created_at"]?.jsonPrimitive?.longOrNull ?: 0L }
+            // Solapar el segundo de corte; si todo el límite cae en un solo segundo no avanzar a ciegas.
+            if (masAntiguo == null || masAntiguo <= 0L || (hasta?.let { masAntiguo >= it } == true)) {
+                return reunidos.values.toList() to false
+            }
+            hasta = masAntiguo
+        }
+        return reunidos.values.toList() to false
     }
 
     private fun eventoValido(evento: JsonObject, id: String): Boolean {

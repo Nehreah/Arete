@@ -33,5 +33,6 @@ data class CommunityEntity(
     @ColumnInfo(name = "tipo") val tipo: String = "PRIVADA",
     @ColumnInfo(name = "foto_url") val fotoUrl: String? = null,
     @ColumnInfo(name = "portada_url") val portadaUrl: String? = null,
-    @ColumnInfo(name = "foto_hash") val fotoHash: String? = null
+    @ColumnInfo(name = "foto_hash") val fotoHash: String? = null,
+    @ColumnInfo(name = "categoria") val categoria: String? = null
 )

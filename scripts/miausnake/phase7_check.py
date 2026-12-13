@@ -5,6 +5,7 @@ Uso:  python3 scripts/miausnake/phase7_check.py [raiz_del_repo]
 Sale con código 1 si hay algún BLOQUEO. No sustituye a compilar ni a probar en teléfonos.
 """
 import os, re, sys
+from pixel_asset_gate import check_assets
 
 ROOT = sys.argv[1] if len(sys.argv) > 1 else "."
 SRC = os.path.join(ROOT, "app", "src")
@@ -106,16 +107,10 @@ for p in kt_files():
 add(not faltan, "Todo import interno de miausnake resuelve",
     "; ".join(f"{k.replace(base, '')} ← {sorted(v)}" for k, v in sorted(faltan.items())))
 
-# 3. Sin arte ni audio de Miau Snake
-ext = {"png", "webp", "jpg", "jpeg", "gif", "svg", "ogg", "mp3", "wav", "m4a", "flac", "mid", "aac", "ttf", "otf", "woff", "woff2"}
-infr = []
-for d, _, fs in os.walk(SRC):
-    pp = d.replace("\\", "/")
-    if "/res" in pp or "/assets" in pp:
-        for f in fs:
-            if f.rsplit(".", 1)[-1].lower() in ext and re.search(r"miau|snake", f, re.I):
-                infr.append(os.path.join(d, f))
-add(not infr, "Sin arte ni audio propios (gate de la Fase 7)", "; ".join(infr))
+# 3. Contrato actualizado tras migrar Bug Eater a pixel art.
+# No se autoriza arte/audio arbitrario: rutas exactas, presencia y SHA-256.
+infr = check_assets(ROOT)
+add(not infr, "Assets pixel art inventariados e íntegros", "; ".join(infr))
 
 # 4. Función cercana apagada por defecto
 ff = read(os.path.join(SRC, "main/java/com/renea/arete_social/domain/model/FeatureFlags.kt"))

@@ -4,8 +4,10 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.renea.arete_social.data.local.room.entity.EventEntity
+import com.renea.arete_social.data.local.room.entity.EventParticipantEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -13,6 +15,34 @@ interface EventDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertEvent(event: EventEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertParticipantes(participantes: List<EventParticipantEntity>)
+
+    @Query("DELETE FROM local_event_participant WHERE evento_id = :id")
+    suspend fun limpiarParticipantes(id: String)
+
+    @Transaction
+    suspend fun guardarEventoConParticipantes(evento: EventEntity, participantes: List<EventParticipantEntity>) {
+        upsertEvent(evento)
+        limpiarParticipantes(evento.id)
+        upsertParticipantes(participantes)
+    }
+
+    @Transaction
+    suspend fun guardarRevision(
+        evento: EventEntity,
+        revisionAnterior: Long,
+        participantes: List<EventParticipantEntity>?
+    ): Boolean {
+        if (getEvent(evento.id)?.version != revisionAnterior) return false
+        if (participantes == null) {
+            upsertEvent(evento)
+        } else {
+            guardarEventoConParticipantes(evento, participantes)
+        }
+        return true
+    }
 
     @Query("SELECT * FROM local_event WHERE id = :id")
     suspend fun getEvent(id: String): EventEntity?
@@ -50,6 +80,6 @@ interface EventDao {
     @Query("SELECT * FROM local_event WHERE is_cancelled = 0 AND organizer_ik_hex IN (:organizerIds) ORDER BY date_time_ms ASC")
     suspend fun getEventsByOrganizerIds(organizerIds: List<String>): List<EventEntity>
 
-    @Query("SELECT * FROM local_event WHERE is_cancelled = 0 AND (organizer_ik_hex IN (:organizerIds) OR id IN (SELECT evento_id FROM local_event_participant WHERE usuario_id IN (:userIds))) ORDER BY date_time_ms ASC")
+    @Query("SELECT * FROM local_event WHERE is_cancelled = 0 AND (organizer_ik_hex IN (:organizerIds) OR id IN (SELECT evento_id FROM local_event_participant WHERE usuario_id IN (:userIds) AND rol IN ('ADMIN', 'ASISTENTE'))) ORDER BY date_time_ms ASC")
     suspend fun getEventsForOrganizerOrParticipants(organizerIds: List<String>, userIds: List<String>): List<EventEntity>
 }

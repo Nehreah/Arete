@@ -35,10 +35,16 @@ fun Muneco(
     val wall = pixelAsset("wall")
     val terminal = pixelAsset("terminal")
     val cat = pixelAsset("michi_idle")
-    val face = pixelAsset("face_$expresion")
+    val retrato = when (fin) {
+        Fin.RESUELTO -> "victory"
+        Fin.SIN_INTENTOS, Fin.SIN_TIEMPO -> "defeat"
+        null -> expresion.takeIf { it in setOf("normal", "thinking", "correct", "error") } ?: "normal"
+    }
+    val face = pixelAsset("face_$retrato") ?: pixelAsset("face_normal")
     val corruption = pixelAsset("corruption_${etapa.coerceIn(0,6)}")
     val tick = remember { mutableIntStateOf(0) }
     LaunchedEffect(fin, animacionActiva) {
+        if (fin != null) tick.intValue = 0
         while (fin == null && animacionActiva) {
             delay(120L)
             tick.intValue = (tick.intValue + 1) % 120

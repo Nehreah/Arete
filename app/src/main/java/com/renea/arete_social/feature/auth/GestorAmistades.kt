@@ -23,6 +23,7 @@ import org.json.JSONObject
 object GestorAmistades {
     private var prefs: SharedPreferences? = null
     private var usuarioActualId: String? = null
+    private var michiReadyAccount: String? = null
     @Volatile
     private var resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
 
@@ -120,6 +121,7 @@ object GestorAmistades {
         return true
     }
 
+    @Synchronized
     fun inicializar(
         context: Context? = null,
         usuarioId: String? = null,
@@ -127,6 +129,7 @@ object GestorAmistades {
     ) {
         val targetUid = usuarioId ?: "invitado"
         if (prefs != null && usuarioActualId == targetUid) return
+        michiReadyAccount = null
         usuarioActualId = targetUid
         if (context != null) {
             val destinoPrefs = context.applicationContext.getSharedPreferences("antired_amistades_v2_$targetUid", Context.MODE_PRIVATE)
@@ -138,9 +141,12 @@ object GestorAmistades {
             prefs = prefsOverride
         }
         cargarDesdePrefs()
+        if ((context != null || prefsOverride != null) && prefs != null) michiReadyAccount = targetUid
     }
 
+    @Synchronized
     fun limpiar() {
+        michiReadyAccount = null
         _amigosIds.value = emptySet()
         _solicitudes.value = emptyList()
         _solicitudesEnviadasIds.value = emptySet()
@@ -220,6 +226,10 @@ object GestorAmistades {
         }
         p.edit().putString("solicitudes_json", arr.toString()).apply()
     }
+
+    /** Exact accepted friendship for the currently loaded account; fail closed during a switch. */
+    @Synchronized internal fun amistadMichiActual(owner: String, remote: String): Boolean =
+        michiReadyAccount == owner && usuarioActualId == owner && prefs != null && owner != remote && remote in _amigosIds.value
 
     fun esAmigo(usuarioId: String): Boolean {
         return _amigosIds.value.any { coincidenIds(it, usuarioId) }

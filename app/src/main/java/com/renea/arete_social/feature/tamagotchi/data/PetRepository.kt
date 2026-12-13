@@ -2,6 +2,7 @@ package com.renea.arete_social.feature.tamagotchi.data
 
 import com.renea.arete_social.feature.tamagotchi.model.AperturaSesionJuego
 import com.renea.arete_social.feature.tamagotchi.model.CierreSesionJuego
+import com.renea.arete_social.feature.tamagotchi.model.HabitatCareTicket
 import com.renea.arete_social.feature.tamagotchi.model.FoodType
 import com.renea.arete_social.feature.tamagotchi.model.PetEntity
 import com.renea.arete_social.feature.tamagotchi.model.PetType
@@ -9,6 +10,10 @@ import com.renea.arete_social.feature.tamagotchi.model.RecompensaJuego
 import com.renea.arete_social.feature.tamagotchi.model.ResultadoCuidado
 import com.renea.arete_social.feature.tamagotchi.model.TipoActividadJuego
 import kotlinx.coroutines.flow.Flow
+import com.renea.arete_social.feature.tamagotchi.brain.MichiChatCommand
+import com.renea.arete_social.feature.tamagotchi.brain.MichiChatResult
+import com.renea.arete_social.feature.tamagotchi.brain.MichiMemory
+import com.renea.arete_social.feature.tamagotchi.brain.MichiMemoryEdit
 
 /**
  * Punto único de acceso a los datos de la mascota.
@@ -29,6 +34,10 @@ interface PetRepository {
     suspend fun heal(ownerId: String): ResultadoCuidado
     suspend fun toggleSleep(ownerId: String): ResultadoCuidado
     suspend fun setHabitatSleep(ownerId: String, sleeping: Boolean, room: String): ResultadoCuidado = ResultadoCuidado.NO_DISPONIBLE
+    suspend fun confirmHabitatCare(ownerId: String, ticket: HabitatCareTicket): ResultadoCuidado = ResultadoCuidado.NO_DISPONIBLE
+    /** Own-pet memory; callers must enforce viewer authorization. Null means unavailable. */
+    suspend fun michiMemory(ownerId: String, characterId: String, birthMillis: Long, edit: MichiMemoryEdit? = null): MichiMemory? = null
+    suspend fun michiChat(ownerId: String, characterId: String, birthMillis: Long, command: MichiChatCommand, routine: String? = null): MichiChatResult? = null
     suspend fun cuddle(ownerId: String): ResultadoCuidado
     suspend fun reboot(ownerId: String): ResultadoCuidado
 

@@ -65,7 +65,8 @@ fun CrearComunidadScreen(
     val estado by viewModel.estado.collectAsState()
     var nombre by remember { mutableStateOf("") }
     var descripcion by remember { mutableStateOf("") }
-    var tipo by remember { mutableStateOf("") }
+    var tipo by remember { mutableStateOf("ABIERTA") }
+    var categoria by remember { mutableStateOf("") }
     var avatarUri by remember { mutableStateOf<Uri?>(null) }
     val selectorAvatar = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) avatarUri = uri
@@ -223,8 +224,8 @@ fun CrearComunidadScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("Categoría", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colores.onSurface)
                     OutlinedTextField(
-                        value = tipo,
-                        onValueChange = { tipo = it },
+                        value = categoria,
+                        onValueChange = { categoria = it.take(64) },
                         modifier = Modifier.fillMaxWidth(),
                         placeholder = { Text("Ej. académica, arte, deportes") },
                         singleLine = true,
@@ -238,15 +239,34 @@ fun CrearComunidadScreen(
                     )
                     Text("Ideas para empezar", fontSize = 12.sp, color = colores.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Académica", "Arte", "Deportes").forEach { categoria ->
+                        listOf("Académica", "Arte", "Deportes").forEach { sugerencia ->
                             FilterChip(
-                                selected = tipo.equals(categoria, ignoreCase = true),
-                                onClick = { if (!guardando) tipo = categoria },
-                                label = { Text(categoria) },
+                                selected = categoria.equals(sugerencia, ignoreCase = true),
+                                onClick = { categoria = sugerencia },
+                                label = { Text(sugerencia) },
                                 enabled = !guardando
                             )
                         }
                     }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Visibilidad", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("ABIERTA" to "Abierta", "PRIVADA" to "Privada").forEach { (valor, etiqueta) ->
+                            FilterChip(
+                                selected = tipo == valor,
+                                onClick = { tipo = valor },
+                                label = { Text(etiqueta) },
+                                enabled = !guardando
+                            )
+                        }
+                    }
+                    Text(
+                        if (tipo == "ABIERTA") "Puede descubrirse desde dispositivos cercanos."
+                        else "Se guarda en este teléfono. El alta entre dispositivos aún no está disponible.",
+                        fontSize = 12.sp,
+                        color = colores.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -289,9 +309,9 @@ fun CrearComunidadScreen(
                         val bytes = avatarUri?.let { uri ->
                             runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
                         }
-                        viewModel.crear(nombre.trim(), descripcion.trim(), tipo.trim(), bytes)
+                        viewModel.crear(nombre.trim(), descripcion.trim(), tipo, bytes, categoria = categoria.trim())
                     },
-                    enabled = nombre.isNotBlank(),
+                    enabled = nombre.isNotBlank() && !guardando,
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                     shape = RoundedCornerShape(15.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = colores.primary, contentColor = colores.onPrimary)

@@ -47,21 +47,28 @@ class RepositorioComunidadesLocalFirstTest {
     @Test
     fun testCrearComunidadLocalFirst() = runBlocking {
         coEvery {
-            localRepo.createCommunity(any(), any(), any(), any(), any(), any())
+            localRepo.createCommunity(any(), any(), any(), any(), any(), any(), "ABIERTA", null, "Arte")
         } returns Pair("comm_id_local_1234", mockk(relaxed = true))
 
-        val creada = repository.crearComunidad(
+        val creada = repository.crearComunidadConCategoria(
             nombre = "Cripto Comuna Cali",
             descripcion = "Comunidad soberana P2P",
-            tipo = "PRIVADA"
+            tipo = "ABIERTA",
+            categoria = "Arte",
+            fotoBytes = null,
+            extension = "jpg"
         )
 
         assertNotNull(creada)
         assertEquals("comm_id_local_1234", creada.id)
         assertEquals("Cripto Comuna Cali", creada.nombre)
+        assertEquals("ABIERTA", creada.tipo)
+        assertEquals("Arte", creada.categoria)
 
         // Verificamos que se llamó al repositorio local soberano y NUNCA al remoto
-        coVerify(exactly = 1) { localRepo.createCommunity("Cripto Comuna Cali", "Comunidad soberana P2P", any(), any(), any(), any()) }
+        coVerify(exactly = 1) {
+            localRepo.createCommunity("Cripto Comuna Cali", "Comunidad soberana P2P", any(), any(), any(), any(), "ABIERTA", null, "Arte")
+        }
         coVerify(exactly = 0) { remoteRepo.crearComunidad(any(), any(), any(), any(), any()) }
     }
 
@@ -204,8 +211,10 @@ class RepositorioComunidadesLocalFirstTest {
         assertEquals("OWNER", repoConResolver.obtenerRolMiembro(comm.communityIdHex, uuidUsuario))
         assertTrue(repoConResolver.esMiembro(comm.communityIdHex, uuidUsuario))
 
-        // Verificar que actualizarComunidad persiste y no deja errores
-        repoConResolver.actualizarComunidad(comm.communityIdHex, "Comuna 2", "Nueva desc", "ARTE", null)
-        coVerify(exactly = 1) { localRepo.updateCommunity(match { it.name == "Comuna 2" && it.tipo == "ARTE" }) }
+        val cambioAjeno = runCatching {
+            repoConResolver.actualizarComunidad(comm.communityIdHex, "Comuna 2", "Nueva desc", comm.tipo, null)
+        }
+        assertTrue(cambioAjeno.exceptionOrNull() is IllegalStateException)
+        coVerify(exactly = 0) { localRepo.updateCommunity(any()) }
     }
 }

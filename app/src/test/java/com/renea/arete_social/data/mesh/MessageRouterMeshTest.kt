@@ -34,15 +34,59 @@ class MessageRouterMeshTest {
 
     private val miUsuarioId = "mi-usuario-id-123"
 
-    private fun crearRouter(miId: String? = miUsuarioId): MessageRouterMesh {
+    private fun crearRouter(
+        miId: String? = miUsuarioId,
+        chatGrupalRestringido: suspend (String) -> Boolean = { false }
+    ): MessageRouterMesh {
         // pinesIdentidad es ahora un parámetro requerido (no-nullable). Inyectamos
         // una instancia con FakeSharedPreferences para mantener los tests en JVM pura.
         return MessageRouterMesh(
             usuarioIdProveedor = { miId },
             gestorIdentidad = null, // Sin criptografía estricta: validamos solo ruteo
             pinesIdentidad = PinesIdentidad(prefsOverride = FakeSharedPreferences()),
-            resolverClaveRemota = null
+            resolverClaveRemota = null,
+            chatGrupalRestringido = chatGrupalRestringido
         )
+    }
+
+    @Test
+    fun `un chat restringido no sale a la malla ni se convierte en historial`() = runTest {
+        val chatRestringido = "comunidad-privada"
+        val router = crearRouter(chatGrupalRestringido = { it == chatRestringido })
+        val salientes = mutableListOf<PaqueteMesh>()
+        val entrantes = mutableListOf<PaqueteMesh>()
+        router.registrarPeer(crearPeerFake(onEnviar = { salientes.add(it) }))
+        router.guardarDifusionLocal = { paquete, _ -> entrantes.add(paquete) }
+
+        val propio = crearPaquete(chatId = chatRestringido, remitenteId = miUsuarioId)
+        val ajeno = crearPaquete(chatId = chatRestringido)
+        assertFalse(router.reenviarConConfirmacion(propio))
+        router.enrutar(ajeno, origenMac = "AA:12")
+
+        assertTrue(salientes.isEmpty())
+        assertTrue(entrantes.isEmpty())
+    }
+
+    @Test
+    fun `una difusion puede reintentar el guardado tras un fallo de disco`() = runTest {
+        val router = crearRouter()
+        val paquete = crearPaquete()
+        var intentos = 0
+        val entregados = mutableListOf<PaqueteMesh>()
+        router.guardarDifusionLocal = { _, _ ->
+            intentos++
+            check(intentos > 1) { "Disco no disponible" }
+        }
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            router.todosLosPaquetesEntrantes().collect { entregados.add(it) }
+        }
+        router.enrutar(paquete, origenMac = "AA:12")
+        assertTrue(entregados.isEmpty())
+        router.enrutar(paquete, origenMac = "AA:12")
+        router.enrutar(paquete, origenMac = "AA:13")
+        assertEquals(2, intentos)
+        assertEquals(listOf(paquete), entregados)
+        job.cancel()
     }
 
     private fun crearPaquete(

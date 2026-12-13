@@ -120,11 +120,6 @@ class OwnerSpine(
             return EvaluationStatus.CONFIRMED
         }
 
-        // Si no hay corte de revocación activo para este autor y su referencia no excede nuestra cabeza
-        if (cutoff == null && envelope.ownerHeadSeq <= currentHeadSeq) {
-            return EvaluationStatus.CONFIRMED
-        }
-
         // Si la cabeza referenciada es superior a lo que conocemos o difiere en hash, es provisional
         return EvaluationStatus.PROVISIONAL
     }

@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -90,6 +91,12 @@ import com.renea.arete_social.gui.navigation.HistorialNavegable
 import com.renea.arete_social.gui.navigation.HistorialPantallas
 import com.renea.arete_social.gui.navigation.TabNavegacion
 import com.renea.arete_social.gui.tamagotchi.PetScreen
+import com.renea.arete_social.gui.tamagotchi.MichiOrientationMode
+import com.renea.arete_social.gui.tamagotchi.MichiOrientationPolicy
+import com.renea.arete_social.gui.tamagotchi.MichiOrientationReady
+import com.renea.arete_social.gui.tamagotchi.MichiPetSurface
+import com.renea.arete_social.gui.tamagotchi.MichiRotationCover
+import com.renea.arete_social.gui.tamagotchi.MichiWindowMode
 import com.renea.arete_social.gui.theme.LocalRadarColors
 import kotlinx.coroutines.launch
 
@@ -113,6 +120,10 @@ fun MapaScreen(
     onEliminarCuenta: () -> Unit = {}
 ) {
     val estado by viewModel.estado.collectAsState()
+    val michiContextProvider = remember(contenedor, viewModel, comunidadesViewModel, usuarioIdActual) {
+        com.renea.arete_social.feature.tamagotchi.brain.AreteMichiContextProvider(contenedor,
+            { viewModel.estado.value }, { comunidadesViewModel.estado.value })
+    }
 
     // Aviso breve cuando alguien cercano comparte lugares o eventos por Bluetooth.
     val contextoAvisos = androidx.compose.ui.platform.LocalContext.current
@@ -168,6 +179,30 @@ fun MapaScreen(
 
     val historial: HistorialNavegable = remember { HistorialPantallas(TabNavegacion.MAPA) }
     val pagerState = rememberPagerState(initialPage = TabNavegacion.MAPA.ordinal) { 5 }
+    // El destino explícito no cambia al atravesar páginas del pager.
+    var destinoTab by remember { mutableStateOf(TabNavegacion.values()[pagerState.settledPage]) }
+    var michiSurface by remember(usuarioIdActual) { mutableStateOf(MichiPetSurface.COMPANION) }
+    var secondaryPending by remember { mutableStateOf<PantallaSecundaria?>(null) }
+    var tabPending by remember { mutableStateOf<TabNavegacion?>(null) }
+    fun juegoPrincipalAbierto() = destinoTab == TabNavegacion.MASCOTA && michiSurface == MichiPetSurface.GAME
+    fun navegar(destino: TabNavegacion, registrar: Boolean = true) {
+        if (destino != TabNavegacion.MASCOTA && juegoPrincipalAbierto()) {
+            if (secondaryPending is PantallaSecundaria.LlamadaVideo) return
+            tabPending = destino
+            secondaryPending = null
+            return
+        }
+        if (registrar) historial.visitar(destino)
+        destinoTab = destino
+    }
+    LaunchedEffect(destinoTab) {
+        val target = destinoTab.ordinal
+        if (pagerState.currentPage != target || pagerState.settledPage != target || pagerState.isScrollInProgress) {
+            if (MichiOrientationPolicy.jumpImmediately(pagerState.currentPage, target, TabNavegacion.MASCOTA.ordinal))
+                pagerState.scrollToPage(target)
+            else pagerState.animateScrollToPage(target)
+        }
+    }
     val pilaSecundaria = remember { mutableStateListOf<PantallaSecundaria>() }
     // Mientras no es null, el mapa está oscurecido con una mira para elegir el lugar del evento.
     var seleccionEvento by remember { mutableStateOf<PantallaSecundaria.SeleccionarLugarEvento?>(null) }
@@ -324,23 +359,41 @@ fun MapaScreen(
         }
     }
 
-    // Sincronizar el Pager con el historial navegable
-    LaunchedEffect(pagerState.currentPage) {
-        val tab = TabNavegacion.values()[pagerState.currentPage]
-        historial.visitar(tab)
-        if (tab == TabNavegacion.MAPA) {
+    // El historial se registra solo al solicitar destinos, nunca por páginas intermedias.
+    LaunchedEffect(pagerState.settledPage, destinoTab) {
+        if (destinoTab == TabNavegacion.MAPA && pagerState.settledPage == TabNavegacion.MAPA.ordinal) {
             viewModel.refrescarObras()
         }
     }
 
-    val tabActual = TabNavegacion.values()[pagerState.currentPage]
+    val tabActual = destinoTab
     var michiDisponible by remember(usuarioIdActual) { mutableStateOf(false) }
-    val michiInmersivo = michiDisponible && tabActual == TabNavegacion.MASCOTA && pilaSecundaria.isEmpty()
-    com.renea.arete_social.gui.tamagotchi.MichiWindowMode(michiInmersivo && estado is MapaUiState.Listo)
+    val petRequested = destinoTab == TabNavegacion.MASCOTA
+    val petSettled = pagerState.settledPage == TabNavegacion.MASCOTA.ordinal
+    val secondaryOpen = pilaSecundaria.isNotEmpty() || seleccionEvento != null ||
+        (!juegoPrincipalAbierto() && (secondaryPending != null || tabPending != null))
+    val petConfirmed = petRequested && petSettled && !pagerState.isScrollInProgress
+    // El juego no cambia esta bandera: mantiene vivo el escenario y su transición del túnel.
+    val michiInmersivo = michiDisponible && petConfirmed
+    val windowMode = MichiOrientationPolicy.resolve(
+        requestedPet = petRequested, settledPet = petSettled, pagerMoving = pagerState.isScrollInProgress,
+        mainReady = estado is MapaUiState.Listo, secondaryOpen = secondaryOpen,
+        eligible = michiDisponible, surface = michiSurface
+    )
+    MichiWindowMode(windowMode)
+    val windowReady = MichiOrientationReady(windowMode)
+    val effectiveOrientation = LocalConfiguration.current.orientation
+    LaunchedEffect(destinoTab, pagerState.currentPage, pagerState.targetPage, pagerState.settledPage,
+        pagerState.isScrollInProgress, windowMode, effectiveOrientation) {
+        if (com.renea.arete_social.BuildConfig.DEBUG) android.util.Log.d("MichiOrientation",
+            "destino=$destinoTab current=${pagerState.currentPage} target=${pagerState.targetPage} " +
+                "settled=${pagerState.settledPage} moving=${pagerState.isScrollInProgress} " +
+                "mode=$windowMode actual=$effectiveOrientation")
+    }
     val backEnabled = seleccionEvento != null || pilaSecundaria.isNotEmpty() || chatEnParche || (tabActual == TabNavegacion.CHAT && chatEnFoco) || historial.actual != TabNavegacion.MAPA
 
     // BackHandler jerárquico profesional por pestaña
-    BackHandler(enabled = backEnabled) {
+    BackHandler(enabled = backEnabled && !juegoPrincipalAbierto()) {
         when {
             seleccionEvento != null -> cancelarSeleccionEvento()
             chatEnParche -> { chatEnParche = false; chatEnFoco = false; chatActivoId = ID_CHAT_GENERAL; chatActivoTitulo = "Chat Aréte" }
@@ -355,13 +408,19 @@ fun MapaScreen(
             }
             else -> {
                 if (historial.volver()) {
-                    scope.launch { pagerState.animateScrollToPage(historial.actual.ordinal) }
+                    navegar(historial.actual, registrar = false)
                 }
             }
         }
     }
 
     fun abrirPantalla(pantalla: PantallaSecundaria) {
+        if (juegoPrincipalAbierto()) {
+            if (secondaryPending is PantallaSecundaria.LlamadaVideo && pantalla !is PantallaSecundaria.LlamadaVideo) return
+            secondaryPending = pantalla
+            tabPending = null
+            return
+        }
         when (pantalla) {
             is PantallaSecundaria.AbrirChat -> {
                 pilaSecundaria.clear()
@@ -377,12 +436,10 @@ fun MapaScreen(
 
                 if (esSala) {
                     chatEnParche = true
-                    historial.visitar(TabNavegacion.COMUNIDAD)
-                    scope.launch { pagerState.animateScrollToPage(TabNavegacion.COMUNIDAD.ordinal) }
+                    navegar(TabNavegacion.COMUNIDAD)
                 } else {
                     chatEnParche = false
-                    historial.visitar(TabNavegacion.CHAT)
-                    scope.launch { pagerState.animateScrollToPage(TabNavegacion.CHAT.ordinal) }
+                    navegar(TabNavegacion.CHAT)
                 }
             }
 
@@ -392,16 +449,19 @@ fun MapaScreen(
                     val chatId = runCatching {
                         contenedor.mensajes.obtenerOCrearChatDirecto(usuarioIdActual, pantalla.usuarioId)
                     }.getOrNull() ?: return@launch
+                    if (juegoPrincipalAbierto()) {
+                        if (secondaryPending is PantallaSecundaria.LlamadaVideo) return@launch
+                        secondaryPending = pantalla
+                        tabPending = null
+                        return@launch
+                    }
                     pilaSecundaria.clear()
                     chatActivoId = chatId
                     chatActivoTitulo = pantalla.titulo
                     chatEnFoco = true
                     chatEnParche = false
                     perfilViewModel.cargarMensajesRecibidos()
-                    historial.visitar(TabNavegacion.CHAT)
-                    if (pagerState.currentPage != TabNavegacion.CHAT.ordinal) {
-                        pagerState.animateScrollToPage(TabNavegacion.CHAT.ordinal)
-                    }
+                    navegar(TabNavegacion.CHAT)
                 }
             }
 
@@ -410,20 +470,31 @@ fun MapaScreen(
                 pilaSecundaria.clear()
                 chatEnFoco = false
                 seleccionEvento = pantalla
-                historial.visitar(TabNavegacion.MAPA)
-                scope.launch { pagerState.animateScrollToPage(TabNavegacion.MAPA.ordinal) }
+                navegar(TabNavegacion.MAPA)
             }
 
             else -> pilaSecundaria.add(pantalla)
         }
     }
 
-    val chatVisibleActual = remember(pilaSecundaria.lastOrNull(), chatEnFoco, chatEnParche, chatActivoId, pagerState.currentPage) {
+    // No desmontar controladores de juego por una notificación de navegación.
+    LaunchedEffect(michiSurface, destinoTab, secondaryPending, tabPending) {
+        if (!juegoPrincipalAbierto()) {
+            val pendiente = secondaryPending
+            val tab = tabPending
+            secondaryPending = null
+            tabPending = null
+            if (pendiente != null) abrirPantalla(pendiente)
+            else if (tab != null) navegar(tab)
+        }
+    }
+
+    val chatVisibleActual = remember(pilaSecundaria.lastOrNull(), chatEnFoco, chatEnParche, chatActivoId, destinoTab, pagerState.settledPage) {
         val sec = pilaSecundaria.lastOrNull()
         if (sec is PantallaSecundaria.AbrirChat) sec.chatId
         else if (sec is PantallaSecundaria.AbrirChatConUsuario) sec.usuarioId
-        else if ((pagerState.currentPage == TabNavegacion.CHAT.ordinal && chatEnFoco) ||
-            (pagerState.currentPage == TabNavegacion.COMUNIDAD.ordinal && chatEnParche)
+        else if ((destinoTab == TabNavegacion.CHAT && pagerState.settledPage == TabNavegacion.CHAT.ordinal && chatEnFoco) ||
+            (destinoTab == TabNavegacion.COMUNIDAD && pagerState.settledPage == TabNavegacion.COMUNIDAD.ordinal && chatEnParche)
         ) chatActivoId
         else null
     }
@@ -548,9 +619,13 @@ fun MapaScreen(
                                         contenedor.gestorLlamadas.transmitirEstadoMascota(texto, vence)
                                         contenedor.detectorProximidad.actualizarEstadoDispositivo(usuarioIdActual, texto, vence)
                                     },
-                                    onAtras = { scope.launch { pagerState.scrollToPage(TabNavegacion.MAPA.ordinal) } },
+                                    onAtras = { navegar(TabNavegacion.MAPA) },
                                     inmersivo = michiInmersivo,
                                     onImmersiveAvailability = { michiDisponible = it },
+                                    onWindowSurfaceChanged = { michiSurface = it },
+                                    hostVisible = petConfirmed && !secondaryOpen,
+                                    interrumpirPorLlamada = secondaryPending is PantallaSecundaria.LlamadaVideo,
+                                    michiContextProvider = michiContextProvider,
                                     modifier = Modifier.fillMaxSize()
                                 )
 
@@ -561,7 +636,7 @@ fun MapaScreen(
                                     salasViewModel = salasViewModel,
                                     contenedor = contenedor,
                                     usuarioIdActual = usuarioIdActual,
-                                    onIrMiPerfil = { scope.launch { pagerState.animateScrollToPage(TabNavegacion.PERFIL.ordinal) } },
+                                    onIrMiPerfil = { navegar(TabNavegacion.PERFIL) },
                                     onAbrirPantallaSecundaria = { p -> abrirPantalla(p) },
                                     seleccionEvento = seleccionEvento,
                                     onConfirmarLugarEvento = { ubicacion ->
@@ -589,7 +664,7 @@ fun MapaScreen(
                                         autorNombre = (perfilViewModel.estado.collectAsState().value as? com.renea.arete_social.feature.auth.PerfilUiState.Listo)?.usuario?.nombre ?: "Usuario",
                                         onComunidadSeleccionada = { id -> abrirPantalla(PantallaSecundaria.VerComunidad(id)) },
                                         onCrearComunidad = { abrirPantalla(PantallaSecundaria.CrearComunidadNueva) },
-                                        onMascotaClick = { scope.launch { pagerState.animateScrollToPage(TabNavegacion.MASCOTA.ordinal) } },
+                                        onMascotaClick = { navegar(TabNavegacion.MASCOTA) },
                                         salas = listaSalas,
                                         regionDestacadaChatId = regionDestacadaChatId,
                                         visibilidadPorChat = visibilidadPorChat,
@@ -679,9 +754,9 @@ fun MapaScreen(
                                                 chatActivoTitulo = "Chat Aréte"
                                             } else {
                                                 if (historial.volver()) {
-                                                    scope.launch { pagerState.animateScrollToPage(historial.actual.ordinal) }
+                                                    navegar(historial.actual, registrar = false)
                                                 } else {
-                                                    scope.launch { pagerState.animateScrollToPage(TabNavegacion.MAPA.ordinal) }
+                                                    navegar(TabNavegacion.MAPA)
                                                 }
                                             }
                                         },
@@ -708,8 +783,7 @@ fun MapaScreen(
                                     pilaSecundaria.clear()
                                     chatEnParche = false
                                     chatEnFoco = false
-                                    historial.visitar(TabNavegacion.MAPA)
-                                    scope.launch { pagerState.animateScrollToPage(TabNavegacion.MAPA.ordinal) }
+                                    navegar(TabNavegacion.MAPA)
                                 },
                                 onAbrir = { p -> abrirPantalla(p) },
                                 onReemplazar = { p ->
@@ -727,15 +801,14 @@ fun MapaScreen(
                                     chatEnParche = false
                                     chatEnFoco = false
                                     focoCoordenadasMapa = com.renea.arete_social.gui.mapa.osm.PuntoMapa(lat, lng)
-                                    historial.visitar(TabNavegacion.MAPA)
-                                    scope.launch { pagerState.animateScrollToPage(TabNavegacion.MAPA.ordinal) }
+                                    navegar(TabNavegacion.MAPA)
                                 }
                             )
                         }
                     }
 
-                    if (!michiInmersivo) AreteBottomBar(
-                        tabActual = TabNavegacion.values()[pagerState.currentPage],
+                    if (!michiInmersivo || secondaryOpen) AreteBottomBar(
+                        tabActual = destinoTab,
                         onTabSeleccionado = { tab ->
                             pilaSecundaria.clear()
                             chatEnParche = false
@@ -743,13 +816,13 @@ fun MapaScreen(
                             if (tab != TabNavegacion.CHAT) {
                                 chatEnFoco = false
                             }
-                            historial.visitar(tab)
-                            scope.launch { pagerState.animateScrollToPage(tab.ordinal) }
+                            navegar(tab)
                         }
                     )
                 }
             }
         }
+        if (!windowReady) MichiRotationCover(Modifier.matchParentSize())
     }
 }
 

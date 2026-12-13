@@ -1,24 +1,33 @@
 package com.renea.arete_social.data.event
 
+import androidx.room.withTransaction
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.data.local.room.AppLocalDatabase
 import com.renea.arete_social.data.local.room.entity.EventEntity
 import com.renea.arete_social.data.local.room.entity.EventParticipantEntity
+import com.renea.arete_social.data.local.room.entity.EventRsvpEntity
+import com.renea.arete_social.domain.model.EstadoSolicitudAsistencia
 import com.renea.arete_social.domain.model.Evento
 import com.renea.arete_social.domain.model.ParticipanteEvento
 import com.renea.arete_social.domain.model.Ubicacion
 import com.renea.arete_social.domain.model.VisibilidadEvento
 import com.renea.arete_social.domain.model.ZonaRegional
+import com.renea.arete_social.domain.model.RegionesPredeterminadas
+import com.renea.arete_social.domain.model.coordenadasValidas
+import com.renea.arete_social.domain.model.esVisibilidadEventoPublica
 import com.renea.arete_social.domain.repository.RepositorioEventos
 import com.renea.arete_social.domain.repository.RepositorioUsuarios
 import com.renea.arete_social.domain.repository.ResolverIdentidad
+import com.renea.arete_social.domain.util.SelectorRegional
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -36,11 +45,14 @@ class RepositorioEventosLocalFirst(
     private val gestorEventosBleProveedor: (() -> com.renea.arete_social.data.mesh.GestorEventosBle?)? = null,
     private val resolverIdentidad: ResolverIdentidad? = null,
     private val almacenMedia: AlmacenMediaPerfil? = null,
-    private val repositorioUsuarios: RepositorioUsuarios? = null
+    private val repositorioUsuarios: RepositorioUsuarios? = null,
+    private val miUsuarioId: (() -> String?)? = null,
+    private val puedeVerEvento: suspend (EventEntity, String) -> Boolean = { _, _ -> true }
 ) : RepositorioEventos {
 
     private val eventDao = database.eventDao()
     private val participantDao = database.eventParticipantDao()
+    private val rsvpDao get() = database.eventRsvpDao()
 
     // Señal reactiva: se emite cada vez que un evento cambia localmente (crea/actualiza/elimina),
     // incluidos los que llegan vía mesh P2P. MapaViewModel y ComunidadDetalleViewModel se suscriben
@@ -63,7 +75,8 @@ class RepositorioEventosLocalFirst(
         visibilidad: VisibilidadEvento,
         fotoUrl: String?
     ): Evento {
-        val visibilidadStr = visibilidad.name
+        require(ubicacion == null || coordenadasValidas(ubicacion.latitud, ubicacion.longitud)) { "La ubicación no es válida." }
+        val visibilidadStr = VisibilidadEvento.efectiva(comunidadId, visibilidad).name
         val localEvent = localRepo.createEvent(
             title = nombre,
             description = descripcion,
@@ -73,17 +86,8 @@ class RepositorioEventosLocalFirst(
             locationName = "",
             privacy = visibilidadStr,
             communityIdHex = comunidadId,
-            fotoUrl = fotoUrl
-        )
-
-        // Registrar inmediatamente al creador como participante ADMIN
-        participantDao.upsertParticipant(
-            EventParticipantEntity(
-                eventoId = localEvent.id,
-                usuarioId = creadorId,
-                rol = "ADMIN",
-                updatedAtMs = System.currentTimeMillis()
-            )
+            fotoUrl = fotoUrl,
+            creadorId = creadorId
         )
 
         val eventoLocal = localToDomain(localEvent, creadorId, fotoUrl)
@@ -109,85 +113,87 @@ class RepositorioEventosLocalFirst(
     }
 
     override suspend fun obtenerPorId(id: String): Evento? {
-        val local = localRepo.getEvent(id)
-        if (local != null) {
-            val creadorResuelto = resolverIdentidad?.usuarioDe(local.organizerIkHex) ?: local.organizerIkHex
-            return localToDomain(local, creadorId = creadorResuelto, fotoUrl = local.fotoUrl)
-        }
+        val local = eventDao.getEvent(id)
+        if (local != null) return local.takeIf { esVisible(it) }?.let { entityToDomain(it) }
         return remoteRepo?.let { remote ->
             runCatching { withTimeoutOrNull(1500L) { remote.obtenerPorId(id) } }.getOrNull()
         }
     }
 
     override fun observarEvento(id: String): Flow<Evento?> = flow {
-        // Emitir reactivamente desde Room
-        emitAll(eventDao.observeEvent(id).map { entity ->
-            if (entity != null) entityToDomain(entity) else null
+        val cuenta = miUsuarioId?.invoke()?.let(::cuentaRsvp)
+        val evento = eventDao.observeEvent(id)
+        emitAll(if (cuenta == null) {
+            evento.map { entity -> entity?.takeIf { esVisible(it) }?.let { entityToDomain(it, null) } }
+        } else {
+            evento.combine(rsvpDao.observar(cuenta, id)) { entity, solicitud ->
+                val solicitudDeSesion = solicitud.takeIf { miUsuarioId?.invoke()?.let(::cuentaRsvp) == cuenta }
+                entity?.takeIf { esVisible(it) }?.let { entityToDomain(it, solicitudDeSesion) }
+            }
         })
     }
 
     override suspend fun unirse(eventoId: String, usuarioId: String) {
-        val evento = localRepo.getEvent(eventoId)
-        // Registrar participación local de inmediato
-        participantDao.upsertParticipant(
-            EventParticipantEntity(
-                eventoId = eventoId,
-                usuarioId = usuarioId,
-                rol = "ASISTENTE",
-                updatedAtMs = System.currentTimeMillis()
-            )
-        )
-
-        if (evento != null) {
-            val organizadorSesion = resolverIdentidad?.usuarioDe(evento.organizerIkHex) ?: evento.organizerIkHex
-            gestorEventosBleProveedor?.invoke()?.emitirRsvp(eventoId, organizadorSesion)
-        }
-        notificarActualizado()
+        solicitarAsistencia(eventoId, usuarioId, asistir = true)
     }
 
     override suspend fun salir(eventoId: String, usuarioId: String) {
-        participantDao.removeParticipant(eventoId, usuarioId)
-        resolverIdentidad?.ikDe(usuarioId)?.let { ik ->
-            if (!ik.equals(usuarioId, ignoreCase = true)) {
-                participantDao.removeParticipant(eventoId, ik)
-            }
-        }
-        resolverIdentidad?.usuarioDe(usuarioId)?.let { uid ->
-            if (!uid.equals(usuarioId, ignoreCase = true)) {
-                participantDao.removeParticipant(eventoId, uid)
-            }
-        }
-        notificarActualizado()
+        solicitarAsistencia(eventoId, usuarioId, asistir = false)
         remoteRepo?.let { runCatching { withTimeoutOrNull(1000L) { it.salir(eventoId, usuarioId) } } }
     }
 
-    override suspend fun expulsarParticipante(eventoId: String, usuarioId: String) {
-        participantDao.removeParticipant(eventoId, usuarioId)
-        resolverIdentidad?.ikDe(usuarioId)?.let { ik ->
-            if (!ik.equals(usuarioId, ignoreCase = true)) {
-                participantDao.removeParticipant(eventoId, ik)
+    private fun cuentaRsvp(usuario: String): String = resolverIdentidad?.ikDe(usuario) ?: usuario
+
+    private suspend fun solicitarAsistencia(eventoId: String, usuarioId: String, asistir: Boolean) {
+        val miId = if (miUsuarioId == null) usuarioId else checkNotNull(miUsuarioId.invoke()) { "No hay una cuenta activa." }
+        check(miId == usuarioId || resolverIdentidad?.mismoUsuario(miId, usuarioId) == true) {
+            "La solicitud debe pertenecer a la cuenta activa."
+        }
+        val cuenta = cuentaRsvp(miId)
+        val guardada = database.withTransaction {
+            val evento = checkNotNull(eventDao.getEvent(eventoId)) { "El evento no existe." }
+            check(!evento.isCancelled && puedeVerEvento(evento, miId)) { "El evento ya no está disponible para ti." }
+            if (evento.organizerIkHex.equals(cuenta, ignoreCase = true) || resolverIdentidad?.esMio(evento.organizerIkHex) == true) {
+                check(asistir) { "El organizador puede cancelar el evento." }
+                return@withTransaction false
             }
+            val anterior = rsvpDao.obtener(cuenta, eventoId)
+            val confirmada = participantDao.getParticipants(eventoId).any {
+                it.usuarioId == miId || it.usuarioId == cuenta || resolverIdentidad?.mismoUsuario(it.usuarioId, miId) == true
+            }
+            val seleccionActual = when (estadoRsvp(evento, anterior)) {
+                EstadoSolicitudAsistencia.ALTA_PENDIENTE, EstadoSolicitudAsistencia.ALTA_CONFIRMADA -> true
+                EstadoSolicitudAsistencia.BAJA_PENDIENTE, EstadoSolicitudAsistencia.BAJA_CONFIRMADA -> false
+                else -> confirmada
+            }
+            if (asistir == seleccionActual) return@withTransaction false
+            check(miUsuarioId == null || miUsuarioId.invoke() == miId) { "La sesión cambió durante la solicitud." }
+            rsvpDao.guardar(EventRsvpEntity(
+                cuentaLocal = cuenta, eventoId = eventoId, solicitudId = UUID.randomUUID().toString(), asistir = asistir,
+                revision = maxOf(System.currentTimeMillis(), (anterior?.revision ?: 0L) + 1)
+            ))
+            true
         }
-        val entity = eventDao.getEvent(eventoId)
-        if (entity != null) {
-            val nuevaVersion = entity.version + 1
-            val firma = localRepo.firmarEstadoEvento(
-                eventId = entity.id,
-                organizerIkHex = entity.organizerIkHex,
-                version = nuevaVersion,
-                isCancelled = entity.isCancelled,
-                dateTimeMs = entity.dateTimeMs,
-                title = entity.title
-            ) ?: entity.firmaOrganizador
-            val updated = entity.copy(
-                version = nuevaVersion,
-                updatedAtMs = System.currentTimeMillis(),
-                firmaOrganizador = firma
-            )
-            eventDao.upsertEvent(updated)
-            runCatching { gestorEventosBleProveedor?.invoke()?.emitirResumenEventos() }
+        if (guardada) {
             notificarActualizado()
+            gestorEventosBleProveedor?.invoke()?.reintentarRsvp()
         }
+    }
+
+    override suspend fun expulsarParticipante(eventoId: String, usuarioId: String) {
+        val id = resolverIdentidad?.ikDe(usuarioId) ?: usuarioId
+        val guardado = guardarRevision(eventoId) { evento ->
+            check(!evento.isCancelled) { "El evento está cancelado." }
+            check(!evento.organizerIkHex.equals(id, ignoreCase = true)) { "El organizador no puede ser expulsado." }
+            val ahora = System.currentTimeMillis()
+            val participantes = participantDao.getParticipacionesIncluidasBajas(eventoId).filterNot {
+                it.usuarioId == id || it.usuarioId == usuarioId || resolverIdentidad?.mismoUsuario(it.usuarioId, id) == true
+            } + EventParticipantEntity(eventoId, id, "EXPULSADO", ahora)
+            evento.copy(version = evento.version + 1, updatedAtMs = ahora) to participantes
+        }
+        check(guardado) { "El evento no existe." }
+        gestorEventosBleProveedor?.invoke()?.emitirResumenEventos()
+        notificarActualizado()
         remoteRepo?.let { runCatching { withTimeoutOrNull(1000L) { it.expulsarParticipante(eventoId, usuarioId) } } }
     }
 
@@ -200,10 +206,12 @@ class RepositorioEventosLocalFirst(
         visibilidad: VisibilidadEvento,
         fotoUrl: String?
     ) {
-        val entity = eventDao.getEvent(id)
-        if (entity != null) {
-            if (resolverIdentidad != null && !resolverIdentidad.esMio(entity.organizerIkHex)) {
-                return
+        val guardado = guardarRevision(id) { entity ->
+            check(!entity.isCancelled) { "El evento está cancelado." }
+            require(ubicacion == null || coordenadasValidas(ubicacion.latitud, ubicacion.longitud)) { "La ubicación no es válida." }
+            val privacidad = VisibilidadEvento.efectiva(entity.communityIdHex, visibilidad)
+            require(privacidad == normalizarVisibilidad(entity.privacy, entity.communityIdHex)) {
+                "No se puede cambiar la audiencia de un evento existente."
             }
             val nuevaVersion = entity.version + 1
             val firma = localRepo.firmarEstadoEvento(
@@ -220,13 +228,15 @@ class RepositorioEventosLocalFirst(
                 dateTimeMs = fecha,
                 latitude = ubicacion?.latitud ?: entity.latitude,
                 longitude = ubicacion?.longitud ?: entity.longitude,
-                privacy = visibilidad.name,
+                privacy = privacidad.name,
                 fotoUrl = if (fotoUrl.isNullOrBlank()) entity.fotoUrl else fotoUrl,
                 updatedAtMs = System.currentTimeMillis(),
                 version = nuevaVersion,
                 firmaOrganizador = firma
             )
-            eventDao.upsertEvent(updated)
+            updated to null
+        }
+        if (guardado) {
             runCatching { gestorEventosBleProveedor?.invoke()?.emitirResumenEventos() }
             notificarActualizado()
             return
@@ -235,11 +245,8 @@ class RepositorioEventosLocalFirst(
     }
 
     override suspend fun eliminar(eventoId: String) {
-        val entity = eventDao.getEvent(eventoId)
-        if (entity != null) {
-            if (resolverIdentidad != null && !resolverIdentidad.esMio(entity.organizerIkHex)) {
-                return
-            }
+        val guardado = guardarRevision(eventoId) { entity ->
+            if (entity.isCancelled) return
             val ahora = System.currentTimeMillis()
             val nuevaVersion = entity.version + 1
             val firma = localRepo.firmarEstadoEvento(
@@ -250,14 +257,9 @@ class RepositorioEventosLocalFirst(
                 dateTimeMs = entity.dateTimeMs,
                 title = entity.title
             ) ?: entity.firmaOrganizador
-            eventDao.upsertEvent(
-                entity.copy(
-                    isCancelled = true,
-                    version = nuevaVersion,
-                    updatedAtMs = ahora,
-                    firmaOrganizador = firma
-                )
-            )
+            entity.copy(isCancelled = true, version = nuevaVersion, updatedAtMs = ahora, firmaOrganizador = firma) to null
+        }
+        if (guardado) {
             runCatching { gestorEventosBleProveedor?.invoke()?.emitirResumenEventos() }
             notificarActualizado()
             return
@@ -266,18 +268,29 @@ class RepositorioEventosLocalFirst(
     }
 
     override suspend fun asignarRol(eventoId: String, usuarioId: String, rol: String) {
-        participantDao.upsertParticipant(
-            EventParticipantEntity(
-                eventoId = eventoId,
-                usuarioId = usuarioId,
-                rol = rol.uppercase(),
-                updatedAtMs = System.currentTimeMillis()
-            )
-        )
+        val rolNormalizado = rol.uppercase()
+        require(rolNormalizado in setOf("ADMIN", "ASISTENTE")) { "El rol no es válido." }
+        val guardado = guardarRevision(eventoId) { evento ->
+            check(!evento.isCancelled) { "El evento está cancelado." }
+            val participantes = participantDao.getParticipacionesIncluidasBajas(eventoId)
+            val participante = checkNotNull(participantes.find {
+                it.rol in setOf("ADMIN", "ASISTENTE") &&
+                    (it.usuarioId == usuarioId || resolverIdentidad?.mismoUsuario(it.usuarioId, usuarioId) == true)
+            }) { "La persona no participa en el evento." }
+            if (participante.rol == rolNormalizado) return
+            val ahora = System.currentTimeMillis()
+            val actualizados = participantes.map { if (it == participante) it.copy(rol = rolNormalizado, updatedAtMs = ahora) else it }
+            evento.copy(version = evento.version + 1, updatedAtMs = ahora) to actualizados
+        }
+        check(guardado) { "El evento no existe." }
+        gestorEventosBleProveedor?.invoke()?.emitirResumenEventos()
+        notificarActualizado()
         remoteRepo?.let { runCatching { withTimeoutOrNull(1000L) { it.asignarRol(eventoId, usuarioId, rol) } } }
     }
 
     override suspend fun listarParticipantesConRoles(eventoId: String): List<ParticipanteEvento> {
+        val evento = eventDao.getEvent(eventoId) ?: return emptyList()
+        if (!esVisible(evento)) return emptyList()
         val participantesLocales = participantDao.getParticipants(eventoId)
         if (participantesLocales.isNotEmpty()) {
             return participantesLocales.map { part ->
@@ -298,12 +311,17 @@ class RepositorioEventosLocalFirst(
     }
 
     override suspend fun subirPortada(eventoId: String, bytes: ByteArray, extension: String): String {
+        val actual = eventDao.getEvent(eventoId)
+        if (actual != null) {
+            verificarOrganizador(actual)
+            check(!actual.isCancelled) { "El evento está cancelado." }
+        }
         if (almacenMedia != null && bytes.isNotEmpty()) {
             val guardado = almacenMedia.guardarImagen(bytes, esAvatar = false, extension = extension.ifBlank { "jpg" })
             val path = guardado.rutaArchivo ?: guardado.rutaMiniatura ?: ""
             if (path.isNotBlank()) {
-                val entity = eventDao.getEvent(eventoId)
-                if (entity != null) {
+                val guardadoLocal = guardarRevision(eventoId) { entity ->
+                    check(!entity.isCancelled) { "El evento está cancelado." }
                     val nuevaVersion = entity.version + 1
                     val firma = localRepo.firmarEstadoEvento(
                         eventId = entity.id,
@@ -313,15 +331,15 @@ class RepositorioEventosLocalFirst(
                         dateTimeMs = entity.dateTimeMs,
                         title = entity.title
                     ) ?: entity.firmaOrganizador
-                    eventDao.upsertEvent(
-                        entity.copy(
-                            fotoUrl = path,
-                            fotoHash = guardado.hashSha256,
-                            updatedAtMs = System.currentTimeMillis(),
-                            version = nuevaVersion,
-                            firmaOrganizador = firma
-                        )
-                    )
+                    entity.copy(
+                        fotoUrl = path,
+                        fotoHash = guardado.hashSha256,
+                        updatedAtMs = System.currentTimeMillis(),
+                        version = nuevaVersion,
+                        firmaOrganizador = firma
+                    ) to null
+                }
+                if (guardadoLocal) {
                     runCatching { gestorEventosBleProveedor?.invoke()?.emitirResumenEventos() }
                 }
                 return path
@@ -330,11 +348,24 @@ class RepositorioEventosLocalFirst(
         return remoteRepo?.let { runCatching { withTimeoutOrNull(2000L) { it.subirPortada(eventoId, bytes, extension) } }.getOrNull() } ?: ""
     }
 
-    override suspend fun eventosCercanos(origen: Ubicacion, radioMetros: Double): List<Evento> {
-        val locales = eventDao.getAllEvents().map { entityToDomain(it) }.filter { ev ->
-            val dist = distanciaMetros(origen.latitud, origen.longitud, ev.ubicacion.latitud, ev.ubicacion.longitud)
-            dist <= radioMetros
+    private suspend inline fun guardarRevision(
+        eventoId: String,
+        transformar: (EventEntity) -> Pair<EventEntity, List<EventParticipantEntity>?>
+    ): Boolean {
+        while (true) {
+            val actual = eventDao.getEvent(eventoId) ?: return false
+            verificarOrganizador(actual)
+            val (actualizado, participantes) = transformar(actual)
+            if (eventDao.guardarRevision(actualizado, actual.version, participantes)) return true
         }
+    }
+
+    override suspend fun eventosCercanos(origen: Ubicacion, radioMetros: Double): List<Evento> {
+        val locales = eventDao.getAllEvents()
+            .filter { esVisible(it) && coordenadasValidas(it.latitude, it.longitude) }
+            .map { entityToDomain(it) }.filter { ev ->
+                distanciaMetros(origen.latitud, origen.longitud, ev.ubicacion.latitud, ev.ubicacion.longitud) <= radioMetros
+            }
         val remotos = remoteRepo?.let {
             runCatching { withTimeoutOrNull(1500L) { it.eventosCercanos(origen, radioMetros) } }.getOrNull()
         } ?: emptyList()
@@ -343,10 +374,7 @@ class RepositorioEventosLocalFirst(
     }
 
     override suspend fun listarPorComunidad(comunidadId: String): List<Evento> {
-        val locales = localRepo.getEventsForCommunity(comunidadId).map {
-            val creador = resolverIdentidad?.usuarioDe(it.organizerIkHex) ?: it.organizerIkHex
-            localToDomain(it, creadorId = creador, fotoUrl = it.fotoUrl)
-        }
+        val locales = eventDao.getEventsForCommunity(comunidadId).filter { esVisible(it) }.map { entityToDomain(it) }
         val remotos = remoteRepo?.let {
             runCatching { withTimeoutOrNull(1500L) { it.listarPorComunidad(comunidadId) } }.getOrNull()
         } ?: emptyList()
@@ -364,7 +392,13 @@ class RepositorioEventosLocalFirst(
             }
         }
         val distintos = idsBusqueda.filter { it.isNotBlank() }.distinct()
-        val locales = eventDao.getEventsForOrganizerOrParticipants(distintos, distintos).map { entityToDomain(it) }
+        val cuenta = miUsuarioId?.invoke()?.takeIf {
+            it == usuarioId || resolverIdentidad?.mismoUsuario(it, usuarioId) == true
+        }?.let(::cuentaRsvp)
+        val solicitados = if (cuenta != null) rsvpDao.eventosConAlta(cuenta) else emptyList()
+        val locales = (eventDao.getEventsForOrganizerOrParticipants(distintos, distintos) + solicitados)
+            .distinctBy { it.id }
+            .filter { esVisible(it) }.map { entityToDomain(it) }
         val remotos = remoteRepo?.let {
             runCatching { withTimeoutOrNull(1500L) { it.listarMisEventos(usuarioId) } }.getOrNull()
         } ?: emptyList()
@@ -373,9 +407,13 @@ class RepositorioEventosLocalFirst(
     }
 
     override suspend fun eventosPublicosEnZona(zona: ZonaRegional, desdeMillis: Long, limite: Int): List<Evento> {
+        val selector = SelectorRegional((RegionesPredeterminadas.todas + zona.region).distinctBy { it.id }, zona.radioMaxMetros)
         val locales = eventDao.getAllEvents()
-            .filter { it.dateTimeMs >= desdeMillis && it.privacy == VisibilidadEvento.PUBLICO.name }
-            .map { entityToDomain(it) }
+            .filter {
+                it.dateTimeMs >= desdeMillis && it.privacy.esVisibilidadEventoPublica() &&
+                    coordenadasValidas(it.latitude, it.longitude) &&
+                    selector.perteneceA(zona.region, Ubicacion(requireNotNull(it.latitude), requireNotNull(it.longitude)))
+            }.map { entityToDomain(it) }
         val remotos = remoteRepo?.let {
             runCatching { withTimeoutOrNull(1500L) { it.eventosPublicosEnZona(zona, desdeMillis, limite) } }.getOrNull()
         } ?: emptyList()
@@ -404,13 +442,20 @@ class RepositorioEventosLocalFirst(
             comunidadId = local.communityIdHex,
             participantesIds = participantesIds,
             chatId = local.id,
-            visibilidad = normalizarVisibilidad(local.privacy),
+            visibilidad = normalizarVisibilidad(local.privacy, local.communityIdHex),
             fotoUrl = fotoUrl ?: local.fotoUrl,
-            adminsIds = admins
+            adminsIds = admins,
+            cancelado = local.isCancelled,
+            ubicacionConocida = coordenadasValidas(local.latitude, local.longitude)
         )
     }
 
     private suspend fun entityToDomain(entity: EventEntity): Evento {
+        val solicitud = miUsuarioId?.invoke()?.let { rsvpDao.obtener(cuentaRsvp(it), entity.id) }
+        return entityToDomain(entity, solicitud)
+    }
+
+    private suspend fun entityToDomain(entity: EventEntity, solicitud: EventRsvpEntity?): Evento {
         val participantes = participantDao.getParticipants(entity.id)
         val creadorId = resolverIdentidad?.usuarioDe(entity.organizerIkHex) ?: entity.organizerIkHex
         val participantesIds = if (participantes.isEmpty()) listOf(creadorId) else participantes.map { it.usuarioId }
@@ -430,20 +475,41 @@ class RepositorioEventosLocalFirst(
             comunidadId = entity.communityIdHex,
             participantesIds = participantesIds,
             chatId = entity.id,
-            visibilidad = normalizarVisibilidad(entity.privacy),
+            visibilidad = normalizarVisibilidad(entity.privacy, entity.communityIdHex),
             fotoUrl = entity.fotoUrl,
-            adminsIds = admins
+            adminsIds = admins,
+            cancelado = entity.isCancelled,
+            ubicacionConocida = coordenadasValidas(entity.latitude, entity.longitude),
+            solicitudAsistencia = estadoRsvp(entity, solicitud)
         )
     }
 
-    /** Normaliza valores de privacidad en inglés o español al enum canónico. */
-    private fun normalizarVisibilidad(privacy: String): VisibilidadEvento =
-        when (privacy.uppercase()) {
-            "PUBLIC", "PUBLICO" -> VisibilidadEvento.PUBLICO
-            "FRIENDS", "AMIGOS" -> VisibilidadEvento.AMIGOS
-            "COMMUNITY", "COMUNIDAD" -> VisibilidadEvento.COMUNIDAD
-            else -> runCatching { VisibilidadEvento.valueOf(privacy) }.getOrDefault(VisibilidadEvento.PUBLICO)
+    private fun estadoRsvp(evento: EventEntity, solicitud: EventRsvpEntity?): EstadoSolicitudAsistencia? {
+        if (solicitud == null || evento.isCancelled) return null
+        return when (solicitud.aceptada) {
+            null -> if (solicitud.asistir) EstadoSolicitudAsistencia.ALTA_PENDIENTE else EstadoSolicitudAsistencia.BAJA_PENDIENTE
+            false -> EstadoSolicitudAsistencia.RECHAZADA
+            true -> if (evento.version >= (solicitud.versionConfirmada ?: 0L)) null
+                else if (solicitud.asistir) EstadoSolicitudAsistencia.ALTA_CONFIRMADA else EstadoSolicitudAsistencia.BAJA_CONFIRMADA
         }
+    }
+
+    /** Normaliza valores de privacidad en inglés o español al enum canónico. */
+    private fun normalizarVisibilidad(privacy: String, comunidadId: String?): VisibilidadEvento =
+        if (privacy.esVisibilidadEventoPublica()) VisibilidadEvento.PUBLICO
+        else VisibilidadEvento.efectiva(comunidadId, VisibilidadEvento.AMIGOS)
+
+    private suspend fun esVisible(evento: EventEntity): Boolean {
+        val proveedor = miUsuarioId ?: return true
+        val usuario = proveedor() ?: return false
+        return puedeVerEvento(evento, usuario)
+    }
+
+    private fun verificarOrganizador(evento: EventEntity) {
+        check(resolverIdentidad?.esMio(evento.organizerIkHex) != false) {
+            "Solo el organizador puede modificar este evento."
+        }
+    }
 
     private fun distanciaMetros(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
         val r = 6371000.0 // Radio de la Tierra en metros

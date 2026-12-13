@@ -1,0 +1,7 @@
+Perfil ?Vamos a explorar!: {OBSERVE=226, EXPLORE=742, PAUSE=32}
+Perfil Qu? rinc?n tan tranquilo: {OBSERVE=286, PAUSE=389, EXPLORE=325}
+Perfil ?Qu? habr? aqu??: {OBSERVE=674, EXPLORE=288, PAUSE=38}
+Perfil Voy a mirar qu? hay aqu?: {OBSERVE=504, PAUSE=113, EXPLORE=383}
+Perfil Aqu? est?n las croquetas: {OBSERVE=475, PAUSE=148, EXPLORE=377}
+Perfil Qu? detalles interesantes: {OBSERVE=612, PAUSE=144, EXPLORE=244}
+Fase 07: 303644 comprobaciones superadas

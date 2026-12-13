@@ -179,7 +179,7 @@ class WifiLanMeshBridge(
                 onState("Teléfono cercano encontrado por Wi-Fi local")
             },
             onPayload = recibir@{ peer, payload ->
-                if (generacion != vigente) return@recibir
+                if (generacion != vigente) return@recibir false
                 val info = peers[peer.id]
                 if (info == null) {
                     peers[peer.id] = PeerLanInfo(peer, System.currentTimeMillis())
@@ -192,10 +192,12 @@ class WifiLanMeshBridge(
                 }
                 try {
                     val packet = json.decodeFromString<PaqueteMesh>(payload.toString(Charsets.UTF_8))
-                    flows.getOrPut(peer.id) { MutableSharedFlow(extraBufferCapacity = 128) }.tryEmit(packet)
-                    inboundChannel.trySend(Triple(packet, "wifi:${peer.id}", vigente))
+                    val encolado = inboundChannel.trySend(Triple(packet, "wifi:${peer.id}", vigente)).isSuccess
+                    if (encolado) flows.getOrPut(peer.id) { MutableSharedFlow(extraBufferCapacity = 128) }.tryEmit(packet)
+                    encolado
                 } catch (e: Exception) {
                     Log.w(TAG, "Paquete LAN inválido descartado", e)
+                    false
                 }
             },
             onState = onState,

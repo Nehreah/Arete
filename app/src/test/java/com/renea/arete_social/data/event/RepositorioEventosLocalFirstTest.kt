@@ -99,7 +99,7 @@ class RepositorioEventosLocalFirstTest {
         )
         coEvery { eventDao.getEvent("evt-sign-1") } returns eventoInicial
         val guardados = mutableListOf<EventEntity>()
-        coEvery { eventDao.upsertEvent(capture(guardados)) } returns Unit
+        coEvery { eventDao.guardarRevision(capture(guardados), any(), null) } returns true
 
         repository.actualizar(
             id = "evt-sign-1",

@@ -54,6 +54,7 @@ jobs:
         run: |
           python3 scripts/validar-descentralizacion-soberana.py
           python3 scripts/miausnake/phase7_check.py . --ci
+          python3 scripts/miausnake/test_pixel_asset_gate.py
 
       - name: Validar integridad de entrega (sin local.properties)
         run: python3 scripts/validar-integridad-entrega.py
@@ -97,6 +98,9 @@ jobs:
           key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
           restore-keys: |
             ${{ runner.os }}-gradle-
+
+      - name: Compilar Kotlin de Android
+        run: ./gradlew :app:compileDebugKotlin
 
       - name: Pruebas Unitarias
         run: ./gradlew testDebugUnitTest

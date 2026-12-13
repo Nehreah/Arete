@@ -69,7 +69,7 @@ class ResolverPerfilesLocal(
                 descripcion = ble.descripcion,
                 foto = ble.foto,
                 portada = ble.portada,
-                esAmigo = !ble.privado,
+                esAmigo = false,
                 ultimaVezVisto = ble.actualizadoEn
             )
         }
@@ -139,19 +139,18 @@ class ResolverPerfilesLocal(
         val entidad = PeerProfileEntity(
             usuarioId = snapshot.usuarioId,
             nombre = snapshot.nombre.ifBlank { previo?.nombre ?: "Alguien" },
-            descripcion = snapshot.descripcion.ifBlank { previo?.descripcion ?: "" },
-            fotoPath = snapshot.foto ?: previo?.fotoPath,
-            fotoHash = snapshot.fotoHash ?: previo?.fotoHash,
-            portadaPath = snapshot.portada ?: previo?.portadaPath,
-            portadaHash = snapshot.portadaHash ?: previo?.portadaHash,
+            descripcion = snapshot.descripcion,
+            fotoPath = snapshot.foto ?: previo?.fotoPath?.takeIf { snapshot.fotoHash != null && snapshot.fotoHash == previo.fotoHash },
+            fotoHash = snapshot.fotoHash,
+            portadaPath = snapshot.portada ?: previo?.portadaPath?.takeIf { snapshot.portadaHash != null && snapshot.portadaHash == previo.portadaHash },
+            portadaHash = snapshot.portadaHash,
             perfilVer = snapshot.perfilVer,
-            esAmigo = !snapshot.privado || (previo?.esAmigo == true),
+            esAmigo = com.renea.arete_social.feature.auth.GestorAmistades.esAmigo(snapshot.usuarioId),
             esPrivado = snapshot.privado,
             ultimaVezVisto = System.currentTimeMillis()
         )
         peerProfileDao.insertOrUpdate(entidad)
 
-        val usuarioPrevio = cacheUsuariosLocal?.obtener(snapshot.usuarioId)
         cacheUsuariosLocal?.guardar(
             Usuario(
                 id = snapshot.usuarioId,
@@ -159,12 +158,13 @@ class ResolverPerfilesLocal(
                 foto = entidad.fotoPath,
                 portada = entidad.portadaPath,
                 descripcion = entidad.descripcion,
-                hobby = snapshot.hobby ?: usuarioPrevio?.hobby,
-                deporte = snapshot.deporte ?: usuarioPrevio?.deporte,
-                ritmoMusical = snapshot.ritmoMusical ?: usuarioPrevio?.ritmoMusical,
-                serieFavorita = snapshot.serieFavorita ?: usuarioPrevio?.serieFavorita,
-                libroFavorito = snapshot.libroFavorito ?: usuarioPrevio?.libroFavorito,
-                signoZodiacal = snapshot.signoZodiacal ?: usuarioPrevio?.signoZodiacal
+                hobby = snapshot.hobby,
+                deporte = snapshot.deporte,
+                ritmoMusical = snapshot.ritmoMusical,
+                serieFavorita = snapshot.serieFavorita,
+                libroFavorito = snapshot.libroFavorito,
+                signoZodiacal = snapshot.signoZodiacal,
+                perfilPrivado = snapshot.privado
             )
         )
     }

@@ -39,8 +39,8 @@ class GestorPerfilMediaBle(
     private val router: MessageRouter,
     private val resolverPerfiles: ResolverPerfiles,
     private val miIdProveedor: () -> String?,
-    private val esAmigo: (String) -> Boolean,
-    private val esPerfilPrivado: (() -> Boolean)? = null,
+    private val puedeServirMedio: (hash: String, solicitante: String) -> Boolean,
+    private val mismoUsuario: (String, String) -> Boolean,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) {
 
@@ -83,6 +83,11 @@ class GestorPerfilMediaBle(
         limpiezaJob?.cancel()
         observadorJob = null
         limpiezaJob = null
+        pedidosEnVuelo.clear()
+        trozosRecibidos.clear()
+        tiempoInicioTransferencia.clear()
+        totalEsperado.clear()
+        duenoPorHash.clear()
     }
 
     fun notificarActividadChat() {
@@ -126,7 +131,8 @@ class GestorPerfilMediaBle(
     private suspend fun procesar(paquete: PaqueteMesh) {
         val miId = miIdProveedor() ?: return
         if (paquete.remitenteId == miId) return
-        if (paquete.destinatarioId != miId) return
+        val destino = paquete.destinatarioId ?: return
+        if (!mismoUsuario(destino, miId)) return
 
         // 1. ¿Es una petición de imagen que me hacen a mí?
         ProtocoloPerfilMediaBle.parsearPedir(paquete.contenido)?.let { hashPedido ->
@@ -150,10 +156,7 @@ class GestorPerfilMediaBle(
     private suspend fun responderPeticionMedia(hashSha256: String, remitente: String) {
         val miId = miIdProveedor() ?: return
         // Validar privacidad: si el perfil es privado y el remitente no es amigo, rechazar
-        if (esPerfilPrivado?.invoke() == true && !esAmigo(remitente)) {
-            Log.w(TAG, "Petición de medio $hashSha256 rechazada: perfil privado y remitente no es amigo.")
-            return
-        }
+        if (!puedeServirMedio(hashSha256, remitente)) return
         // Solo responder con medios seguros (miniaturas <= 50 KB)
         val archivo = AlmacenMediaPerfil.obtenerMediaSeguraBle(hashSha256) ?: return
         val bytes = runCatching { archivo.readBytes() }.getOrNull() ?: return
@@ -168,6 +171,7 @@ class GestorPerfilMediaBle(
             while (modoTiempoRealActivo || System.currentTimeMillis() - ultimoMensajeChatMs.get() < PAUSA_CHAT_ACTIVO_MS) {
                 delay(400)
             }
+            if (!puedeServirMedio(hashSha256, remitente)) return
 
             val desde = i * chunkSize
             val hasta = minOf(desde + chunkSize, bytes.size)
@@ -195,10 +199,7 @@ class GestorPerfilMediaBle(
 
     private suspend fun responderTrozosFaltantes(hashSha256: String, indices: List<Int>, remitente: String) {
         val miId = miIdProveedor() ?: return
-        if (esPerfilPrivado?.invoke() == true && !esAmigo(remitente)) {
-            Log.w(TAG, "Petición de trozos faltantes rechazada: perfil privado.")
-            return
-        }
+        if (!puedeServirMedio(hashSha256, remitente)) return
         val archivo = AlmacenMediaPerfil.obtenerMediaSeguraBle(hashSha256) ?: return
         val bytes = runCatching { archivo.readBytes() }.getOrNull() ?: return
         if (bytes.isEmpty()) return
@@ -211,6 +212,7 @@ class GestorPerfilMediaBle(
             while (modoTiempoRealActivo || System.currentTimeMillis() - ultimoMensajeChatMs.get() < PAUSA_CHAT_ACTIVO_MS) {
                 delay(400)
             }
+            if (!puedeServirMedio(hashSha256, remitente)) return
             val desde = i * chunkSize
             val hasta = minOf(desde + chunkSize, bytes.size)
             val trozoBytes = bytes.copyOfRange(desde, hasta)
@@ -232,9 +234,12 @@ class GestorPerfilMediaBle(
 
     private suspend fun procesarTrozoEntrante(trozo: ProtocoloPerfilMediaBle.TrozoMedia, remitente: String) {
         val hash = trozo.hashSha256
+        val dueno = duenoPorHash[hash] ?: return
+        if (!mismoUsuario(dueno, remitente)) return
+        val total = totalEsperado.putIfAbsent(hash, trozo.total)
+        if (total != null && total != trozo.total) return
         val map = trozosRecibidos.getOrPut(hash) { ConcurrentHashMap() }
         tiempoInicioTransferencia.putIfAbsent(hash, System.currentTimeMillis())
-        totalEsperado[hash] = trozo.total
         map[trozo.indice] = trozo.bytes
 
         if (map.size == trozo.total) {
@@ -249,8 +254,7 @@ class GestorPerfilMediaBle(
 
             if (hashCalculado.equals(hash, ignoreCase = true)) {
                 val guardado = AlmacenMediaPerfil.guardarBytesConHash(bytesCompletos, hash, esMiniatura = true)
-                val peerId = duenoPorHash[hash] ?: remitente
-                resolverPerfiles.actualizarRutaMediaPar(peerId, hash, guardado.absolutePath)
+                resolverPerfiles.actualizarRutaMediaPar(dueno, hash, guardado.absolutePath)
                 Log.d(TAG, "SYNC: Miniatura $hash recibida y guardada exitosamente (${bytesCompletos.size} bytes)")
             } else {
                 Log.w(TAG, "SYNC: Hash no coincide para $hash: calculado $hashCalculado")

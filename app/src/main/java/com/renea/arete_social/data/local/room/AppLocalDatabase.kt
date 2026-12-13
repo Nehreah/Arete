@@ -18,7 +18,9 @@ import com.renea.arete_social.data.local.room.entity.EpochKeyEntity
 import com.renea.arete_social.data.local.room.entity.EventEntity
 import com.renea.arete_social.data.local.room.entity.LedgerOperationEntity
 import com.renea.arete_social.data.local.room.dao.EventParticipantDao
+import com.renea.arete_social.data.local.room.dao.EventRsvpDao
 import com.renea.arete_social.data.local.room.entity.EventParticipantEntity
+import com.renea.arete_social.data.local.room.entity.EventRsvpEntity
 import com.renea.arete_social.data.local.room.entity.LocalIdentityEntity
 import com.renea.arete_social.data.local.room.entity.PeerBitacoraEntity
 import com.renea.arete_social.data.local.room.entity.PeerGustosEntity
@@ -40,12 +42,13 @@ import com.renea.arete_social.data.local.room.entity.PeerProfileEntity
         EpochKeyEntity::class,
         EventEntity::class,
         EventParticipantEntity::class,
+        EventRsvpEntity::class,
         PeerProfileEntity::class,
         PeerGustosEntity::class,
         PeerBitacoraEntity::class,
         PeerLibreriaEntity::class
     ],
-    version = 8,
+    version = 10,
     exportSchema = true
 )
 abstract class AppLocalDatabase : RoomDatabase() {
@@ -55,6 +58,7 @@ abstract class AppLocalDatabase : RoomDatabase() {
     abstract fun ledgerDao(): LedgerDao
     abstract fun eventDao(): EventDao
     abstract fun eventParticipantDao(): EventParticipantDao
+    abstract fun eventRsvpDao(): EventRsvpDao
     abstract fun peerProfileDao(): PeerProfileDao
     abstract fun peerSectionDao(): PeerSectionDao
 
@@ -178,6 +182,42 @@ abstract class AppLocalDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE community ADD COLUMN categoria TEXT")
+                // Antes el formulario guardaba la categoría en tipo. Preservar la audiencia
+                // efectiva de esos registros: no se vuelven públicos como efecto de actualizar.
+                db.execSQL(
+                    """
+                    UPDATE community
+                    SET categoria = NULLIF(TRIM(tipo), ''), tipo = 'PRIVADA'
+                    WHERE UPPER(REPLACE(TRIM(tipo, CHAR(9, 10, 11, 12, 13, 32)), 'ú', 'Ú')) NOT IN
+                        ('ABIERTA', 'PUBLICA', 'PÚBLICA', 'PUBLIC', 'PRIVADA', 'CERRADA')
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE local_event_participant ADD COLUMN rsvp_revision INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    """
+                    CREATE TABLE local_event_rsvp (
+                        cuenta_local TEXT NOT NULL,
+                        evento_id TEXT NOT NULL,
+                        solicitud_id TEXT NOT NULL,
+                        asistir INTEGER NOT NULL,
+                        revision INTEGER NOT NULL,
+                        aceptada INTEGER,
+                        version_confirmada INTEGER,
+                        PRIMARY KEY(cuenta_local, evento_id)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppLocalDatabase? = null
 
@@ -188,7 +228,10 @@ abstract class AppLocalDatabase : RoomDatabase() {
                     AppLocalDatabase::class.java,
                     DB_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(
+                        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
+                        MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10
+                    )
                     .build()
                     .also { INSTANCE = it }
             }

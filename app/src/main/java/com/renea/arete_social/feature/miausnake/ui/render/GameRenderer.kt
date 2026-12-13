@@ -10,7 +10,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.rotate
 import com.renea.arete_social.feature.miausnake.core.Cell
 import com.renea.arete_social.feature.miausnake.core.CompetitiveState
 import com.renea.arete_social.feature.miausnake.core.CompetitiveStatus
@@ -293,136 +292,48 @@ private fun DrawScope.drawSnakeBody(
     if (snake.isEmpty()) return
     val cell = layout.cellPx.toFloat()
     val last = snake.lastIndex
-    // Interpolación de extremos con tratamiento de crecimiento y bordes envolventes.
-    if (pixel && interpolate && last >= 2 && prevTail != null) {
-        val neck = snake[1]
+    // Las curvas se dibujan como una sola pieza cardinal. Interpolar únicamente
+    // extremos rectos, de forma independiente, evita puentes diagonales y cabezas dobles.
+    if (pixel && interpolate && last >= 2) {
         val tailCell = snake[last]
         val td = dirTo(lv, tailCell, snake[last - 1])
-        // Vecindad topológica: un paso cardinal, incluido el borde opuesto.
-        fun adjacent(a: Cell, b: Cell, d: Direction): Boolean {
-            val dx = b.x - a.x - d.dx
-            val dy = b.y - a.y - d.dy
-            return (dx == 0 && dy == 0) ||
-                (d.dx != 0 && dy == 0 && kotlin.math.abs(dx) == lv.cols) ||
-                (d.dy != 0 && dx == 0 && kotlin.math.abs(dy) == lv.rows)
+        val headSlides = pixelHeadSlides(snake, dir, lv.cols, lv.rows)
+        val tailSlides = pixelTailSlides(prevTail, tailCell, snake[last - 1], td, lv.cols, lv.rows)
+        val shift = ((1f - alpha.coerceIn(0f, 1f)) * cell).roundToInt().toFloat()
+        val neck = snake[1]
+        val headRect = layout.cellRect(snake[0]).translate(-dir.dx * (if (headSlides) shift else 0f), -dir.dy * (if (headSlides) shift else 0f))
+        val tailRect = layout.cellRect(tailCell).translate(-td.dx * (if (tailSlides) shift else 0f), -td.dy * (if (tailSlides) shift else 0f))
+        val hx = neck.x - (snake[0].x - dir.dx)
+        val hy = neck.y - (snake[0].y - dir.dy)
+        val tx = if (tailSlides && prevTail != null) prevTail.x - (tailCell.x - td.dx) else 0
+        val ty = if (tailSlides && prevTail != null) prevTail.y - (tailCell.y - td.dy) else 0
+        fun DrawScope.remaining(r: Rect, moving: Rect, d: Direction, before: Boolean, shape: BodyShape) {
+            val positive = (d.dx + d.dy > 0) == before
+            val cut = if (d.dx != 0) {
+                if (positive) Rect(r.left, r.top, minOf(r.right, moving.left), r.bottom)
+                else Rect(maxOf(r.left, moving.right), r.top, r.right, r.bottom)
+            } else {
+                if (positive) Rect(r.left, r.top, r.right, minOf(r.bottom, moving.top))
+                else Rect(r.left, maxOf(r.top, moving.bottom), r.right, r.bottom)
+            }
+            if (cut.width > 0 && cut.height > 0) clipRect(cut.left, cut.top, cut.right, cut.bottom) {
+                with(theme) { body(r, shape) }
+            }
         }
-        val stationaryTail = prevTail == tailCell
-        val incoming = dirTo(lv, prevTail, tailCell)
-        val tailStraight = incoming == td
-        val tailWrapX = prevTail.x - (tailCell.x - incoming.dx)
-        val tailWrapY = prevTail.y - (tailCell.y - incoming.dy)
-        val tailWrap = (tailWrapX != 0 || tailWrapY != 0) &&
-            (tailWrapX == 0 || kotlin.math.abs(tailWrapX) == lv.cols) &&
-            (tailWrapY == 0 || kotlin.math.abs(tailWrapY) == lv.rows) &&
-            (tailWrapX == 0 || incoming.dx != 0) && (tailWrapY == 0 || incoming.dy != 0)
-        val tailLocal = (adjacent(prevTail, tailCell, incoming) || tailWrap) &&
-            adjacent(tailCell, snake[last - 1], td)
-        val neckStraight = adjacent(snake[2], neck, dir)
-        val wrapX = neck.x - (snake[0].x - dir.dx)
-        val wrapY = neck.y - (snake[0].y - dir.dy)
-        val headWrap = (wrapX != 0 || wrapY != 0) &&
-            (wrapX == 0 || kotlin.math.abs(wrapX) == lv.cols) &&
-            (wrapY == 0 || kotlin.math.abs(wrapY) == lv.rows) &&
-            (wrapX == 0 || dir.dx != 0) && (wrapY == 0 || dir.dy != 0)
-        // En una curva solo se recorta el margen exterior (4/32 de celda),
-        // sin alcanzar el conector perpendicular de 24/32.
-        val neckLocal = adjacent(snake[2], neck, dirTo(lv, snake[2], neck))
-        if ((adjacent(neck, snake[0], dir) || headWrap) && neckLocal &&
-            (stationaryTail || tailLocal)) {
-            val shift = ((1f - alpha.coerceIn(0f, 1f)) * cell).roundToInt().toFloat()
-            val headShift = shift
-            val h = layout.cellRect(snake[0]).translate(-dir.dx * headShift, -dir.dy * headShift)
-            val t = if (stationaryTail) layout.cellRect(tailCell) else
-                layout.cellRect(tailCell).translate(-td.dx * (if (tailStraight) shift else 0f), -td.dy * (if (tailStraight) shift else 0f))
-            fun DrawScope.remainder(r: Rect, moving: Rect, d: Direction, headSide: Boolean, shape: BodyShape) {
-                val positive = if (headSide) d.dx + d.dy > 0 else d.dx + d.dy < 0
-                val cut = if (d.dx != 0) {
-                    if (positive) Rect(r.left, r.top, minOf(r.right, moving.left), r.bottom)
-                    else Rect(maxOf(r.left, moving.right), r.top, r.right, r.bottom)
-                } else {
-                    if (positive) Rect(r.left, r.top, r.right, minOf(r.bottom, moving.top))
-                    else Rect(r.left, maxOf(r.top, moving.bottom), r.right, r.bottom)
-                }
-                if (cut.width > 0 && cut.height > 0) clipRect(cut.left, cut.top, cut.right, cut.bottom) {
-                    with(theme) { body(r, shape) }
-                }
+        with(theme) {
+            for (i in 1 until last) {
+                val shape = bodyShape(dirTo(lv, snake[i], snake[i+1]), dirTo(lv, snake[i], snake[i-1]))
+                val r = layout.cellRect(snake[i])
+                if (i == 1 && headSlides) remaining(r, headRect.translate(hx * cell, hy * cell), dir, true, shape)
+                else body(r, shape)
             }
-            // Conector bajo los extremos: reutiliza la textura recta y el tinte del tema.
-            fun DrawScope.bridge(from: Rect, to: Rect, headDirection: Direction? = null) {
-                val a = from.center
-                val b = to.center
-                val dx = b.x - a.x
-                val dy = b.y - a.y
-                val length = kotlin.math.sqrt(dx * dx + dy * dy)
-                if (length < 1f && headDirection == null) return
-                val angle = if (length < 1f && headDirection != null) kotlin.math.atan2(headDirection.dy.toFloat(), headDirection.dx.toFloat()) * 180f / kotlin.math.PI.toFloat() else kotlin.math.atan2(dy, dx) * 180f / kotlin.math.PI.toFloat()
-                val mid = androidx.compose.ui.geometry.Offset((a.x + b.x) / 2f, (a.y + b.y) / 2f)
-                val half = length / 2f + cell * (if (headDirection != null) 0.5f else 0.125f)
-                // Reducir salientes: textura de puente al 75% del alto original.
-                val strip = Rect(mid.x - half, mid.y - cell * 0.375f, mid.x + half, mid.y + cell * 0.375f)
-                rotate(angle, mid) {
-                    with(theme) { body(strip, bodyShape(Direction.LEFT, Direction.RIGHT)) }
-                }
-            }
-            with(theme) {
-                for (i in 1 until last) {
-                    val shape = bodyShape(dirTo(lv, snake[i], snake[i+1]), dirTo(lv, snake[i], snake[i-1]))
-                    val r = layout.cellRect(snake[i])
-                    if (i == 1 && neckStraight) remainder(r, if (headWrap) h.translate(wrapX * cell, wrapY * cell) else h, dir, true, shape) else body(r, shape)
-                }
-                if (!stationaryTail && !tailStraight && shift > 0f) {
-                    val r = layout.cellRect(tailCell)
-                    val moving = r.translate(-incoming.dx * shift, -incoming.dy * shift)
-                    val progress = 1f - shift / cell
-                    val step = (progress * 4f).roundToInt() / 4f
-                    val angle = (incoming.dx * td.dy - incoming.dy * td.dx) * 90f
-                    val facing = if (step < 0.5f) incoming else td
-                    val rotation = if (step < 0.5f) angle * step else angle * (step - 1f)
-                    // Mantener el conector hacia el cuerpo durante la transición.
-                    // Retirar el soporte gradualmente en el último cuarto del paso.
-                    val supportShift = (shift * 4f).coerceAtMost(cell)
-                    val supportMask = r.translate(-incoming.dx * supportShift, -incoming.dy * supportShift)
-                    remainder(r, supportMask, incoming, false, bodyShape(td, incoming.opposite))
-                    fun DrawScope.turningTail(rect: Rect) {
-                        rotate(rotation, rect.center) { with(theme) { tail(rect, facing) } }
-                    }
-                    bridge(r, moving)
-                    if (tailWrap) bridge(r.translate(tailWrapX * cell, tailWrapY * cell), moving.translate(tailWrapX * cell, tailWrapY * cell))
-                    turningTail(moving)
-                    if (tailWrap) turningTail(moving.translate(tailWrapX * cell, tailWrapY * cell))
-                } else {
-                    if (!stationaryTail) remainder(layout.cellRect(tailCell), t, td, false, bodyShape(td, td.opposite))
-                    tail(t, td)
-                    if (!stationaryTail && tailWrap && shift > 0f) {
-                        tail(t.translate(tailWrapX * cell, tailWrapY * cell), td)
-                    }
-                }
-                if (!neckStraight && headShift > 0f) {
-                    // Una sola cabeza completa; giro escalonado de pixel art.
-                    val oldDir = dirTo(lv, snake[2], neck)
-                    val progress = 1f - headShift / cell
-                    val cross = oldDir.dx * dir.dy - oldDir.dy * dir.dx
-                    val angle = cross * 90f
-                    val step = (progress * 4f).roundToInt() / 4f
-                    val useOld = step < 0.5f
-                    val facing = if (useOld) oldDir else dir
-                    val rotation = if (useOld) angle * step else angle * (step - 1f)
-                    val support = layout.cellRect(neck)
-                    val localSupport = if (headWrap) support.translate(-wrapX * cell, -wrapY * cell) else support
-                    bridge(localSupport, h, dir)
-                    if (headWrap) bridge(support, h.translate(wrapX * cell, wrapY * cell), dir)
-                    rotate(rotation, h.center) { head(h, facing, mood) }
-                    if (headWrap) {
-                        val copy = h.translate(wrapX * cell, wrapY * cell)
-                        rotate(rotation, copy.center) { head(copy, facing, mood) }
-                    }
-                } else {
-                    head(h, dir, mood)
-                    if (headWrap && headShift > 0f) head(h.translate(wrapX * cell, wrapY * cell), dir, mood)
-                }
-            }
-            return
+            if (tailSlides) remaining(layout.cellRect(tailCell), tailRect, td, false, bodyShape(td, td.opposite))
+            tail(tailRect, td)
+            if (tailSlides && shift > 0f && (tx != 0 || ty != 0)) tail(tailRect.translate(tx * cell, ty * cell), td)
+            head(headRect, dir, mood)
+            if (headSlides && shift > 0f && (hx != 0 || hy != 0)) head(headRect.translate(hx * cell, hy * cell), dir, mood)
         }
+        return
     }
     // Los sprites tienen conectores de celda completa: interpolarlos solapa las curvas.
     val smooth = interpolate && !pixel

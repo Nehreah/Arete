@@ -1,0 +1,5 @@
+Sintaxis OK: app/src/main/java/com/renea/arete_social/feature/tamagotchi/brain/MichiBrain.kt
+Sintaxis OK: app/src/main/java/com/renea/arete_social/gui/tamagotchi/HabitatBrainNavigation.kt
+Sintaxis OK: app/src/main/java/com/renea/arete_social/gui/tamagotchi/PixelHabitatBackground.kt
+Sintaxis OK: app/src/main/java/com/renea/arete_social/gui/tamagotchi/MichiImmersiveScene.kt
+Sintaxis OK: tools/michi-inmersivo/Check06.kt

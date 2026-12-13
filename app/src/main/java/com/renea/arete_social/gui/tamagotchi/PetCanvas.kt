@@ -68,21 +68,64 @@ fun PetCanvas(
     activeAction: PetActionType? = null,
     actionFrame: Int = 0,
     habitatAction: String? = null,
-    habitatActionFrame: Int = 0
+    habitatActionFrame: Int = 0,
+    idleGesture: MichiGesturePose? = null
 ) {
-    // Visual transition only; the persisted stage remains authoritative.
-    val previousStage = remember { mutableStateOf(pet.stage) }
-    val evolutionReveal = remember { Animatable(1f) }
-    LaunchedEffect(pet.stage, pet.petType) {
-        if (previousStage.value != pet.stage && pet.petType == PetType.GATO) {
+    // Visual transition only; never carry an outgoing pose across pets or activities.
+    val rasterEnabled = (previewAdultPixelArt || habitatFacing != null) && pet.petType == PetType.GATO
+    val stableEvolution = rasterEnabled && pet.health > 0 && !pet.isCorrupted &&
+        !pet.isSleeping && habitatWalkFrame == null && habitatAction == null && activeAction == null
+    val previousStage = remember(pet.ownerId, pet.personajeId, pet.birthMillis, pet.petType) { mutableStateOf(pet.stage) }
+    val outgoingStage = remember(pet.ownerId, pet.personajeId, pet.birthMillis, pet.petType) { mutableStateOf<PetStage?>(null) }
+    val evolutionReveal = remember(pet.ownerId, pet.personajeId, pet.birthMillis, pet.petType) { Animatable(1f) }
+    LaunchedEffect(pet.ownerId, pet.personajeId, pet.birthMillis, pet.petType, pet.stage, stableEvolution) {
+        val before = previousStage.value
+        if (MichiEvolutionMotion.canAnimate(before.ordinal, pet.stage.ordinal, stableEvolution)) {
+            evolutionReveal.snapTo(0f)
+            outgoingStage.value = before
             previousStage.value = pet.stage
-            evolutionReveal.snapTo(0.35f)
-            evolutionReveal.animateTo(1f, tween(420))
+            evolutionReveal.animateTo(1f, tween(MichiEvolutionMotion.durationMillis))
         } else {
             previousStage.value = pet.stage
+            outgoingStage.value = null
             evolutionReveal.snapTo(1f)
         }
+        outgoingStage.value = null
     }
+    // Cover the first composition before the effect runs: do not flash the new pose.
+    val pendingStage = previousStage.value.takeIf {
+        MichiEvolutionMotion.canAnimate(it.ordinal, pet.stage.ordinal, stableEvolution)
+    }
+    val outgoingSpriteId = (pendingStage ?: outgoingStage.value)?.takeIf { stableEvolution && it.siguiente() == pet.stage }?.let { before ->
+        when (before) {
+            PetStage.HUEVO -> R.drawable.michi_huevo_idle_03
+            PetStage.BEBE -> when (habitatFacing ?: HabitatFacing.SOUTH) {
+                HabitatFacing.NORTH -> R.drawable.michi_bebe_idle_north
+                HabitatFacing.SOUTH -> R.drawable.michi_bebe_idle_south
+                HabitatFacing.EAST -> R.drawable.michi_bebe_idle_east
+                HabitatFacing.WEST -> R.drawable.michi_bebe_idle_west
+            }
+            PetStage.NINO -> when (habitatFacing ?: HabitatFacing.SOUTH) {
+                HabitatFacing.NORTH -> R.drawable.michi_nino_idle_north
+                HabitatFacing.SOUTH -> R.drawable.michi_nino_idle_south
+                HabitatFacing.EAST -> R.drawable.michi_nino_idle_east
+                HabitatFacing.WEST -> R.drawable.michi_nino_idle_west
+            }
+            PetStage.ADULTO -> when (habitatFacing ?: HabitatFacing.SOUTH) {
+                HabitatFacing.NORTH -> R.drawable.michi_adult_idle_north
+                HabitatFacing.SOUTH -> R.drawable.michi_adult_idle_south
+                HabitatFacing.EAST -> R.drawable.michi_adult_idle_east
+                HabitatFacing.WEST -> R.drawable.michi_adult_idle_west
+            }
+            PetStage.ANCIANO -> when (habitatFacing ?: HabitatFacing.SOUTH) {
+                HabitatFacing.NORTH -> R.drawable.michi_anciano_idle_north
+                HabitatFacing.SOUTH -> R.drawable.michi_anciano_idle_south
+                HabitatFacing.EAST -> R.drawable.michi_anciano_idle_east
+                HabitatFacing.WEST -> R.drawable.michi_anciano_idle_west
+            }
+        }
+    }
+    val outgoingSprite = if (outgoingSpriteId != null) ImageBitmap.imageResource(outgoingSpriteId) else null
     val spriteId = when (habitatFacing ?: HabitatFacing.SOUTH) {
         HabitatFacing.NORTH -> when (habitatWalkFrame) {
             0 -> R.drawable.michi_adult_walk_north_00
@@ -113,8 +156,8 @@ fun PetCanvas(
             else -> R.drawable.michi_adult_idle_west
         }
     }
-    val restStep = remember(pet.petType, pet.stage) { mutableStateOf(if (pet.isSleeping) 4 else 0) }
-    LaunchedEffect(pet.isSleeping, pet.petType, pet.stage) {
+    val restStep = remember(pet.ownerId, pet.personajeId, pet.birthMillis, pet.petType, pet.stage) { mutableStateOf(if (pet.isSleeping) 4 else 0) }
+    LaunchedEffect(pet.ownerId, pet.personajeId, pet.birthMillis, pet.isSleeping, pet.petType, pet.stage) {
         if (pet.petType == PetType.GATO && pet.stage != PetStage.HUEVO) {
             val target = if (pet.isSleeping) 4 else 0
             while (restStep.value != target) {
@@ -124,6 +167,15 @@ fun PetCanvas(
         } else restStep.value = if (pet.isSleeping) 4 else 0
     }
     val interactionSpriteId = when {
+        // La escena inmersiva controla la pose y el descenso de cama con el mismo reloj.
+        habitatAction == "bed_wake" && habitatFacing != null && pet.petType == PetType.GATO -> when (habitatActionFrame) {
+            4 -> R.drawable.michi_adult_sleep_00
+            3 -> R.drawable.michi_adult_rest_transition_3
+            2 -> R.drawable.michi_adult_rest_transition_2
+            1 -> R.drawable.michi_adult_rest_transition_1
+            else -> R.drawable.michi_adult_idle_south
+        }
+        habitatAction == "bed_turn" && habitatFacing != null && pet.petType == PetType.GATO -> spriteId
         habitatWalkFrame != null && !pet.isSleeping -> null
         restStep.value in 1..3 && habitatWalkFrame == null && pet.petType == PetType.GATO -> when (restStep.value) {
             1 -> R.drawable.michi_adult_rest_transition_1
@@ -141,33 +193,32 @@ fun PetCanvas(
         habitatWalkFrame != null -> null
         habitatAction == "bowl" || (activeAction == PetActionType.FEED && habitatAction == null) -> {
             val frame = if (habitatAction == "bowl") habitatActionFrame.coerceIn(0, 7) else actionFrame % 8
-            when (habitatFacing ?: HabitatFacing.SOUTH) {
-                HabitatFacing.NORTH -> when (frame) {
-                    0, 7 -> R.drawable.michi_adult_idle_north
-                    1, 6 -> R.drawable.michi_adult_eat_north_01
-                    2, 4 -> R.drawable.michi_adult_eat_north_02
-                    3, 5 -> R.drawable.michi_adult_eat_north_03
+            val direction = habitatFacing ?: HabitatFacing.SOUTH
+            val pose = MichiBodyMotion.chewPose(frame, direction == HabitatFacing.SOUTH)
+            when (direction) {
+                HabitatFacing.NORTH -> when (pose) {
+                    1 -> R.drawable.michi_adult_eat_north_01
+                    2 -> R.drawable.michi_adult_eat_north_02
+                    3 -> R.drawable.michi_adult_eat_north_03
                     else -> R.drawable.michi_adult_idle_north
                 }
-                HabitatFacing.SOUTH -> when (frame) {
-                    0, 7 -> R.drawable.michi_adult_idle_south
-                    1, 6 -> R.drawable.michi_adult_eat_01
-                    2, 4 -> R.drawable.michi_adult_eat_02
-                    3, 5 -> R.drawable.michi_adult_eat_03
+                HabitatFacing.SOUTH -> when (pose) {
+                    1 -> R.drawable.michi_adult_eat_01
+                    2 -> R.drawable.michi_adult_eat_02
+                    3 -> R.drawable.michi_adult_eat_03
+                    4 -> R.drawable.michi_adult_eat_04
                     else -> R.drawable.michi_adult_idle_south
                 }
-                HabitatFacing.EAST -> when (frame) {
-                    0, 7 -> R.drawable.michi_adult_idle_east
-                    1, 6 -> R.drawable.michi_adult_eat_east_01
-                    2, 4 -> R.drawable.michi_adult_eat_east_02
-                    3, 5 -> R.drawable.michi_adult_eat_east_03
+                HabitatFacing.EAST -> when (pose) {
+                    1 -> R.drawable.michi_adult_eat_east_01
+                    2 -> R.drawable.michi_adult_eat_east_02
+                    3 -> R.drawable.michi_adult_eat_east_03
                     else -> R.drawable.michi_adult_idle_east
                 }
-                HabitatFacing.WEST -> when (frame) {
-                    0, 7 -> R.drawable.michi_adult_idle_west
-                    1, 6 -> R.drawable.michi_adult_eat_west_01
-                    2, 4 -> R.drawable.michi_adult_eat_west_02
-                    3, 5 -> R.drawable.michi_adult_eat_west_03
+                HabitatFacing.WEST -> when (pose) {
+                    1 -> R.drawable.michi_adult_eat_west_01
+                    2 -> R.drawable.michi_adult_eat_west_02
+                    3 -> R.drawable.michi_adult_eat_west_03
                     else -> R.drawable.michi_adult_idle_west
                 }
             }
@@ -180,7 +231,7 @@ fun PetCanvas(
                 3 -> R.drawable.michi_adult_drink_south_03
                 4 -> R.drawable.michi_adult_drink_south_04
                 5 -> R.drawable.michi_adult_drink_south_02
-                6 -> R.drawable.michi_adult_drink_south_04
+                6 -> R.drawable.michi_adult_drink_south_01
                 else -> R.drawable.michi_adult_idle_south
             }
             HabitatFacing.NORTH -> when (habitatActionFrame.coerceIn(0, 7)) {
@@ -190,7 +241,7 @@ fun PetCanvas(
                 3 -> R.drawable.michi_adult_drink_north_03
                 4 -> R.drawable.michi_adult_drink_north_04
                 5 -> R.drawable.michi_adult_drink_north_02
-                6 -> R.drawable.michi_adult_drink_north_04
+                6 -> R.drawable.michi_adult_drink_north_01
                 else -> R.drawable.michi_adult_idle_north
             }
             HabitatFacing.EAST -> when (habitatActionFrame.coerceIn(0, 7)) {
@@ -200,7 +251,7 @@ fun PetCanvas(
                 3 -> R.drawable.michi_adult_drink_east_03
                 4 -> R.drawable.michi_adult_drink_east_04
                 5 -> R.drawable.michi_adult_drink_east_02
-                6 -> R.drawable.michi_adult_drink_east_04
+                6 -> R.drawable.michi_adult_drink_east_01
                 else -> R.drawable.michi_adult_idle_east
             }
             HabitatFacing.WEST -> when (habitatActionFrame.coerceIn(0, 7)) {
@@ -210,76 +261,80 @@ fun PetCanvas(
                 3 -> R.drawable.michi_adult_drink_west_03
                 4 -> R.drawable.michi_adult_drink_west_04
                 5 -> R.drawable.michi_adult_drink_west_02
-                6 -> R.drawable.michi_adult_drink_west_04
+                6 -> R.drawable.michi_adult_drink_west_01
                 else -> R.drawable.michi_adult_idle_west
             }
         }
         (habitatAction == "scratch") && habitatFacing != null -> when (habitatFacing) {
             HabitatFacing.SOUTH -> when (habitatActionFrame.coerceIn(0, 7)) {
-                0 -> R.drawable.michi_adult_scratch_south_00
+                0 -> R.drawable.michi_adult_idle_south
                 1 -> R.drawable.michi_adult_scratch_south_01
                 2 -> R.drawable.michi_adult_scratch_south_02
                 3 -> R.drawable.michi_adult_scratch_south_03
                 4 -> R.drawable.michi_adult_scratch_south_04
                 5 -> R.drawable.michi_adult_scratch_south_02
-                6 -> R.drawable.michi_adult_scratch_south_04
-                else -> R.drawable.michi_adult_scratch_south_05
+                6 -> R.drawable.michi_adult_scratch_south_01
+                else -> R.drawable.michi_adult_idle_south
             }
             HabitatFacing.NORTH -> when (habitatActionFrame.coerceIn(0, 7)) {
-                0 -> R.drawable.michi_adult_scratch_north_00
+                0 -> R.drawable.michi_adult_idle_north
                 1 -> R.drawable.michi_adult_scratch_north_01
                 2 -> R.drawable.michi_adult_scratch_north_02
                 3 -> R.drawable.michi_adult_scratch_north_03
                 4 -> R.drawable.michi_adult_scratch_north_04
                 5 -> R.drawable.michi_adult_scratch_north_02
-                6 -> R.drawable.michi_adult_scratch_north_04
-                else -> R.drawable.michi_adult_scratch_north_05
+                6 -> R.drawable.michi_adult_scratch_north_01
+                else -> R.drawable.michi_adult_idle_north
             }
             HabitatFacing.EAST -> when (habitatActionFrame.coerceIn(0, 7)) {
-                0 -> R.drawable.michi_adult_scratch_east_00
+                0 -> R.drawable.michi_adult_idle_east
                 1 -> R.drawable.michi_adult_scratch_east_01
                 2 -> R.drawable.michi_adult_scratch_east_02
                 3 -> R.drawable.michi_adult_scratch_east_03
                 4 -> R.drawable.michi_adult_scratch_east_04
                 5 -> R.drawable.michi_adult_scratch_east_02
-                6 -> R.drawable.michi_adult_scratch_east_04
-                else -> R.drawable.michi_adult_scratch_east_05
+                6 -> R.drawable.michi_adult_scratch_east_01
+                else -> R.drawable.michi_adult_idle_east
             }
             HabitatFacing.WEST -> when (habitatActionFrame.coerceIn(0, 7)) {
-                0 -> R.drawable.michi_adult_scratch_west_00
+                0 -> R.drawable.michi_adult_idle_west
                 1 -> R.drawable.michi_adult_scratch_west_01
                 2 -> R.drawable.michi_adult_scratch_west_02
                 3 -> R.drawable.michi_adult_scratch_west_03
                 4 -> R.drawable.michi_adult_scratch_west_04
                 5 -> R.drawable.michi_adult_scratch_west_02
-                6 -> R.drawable.michi_adult_scratch_west_04
-                else -> R.drawable.michi_adult_scratch_west_05
+                6 -> R.drawable.michi_adult_scratch_west_01
+                else -> R.drawable.michi_adult_idle_west
             }
         }
         habitatAction == "terminal" && habitatFacing != null -> when (habitatFacing) {
-            HabitatFacing.NORTH -> when (habitatActionFrame % 4) {
+            HabitatFacing.NORTH -> when (CareVisualMotion.terminalPose(habitatActionFrame)) {
                 0 -> R.drawable.michi_adult_terminal_north_00
                 1 -> R.drawable.michi_adult_terminal_north_01
                 2 -> R.drawable.michi_adult_terminal_north_02
-                else -> R.drawable.michi_adult_terminal_north_03
+                3 -> R.drawable.michi_adult_terminal_north_03
+                else -> R.drawable.michi_adult_idle_north
             }
-            HabitatFacing.SOUTH -> when (habitatActionFrame % 4) {
+            HabitatFacing.SOUTH -> when (CareVisualMotion.terminalPose(habitatActionFrame)) {
                 0 -> R.drawable.michi_adult_terminal_south_00
                 1 -> R.drawable.michi_adult_terminal_south_01
                 2 -> R.drawable.michi_adult_terminal_south_02
-                else -> R.drawable.michi_adult_terminal_south_03
+                3 -> R.drawable.michi_adult_terminal_south_03
+                else -> R.drawable.michi_adult_idle_south
             }
-            HabitatFacing.EAST -> when (habitatActionFrame % 4) {
+            HabitatFacing.EAST -> when (CareVisualMotion.terminalPose(habitatActionFrame)) {
                 0 -> R.drawable.michi_adult_terminal_east_00
                 1 -> R.drawable.michi_adult_terminal_east_01
                 2 -> R.drawable.michi_adult_terminal_east_02
-                else -> R.drawable.michi_adult_terminal_east_03
+                3 -> R.drawable.michi_adult_terminal_east_03
+                else -> R.drawable.michi_adult_idle_east
             }
-            HabitatFacing.WEST -> when (habitatActionFrame % 4) {
+            HabitatFacing.WEST -> when (CareVisualMotion.terminalPose(habitatActionFrame)) {
                 0 -> R.drawable.michi_adult_terminal_west_00
                 1 -> R.drawable.michi_adult_terminal_west_01
                 2 -> R.drawable.michi_adult_terminal_west_02
-                else -> R.drawable.michi_adult_terminal_west_03
+                3 -> R.drawable.michi_adult_terminal_west_03
+                else -> R.drawable.michi_adult_idle_west
             }
         }
         else -> null
@@ -323,8 +378,43 @@ fun PetCanvas(
         }
         else -> null
     } else null
-    val adultSprite = if ((previewAdultPixelArt || habitatFacing != null) && pet.petType == PetType.GATO && pet.stage == PetStage.ADULTO && (!pet.isSleeping || interactionSpriteId != null) && pet.health > 0 && !pet.isCorrupted && (interactionSpriteId != null || habitatFacing != null || (!isBlinking && (mood == PetMood.NORMAL || moodSpriteId != null)))) ImageBitmap.imageResource(interactionSpriteId ?: (if (habitatWalkFrame != null) spriteId else moodSpriteId ?: spriteId)) else null
-    val selectedAdultId = interactionSpriteId ?: (if (habitatWalkFrame != null) spriteId else moodSpriteId ?: spriteId)
+    val selectedAdultId = if (outgoingSpriteId != null) spriteId else
+        interactionSpriteId ?: (if (habitatWalkFrame != null) spriteId else moodSpriteId ?: spriteId)
+    val blinkId = if (isBlinking && !pet.isSleeping && habitatFacing != null && habitatWalkFrame == null &&
+        outgoingSpriteId == null && interactionSpriteId == null && activeAction == null && mood == PetMood.NORMAL && pet.petType == PetType.GATO &&
+        pet.health > 0 && !pet.isCorrupted) when (pet.stage) {
+        PetStage.BEBE -> when (habitatFacing) {
+            HabitatFacing.SOUTH -> R.drawable.michi_bebe_blink_south
+            HabitatFacing.EAST -> R.drawable.michi_bebe_blink_east
+            HabitatFacing.WEST -> R.drawable.michi_bebe_blink_west
+            else -> null
+        }
+        PetStage.NINO -> when (habitatFacing) {
+            HabitatFacing.SOUTH -> R.drawable.michi_nino_blink_south
+            HabitatFacing.EAST -> R.drawable.michi_nino_blink_east
+            HabitatFacing.WEST -> R.drawable.michi_nino_blink_west
+            else -> null
+        }
+        PetStage.ADULTO -> when (habitatFacing) {
+            HabitatFacing.SOUTH -> R.drawable.michi_adult_blink_south
+            HabitatFacing.EAST -> R.drawable.michi_adult_blink_east
+            HabitatFacing.WEST -> R.drawable.michi_adult_blink_west
+            else -> null
+        }
+        PetStage.ANCIANO -> when (habitatFacing) {
+            HabitatFacing.SOUTH -> R.drawable.michi_anciano_blink_south
+            HabitatFacing.EAST -> R.drawable.michi_anciano_blink_east
+            HabitatFacing.WEST -> R.drawable.michi_anciano_blink_west
+            else -> null
+        }
+        else -> null
+    } else null
+    // Optional idle frame never overrides a care, a walk, evolution or critical mood.
+    val gestureId = if (stableEvolution && outgoingSpriteId == null && interactionSpriteId == null &&
+        !pet.isSick && habitatFacing != null && idleGesture != null) {
+        michiGestureSprite(pet.stage, habitatFacing, mood, idleGesture)
+    } else null
+    val adultSprite = if ((previewAdultPixelArt || habitatFacing != null) && pet.petType == PetType.GATO && pet.stage == PetStage.ADULTO && (!pet.isSleeping || interactionSpriteId != null) && pet.health > 0 && !pet.isCorrupted && (outgoingSpriteId != null || interactionSpriteId != null || habitatFacing != null || (!isBlinking && (mood == PetMood.NORMAL || moodSpriteId != null)))) ImageBitmap.imageResource(blinkId ?: gestureId ?: selectedAdultId) else null
     val evolutionSpriteId = if ((previewAdultPixelArt || habitatFacing != null) && pet.petType == PetType.GATO && pet.health > 0 && !pet.isCorrupted) when (pet.stage) {
         PetStage.BEBE -> when (selectedAdultId) {
             R.drawable.michi_adult_drink_east_00 -> R.drawable.michi_bebe_drink_east_00
@@ -725,7 +815,7 @@ fun PetCanvas(
             R.drawable.michi_adult_walk_west_03 -> R.drawable.michi_anciano_walk_west_03
             else -> null
         }
-        PetStage.HUEVO -> when ((animTime * 4).toInt() % 4) {
+        PetStage.HUEVO -> when (MichiEvolutionMotion.incubationFrame(animTime)) {
             0 -> R.drawable.michi_huevo_idle_00
             1 -> R.drawable.michi_huevo_idle_01
             2 -> R.drawable.michi_huevo_idle_02
@@ -733,7 +823,8 @@ fun PetCanvas(
         }
         else -> null
     } else null
-    val evolutionSprite = if (evolutionSpriteId != null) ImageBitmap.imageResource(evolutionSpriteId) else null
+    val finalEvolutionId = if (pet.stage != PetStage.ADULTO) blinkId ?: gestureId ?: evolutionSpriteId else evolutionSpriteId
+    val evolutionSprite = if (finalEvolutionId != null) ImageBitmap.imageResource(finalEvolutionId) else null
     Canvas(modifier = modifier.fillMaxSize()) {
         val cx = size.width / 2f
         val baseCy = size.height / 2f
@@ -766,9 +857,19 @@ fun PetCanvas(
             return@Canvas
         }
 
+        // En el hábitat el píxel (32,59) es el apoyo; el canvas no es la silueta.
+        fun rasterTop(side: Int): Float = baseCy + petSize * 0.95f -
+            (if (habitatFacing != null) CareVisualMotion.anchorY * side / 64f else side.toFloat())
+
+        val evolutionSample = MichiEvolutionMotion.sample(when {
+            outgoingSprite == null -> 1f
+            pendingStage != null -> 0f
+            else -> evolutionReveal.value
+        })
         if (evolutionSprite != null) {
             val side = (petSize * 3.4f).toInt().coerceAtLeast(1)
-            drawImage(evolutionSprite, alpha = evolutionReveal.value, dstOffset = IntOffset((cx - side / 2f).toInt(), (baseCy + petSize * 0.95f - side).toInt()), dstSize = IntSize(side, side), filterQuality = FilterQuality.None)
+            val displayed = if (evolutionSample.outgoing) outgoingSprite ?: evolutionSprite else evolutionSprite
+            drawImage(displayed, alpha = evolutionSample.alpha, dstOffset = IntOffset((cx - side / 2f).toInt(), rasterTop(side).toInt()), dstSize = IntSize(side, side), filterQuality = FilterQuality.None)
             return@Canvas
         }
 
@@ -780,7 +881,8 @@ fun PetCanvas(
                 "scratch" -> if (habitatActionFrame in 1..6 && habitatActionFrame % 2 == 0) -petSize * .08f else 0f
                 else -> 0f
             } else 0f
-            drawImage(adultSprite, alpha = evolutionReveal.value, dstOffset = IntOffset((cx - side / 2f).toInt(), (baseCy + petSize * 0.95f - side + gesture).toInt()), dstSize = IntSize(side, side), filterQuality = FilterQuality.None)
+            val displayed = if (evolutionSample.outgoing) outgoingSprite ?: adultSprite else adultSprite
+            drawImage(displayed, alpha = evolutionSample.alpha, dstOffset = IntOffset((cx - side / 2f).toInt(), (rasterTop(side) + gesture).toInt()), dstSize = IntSize(side, side), filterQuality = FilterQuality.None)
             return@Canvas
         }
 

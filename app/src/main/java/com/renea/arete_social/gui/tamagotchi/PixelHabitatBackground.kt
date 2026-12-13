@@ -12,6 +12,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import android.content.Context
@@ -32,13 +33,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import com.renea.arete_social.feature.tamagotchi.brain.*
+import com.renea.arete_social.feature.tamagotchi.model.HabitatCareKind
+import com.renea.arete_social.feature.tamagotchi.model.HabitatCareTicket
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -64,6 +67,10 @@ private class HabitatImages {
     private val cache = object : android.util.LruCache<String, ImageBitmap>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
     }
+    // Cache immutable source text, not a mutable JSONObject shared across IO coroutines.
+    private var manifest: String? = null
+    @Synchronized fun manifest(context: Context): String = manifest ?: context.assets
+        .open("michi/habitats/maps.json").bufferedReader().use { it.readText() }.also { manifest = it }
     override fun toString() = "HabitatImages"
     @Synchronized fun get(context: Context, path: String): ImageBitmap {
         cache.get(path)?.let { return it }
@@ -74,7 +81,7 @@ private class HabitatImages {
 
 private fun loadHabitat(context: Context, name: String, images: HabitatImages): HabitatMap {
     val path = "michi/habitats/"
-    val data = context.assets.open(path + "maps.json").bufferedReader().use { JSONObject(it.readText()) }
+    val data = JSONObject(images.manifest(context))
     val map = data.getJSONObject("maps").getJSONObject(name)
     val tile = data.getInt("tileSize")
     val columns = data.getInt("columns")
@@ -162,15 +169,28 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
     night: Boolean = false, movable: Boolean = true, onPropAction: (String) -> Unit = {},
     timedInteractions: Boolean = false, canInteract: (String) -> Boolean = { true },
     onInteractionBusy: (Boolean) -> Unit = {},
-    onTimedAction: suspend (String) -> Boolean = { onPropAction(it); true },
+    createCareTicket: (HabitatCareKind, String) -> HabitatCareTicket? = { _, _ -> null },
+    onCareConfirm: suspend (HabitatCareTicket) -> Boolean = { false },
     specialFoodAvailable: Boolean = true,
     snakeOpen: Boolean = false, onTunnelEnter: () -> Unit = {},
     onTerminalGame: () -> Unit = {},
     sleeping: Boolean = false, canWake: Boolean = false,
-    onBedSleep: suspend (Boolean, String) -> Boolean = { _, _ -> false },
     autonomyEnabled: Boolean = false, autonomyPauseToken: Int = 0,
-    onExploring: (Boolean) -> Unit = {}, thought: String? = null,
+    onExploring: (Boolean) -> Unit = {}, brainNeeds: MichiNeeds? = null,
+    brainStyle: MichiStyle? = null, brainPreferences: MichiPreferences = MichiPreferences(),
+    brainRoutine: MichiRoutineState? = null,
+    brainHabits: MichiHabitSummary = MichiHabitSummary(),
+    initiativeEnabled: Boolean = false,
+    initiativeCandidate: suspend (Long) -> MichiInitiativeComment? = { null },
+    onInitiativeShown: (MichiInitiativeComment, Long) -> Boolean = { _, _ -> false },
+    thoughtFrequency: MichiThoughtFrequency = MichiThoughtFrequency.NORMAL, lastThoughtAt: Long? = null,
+    onThoughtShown: (Long) -> Unit = {}, onEmotion: (MichiEmotion?) -> Unit = {},
     animateEnvironment: Boolean = true,
+    careStage: String? = null,
+    ambientMinute: Int? = null, dynamicAmbientLight: Boolean = false,
+    smoothAmbientLight: Boolean = true, ambientParticles: Boolean = false,
+    onSuggestionIdle: (Boolean) -> Unit = {},
+    audioSettings: MichiAudioSettings = MichiAudioSettings(), audioVisible: Boolean = false, audioPetting: Boolean = false,
     content: @Composable (HabitatFacing, Int?, String?, Int) -> Unit) {
     val context = LocalContext.current.applicationContext
     val images = remember(context) { HabitatImages() }
@@ -202,8 +222,10 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
             switching = false
         }
     }
-    val tint by animateColorAsState(if (night || sleeping) m.nightTint else m.dayTint, tween(650))
-    val darkness by androidx.compose.animation.core.animateFloatAsState(if (night || sleeping) 1f else 0f, tween(650))
+    val targetDarkness = MichiAmbientPolicy.target(ambientMinute, dynamicAmbientLight, night, sleeping)
+    val darkness by androidx.compose.animation.core.animateFloatAsState(targetDarkness,
+        tween(if (smoothAmbientLight) 650 else 0))
+    val tint = androidx.compose.ui.graphics.lerp(m.dayTint, m.nightTint, darkness)
     val nav = remember(m) { HabitatNavigation(m.width, m.height, m.collision) }
     val spawn = remember(m) { (0 until m.width*m.height).map { HabitatCell(it%m.width,it/m.width) }
         .filter { nav.walkable(it) }.minByOrNull { kotlin.math.abs(it.x-m.width/2)+kotlin.math.abs(it.y-m.height/2) } }
@@ -223,6 +245,11 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
     var next by remember(m) { mutableStateOf(start) }
     var pending by remember(m) { mutableStateOf<HabitatProp?>(null) }
     var pendingPortal by remember(m) { mutableStateOf<HabitatPortal?>(null) }
+    var careTicket by remember(m) { mutableStateOf<HabitatCareTicket?>(null) }
+    var bedTicket by remember(m) { mutableStateOf<HabitatCareTicket?>(null) }
+    var wakeCareTicket by remember(m) { mutableStateOf<HabitatCareTicket?>(null) }
+    var bedConfirming by remember(m) { mutableStateOf(false) }
+    var bedAccepted by remember(m) { mutableStateOf(sleeping) }
     var contextAction by remember(m) { mutableStateOf<String?>(null) }
     var terminalChoice by remember(m) { mutableStateOf<HabitatProp?>(null) }
     var contextFrame by remember(m) { mutableStateOf(0) }
@@ -234,16 +261,19 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
     val tunnelProgress = remember(m) { Animatable(0f) }
     var tunnelProp by remember(m) { mutableStateOf<HabitatProp?>(null) }
     var tunnelOpened by remember(m) { mutableStateOf(false) }
+    var tunnelCancelled by remember(m) { mutableStateOf(false) }
     var bedProp by remember(m) { mutableStateOf(if (sleeping && sleepStart != null) savedBed else null) }
     var bedEntering by remember(m) { mutableStateOf(false) }
-    var bedWaking by remember(m) { mutableStateOf(false) }
-    var bedWasSleeping by remember(m) { mutableStateOf(sleeping) }
+    var wakeSequence by remember(m) { mutableStateOf(if (sleeping && timedInteractions) HabitatWakeSequence.resting() else HabitatWakeSequence.awake()) }
+    var wakeRequestId by remember(m) { mutableStateOf(0) }
+    var wakeFrame by remember(m) { mutableStateOf(4) }
+    val latestSleeping by rememberUpdatedState(sleeping)
     val bedProgress = remember(m) { Animatable(if (sleeping && sleepStart != null) 1f else 0f) }
-    val bedAction by rememberUpdatedState(onBedSleep)
+    val ticketFactory by rememberUpdatedState(createCareTicket)
+    val confirmCare by rememberUpdatedState(onCareConfirm)
     val wakeAllowed by rememberUpdatedState(canWake)
     val enterSnake by rememberUpdatedState(onTunnelEnter)
     val openTerminalGame by rememberUpdatedState(onTerminalGame)
-    val timedAction by rememberUpdatedState(onTimedAction)
     val foodReady = canInteract("bowl")
     LaunchedEffect(foodReady, spentFood) {
         if (foodReady && spentFood != null) {
@@ -258,49 +288,170 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
     val busyCallback by rememberUpdatedState(onInteractionBusy)
     var autonomousWalking by remember(m) { mutableStateOf(false) }
     var movementRevision by remember(m) { mutableStateOf(0) }
+    var movementRunning by remember(m) { mutableStateOf(false) }
+    var manualGesture by remember(m) { mutableStateOf(false) }
+    var multiTouch by remember(m) { mutableStateOf(false) }
+    var activeTouches by remember(m) { mutableStateOf(0) }
+    // Retarget without cancelling Animatable mid-cell. The route loop reads the latest goal
+    // at the end of each 140 ms step. A stationary object still needs an explicit wake-up.
+    fun requestMovement(goal: HabitatCell) {
+        destination = goal
+        if (!movementRunning && (goal != position || pending != null || pendingPortal != null)) movementRevision++
+    }
     val exploringCallback by rememberUpdatedState(onExploring)
     val latestAutonomy by rememberUpdatedState(autonomyEnabled)
-    val latestThought by rememberUpdatedState(thought)
+    val latestNeeds by rememberUpdatedState(brainNeeds)
+    val latestNight by rememberUpdatedState(night)
+    val latestStyle by rememberUpdatedState(brainStyle)
+    val latestPreferences by rememberUpdatedState(brainPreferences)
+    val latestRoutine by rememberUpdatedState(brainRoutine)
+    val latestHabits by rememberUpdatedState(brainHabits)
+    val latestInitiative by rememberUpdatedState(initiativeEnabled)
+    val initiativeReader by rememberUpdatedState(initiativeCandidate)
+    val initiativeShown by rememberUpdatedState(onInitiativeShown)
+    var followUpPending by remember(m) { mutableStateOf(false) }
+    val latestFrequency by rememberUpdatedState(thoughtFrequency)
+    val latestThought by rememberUpdatedState(lastThoughtAt)
+    val thoughtCallback by rememberUpdatedState(onThoughtShown)
+    val emotionCallback by rememberUpdatedState(onEmotion)
+    var brainMemory by remember(m) { mutableStateOf(MichiBrainMemory()) }
+    var brainDecision by remember(m) { mutableStateOf<MichiDecision?>(null) }
+    var brainRevision by remember(m) { mutableStateOf(0) }
     var thoughtVisible by remember(m) { mutableStateOf<String?>(null) }
+    fun interruptApproach() {
+        followUpPending = false
+        brainDecision = null
+        emotionCallback(null)
+        autonomousWalking = false
+        pending = null
+        pendingPortal = null
+        thoughtVisible = null
+        // Complete the current step rather than snapping to its origin.
+        destination = if (movementRunning) next else position
+    }
+    fun wakeActive() = timedInteractions && (latestSleeping || wakeSequence.active)
+    fun wakeInputAvailable() = wakeActive() && wakeAllowed && !bedEntering && !switching &&
+        contextAction == null && terminalChoice == null && tunnelProp == null
+    fun wakeFrom(candidate: HabitatCell? = null, allowNewRequest: Boolean = true) {
+        if (!wakeInputAvailable()) return
+        if (!wakeSequence.active && latestSleeping) wakeSequence = HabitatWakeSequence.resting()
+        val wasResting = wakeSequence.phase == HabitatWakePhase.RESTING
+        if (wasResting && !allowNewRequest) return
+        wakeSequence = wakeSequence.request(candidate, nav, position)
+        if (wasResting && wakeSequence.phase == HabitatWakePhase.REQUESTED) {
+            interruptApproach()
+            wakeCareTicket = ticketFactory(HabitatCareKind.WAKE, activeHabitat)
+            if (wakeCareTicket == null) {
+                wakeSequence = HabitatWakeSequence.resting()
+            } else wakeRequestId++
+        }
+    }
+    fun floorAvailable() = movementAllowed && !wakeActive() && !switching && contextAction == null &&
+        terminalChoice == null && tunnelProp == null && bedProp == null && !bedEntering
+
     fun stopExploration() {
+        followUpPending = false
+        brainDecision = null
+        emotionCallback(null)
         if (autonomousWalking) {
             autonomousWalking = false
-            destination = position
-            movementRevision++
+            destination = if (movementRunning) next else position
         }
         thoughtVisible = null
     }
-    val busy = pending != null || pendingPortal != null || contextAction != null || terminalChoice != null || tunnelProp != null || switching || (!autonomousWalking && position != destination) || bedEntering || bedWaking || (bedProp != null && !sleeping)
+    val busy = manualGesture || pending != null || pendingPortal != null || contextAction != null || terminalChoice != null || tunnelProp != null || switching || (!autonomousWalking && position != destination) || bedEntering || (wakeSequence.active && wakeSequence.phase != HabitatWakePhase.RESTING) || (bedProp != null && !sleeping)
     SideEffect { busyCallback(busy); exploringCallback(autonomousWalking) }
-    DisposableEffect(m) { onDispose { busyCallback(false); exploringCallback(false) } }
+    DisposableEffect(m) { onDispose { busyCallback(false); exploringCallback(false); emotionCallback(null) } }
     LaunchedEffect(m, autonomyEnabled, movable, autonomyPauseToken) {
         // Opening menus, pausing or petting cancels only autonomous movement.
         stopExploration()
     }
-    val idleForAutonomy = !busy && !autonomousWalking && position == destination && !sleeping && bedProp == null
-    LaunchedEffect(m, autonomyEnabled, movable, idleForAutonomy, autonomyPauseToken, movementRevision) {
+    val suggestionIdleCallback by rememberUpdatedState(onSuggestionIdle)
+    val idleForAutonomy = !busy && !autonomousWalking && position == destination && !sleeping && bedProp == null && activeTouches == 0
+    SideEffect { suggestionIdleCallback(idleForAutonomy && movable && !wakeActive() && !movementRunning && thoughtVisible == null) }
+    DisposableEffect(m) { onDispose { suggestionIdleCallback(false) } }
+    LaunchedEffect(m, autonomyEnabled, movable, idleForAutonomy, autonomyPauseToken, movementRevision, brainRevision) {
         if (!autonomyEnabled || !movable || !idleForAutonomy) return@LaunchedEffect
+        fun ready() = latestAutonomy && floorAvailable() && !manualGesture && activeTouches == 0 &&
+            position == destination && pending == null && pendingPortal == null
+        fun now() = android.os.SystemClock.elapsedRealtime()
         val random = kotlin.random.Random.Default
-        kotlinx.coroutines.delay(HabitatAutonomy.idleDelay(random))
-        if (!latestAutonomy || !movementAllowed || position != destination || pending != null || pendingPortal != null) return@LaunchedEffect
-        // A quiet thought is visual only and disappears before a new walk.
-        val need = latestThought
-        if (need != null) {
-            thoughtVisible = need
-            try { kotlinx.coroutines.delay(1800L) } finally { thoughtVisible = null }
+        // After a walk the effect restarts at the actual destination. Never activate the prop.
+        var decision = brainDecision
+        if (decision == null) {
+            kotlinx.coroutines.delay(latestStyle?.idleDelay(random) ?: MichiBrain.idleDelay(random))
+            if (!ready()) return@LaunchedEffect
+            val needs = latestNeeds ?: return@LaunchedEffect
+            val excluded = m.portals.map { it.entry }.toSet()
+            val targets = nav.brainTargets(position, excluded,
+                m.props.map { BrainProp(it.id, it.x, it.y, it.footprintWidth) })
+            val lastShown = listOfNotNull(latestThought, brainMemory.lastThoughtAt).maxOrNull()
+            decision = MichiBrain.decide(MichiPerception(needs, targets, true, latestNight, now(),
+                latestStyle, latestPreferences, System.currentTimeMillis(), latestFrequency,
+                latestRoutine?.hint(currentRoutineTime(), latestStyle?.nocturnal == true),
+                when (latestHabits.byRoom[activeHabitat]?.value) {
+                    MichiHabitActivity.FOOD -> MichiObject.BOWL
+                    MichiHabitActivity.WATER -> MichiObject.FOUNTAIN
+                    MichiHabitActivity.REST -> MichiObject.BED
+                    MichiHabitActivity.SCRATCH -> MichiObject.SCRATCH
+                    MichiHabitActivity.TERMINAL -> MichiObject.TERMINAL
+                    null -> null
+                }),
+                brainMemory.copy(lastThoughtAt = lastShown), random)
+            if (decision == null) { brainRevision++; return@LaunchedEffect }
+            if (followUpPending) {
+                followUpPending = false
+                decision = MichiInitiative.followUp(decision, needs, targets, brainMemory.recent, latestStyle)
+            }
+            val goal = decision.target?.let { HabitatCell(it.x, it.y) }
+            if (!MichiActionExecutor.permits(decision, now(), ready(), goal == null ||
+                    (goal !in excluded && nav.route(position, goal).isNotEmpty()))) {
+                brainRevision++; return@LaunchedEffect
+            }
+            brainDecision = decision
+            emotionCallback(decision.emotion)
+            if (goal != null && goal != position) {
+                autonomousWalking = true
+                requestMovement(goal)
+                return@LaunchedEffect
+            }
         }
-        if (!latestAutonomy || !movementAllowed || position != destination || pending != null || pendingPortal != null) return@LaunchedEffect
-        val interests = m.props.mapNotNull { prop ->
-            nav.approach(position, prop.x, prop.y, prop.footprintWidth, false)?.lastOrNull()
+        val arrived = decision.target?.let { HabitatCell(it.x, it.y) } ?: position
+        if (!MichiActionExecutor.permits(decision, now(), ready(), arrived == position)) {
+            brainDecision = null; emotionCallback(null); brainRevision++; return@LaunchedEffect
         }
-        val goal = HabitatAutonomy.destination(nav, position, m.portals.map { it.entry }.toSet(), interests, random)
-        if (goal != null) {
-            autonomousWalking = true
-            destination = goal
-        } else {
-            // Restart after a quiet pause even in a tiny or isolated space.
-            movementRevision++
+        // Face the observed object, without setting pending/contextAction or issuing a ticket.
+        val target = decision.target
+        val objectX = target?.objectX
+        val objectY = target?.objectY
+        if (objectX != null && objectY != null) facing = when {
+            objectY < position.y -> HabitatFacing.NORTH
+            objectY > position.y -> HabitatFacing.SOUTH
+            objectX < position.x -> HabitatFacing.WEST
+            else -> HabitatFacing.EAST
         }
+        fun mayShow(at: Long) = latestFrequency.permits(at, listOfNotNull(latestThought, brainMemory.lastThoughtAt).maxOrNull())
+        val comment = if (latestInitiative && decision.reason == null && latestNeeds?.let(MichiInitiative::calm) == true && mayShow(now()))
+            initiativeReader(now()) else null
+        val showAt = now()
+        if (!MichiActionExecutor.permits(decision, showAt, ready(), arrived == position)) {
+            brainDecision = null; emotionCallback(null); brainRevision++; return@LaunchedEffect
+        }
+        val proactive = comment != null && latestInitiative && latestNeeds?.let(MichiInitiative::calm) == true &&
+            mayShow(showAt) && initiativeShown(comment, showAt)
+        val text = if (proactive) comment?.text else decision.thought
+        val shown = text != null && mayShow(showAt)
+        thoughtVisible = if (shown) text else null
+        // Record a shown thought immediately, so interruption cannot spam the same message.
+        if (shown) { brainMemory = brainMemory.copy(lastThoughtAt = showAt); thoughtCallback(showAt) }
+        try { kotlinx.coroutines.delay(if (proactive) maxOf(3500L, decision.pauseMs) else decision.pauseMs) } finally { thoughtVisible = null }
+        if (ready()) {
+            brainMemory = brainMemory.completed(decision, now(), false)
+            followUpPending = decision.action == MichiAction.EXPLORE
+        }
+        brainDecision = null
+        emotionCallback(null)
+        brainRevision++
     }
     LaunchedEffect(m, movable) { if (!movable) terminalChoice = null }
     terminalChoice?.let { terminal ->
@@ -312,10 +463,14 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
                 TextButton(onClick = {
                     terminalChoice = null
                     if (movementAllowed && allowed("terminal")) {
-                        contextFrame = 0
-                        terminalProgress = 0f
-                        contextProp = terminal
-                        contextAction = "terminal"
+                        val ticket = ticketFactory(HabitatCareKind.CLEAN, activeHabitat)
+                        if (ticket != null) {
+                            careTicket = ticket
+                            contextFrame = 0
+                            terminalProgress = 0f
+                            contextProp = terminal
+                            contextAction = "terminal"
+                        }
                     }
                 }) { Text("Desinfectar") }
             },
@@ -330,7 +485,7 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
             }
         )
     }
-    LaunchedEffect(m, destination, movable, pending, pendingPortal, movementRevision) {
+    LaunchedEffect(m, movable, movementRevision) {
         progress.snapTo(0f)
         next = position
         if (!movable) {
@@ -341,19 +496,32 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
             return@LaunchedEffect
         }
         gait = 0
-        for (step in nav.route(position, destination).drop(1)) {
-            facing = when {
-                step.x > position.x -> HabitatFacing.EAST
-                step.x < position.x -> HabitatFacing.WEST
-                step.y < position.y -> HabitatFacing.NORTH
-                else -> HabitatFacing.SOUTH
+        movementRunning = true
+        try {
+            val cursor = HabitatRouteCursor(nav)
+            while (position != destination) {
+                val step = cursor.next(position, destination)
+                if (step == null) {
+                    destination = position
+                    pending = null
+                    pendingPortal = null
+                    break
+                }
+                facing = when {
+                    step.x > position.x -> HabitatFacing.EAST
+                    step.x < position.x -> HabitatFacing.WEST
+                    step.y < position.y -> HabitatFacing.NORTH
+                    else -> HabitatFacing.SOUTH
+                }
+                next = step
+                progress.animateTo(1f, tween(140, easing = LinearEasing))
+                position = step
+                next = step
+                gait = (gait + 2) % 4
+                progress.snapTo(0f)
             }
-            next = step
-            progress.animateTo(1f, tween(140, easing = LinearEasing))
-            position = step
-            next = step
-            gait = (gait + 2) % 4
-            progress.snapTo(0f)
+        } finally {
+            movementRunning = false
         }
         autonomousWalking = false
         val portal = pendingPortal
@@ -403,13 +571,19 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
                 foodLevel = 0
                 if (!allowed(prop.id)) return@LaunchedEffect
                 if (prop.id == "bed") {
+                    val ticket = ticketFactory(HabitatCareKind.SLEEP, activeHabitat) ?: return@LaunchedEffect
+                    bedTicket = ticket
+                    bedAccepted = false
                     bedProp = prop
                     bedEntering = true
                 } else if (prop.id == "snake_tunnel") {
+                    tunnelCancelled = false
                     tunnelProp = prop
                 } else if (prop.id == "terminal") {
                     terminalChoice = prop
                 } else if (HabitatInteractionTimeline.forProp(prop.id) != null) {
+                    val kind = HabitatCareKind.timed(prop.id) ?: return@LaunchedEffect
+                    careTicket = ticketFactory(kind, activeHabitat) ?: return@LaunchedEffect
                     contextFrame = 0
                     contextProp = prop
                     contextAction = prop.id
@@ -428,70 +602,125 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
     }
     LaunchedEffect(m, contextAction, if (timedInteractions) movable else true, timedInteractions) {
         val id = contextAction ?: return@LaunchedEffect
-        if (timedInteractions && !movable) {
-            contextAction = null
-            contextProp = null
-            return@LaunchedEffect
-        }
-        val timeline = if (timedInteractions) HabitatInteractionTimeline.forProp(id) else null
-        val frames = timeline?.frames ?: (0..7).toList()
-        for ((index, frame) in frames.withIndex()) {
-            if (timedInteractions && (!movementAllowed || !allowed(id))) {
+        val ticket = careTicket
+        val prop = contextProp
+        try {
+            if (timedInteractions && (!movable || ticket == null)) return@LaunchedEffect
+            val timeline = if (timedInteractions) HabitatInteractionTimeline.forProp(id) else null
+            val frames = timeline?.frames ?: (0..7).toList()
+            for ((index, frame) in frames.withIndex()) {
+                if (timedInteractions && (!movementAllowed || !allowed(id))) return@LaunchedEffect
+                contextFrame = frame
+                if (timeline != null && id == "terminal") terminalProgress = index.toFloat() / frames.lastIndex.coerceAtLeast(1)
+                if (timeline != null && id == "medical_station") medicalProgress = ((index - 2).toFloat() / (frames.size - 5).coerceAtLeast(1)).coerceIn(0f, 1f)
+                if (timeline != null && id in setOf("bowl", "sun_food")) foodLevel = timeline.foodLevel(index)
+                kotlinx.coroutines.delay(timeline?.frameMs ?: 110L)
+            }
+            if (timeline != null && ticket != null && movementAllowed && allowed(id)) {
+                if (confirmCare(ticket) && id in setOf("bowl", "sun_food")) spentFood = prop
+            }
+        } finally {
+            // Incluye cancelación por overlay, cambio de habitación, fondo o salida.
+            if (careTicket == ticket && contextAction == id) {
                 contextAction = null
                 contextProp = null
-                return@LaunchedEffect
+                careTicket = null
+                contextFrame = 0
+                foodLevel = 0
+                terminalProgress = 0f
+                medicalProgress = 0f
             }
-            contextFrame = frame
-            if (timeline != null && id == "terminal") terminalProgress = index.toFloat() / frames.lastIndex.coerceAtLeast(1)
-            if (timeline != null && id == "medical_station") medicalProgress = ((index - 2).toFloat() / (frames.size - 5).coerceAtLeast(1)).coerceIn(0f, 1f)
-            if (timeline != null && id in setOf("bowl", "sun_food")) foodLevel = timeline.foodLevel(index)
-            kotlinx.coroutines.delay(timeline?.frameMs ?: 110L)
         }
-        // Confirmación única, después del último fotograma y nueva validación.
-        if (timeline != null && movementAllowed && allowed(id)) {
-            val success = timedAction(id)
-            if (success && id in setOf("bowl", "sun_food")) spentFood = contextProp
-        }
-        contextAction = null
-        contextProp = null
+    }
+    // Una interrupción durante la subida cancela la intención; después de enviar el
+    // ticket, la confirmación termina y el estado persistido decide si sigue en cama.
+    LaunchedEffect(m, movable) {
+        if (!movable && bedEntering && !bedConfirming) bedEntering = false
     }
     LaunchedEffect(m, bedEntering) {
-        if (!bedEntering) return@LaunchedEffect
-        bedProgress.animateTo(1f, tween(BedMotion.ENTRY_MS))
-        val confirmed = movementAllowed && allowed("bed") && bedAction(true, activeHabitat)
-        if (!confirmed) {
-            bedProgress.animateTo(0f, tween(BedMotion.EXIT_MS))
-            bedProp = null
-        } else bedWasSleeping = true
-        bedEntering = false
-    }
-    LaunchedEffect(m, bedWaking) {
-        if (bedWaking) {
-            if (wakeAllowed) bedAction(false, activeHabitat)
-            bedWaking = false
+        if (!bedEntering) {
+            if (bedProp != null && !bedAccepted && !latestSleeping && !wakeSequence.active) {
+                bedProgress.animateTo(0f, tween(BedMotion.EXIT_MS))
+                facing = HabitatFacing.SOUTH
+                bedProp = null
+            }
+            return@LaunchedEffect
+        }
+        val ticket = bedTicket
+        try {
+            bedProgress.animateTo(1f, tween(BedMotion.ENTRY_MS))
+            if (ticket != null && movementAllowed && allowed("bed")) {
+                bedConfirming = true
+                val confirmed = confirmCare(ticket)
+                bedAccepted = confirmed
+                if (!confirmed) {
+                    bedProgress.animateTo(0f, tween(BedMotion.EXIT_MS))
+                    facing = HabitatFacing.SOUTH
+                    bedProp = null
+                }
+            } else {
+                bedProgress.animateTo(0f, tween(BedMotion.EXIT_MS))
+                facing = HabitatFacing.SOUTH
+                bedProp = null
+            }
+        } finally {
+            bedConfirming = false
+            bedTicket = null
+            bedEntering = false
         }
     }
+    // Una solicitud por intención. No se reinicia al actualizar el destino del dedo.
+    val wakeTicket = wakeRequestId
+    LaunchedEffect(m, wakeTicket) {
+        if (wakeTicket == 0 || wakeSequence.phase != HabitatWakePhase.REQUESTED) return@LaunchedEffect
+        val ticket = wakeCareTicket
+        val confirmed = ticket != null && wakeAllowed && confirmCare(ticket)
+        wakeCareTicket = null
+        // Si el tick automático ya inició la salida, una respuesta tardía no la revierte.
+        wakeSequence = if (!latestSleeping) wakeSequence.observeAwake() else wakeSequence.confirmation(confirmed)
+    }
+    LaunchedEffect(m, canWake) {
+        if (!canWake) wakeSequence = wakeSequence.clearGoal()
+    }
     LaunchedEffect(m, sleeping) {
-        if (sleeping && timedInteractions) {
+        if (!timedInteractions) return@LaunchedEffect
+        if (sleeping) {
+            bedAccepted = true
+            if (!wakeSequence.active || wakeSequence.showingWakePose) wakeSequence = HabitatWakeSequence.resting()
             if (bedProp == null && sleepStart != null && savedBed != null) {
                 position = sleepStart
                 destination = sleepStart
                 next = sleepStart
                 bedProp = savedBed
-                bedProgress.snapTo(1f)
             }
-            bedWasSleeping = true
-        } else if (bedWasSleeping && bedProp != null) {
-            // También se ejecuta al despertar automáticamente por energía completa.
-            kotlinx.coroutines.delay(BedMotion.WAKE_POSE_MS)
-            bedProgress.animateTo(0f, tween(BedMotion.EXIT_MS))
+            if (bedProp != null) bedProgress.snapTo(1f)
+        } else if (wakeSequence.active) {
+            // El repositorio (manual o energía completa) confirma el despertar antes de animar.
+            wakeFrame = 4
+            wakeSequence = wakeSequence.observeAwake()
+            facing = HabitatFacing.SOUTH
+            for (frame in 3 downTo 0) {
+                kotlinx.coroutines.delay(BedMotion.WAKE_POSE_MS / 4)
+                wakeFrame = frame
+            }
+            wakeSequence = wakeSequence.startExit()
+            if (bedProp != null) bedProgress.animateTo(0f, tween(BedMotion.EXIT_MS))
             bedProp = null
-            bedWasSleeping = false
+            bedAccepted = false
+            val goal = wakeSequence.finishGoal(nav, position, movementAllowed && wakeAllowed)
+            wakeSequence = HabitatWakeSequence.awake()
+            if (goal != null) requestMovement(goal)
         }
     }
     // Separate from care timelines: entering a tunnel never applies a feeding reward.
-    LaunchedEffect(m, tunnelProp) {
-        if (tunnelProp == null) return@LaunchedEffect
+    LaunchedEffect(m, tunnelProp, movable) {
+        if (tunnelProp == null || tunnelOpened) return@LaunchedEffect
+        if (!movable) tunnelCancelled = true
+        if (tunnelCancelled) {
+            tunnelProgress.animateTo(0f, tween(TunnelMotion.EXIT_MS, easing = LinearEasing))
+            tunnelProp = null
+            return@LaunchedEffect
+        }
         tunnelProgress.snapTo(0f)
         tunnelProgress.animateTo(1f, tween(TunnelMotion.ENTRY_MS, easing = LinearEasing))
         if (movementAllowed && allowed("snake_tunnel")) {
@@ -510,13 +739,28 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
         }
     }
     var animationTick by remember(m) { mutableStateOf(0) }
-    LaunchedEffect(m, animateEnvironment) {
-        if (animateEnvironment && m.props.any { it.frames.size > 1 || it.pulseMs > 0 }) while (true) {
-            kotlinx.coroutines.delay(60)
-            animationTick = (animationTick + 1) % 120000
+    val decorativeMotion = animateEnvironment && terminalChoice == null
+    val ambientStep = if (timedInteractions) MichiAmbientPolicy.TICK_MS else 60L
+    LaunchedEffect(m, decorativeMotion, ambientParticles) {
+        if (decorativeMotion && (ambientParticles || m.props.any { it.frames.size > 1 || it.pulseMs > 0 })) while (true) {
+            kotlinx.coroutines.delay(ambientStep)
+            animationTick = MichiAmbientPolicy.nextTick(animationTick)
         }
     }
-    BoxWithConstraints(modifier.clipToBounds()) {
+    BoxWithConstraints(modifier.clipToBounds().pointerInput(m, timedInteractions) {
+        if (timedInteractions) awaitPointerEventScope {
+            try { while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val before = event.changes.count { it.previousPressed }
+                val after = event.changes.count { it.pressed }
+                activeTouches = after
+                if (before == 0 && after > 0) stopExploration()
+                if (before == 0 && after == 1) multiTouch = false
+                if (after > 1 || (before > 0 && event.changes.any { it.pressed && !it.previousPressed })) multiTouch = true
+                // Mantener el latch hasta el próximo primer dedo: un último UP no es toque.
+            } } finally { activeTouches = 0 }
+        }
+    }) {
         val viewW = minOf(12f, m.width.toFloat())
         val viewH = minOf(m.height.toFloat(), viewW * maxHeight.value / maxWidth.value.coerceAtLeast(1f)).coerceAtLeast(1f)
         val px = position.x + (next.x-position.x)*progress.value
@@ -529,24 +773,72 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
         val ox = (maxWidth.value-camera.width*scale)/2f-camera.x*scale
         val oy = (maxHeight.value-camera.height*scale)/2f-camera.y*scale
         val density = LocalDensity.current.density
-        val tapTransform by rememberUpdatedState(floatArrayOf(scale, ox, oy, density))
-        Canvas(Modifier.matchParentSize().pointerInput(m, movable) {
-            detectTapGestures { tap ->
-                val (scale, ox, oy, density) = tapTransform
-                if (movable && !switching && contextAction == null && terminalChoice == null && tunnelProp == null && bedProp == null && scale > 0f) {
-                    val target = HabitatCell(kotlin.math.floor((tap.x/density-ox)/scale).toInt(),
-                        kotlin.math.floor((tap.y/density-oy)/scale).toInt())
-                    stopExploration()
-                    movementRevision++
-                    pending = null
-                    pendingPortal = null
-                    val door = m.portals.firstOrNull { target.y == 0 && target.x in it.doorX..it.doorX+1 }
-                    if (door != null && nav.route(position, door.entry).isNotEmpty()) {
-                        destination = door.entry
-                        pendingPortal = door
-                    } else if (nav.route(position, target).isNotEmpty()) destination = target
-                    else destination = position
+        val tapTransform by rememberUpdatedState(HabitatTouchTransform(scale, ox, oy, density))
+        // Screen-space coordinates use the current camera and density, not the transform
+        // captured at pointer-down. The floor owns a drag even if the finger crosses a prop.
+        Canvas(Modifier.matchParentSize().pointerInput(m, if (timedInteractions) true else movable, timedInteractions, maxWidth, maxHeight) {
+            fun cell(tap: Offset) = tapTransform.cell(tap.x, tap.y, size.width, size.height)
+            fun tapFloor(tap: Offset, startedDuringWake: Boolean = false) {
+                if (startedDuringWake || wakeActive()) {
+                    val target = cell(tap) ?: return
+                    if (target.x in 0 until m.width && target.y in 0 until m.height) wakeFrom(target)
+                    return
                 }
+                if (!floorAvailable()) return
+                val target = cell(tap) ?: return
+                interruptApproach()
+                val origin = if (movementRunning) next else position
+                val door = m.portals.firstOrNull { target.y == 0 && target.x in it.doorX..it.doorX+1 }
+                if (door != null && nav.route(origin, door.entry).isNotEmpty()) {
+                    pendingPortal = door
+                    requestMovement(door.entry)
+                } else if (nav.route(origin, target).isNotEmpty()) requestMovement(target)
+            }
+            if (!timedInteractions) {
+                detectTapGestures { tapFloor(it) }
+            } else {
+                var dragFromFloor = false
+                var startedDuringWake = false
+                var wakeAttempted = false
+                var targets = HabitatDragTargets()
+                var lastSample: Offset? = null
+                detectHabitatGesture(
+                    cancelled = { multiTouch },
+                    onStart = { down ->
+                        startedDuringWake = wakeActive()
+                        wakeAttempted = false
+                        if (!floorAvailable() && !wakeInputAvailable()) false else {
+                            manualGesture = true
+                            dragFromFloor = cell(down)?.let(nav::walkable) == true
+                            targets = HabitatDragTargets()
+                            lastSample = null
+                            if (!startedDuringWake) {
+                                if (dragFromFloor) interruptApproach() else stopExploration()
+                            }
+                            true
+                        }
+                    },
+                    onTap = { tapFloor(it, startedDuringWake) },
+                    onDrag = { point, time, flush ->
+                        if (dragFromFloor && (floorAvailable() || wakeInputAvailable())) {
+                            // A stationary release must not remap the finger due to camera follow.
+                            if (point != lastSample) {
+                                targets.sample(cell(point)?.takeIf(nav::walkable))
+                                lastSample = point
+                            }
+                            val target = targets.poll(time, flush)
+                            val origin = if (movementRunning) next else position
+                            if (wakeActive()) {
+                                // Incluso una muestra inválida puede despertar si el gesto nació en suelo libre.
+                                wakeFrom(target, allowNewRequest = !wakeAttempted)
+                                wakeAttempted = true
+                            } else if (target != null && target != destination && nav.route(origin, target).isNotEmpty()) {
+                                requestMovement(target)
+                            }
+                        }
+                    },
+                    onEnd = { manualGesture = false }
+                )
             }
         }) {
             for (y in 0 until m.height) for (x in 0 until m.width) {
@@ -598,11 +890,22 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
                 val light = prop.light ?: continue
                 val center = Offset((ox+(prop.x+prop.footprintWidth/2f)*scale)*density, (oy+(prop.y+.7f)*scale)*density)
                 val radius = (scale*density*2.2f).coerceAtLeast(1f)
-                val pulse = if (prop.pulseMs == 0) 1f else {
-                    val phase = ((animationTick * 60L + prop.x * 137L + prop.y * 79L) % prop.pulseMs).toDouble() / prop.pulseMs
-                    .85f + .15f * kotlin.math.cos(phase * 2.0 * kotlin.math.PI).toFloat()
-                }
+                val pulse = if (!decorativeMotion) 1f else MichiAmbientPolicy.pulse(animationTick, ambientStep, prop.pulseMs, prop.x * 137L + prop.y * 79L)
                 drawCircle(Brush.radialGradient(listOf(light.copy(alpha = (.08f + .24f*darkness)*pulse), light.copy(alpha = 0f)), center, radius), radius, center)
+            }
+        }
+        if (ambientParticles && decorativeMotion && timedInteractions) {
+            val decorativeProps = remember(m) { m.props.filter { it.id in setOf("plant", "tropical", "planter", "hologram", "server_a", "kiosk_a") }.take(6) }
+            Canvas(Modifier.matchParentSize()) {
+                val unit = scale * density
+                val pixel = (unit / 24f).coerceAtLeast(1f)
+                decorativeProps.forEachIndexed { index, prop ->
+                    val mote = MichiAmbientPolicy.particle(animationTick, index)
+                    val x = ((ox + (prop.x + mote.x * prop.footprintWidth) * scale) * density).roundToInt().toFloat()
+                    val y = ((oy + (prop.y - mote.y) * scale) * density).roundToInt().toFloat()
+                    val color = if (prop.id in setOf("plant", "tropical", "planter")) Color(0xFFE7D8A0) else Color(0xFF9DE5F4)
+                    drawRect(color.copy(alpha = mote.alpha), Offset(x, y), Size(pixel, pixel))
+                }
             }
         }
         for (prop in m.props) {
@@ -610,21 +913,39 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
             val height = width * prop.image.height / prop.image.width
             Canvas(Modifier.offset(x = (ox+(prop.x+prop.footprintWidth/2f)*scale-width/2).dp,
                 y = (oy+(prop.y+1f)*scale-height).dp).size(width.dp, height.dp)
-                .zIndex(prop.y+1f).pointerInput(m, prop, movable) {
-                    detectTapGestures {
-                        if (timedInteractions && prop == bedProp && wakeAllowed && !bedWaking) {
-                            bedWaking = true
-                        } else if (movable && !switching && contextAction == null && terminalChoice == null && tunnelProp == null && bedProp == null) {
-                            stopExploration()
+                .zIndex(prop.y+1f).pointerInput(m, prop, if (timedInteractions) true else movable, timedInteractions) {
+                    var startedDuringWake = false
+                    fun tapProp() {
+                        if (startedDuringWake || wakeActive()) {
+                            wakeFrom()
+                        } else if (floorAvailable()) {
                             if ((timedInteractions || prop.id != "snake_tunnel") && (!timedInteractions || allowed(prop.id))) {
+                                val origin = if (movementRunning) next else position
                                 val route = if (timedInteractions && prop.id in setOf("terminal", "bed", "medical_station"))
-                                    nav.approachTerminal(position, prop.x, prop.y, prop.footprintWidth)
-                                else nav.approach(position, prop.x, prop.y, prop.footprintWidth,
+                                    nav.approachTerminal(origin, prop.x, prop.y, prop.footprintWidth)
+                                else nav.approach(origin, prop.x, prop.y, prop.footprintWidth,
                                     prop.preferVertical && !(timedInteractions && prop.id == "scratch"))
-                                if (route != null) { movementRevision++; destination = route.last(); pendingPortal = null; pending = prop }
+                                if (route != null) {
+                                    interruptApproach()
+                                    pending = prop
+                                    requestMovement(route.last())
+                                }
                             }
                         }
                     }
+                    if (timedInteractions) detectHabitatGesture(
+                        cancelled = { multiTouch },
+                        onStart = {
+                            startedDuringWake = wakeActive()
+                            if (!floorAvailable() && !wakeInputAvailable()) false else {
+                                manualGesture = true
+                                if (!startedDuringWake) stopExploration()
+                                true
+                            }
+                        },
+                        onTap = { tapProp() },
+                        onEnd = { manualGesture = false }
+                    ) else detectTapGestures { tapProp() }
                 }) {
                 val food = prop.id == "bowl" || prop.id == "sun_food"
                 val index = if (timedInteractions && food) {
@@ -632,14 +953,14 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
                         prop.id == "sun_food" && !specialFoodAvailable -> 3
                         contextProp == prop && contextAction != null -> foodLevel
                         spentFood == prop -> 3
-                        prop.id == "sun_food" -> 4 + (animationTick / 4 % 2)
+                        prop.id == "sun_food" -> 4 + if (decorativeMotion) ((animationTick * ambientStep / 240L) % 2).toInt() else 0
                         else -> 0
                     }.coerceIn(0, prop.frames.lastIndex)
                 } else if (timedInteractions && prop.id == "fountain" && contextProp == prop && contextAction == "fountain") {
                     when (contextFrame) { 2 -> 1; 3 -> 3; 4 -> 5; 5 -> 2; else -> 0 }.coerceIn(0, prop.frames.lastIndex)
                 } else if (timedInteractions && prop.id == "terminal" && contextProp == prop && contextAction == "terminal") {
-                    (contextFrame % 4).coerceIn(0, prop.frames.lastIndex)
-                } else if (food) 0 else ((animationTick * 60L / prop.frameMs + prop.x + prop.y) % prop.frames.size).toInt()
+                    CareVisualMotion.terminalPose(contextFrame).coerceIn(0, prop.frames.lastIndex)
+                } else if (food || !decorativeMotion) 0 else MichiAmbientPolicy.frame(animationTick, ambientStep, prop.frameMs, prop.frames.size, prop.x + prop.y)
                 val scratching = timedInteractions && prop.id == "scratch" && contextProp == prop && contextAction == "scratch"
                 val scratch = ScratchContact.at(if (scratching) contextFrame else 0)
                 val swayX = if (facing == HabitatFacing.EAST || facing == HabitatFacing.WEST) scratch.sway * size.width * .025f else 0f
@@ -664,7 +985,7 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
                     }
                 }
                 // Display within the existing monitor, no additional texture or reward logic.
-                if (timedInteractions && prop.id == "terminal" && contextProp == prop && contextAction == "terminal") {
+                if (timedInteractions && prop.id == "terminal" && contextProp == prop && contextAction == "terminal" && CareVisualMotion.contact(contextFrame)) {
                     val pixel = (size.width / 120f).coerceAtLeast(1f)
                     val left = size.width * .27f
                     val top = size.height * .28f
@@ -703,9 +1024,15 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
                 else -> 0f
             } * contactWeight
         } else 0f
-        val easedApproach by androidx.compose.animation.core.animateFloatAsState(approach, tween(100))
-        val contactX = when (facing) { HabitatFacing.EAST -> easedApproach; HabitatFacing.WEST -> -easedApproach; else -> 0f }
-        val contactY = when (facing) { HabitatFacing.SOUTH -> easedApproach; HabitatFacing.NORTH -> -easedApproach; else -> 0f }
+        val calibrated = if (timedInteractions && contactProp != null && careStage != null &&
+            contactProp.id in setOf("bowl", "sun_food", "fountain")) CareVisualMotion.recipientOffset(
+                careStage, facing.name, contactProp.id, contextFrame, px + .5f, py + 1f,
+                contactProp.x.toFloat(), contactProp.y.toFloat(), contactProp.footprintWidth.toFloat(),
+                contactProp.image.height.toFloat() / contactProp.image.width) else null
+        val targetX = calibrated?.x ?: when (facing) { HabitatFacing.EAST -> approach; HabitatFacing.WEST -> -approach; else -> 0f }
+        val targetY = calibrated?.y ?: when (facing) { HabitatFacing.SOUTH -> approach; HabitatFacing.NORTH -> -approach; else -> 0f }
+        val contactX by androidx.compose.animation.core.animateFloatAsState(targetX, tween(100))
+        val contactY by androidx.compose.animation.core.animateFloatAsState(targetY, tween(100))
         val petSize = (scale*3f).coerceAtLeast(1f)
         val tunnel = tunnelProp
         val motion = TunnelMotion.at(tunnelProgress.value)
@@ -718,22 +1045,51 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
         val smoothMedicalX by androidx.compose.animation.core.animateFloatAsState(medicalX, tween(150))
         val smoothMedicalY by androidx.compose.animation.core.animateFloatAsState(medicalY, tween(150))
         val bed = bedProp
+        // Keep the walk north-facing until the cat is on the cushion, then turn.
+        // A failed/cancelled entry returns south-facing instead of walking backwards.
+        val preparingBed = bed != null && !sleeping && !wakeSequence.active
+        val bedPose = if (preparingBed) MichiBodyMotion.bedPose(bedProgress.value,
+            bedProgress.targetValue == 0f && bedProgress.value > 0f) else null
+        val bedFacing = when (bedPose?.direction) {
+            MichiBodyMotion.Direction.NORTH -> HabitatFacing.NORTH
+            MichiBodyMotion.Direction.EAST -> HabitatFacing.EAST
+            MichiBodyMotion.Direction.SOUTH -> HabitatFacing.SOUTH
+            null -> null
+        }
         val bx = if (bed == null) px+.5f else BedMotion.anchor(px+.5f, bed.x+bed.footprintWidth/2f, bedProgress.value)
         val bedY = if (bed == null) py+1f else BedMotion.anchor(py+1f, bed.y+BedMotion.CUSHION_Y, bedProgress.value)
-        val sideways = facing == HabitatFacing.EAST || facing == HabitatFacing.WEST
+        val tunnelPose = TunnelSpritePose.at(tunnelProgress.value)
         Box(Modifier.offset(x = (ox+(bx+contactX+travelX+smoothMedicalX)*scale-petSize/2).dp,
             y = (oy+(bedY+contactY+travelY+smoothMedicalY)*scale-petSize*.633f).dp).size(petSize.dp)
-            .zIndex(if (bed != null && bedProgress.value > .55f) bed.y+1.1f else if (tunnel != null && motion.travel > .60f) tunnel.y + .99f else py+1f+.001f)
-            .pointerInput(bed, canWake) { if (bed != null && canWake) detectTapGestures { if (!bedWaking) bedWaking = true } }
-            .graphicsLayer {
-                if (tunnel != null) {
-                    scaleX = if (sideways) motion.length else motion.width
-                    scaleY = if (sideways) motion.width else motion.length
-                    alpha = motion.alpha
+            .zIndex(if (bed != null && bedProgress.value > .55f) bed.y+1.1f else if (tunnel != null && motion.travel > .60f) tunnel.y + .99f else py+1f+.001f), contentAlignment = Alignment.Center) {
+            val leavingBed = wakeSequence.phase == HabitatWakePhase.EXITING && bed != null
+            val pose = wakeSequence.phase == HabitatWakePhase.RISING
+            val walkFrame = if (leavingBed) ((1f - bedProgress.value) * 8).toInt() % 4
+                else if (bedPose != null) bedPose.walkFrame
+                else if (next != position) (gait + if (progress.value >= .5f) 1 else 0) % 4 else null
+            MichiHabitatAudio(audioSettings, audioVisible && timedInteractions && !switching && terminalChoice == null && tunnelProp == null,
+                activeHabitat, targetDarkness >= .5f,
+                MichiAudioFrame(walkFrame, if (pose) "bed_wake" else contextAction, if (pose) wakeFrame else contextFrame, audioPetting))
+            // Mantener PetView compuesto para no reiniciar sus relojes.
+            Box(Modifier.matchParentSize().graphicsLayer {
+                alpha = if (tunnel == null) 1f else if (tunnelPose.segmented) 0f else tunnelPose.opacity
+            }) {
+                content(bedFacing ?: if (leavingBed || (bed != null && bedProgress.value > .55f)) HabitatFacing.SOUTH else facing, walkFrame,
+                    if (pose) "bed_wake" else if (preparingBed) "bed_turn" else if (contextAction == "sun_food") "bowl" else contextAction,
+                    if (pose) wakeFrame else contextFrame)
+            }
+            if (tunnel != null && tunnelPose.segmented) TunnelSprite(facing, tunnelPose, Modifier.matchParentSize())
+            // Capturar solo el cuerpo visible, no el canvas transparente de tres casillas.
+            if (timedInteractions && (sleeping || wakeSequence.active)) {
+                BoxWithConstraints(Modifier.matchParentSize()) {
+                    Box(Modifier.offset(x = maxWidth * .24f, y = maxHeight * .12f)
+                        .size(width = maxWidth * .52f, height = maxHeight * .55f)
+                        .pointerInput(m) {
+                            detectHabitatGesture(cancelled = { multiTouch }, onStart = { wakeInputAvailable() },
+                                onTap = { wakeFrom() })
+                        })
                 }
-            }, contentAlignment = Alignment.Center) {
-            content(if (bed != null && bedProgress.value > .55f) HabitatFacing.SOUTH else facing, if (next != position) (gait + if (progress.value >= .5f) 1 else 0) % 4 else null,
-                if (contextAction == "sun_food") "bowl" else contextAction, contextFrame)
+            }
             if (medical != null && MedicalScan.active(contextFrame)) {
                 Canvas(Modifier.matchParentSize()) {
                     val pixel = (size.width / 64f).coerceAtLeast(1f)
@@ -755,7 +1111,7 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
         }
         if (thoughtVisible != null && idleForAutonomy && autonomyEnabled) {
             Text(thoughtVisible.orEmpty(), color = Color.White,
-                fontSize = 11.sp, maxLines = 1,
+                fontSize = 11.sp, maxLines = 3,
                 modifier = Modifier.offset(x = (ox+(px+.5f)*scale-60f).dp,
                     y = (oy+py*scale-petSize*.55f).dp)
                     .width(120.dp).zIndex(900f)
@@ -770,7 +1126,8 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
             val fraction = cut.toFloat() / bed.image.height
             Canvas(Modifier.offset(x = (ox+bed.x*scale).dp, y = (oy+(bed.y+1f)*scale-height+height*fraction).dp)
                 .size(width.dp, (height*(1f-fraction)).dp).zIndex(bed.y+1.2f)
-                .pointerInput(canWake) { if (canWake) detectTapGestures { if (!bedWaking) bedWaking = true } }) {
+                .pointerInput(m, timedInteractions) { if (timedInteractions) detectHabitatGesture(cancelled = { multiTouch },
+                    onStart = { wakeInputAvailable() }, onTap = { wakeFrom() }) }) {
                 drawImage(bed.image, srcOffset = IntOffset(0, cut), srcSize = IntSize(bed.image.width, bed.image.height-cut),
                     dstSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1)),
                     filterQuality = FilterQuality.None, colorFilter = ColorFilter.tint(tint, BlendMode.Modulate))

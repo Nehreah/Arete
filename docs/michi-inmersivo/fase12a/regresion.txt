@@ -1,0 +1,9 @@
+Fase 11: 7703 comprobaciones JVM de filtrado, vigencia, selecci?n y no persistencia superadas.
+Fase 10: 4138 comprobaciones JVM del dominio superadas.
+2005 comprobaciones JVM correctas
+arcade: 202 casillas, 8 cuidados
+laboratory: 200 casillas, 8 cuidados
+lounge: 202 casillas, 8 cuidados
+sanctuary: 204 casillas, 8 cuidados
+studio: 201 casillas, 8 cuidados
+5 mapas, 40 cuidados, 1009 casillas, 119 contactos, 10 portales, 45 PNG comprobados

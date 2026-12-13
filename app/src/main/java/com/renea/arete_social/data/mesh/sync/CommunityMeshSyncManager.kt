@@ -3,12 +3,14 @@ package com.renea.arete_social.data.mesh.sync
 import android.annotation.SuppressLint
 import android.util.Base64
 import android.util.Log
+import androidx.room.withTransaction
 import kotlin.time.Duration.Companion.milliseconds
 import com.renea.arete_social.data.community.CommunityAuthority
 import com.renea.arete_social.data.community.CommunityLedger
 import com.renea.arete_social.data.community.CommunityMemberState
 import com.renea.arete_social.data.community.CommunityRepositoryLocal
 import com.renea.arete_social.data.community.EpochKeyManager
+import com.renea.arete_social.data.identity.IdentityManager
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.data.local.room.AppLocalDatabase
 import com.renea.arete_social.data.local.room.entity.CommunityEntity
@@ -20,6 +22,8 @@ import com.renea.arete_social.data.protocol.OperationValidator
 import com.renea.arete_social.data.remote.BuzonCiegoCripto
 import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
+import com.renea.arete_social.domain.model.esTipoComunidadAbierta
+import com.renea.arete_social.data.protocol.OwnerSpine
 import com.renea.arete_social.domain.util.SyncLogger
 import com.renea.arete_social.domain.util.toHex
 import com.renea.arete_social.domain.util.hexToByteArray
@@ -54,10 +58,12 @@ class CommunityMeshSyncManager(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
     private val signatureManager: com.renea.arete_social.data.identity.SignatureManager? = null,
-    private val clavesEpoca: EpochKeyManager? = null
+    private val clavesEpoca: EpochKeyManager? = null,
+    identidadMuro: IdentityManager? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val json = Json { ignoreUnknownKeys = true }
+    private val firmasMuro = identidadMuro?.let(::FirmaPublicacionMuro)
 
     private val _eventosSincronizacion = MutableSharedFlow<SyncEvent>(replay = 1, extraBufferCapacity = 64)
     val eventosSincronizacion: SharedFlow<SyncEvent> = _eventosSincronizacion.asSharedFlow()
@@ -86,14 +92,15 @@ class CommunityMeshSyncManager(
         const val PREFIX_MEMBERS_SYNC = "COMM_SYNC_MEMBERS:"
         const val PREFIX_POST_NEW = "COMM_SYNC_POST:"
         const val PREFIX_POSTS_SYNC = "COMM_SYNC_POSTS:"
+        private const val PREFIX_POSTS_REQ = "COMM_SYNC_POSTS_REQ"
         const val PREFIX_POST_LIKE = "COMM_SYNC_LIKE:"
         const val PREFIX_CIFRADO = "COMM_CIFRADO:"
         private const val CHUNK_SIZE_OPERACIONES = 5
-        private val ID_SAFE_REGEX = Regex("^[a-zA-Z0-9_\\-]{2,128}$")
+        private val ID_SAFE_REGEX = Regex("^[a-zA-Z0-9_\\-]{2,130}$")
     }
 
     private fun esPublica(comunidad: CommunityEntity): Boolean =
-        comunidad.tipo.uppercase() in setOf("ABIERTA", "PUBLICA", "PÚBLICA", "PUBLIC")
+        comunidad.tipo.esTipoComunidadAbierta()
 
     internal suspend fun esMiembroConAcceso(comunidadId: String, usuarioId: String): Boolean {
         val comunidad = database.communityDao().getCommunity(comunidadId) ?: return false
@@ -104,25 +111,40 @@ class CommunityMeshSyncManager(
         val canal = paquete.chatId
         val communityId = canal.removePrefix(CHAT_PREFIX)
         val gestionClaves = clavesEpoca
-        val protegido = if (gestionClaves != null && canal != CHAT_DISCOVER) {
-            val comunidad = database.communityDao().getCommunity(communityId) ?: return
-            if (esPublica(comunidad)) paquete else {
-                if (!esMiembroAutorizado(communityId, paquete.remitenteId, comunidad, soloAdmin = false)) return
-                val destino = paquete.destinatarioId
-                if (destino != null && !esMiembroAutorizado(communityId, destino, comunidad, soloAdmin = false)) return
-                communityRepositoryLocal?.getLedger(communityId)
-                val sobre = BuzonCiegoCripto.envolverSobreV2Comunidad(
-                    paquete.contenido.toByteArray(Charsets.UTF_8), communityId, contexto(paquete), gestionClaves
-                ) ?: return
-                val cuerpo = PREFIX_CIFRADO + Base64.encodeToString(sobre, Base64.NO_WRAP)
-                if (cuerpo.length > PaqueteMesh.MAX_CONTENIDO_MESH_CHARS) return
-                paquete.copy(contenido = cuerpo)
+        if (gestionClaves == null || canal == CHAT_DISCOVER) {
+            enviarPorMalla(paquete)
+            return
+        }
+        val comunidad = database.communityDao().getCommunity(communityId) ?: return
+        if (esPublica(comunidad)) {
+            enviarPorMalla(paquete)
+            return
+        }
+        if (!esMiembroAutorizado(communityId, paquete.remitenteId, comunidad, soloAdmin = false)) return
+        val estado = communityRepositoryLocal?.getLedger(communityId)?.getState() ?: return
+        val miIk = resolverIdentidad?.miIkHex()
+        val destinos = paquete.destinatarioId?.let(::listOf) ?: estado.members
+            .filter { (ik, miembro) -> ik != miIk && miembro.status == CommunityMemberState.MemberStatus.ACTIVE }
+            .keys.mapNotNull { resolverIdentidad?.usuarioDe(it) }.distinct()
+        // Una clave de época antigua no da derecho a recibir paquetes nuevos. El router añade
+        // un sobre individual y solo los destinatarios vigentes reciben una copia.
+        for (destino in destinos) {
+            if (!esMiembroAutorizado(communityId, destino, comunidad, soloAdmin = false)) continue
+            val dirigido = paquete.copy(id = UUID.randomUUID().toString(), destinatarioId = destino)
+            val sobre = BuzonCiegoCripto.envolverSobreV2Comunidad(
+                dirigido.contenido.toByteArray(Charsets.UTF_8), communityId, contexto(dirigido), gestionClaves
+            ) ?: return
+            val cuerpo = PREFIX_CIFRADO + Base64.encodeToString(sobre, Base64.NO_WRAP)
+            if (cuerpo.length <= PaqueteMesh.MAX_CONTENIDO_MESH_CHARS) {
+                enviarPorMalla(dirigido.copy(contenido = cuerpo))
             }
-        } else paquete
+        }
+    }
 
-        val destino = protegido.destinatarioId
-        if (destino == null || !messageRouter.enviarADestino(destino, protegido)) {
-            messageRouter.reenviar(protegido)
+    private suspend fun enviarPorMalla(paquete: PaqueteMesh) {
+        val destino = paquete.destinatarioId
+        if (destino == null || !messageRouter.enviarADestino(destino, paquete)) {
+            messageRouter.reenviar(paquete)
         }
     }
 
@@ -226,14 +248,21 @@ class CommunityMeshSyncManager(
      * rutas de archivo locales a data URLs Base64 para que los datos viajen
      * al dispositivo receptor.
      */
-    private fun prepararPublicacionParaEnvio(pub: PublicacionMuro): PublicacionMuro {
-        val ruta = pub.imagenUri ?: return pub
+    private fun miniaturaParaEnvio(ruta: String?): String? {
+        if (ruta == null) return null
         val bytes = AlmacenMediaPerfil.leerImagenLocal(ruta, maxBytes = 4 * 1024 * 1024)
-            ?: return pub.copy(imagenUri = null)
+            ?: return null
         val imagen = AlmacenMediaPerfil.generarMiniaturaBytes(bytes, maxAncho = 160, maxAlto = 160, calidad = 60)
-        val inline = imagen.takeIf { it.size in 1..6_000 }
+        return imagen.takeIf { it.size in 1..6_000 }
             ?.let { "data:image/jpeg;base64," + Base64.encodeToString(it, Base64.NO_WRAP) }
-        return pub.copy(imagenUri = inline)
+    }
+
+    internal fun firmarPublicacionAbierta(comunidadId: String, publicacion: PublicacionMuro): PublicacionMuro =
+        firmasMuro?.firmar(comunidadId, publicacion, miniaturaParaEnvio(publicacion.imagenUri)) ?: publicacion
+
+    private fun prepararPublicacionParaEnvio(pub: PublicacionMuro): PublicacionMuro {
+        val miniaturaLegada = if (pub.firmaAutor == null) miniaturaParaEnvio(pub.imagenUri) else null
+        return pub.copy(imagenUri = miniaturaLegada, likes = 0, likedPorMi = false, comentarios = 0, pendiente = false)
     }
 
     /**
@@ -241,7 +270,8 @@ class CommunityMeshSyncManager(
      * en imagenUri, la guarda en el almacenamiento local permanente de este dispositivo.
      */
     private fun procesarPublicacionRecibida(pub: PublicacionMuro): PublicacionMuro {
-        val uri = pub.imagenUri ?: return pub
+        val uri = (if (pub.firmaAutor == null) pub.imagenUri else pub.miniaturaFirmada)
+            ?: return pub.copy(imagenUri = null)
         val imagen = runCatching {
             if (!uri.startsWith("data:image/jpeg;base64,") || uri.length > 8_023) return@runCatching null
             val bytes = Base64.decode(uri.substringAfter(','), Base64.NO_WRAP)
@@ -249,6 +279,24 @@ class CommunityMeshSyncManager(
             AlmacenMediaPerfil.guardarImagen(bytes, esAvatar = false).rutaArchivo
         }.getOrNull()
         return pub.copy(imagenUri = imagen)
+    }
+
+    private suspend fun guardarPublicacionRecibida(comunidad: CommunityEntity, pub: PublicacionMuro, remitente: String): Boolean {
+        val id = comunidad.communityIdHex
+        if (!ID_SAFE_REGEX.matches(pub.id) || comunidad.isDissolved) return false
+        if (pub.firmaAutor != null) {
+            if (!esPublica(comunidad) || firmasMuro?.verificar(id, pub) != true ||
+                !esMiembroAutorizado(id, pub.autorId, comunidad, soloAdmin = false)
+            ) return false
+        } else {
+            if (pub.miniaturaFirmada != null || !esMiembroAutorizado(id, remitente, comunidad, soloAdmin = false) ||
+                (pub.autorId != remitente && resolverIdentidad?.mismoUsuario(pub.autorId, remitente) != true)
+            ) return false
+        }
+        val anterior = GestorMuroComunidades.obtenerPublicaciones(id).firstOrNull { it.id == pub.id }
+        if (anterior?.firmaAutor != null && (anterior.imagenUri != null || pub.miniaturaFirmada == null)) return false
+        val segura = procesarPublicacionRecibida(pub.copy(likes = 0, likedPorMi = false, comentarios = 0, pendiente = false))
+        return GestorMuroComunidades.guardarPublicacion(id, segura)
     }
 
     /**
@@ -278,12 +326,11 @@ class CommunityMeshSyncManager(
         val remitenteId = miUsuarioIdProveedor() ?: return
         scope.launch {
             runCatching {
-                val publicaciones = GestorMuroComunidades.obtenerPublicaciones(communityIdHex)
-                if (publicaciones.isEmpty()) return@launch
-                // C-03: Sincronizar en lotes pequeños (<= 2 publicaciones) para respetar MAX_CONTENIDO_MESH_CHARS
-                val lotes = publicaciones.chunked(1)
-                for (lote in lotes) {
-                    val pubsParaEnviar = lote.map { prepararPublicacionParaEnvio(it) }
+                for (pub in GestorMuroComunidades.obtenerPublicaciones(communityIdHex)) {
+                    if (pub.firmaAutor == null && pub.autorId != remitenteId &&
+                        resolverIdentidad?.mismoUsuario(pub.autorId, remitenteId) != true
+                    ) continue
+                    val pubsParaEnviar = listOf(prepararPublicacionParaEnvio(pub))
                     val jsonPubs = json.encodeToString(ListSerializer(PublicacionMuro.serializer()), pubsParaEnviar)
                     val paquete = PaqueteMesh(
                         id = UUID.randomUUID().toString(),
@@ -381,7 +428,10 @@ class CommunityMeshSyncManager(
         val paquete = if (clavesEpoca != null && original.chatId.startsWith(CHAT_PREFIX) && original.chatId != CHAT_DISCOVER) {
             val comunidad = database.communityDao().getCommunity(idCanal)
             if (original.contenido.startsWith(PREFIX_CIFRADO)) {
-                if (comunidad == null || !esMiembroAutorizado(idCanal, original.remitenteId, comunidad, soloAdmin = false)) return false
+                val destino = original.destinatarioId ?: return false
+                if (comunidad == null || !esMiembroAutorizado(idCanal, original.remitenteId, comunidad, soloAdmin = false) ||
+                    !esMiembroAutorizado(idCanal, destino, comunidad, soloAdmin = false)
+                ) return false
                 communityRepositoryLocal?.getLedger(idCanal)
                 val datos = runCatching {
                     Base64.decode(original.contenido.removePrefix(PREFIX_CIFRADO), Base64.NO_WRAP)
@@ -497,6 +547,14 @@ class CommunityMeshSyncManager(
                         _eventosSincronizacion.emit(
                             SyncEvent.OperacionesRecibidas(communityIdHex, opsInsertadas)
                         )
+                        val comunidad = database.communityDao().getCommunity(communityIdHex)
+                        if (opsInsertadas > 0 && comunidad != null && esPublica(comunidad) && !comunidad.isDissolved) {
+                            enviarPorMalla(PaqueteMesh(
+                                id = UUID.randomUUID().toString(), chatId = paquete.chatId,
+                                remitenteId = remitenteId, destinatarioId = paquete.remitenteId,
+                                contenido = PREFIX_POSTS_REQ
+                            ))
+                        }
                         true
                     }
 
@@ -511,7 +569,7 @@ class CommunityMeshSyncManager(
                             val rawNombre = parts.getOrNull(4)?.takeIf { it.isNotBlank() }?.trim()
 
                             // Validación de formato estricta para evitar inyección y datos corruptos
-                            if (ID_SAFE_REGEX.matches(cIdHex) && ID_SAFE_REGEX.matches(memberIk)) {
+                            if (cIdHex == communityIdHex && ID_SAFE_REGEX.matches(memberIk)) {
                                 val comunidad = database.communityDao().getCommunity(cIdHex)
                                 if (comunidad != null) {
                                     val esAutoAnuncio = paquete.remitenteId.equals(memberIk, ignoreCase = true) ||
@@ -533,7 +591,7 @@ class CommunityMeshSyncManager(
                                     } else if (miembroActual != null && miembroActual.role in listOf("OWNER", "ADMIN")) {
                                         miembroActual.role
                                     } else {
-                                        if (proposedRole in listOf("OWNER", "ADMIN")) "MEMBER" else proposedRole
+                                        if (esAdminRemitente && proposedRole in setOf("MODERATOR", "MEMBER")) proposedRole else "MEMBER"
                                     }
 
                                     val safeStatus = if (esAdminRemitente) {
@@ -584,7 +642,7 @@ class CommunityMeshSyncManager(
                         if (parts.size >= 2) {
                             val cIdHex = parts[0].trim()
                             val memberIk = parts[1].trim()
-                            if (ID_SAFE_REGEX.matches(cIdHex) && ID_SAFE_REGEX.matches(memberIk)) {
+                            if (cIdHex == communityIdHex && ID_SAFE_REGEX.matches(memberIk)) {
                                 val comunidad = database.communityDao().getCommunity(cIdHex)
                                 val remitente = paquete.remitenteId
                                 val esAutoBaja = remitente.equals(memberIk, ignoreCase = true) ||
@@ -606,7 +664,7 @@ class CommunityMeshSyncManager(
                         val parts = payload.split("|")
                         if (parts.size >= 2) {
                             val cIdHex = parts[0].trim()
-                            if (ID_SAFE_REGEX.matches(cIdHex)) {
+                            if (cIdHex == communityIdHex) {
                                 val comunidad = database.communityDao().getCommunity(cIdHex)
                                 if (comunidad != null && esMiembroAutorizado(cIdHex, paquete.remitenteId, comunidad, soloAdmin = false)) {
                                     val esAdminRemitente = esMiembroAutorizado(cIdHex, paquete.remitenteId, comunidad, soloAdmin = true)
@@ -625,7 +683,7 @@ class CommunityMeshSyncManager(
                                                     esAdminRemitente && proposedRole in listOf("LEADER", "ADMIN", "MODERATOR", "MEMBER") -> proposedRole
                                                     miembroActual != null && miembroActual.role in listOf("OWNER", "LEADER", "ADMIN") -> miembroActual.role
                                                     proposedRole in listOf("OWNER", "LEADER", "ADMIN") -> "MEMBER"
-                                                    proposedRole in listOf("MODERATOR", "MEMBER") -> proposedRole
+                                                     miembroActual != null -> miembroActual.role
                                                     else -> "MEMBER"
                                                 }
                                                 val safeStatus = if (esAdminRemitente) {
@@ -655,55 +713,30 @@ class CommunityMeshSyncManager(
                         true
                     }
 
-                    paquete.contenido.startsWith(PREFIX_POST_NEW) -> {
-                        val payload = paquete.contenido.removePrefix(PREFIX_POST_NEW)
-                        val sepIndex = payload.indexOf('|')
-                        if (sepIndex > 0) {
-                            val cIdHex = payload.substring(0, sepIndex)
-                            val jsonPub = payload.substring(sepIndex + 1)
-                            val pub = runCatching { json.decodeFromString(PublicacionMuro.serializer(), jsonPub) }.getOrNull()
-                            val comunidad = if (ID_SAFE_REGEX.matches(cIdHex)) database.communityDao().getCommunity(cIdHex) else null
-                            val esMiembro = comunidad != null && esMiembroAutorizado(cIdHex, paquete.remitenteId, comunidad, soloAdmin = false)
-                            val autorValido = pub != null && (pub.autorId == paquete.remitenteId ||
-                                resolverIdentidad?.mismoUsuario(pub.autorId, paquete.remitenteId) == true)
-                            if (pub != null && esMiembro && autorValido) {
-                                val pubFinal = procesarPublicacionRecibida(pub)
-                                GestorMuroComunidades.guardarPublicacion(cIdHex, pubFinal)
-                                _eventosSincronizacion.emit(SyncEvent.PublicacionesActualizadas(cIdHex))
-                                // Responder con nuestras publicaciones conocidas para sincronizar bidireccionalmente
-                                emitirTodasLasPublicaciones(cIdHex, destinatarioId = paquete.remitenteId)
-                            } else {
-                                SyncLogger.w(TAG, "Rechazado POST_NEW en $cIdHex de ${paquete.remitenteId} (miembro=$esMiembro, autorValido=$autorValido)")
-                            }
+                    paquete.contenido == PREFIX_POSTS_REQ -> {
+                        val comunidad = database.communityDao().getCommunity(communityIdHex)
+                        if (paquete.destinatarioId != null && comunidad != null && esPublica(comunidad) && !comunidad.isDissolved) {
+                            emitirTodasLasPublicaciones(communityIdHex, destinatarioId = paquete.remitenteId)
                         }
                         true
                     }
 
-                    paquete.contenido.startsWith(PREFIX_POSTS_SYNC) -> {
-                        val payload = paquete.contenido.removePrefix(PREFIX_POSTS_SYNC)
-                        val sepIndex = payload.indexOf('|')
-                        if (sepIndex > 0) {
-                            val cIdHex = payload.substring(0, sepIndex)
-                            val jsonPubs = payload.substring(sepIndex + 1)
-                            val comunidad = if (ID_SAFE_REGEX.matches(cIdHex)) database.communityDao().getCommunity(cIdHex) else null
-                            if (comunidad != null && esMiembroAutorizado(cIdHex, paquete.remitenteId, comunidad, soloAdmin = false)) {
-                                val pubs = runCatching {
-                                    json.decodeFromString(ListSerializer(PublicacionMuro.serializer()), jsonPubs)
-                                }.getOrDefault(emptyList())
-                                if (pubs.isNotEmpty()) {
-                                    for (p in pubs) {
-                                        if (p.autorId != paquete.remitenteId &&
-                                            resolverIdentidad?.mismoUsuario(p.autorId, paquete.remitenteId) != true
-                                        ) continue
-                                        val pubFinal = procesarPublicacionRecibida(p)
-                                        GestorMuroComunidades.guardarPublicacion(cIdHex, pubFinal)
-                                    }
-                                    _eventosSincronizacion.emit(SyncEvent.PublicacionesActualizadas(cIdHex))
-                                }
-                            } else {
-                                SyncLogger.w(TAG, "Rechazado POSTS_SYNC en $cIdHex de ${paquete.remitenteId} (no miembro activo)")
-                            }
+                    paquete.contenido.startsWith(PREFIX_POST_NEW) || paquete.contenido.startsWith(PREFIX_POSTS_SYNC) -> {
+                        val nueva = paquete.contenido.startsWith(PREFIX_POST_NEW)
+                        val cuerpo = paquete.contenido.removePrefix(if (nueva) PREFIX_POST_NEW else PREFIX_POSTS_SYNC)
+                        val partes = cuerpo.split('|', limit = 2)
+                        if (partes.size != 2 || partes[0] != communityIdHex) return@withContext false
+                        val comunidad = database.communityDao().getCommunity(communityIdHex) ?: return@withContext false
+                        val publicaciones = if (nueva) {
+                            listOf(json.decodeFromString(PublicacionMuro.serializer(), partes[1]))
+                        } else {
+                            json.decodeFromString(ListSerializer(PublicacionMuro.serializer()), partes[1])
                         }
+                        var guardada = false
+                        for (pub in publicaciones) {
+                            if (guardarPublicacionRecibida(comunidad, pub, paquete.remitenteId)) guardada = true
+                        }
+                        if (guardada) _eventosSincronizacion.emit(SyncEvent.PublicacionesActualizadas(communityIdHex))
                         true
                     }
 
@@ -714,7 +747,7 @@ class CommunityMeshSyncManager(
                             val cIdHex = parts[0]
                             val pubId = parts[1]
                             val uId = parts[2]
-                            val comunidad = if (ID_SAFE_REGEX.matches(cIdHex)) database.communityDao().getCommunity(cIdHex) else null
+                            val comunidad = if (cIdHex == communityIdHex) database.communityDao().getCommunity(cIdHex) else null
                             val esMiembro = comunidad != null && esMiembroAutorizado(cIdHex, paquete.remitenteId, comunidad, soloAdmin = false)
                             val autorValido = uId == paquete.remitenteId ||
                                 resolverIdentidad?.mismoUsuario(uId, paquete.remitenteId) == true
@@ -805,64 +838,64 @@ class CommunityMeshSyncManager(
             val opCommunityIdHex = bytesToHex(envelope.communityId)
 
             if (envelope.operationType == OperationEnvelope.TYPE_GENESIS) {
-                val existente = database.communityDao().getCommunity(opIdHex)
-                if (existente == null) {
-                    val bodyString = String(envelope.bodyBytes, Charsets.UTF_8)
-                    val genesisBody = runCatching {
-                        json.decodeFromString<CommunityLedger.GenesisBody>(bodyString)
-                    }.getOrNull()
-                    if (clavesEpoca != null && genesisBody?.tipo?.uppercase() !in
-                        setOf("ABIERTA", "PUBLICA", "PÚBLICA", "PUBLIC")
-                    ) return false
+                if (opIdHex != channelCommunityIdHex) return false
+                database.withTransaction {
+                    val existente = database.communityDao().getCommunity(opIdHex)
+                    if (existente == null) {
+                        val bodyString = String(envelope.bodyBytes, Charsets.UTF_8)
+                        val genesisBody = runCatching {
+                            json.decodeFromString<CommunityLedger.GenesisBody>(bodyString)
+                        }.getOrNull()
+                        if (clavesEpoca != null && genesisBody?.tipo?.esTipoComunidadAbierta() != true) {
+                            return@withTransaction false
+                        }
 
-                    val nombre = genesisBody?.name ?: "Comunidad P2P"
-                    val desc = genesisBody?.description ?: ""
-                    val epochIdHex = genesisBody?.initialEpochIdHex ?: bytesToHex(envelope.epochId)
-                    val tipo = genesisBody?.tipo ?: "PRIVADA"
-                    val fotoUrl: String? = null
-
-                    database.communityDao().insertCommunity(
-                        CommunityEntity(
-                            communityIdHex = opIdHex,
-                            name = nombre,
-                            description = desc,
-                            ownerIkHex = bytesToHex(envelope.authorIk),
-                            currentHeadSeq = envelope.deviceSeq,
-                            currentHeadHashHex = opIdHex,
-                            currentEpochIdHex = epochIdHex,
-                            rulesVersion = 1,
-                            isDissolved = false,
-                            tipo = tipo,
-                            fotoUrl = fotoUrl
+                        database.communityDao().insertCommunity(
+                            CommunityEntity(
+                                communityIdHex = opIdHex,
+                                name = genesisBody?.name ?: "Comunidad P2P",
+                                description = genesisBody?.description.orEmpty(),
+                                ownerIkHex = bytesToHex(envelope.authorIk),
+                                currentHeadSeq = envelope.deviceSeq,
+                                currentHeadHashHex = opIdHex,
+                                currentEpochIdHex = bytesToHex(envelope.epochId),
+                                tipo = genesisBody?.tipo ?: "PRIVADA",
+                                categoria = genesisBody?.categoria?.trim()?.take(64)
+                            )
                         )
-                    )
 
-                    database.communityDao().upsertMember(
-                        CommunityMemberEntity(
-                            communityIdHex = opIdHex,
-                            authorIkHex = bytesToHex(envelope.authorIk),
-                            role = CommunityAuthority.Role.OWNER.name,
-                            status = "ACTIVE",
-                            joinedAtOwnerSeq = envelope.ownerHeadSeq
+                        database.communityDao().upsertMember(
+                            CommunityMemberEntity(
+                                communityIdHex = opIdHex,
+                                authorIkHex = bytesToHex(envelope.authorIk),
+                                role = CommunityAuthority.Role.OWNER.name,
+                                status = "ACTIVE",
+                                joinedAtOwnerSeq = envelope.deviceSeq
+                            )
                         )
-                    )
-                }
+                    }
 
-                val entity = envelopeToEntity(opIdHex, envelope)
-                database.ledgerDao().insertOperation(entity)
-                runCatching { communityRepositoryLocal?.getLedger(opIdHex) }
-                true
+                    database.ledgerDao().insertOperation(envelopeToEntity(opIdHex, envelope))
+                    true
+                }.also { guardada -> if (guardada && drenarPendientes) drenarColaPendiente(opIdHex) }
             } else {
-                val targetCommunityIdHex = channelCommunityIdHex.ifBlank { opCommunityIdHex }
+                if (channelCommunityIdHex != opCommunityIdHex) return false
+                val targetCommunityIdHex = channelCommunityIdHex
                 val repoLocal = communityRepositoryLocal
                 if (repoLocal != null) {
                     val aplicado = runCatching {
                         repoLocal.applyOperation(targetCommunityIdHex, envelope)
                     }.getOrNull()
-                    if (aplicado == null ||
-                        aplicado == com.renea.arete_social.data.protocol.OwnerSpine.EvaluationStatus.INVALID_CUTOFF ||
-                        aplicado == com.renea.arete_social.data.protocol.OwnerSpine.EvaluationStatus.INVALID_AUTHORITY
-                    ) {
+                    if (aplicado == OwnerSpine.EvaluationStatus.PROVISIONAL) {
+                        if (drenarPendientes && (colaPendientePorComunidad.containsKey(targetCommunityIdHex) ||
+                                colaPendientePorComunidad.size < 32)
+                        ) {
+                            val pendientes = colaPendientePorComunidad.computeIfAbsent(targetCommunityIdHex) { mutableListOf() }
+                            synchronized(pendientes) { if (pendientes.size < 32 && opHex !in pendientes) pendientes.add(opHex) }
+                        }
+                        return false
+                    }
+                    if (aplicado != OwnerSpine.EvaluationStatus.CONFIRMED) {
                         SyncLogger.w(TAG, "Operación rechazada por CommunityRepositoryLocal (status=$aplicado, tipo=${envelope.operationType})")
                         return false
                     }
@@ -893,13 +926,16 @@ class CommunityMeshSyncManager(
         comunidad: CommunityEntity,
         soloAdmin: Boolean
     ): Boolean {
+        if (comunidad.isDissolved) return false
         val ikRemitente = resolverIdentidad?.ikDe(remitenteId)
         if (clavesEpoca != null && !esPublica(comunidad)) {
             val estado = communityRepositoryLocal?.getLedger(cIdHex)?.getState() ?: return false
             if (estado.isDissolved) return false
             val ik = if (resolverIdentidad?.esMio(remitenteId) == true) resolverIdentidad.miIkHex() else ikRemitente
-            val miembro = estado.members[(ik ?: remitenteId).lowercase()] ?: return false
+            val idMiembro = (ik ?: remitenteId).lowercase()
+            val miembro = estado.members[idMiembro] ?: return false
             if (miembro.status != CommunityMemberState.MemberStatus.ACTIVE) return false
+            if (database.communityDao().getMember(cIdHex, idMiembro)?.status != "ACTIVE") return false
             return !soloAdmin || miembro.role in setOf(
                 CommunityAuthority.Role.OWNER, CommunityAuthority.Role.LEADER, CommunityAuthority.Role.ADMIN
             )

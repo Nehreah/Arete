@@ -113,6 +113,7 @@ fun MiauSnakeEnMichi(
     coordinator: SnakeSessionCoordinator,
     nombreMascota: String,
     iniciarDirecto: Boolean = false,
+    interrumpirPorLlamada: Boolean = false,
     onCerrar: (CierreSnake?) -> Unit
 ) {
     val estado by coordinator.estado.collectAsState()
@@ -292,6 +293,11 @@ fun MiauSnakeEnMichi(
         onCerrar(cierre)
     }
 
+    // Una llamada aceptada tiene prioridad. Usa el mismo cierre que el botón salir.
+    LaunchedEffect(interrumpirPorLlamada) {
+        if (interrumpirPorLlamada) salir()
+    }
+
     Dialog(
         onDismissRequest = { salir() },
         properties = DialogProperties(
@@ -313,7 +319,7 @@ fun MiauSnakeEnMichi(
             onDispose { vista.keepScreenOn = false }
         }
 
-        Box(Modifier.fillMaxSize().background(palette.background)) {
+        com.renea.arete_social.gui.tamagotchi.MichiPortraitGameFrame(palette.background) {
             val jugando = estado is SnakeSesionUi.Jugando ||
                 estado is SnakeSesionUi.Cerrando ||
                 estado is SnakeSesionUi.Terminada ||

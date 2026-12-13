@@ -134,7 +134,6 @@ fun PantallaSecundariaHost(
                             contenedor.repositorioEventos,
                             pantalla.eventoId,
                             usuarioIdActual,
-                            contenedor.repositorioComunidades,
                             contenedor.resolverIdentidad
                         )
                     }

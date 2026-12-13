@@ -12,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -66,14 +67,18 @@ fun PetView(
     habitatAction: String? = null,
     habitatActionFrame: Int = 0,
     onPettingChanged: (Boolean) -> Unit = {},
-    pettingEnabled: Boolean = true
+    pettingEnabled: Boolean = true,
+    compactHabitatTouch: Boolean = false,
+    previewAdultPixelArt: Boolean = false,
+    ambientMotion: Boolean = true,
+    visualIntent: MichiVisualIntent? = null
 ) {
     val latestTap by rememberUpdatedState(onTap)
     val latestPetting by rememberUpdatedState(onPettingChanged)
     var actionFrame by remember { mutableStateOf(0) }
-    LaunchedEffect(activeAnimation, pet.isSleeping, habitatWalkFrame != null) {
+    LaunchedEffect(activeAnimation, pet.isSleeping, habitatWalkFrame != null, ambientMotion) {
         actionFrame = 0
-        if (pet.isSleeping || (activeAnimation == PetActionType.FEED && habitatWalkFrame == null)) {
+        if ((pet.isSleeping && ambientMotion) || (activeAnimation == PetActionType.FEED && habitatWalkFrame == null)) {
             while (true) {
                 delay(if (pet.isSleeping) 320L else 120L)
                 actionFrame = (actionFrame + 1) % (if (pet.isSleeping) 6 else 8)
@@ -84,13 +89,15 @@ fun PetView(
     var isTapped by remember { mutableStateOf(false) }
     var rascando by remember { mutableStateOf(false) }
 
-    val infinite = rememberInfiniteTransition(label = "petLoop")
-    val animTime by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 6.283185f,
-        animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart),
-        label = "animTime"
-    )
+    val animTime = if (ambientMotion) {
+        val infinite = rememberInfiniteTransition(label = "petLoop")
+        val phase by infinite.animateFloat(
+            initialValue = 0f, targetValue = 6.283185f,
+            animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart),
+            label = "animTime"
+        )
+        phase
+    } else 0f
 
     val quieta = pet.isSleeping || pet.isCorrupted || pet.stage == PetStage.HUEVO
     val walkX = if (!quieta && habitatFacing == null) sin(animTime * 0.8f) * 10f else 0f
@@ -101,6 +108,31 @@ fun PetView(
     val bounce = if (fixedRasterAnchor) 0f else if (!quieta) sin(animTime * 2.4f) * 3f else sin(animTime) * 1.2f
     val sway = if (!quieta && habitatFacing == null) sin(animTime * 1.6f) * 2f else 0f
     val parpadea = !pet.isSleeping && animTime > 5.95f && animTime < 6.2f
+
+    val gestureMood = mood.gestureMood()
+    val gestureEnabled = MichiGesturePolicy.enabled(
+        visibleMotion = ambientMotion,
+        stationary = habitatFacing != null && habitatWalkFrame == null && habitatAction == null && activeAnimation == null && !rascando && !isTapped,
+        bornCat = pet.petType == com.renea.arete_social.feature.tamagotchi.model.PetType.GATO && pet.stage != PetStage.HUEVO,
+        healthy = !pet.isSleeping && !pet.isCorrupted && !pet.isSick && pet.health > 0,
+        intent = visualIntent, mood = gestureMood
+    )
+    // Reset synchronously on identity, direction, intent or eligibility changes.
+    var idlePose by remember(pet.ownerId, pet.personajeId, pet.birthMillis, pet.stage, habitatFacing, visualIntent, gestureMood, gestureEnabled) {
+        mutableStateOf<MichiGesturePose?>(null)
+    }
+    LaunchedEffect(pet.ownerId, pet.personajeId, pet.birthMillis, pet.stage, habitatFacing, visualIntent, gestureMood, gestureEnabled) {
+        val intent = visualIntent ?: return@LaunchedEffect
+        if (!gestureEnabled) return@LaunchedEffect
+        var cycle = 0
+        while (true) {
+            delay(MichiGesturePolicy.interval(intent))
+            val pose = MichiGesturePolicy.pose(intent, gestureMood, habitatFacing == HabitatFacing.NORTH, cycle++) ?: continue
+            idlePose = pose
+            delay(MichiGesturePolicy.duration(pose))
+            idlePose = null
+        }
+    }
 
     val jump by animateFloatAsState(
         targetValue = if (isTapped) -18f else 0f,
@@ -114,10 +146,7 @@ fun PetView(
         else -> colorDeAnimo(mood)
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .pointerInput(pet.isSleeping, pet.isCorrupted, pettingEnabled) {
+    val pettingInput = Modifier.pointerInput(pet.isSleeping, pet.isCorrupted, pettingEnabled) {
                 if (pettingEnabled && !pet.isSleeping && !pet.isCorrupted) {
                     val distanciaPorTanda = 90.dp.toPx()
                     var recorrido = 0f
@@ -140,7 +169,9 @@ fun PetView(
                         }
                     )
                 }
-            },
+            }
+    Box(
+        modifier = modifier.fillMaxSize().then(if (compactHabitatTouch) Modifier else pettingInput),
         contentAlignment = Alignment.Center
     ) {
         // Halo ambiental suave detrás de la mascota
@@ -162,16 +193,18 @@ fun PetView(
             animTime = animTime,
             isBlinking = parpadea,
             mood = mood,
+            previewAdultPixelArt = previewAdultPixelArt,
             habitatFacing = habitatFacing, habitatWalkFrame = habitatWalkFrame,
             activeAction = activeAnimation, actionFrame = actionFrame,
             habitatAction = habitatAction, habitatActionFrame = habitatActionFrame,
+            idleGesture = if (gestureEnabled) idlePose else null,
             modifier = Modifier
                 .fillMaxSize()
                 .offset { IntOffset(walkX.dp.roundToPx(), (bounce + if (fixedRasterAnchor) 0f else jump).dp.roundToPx()) }
                 .graphicsLayer { rotationZ = sway }
         )
 
-        if (!pet.isCorrupted && !pet.isSleeping) {
+        if (ambientMotion && !pet.isCorrupted && !pet.isSleeping) {
             PetSoftSparkles(animTime, aura)
         }
 
@@ -187,6 +220,15 @@ fun PetView(
 
         if (pet.isSleeping) SleepingZs(animTime)
 
+        // The raster occupies ~48% of the 3-tile canvas (PetCanvas: .14 * 3.4).
+        // Keep a small margin for idle motion, without making the transparent canvas clickable.
+        if (compactHabitatTouch) {
+            BoxWithConstraints(Modifier.matchParentSize()) {
+                Box(Modifier.offset(x = maxWidth * .24f, y = maxHeight * .12f)
+                    .size(width = maxWidth * .52f, height = maxHeight * .55f)
+                    .then(pettingInput))
+            }
+        }
         PetActionOverlay(actionType = activeAnimation, onAnimationEnd = onAnimationEnd)
     }
 }

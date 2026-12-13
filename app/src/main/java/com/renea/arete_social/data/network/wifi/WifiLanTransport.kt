@@ -32,7 +32,7 @@ class WifiLanTransport(
     context: Context,
     private val peerId: String,
     private val onPeerFound: (WifiLanPeer) -> Unit,
-    private val onPayload: (peer: WifiLanPeer, payload: ByteArray) -> Unit,
+    private val onPayload: (peer: WifiLanPeer, payload: ByteArray) -> Boolean,
     private val onState: (String) -> Unit = {},
     private val firmarHandshake: ((ByteArray) -> String)? = null,
     private val miClavePublica: (() -> String)? = null,
@@ -45,6 +45,12 @@ class WifiLanTransport(
     private val anunciar: Boolean = true
 ) : AutoCloseable {
     data class WifiLanPeer(val id: String, val host: InetAddress, val port: Int)
+
+    private val autenticacion = if (miClavePublica != null && firmarHandshake != null && verificarFirma != null) {
+        AutenticacionWifiLan(peerId, miClavePublica, firmarHandshake, verificarFirma) { id, clave ->
+            validarClavePeer?.invoke(id, clave)
+        }
+    } else null
 
     private val appContext = context.applicationContext
     private val nsd = appContext.getSystemService(Context.NSD_SERVICE) as NsdManager
@@ -147,7 +153,7 @@ class WifiLanTransport(
             serviceType = SERVICE_TYPE
             setPort(port)
             setAttribute("peer", peerId.take(120))
-            setAttribute("protocol", "1")
+            setAttribute("protocol", if (autenticacion == null) "1" else "2")
         }
         val listener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {
@@ -283,6 +289,7 @@ class WifiLanTransport(
                 s.soTimeout = IO_TIMEOUT_MS
                 val input = DataInputStream(BufferedInputStream(s.getInputStream()))
                 val output = DataOutputStream(BufferedOutputStream(s.getOutputStream()))
+                var parAutenticado: AutenticacionWifiLan.Par? = null
                 while (running.get() && !s.isClosed) {
                     reprogramarWatchdogInactividad(15L)
                     val primerToken = try {
@@ -290,13 +297,19 @@ class WifiLanTransport(
                     } catch (e: java.io.EOFException) {
                         break
                     }
+                    if (primerToken == AutenticacionWifiLan.SALUDO) {
+                        if (parAutenticado != null || autenticacion == null) break
+                        parAutenticado = autenticacion.aceptar(input, output)
+                        continue
+                    }
+                    if (autenticacion != null && parAutenticado == null) break
                     if (primerToken == "__PING__") {
                         output.writeBoolean(true)
                         output.flush()
                         break
                     }
                     if (primerToken == "__FAST_STREAM__") {
-                        manejarStreamRapido(s, input, output, ::reprogramarWatchdogInactividad)
+                        manejarStreamRapido(s, input, output, parAutenticado, ::reprogramarWatchdogInactividad)
                         break
                     }
                     val remoteId = primerToken
@@ -308,6 +321,7 @@ class WifiLanTransport(
                     val sig = input.readUTF()
                     if (sig.length > 512) break
                     val remoteServerPort = input.readInt()
+                    if (parAutenticado != null && parAutenticado != AutenticacionWifiLan.Par(remoteId, remoteServerPort, pubKey)) break
 
                     val ahora = System.currentTimeMillis()
                     if (kotlin.math.abs(ahora - timestamp) > 300_000L) {
@@ -348,8 +362,7 @@ class WifiLanTransport(
                             onPeerFound(peer)
                         }
                     }
-                    onPayload(peer, payload)
-                    output.writeBoolean(true)
+                    output.writeBoolean(onPayload(peer, payload))
                     output.flush()
                 }
             } catch (e: Exception) { Log.d(TAG, "Frame LAN rechazado/cortado: ${e.message}") }
@@ -365,6 +378,7 @@ class WifiLanTransport(
         s: Socket,
         input: DataInputStream,
         output: DataOutputStream,
+        parAutenticado: AutenticacionWifiLan.Par?,
         reprogramarWatchdog: (Long) -> Unit
     ) {
         val remoteId = input.readUTF()
@@ -375,6 +389,7 @@ class WifiLanTransport(
         val sig = input.readUTF()
         if (sig.length > 512) return
         val remoteServerPort = input.readInt()
+        if (parAutenticado != null && parAutenticado != AutenticacionWifiLan.Par(remoteId, remoteServerPort, pubKey)) return
 
         val ahora = System.currentTimeMillis()
         if (kotlin.math.abs(ahora - timestamp) > 300_000L) return
@@ -407,7 +422,7 @@ class WifiLanTransport(
             if (length !in 1..MAX_FRAME_BYTES) break
             val payload = ByteArray(length)
             input.readFully(payload)
-            onPayload(peer, payload)
+            if (!onPayload(peer, payload)) break
         }
     }
 
@@ -453,8 +468,18 @@ class WifiLanTransport(
             keepAlive = true
             tcpNoDelay = true
         }
-        socketsPersistentes[peer.id] = nuevo
-        return nuevo
+        try {
+            autenticacion?.conectar(
+                DataInputStream(BufferedInputStream(nuevo.getInputStream())),
+                DataOutputStream(BufferedOutputStream(nuevo.getOutputStream())),
+                peer.id, server?.localPort ?: 0
+            )
+            socketsPersistentes[peer.id] = nuevo
+            return nuevo
+        } catch (e: Exception) {
+            runCatching { nuevo.close() }
+            throw e
+        }
     }
 
     private fun enviarFrame(socket: Socket, payload: ByteArray) {
@@ -548,6 +573,7 @@ class WifiLanTransport(
         return try {
             val out = DataOutputStream(BufferedOutputStream(nuevo.getOutputStream()))
             val input = DataInputStream(BufferedInputStream(nuevo.getInputStream()))
+            autenticacion?.conectar(input, out, peer.id, server?.localPort ?: 0)
             val timestamp = System.currentTimeMillis()
             val pub = miClavePublica?.invoke() ?: ""
             val datos = "$peerId|$timestamp".toByteArray(Charsets.UTF_8)
@@ -588,9 +614,10 @@ class WifiLanTransport(
                 socket.soTimeout = 1500
                 val out = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
                 val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
+                autenticacion?.conectar(input, out, peer.id, server?.localPort ?: 0)
                 out.writeUTF("__PING__")
                 out.flush()
-                input.readBoolean()
+                check(input.readBoolean())
             }
         }.isSuccess
     }

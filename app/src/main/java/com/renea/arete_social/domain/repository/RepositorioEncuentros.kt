@@ -5,13 +5,12 @@ import com.renea.arete_social.domain.model.EstadoEncuentro
 import com.renea.arete_social.domain.model.Ubicacion
 
 /**
- * Encuentros entre amistades. Todo el flujo vive en el servidor para que el consentimiento
- * lo imponga la base de datos y no la app: la ubicación de la otra persona solo se puede leer
- * mientras el encuentro esté ACTIVO, es decir, después de que esa persona lo aceptó.
+ * Registro de encuentros entre amistades. El ID se comparte con el otro dispositivo
+ * por mesh y se conserva durante todo el encuentro.
  */
 interface RepositorioEncuentros {
-    /** Pide un encuentro a una amistad y devuelve el id. Lanza si no son amistades. */
-    suspend fun solicitar(amigoId: String): String
+    /** Registra la solicitud con el mismo ID que se envía por mesh. */
+    suspend fun solicitar(amigoId: String, encuentroId: String)
 
     /** Responde una invitación recibida. Devuelve el estado resultante (ACTIVO, RECHAZADO o EXPIRADO). */
     suspend fun responder(encuentroId: String, acepta: Boolean): EstadoEncuentro

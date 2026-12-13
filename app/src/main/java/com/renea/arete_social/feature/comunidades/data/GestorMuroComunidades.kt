@@ -42,18 +42,17 @@ object GestorMuroComunidades {
     }
 
     @Synchronized
-    fun guardarPublicacion(comunidadId: String, publicacion: PublicacionMuro) {
+    fun guardarPublicacion(comunidadId: String, publicacion: PublicacionMuro): Boolean {
         val actuales = obtenerPublicaciones(comunidadId).toMutableList()
         val index = actuales.indexOfFirst { it.id == publicacion.id }
         if (index >= 0) {
-            // Preservar likedPorMi local si la publicación viene de la red
             val local = actuales[index]
-            if (publicacion.autorId != local.autorId) return
-            val fusionada = if (publicacion.likedPorMi != local.likedPorMi) {
-                publicacion.copy(likedPorMi = local.likedPorMi)
-            } else {
-                publicacion
-            }
+            if (publicacion.autorId != local.autorId) return false
+            if (local.firmaAutor != null && (local.firmaAutor != publicacion.firmaAutor ||
+                    local.imagenUri != null || publicacion.imagenUri == null)
+            ) return false
+            val fusionada = publicacion.copy(likes = local.likes, likedPorMi = local.likedPorMi)
+            if (fusionada == local) return false
             actuales[index] = fusionada
         } else {
             actuales.add(0, publicacion)
@@ -61,6 +60,7 @@ object GestorMuroComunidades {
         // Blindaje: Acotar a un máximo de 200 publicaciones para evitar saturación de SharedPreferences
         val limitadas = if (actuales.size > 200) actuales.take(200) else actuales
         guardarLista(comunidadId, limitadas)
+        return true
     }
 
     @Synchronized

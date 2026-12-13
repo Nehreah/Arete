@@ -1,5 +1,7 @@
 package com.renea.arete_social.gui.comunidad
 
+import com.renea.arete_social.domain.model.esTipoComunidadAbierta
+
 import android.net.Uri
 import com.renea.arete_social.domain.model.RolComunidad
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -461,6 +463,7 @@ private fun ComunidadDetalleContenido(
         // BOTONES DE ACCIÓN: CHAT + ESTADO DE MIEMBRO REAL
         // ====================================================
         item {
+            val chatDisponible = comunidad.tipo.esTipoComunidadAbierta()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -473,12 +476,12 @@ private fun ComunidadDetalleContenido(
                         .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surface)
                         .border(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                        .clickable { onAbrirChat(comunidad.chatId) }
+                        .clickable(enabled = chatDisponible) { onAbrirChat(comunidad.chatId) }
                         .padding(vertical = 11.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "💬 CHAT DE COMUNIDAD",
+                        text = if (chatDisponible) "💬 CHAT DE COMUNIDAD" else "CHAT PRIVADO NO DISPONIBLE",
                         color = MaterialTheme.colorScheme.primary,
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
@@ -1717,6 +1720,9 @@ private fun EventoCardItem(
                 lineHeight = 16.sp
             )
 
+            evento.eventoReal?.solicitudAsistencia?.let {
+                Text(text = it.etiqueta, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            }
             Spacer(modifier = Modifier.height(12.dp))
 
             Row(
@@ -1755,12 +1761,16 @@ private fun EventoCardItem(
                             if (evento.asistire) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                             RoundedCornerShape(10.dp)
                         )
-                        .clickable(onClick = onToggleAsistir)
+                        .clickable(enabled = evento.puedeCambiarAsistencia, onClick = onToggleAsistir)
                         .padding(vertical = 9.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (evento.asistire) "✓ ASISTIENDO" else "[ + ASISTIR ]",
+                        text = when {
+                            !evento.puedeCambiarAsistencia -> "ORGANIZAS"
+                            evento.asistire -> "DEJAR DE ASISTIR"
+                            else -> "[ + ASISTIR ]"
+                        },
                         color = if (evento.asistire) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 10.5.sp,
                         fontFamily = FontFamily.Monospace,

@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "GestorOutboxLocal"
 private const val DB_NAME = "antired_outbox.db"
-private const val DB_VERSION = 5
+private const val DB_VERSION = 6
 private const val TABLA_OUTBOX = "mensajes_outbox"
 private const val TABLA_DIRECTOS = "chats_directos_local"
 private const val TABLA_PAQUETES_VISTOS = "paquetes_vistos"
@@ -50,7 +50,8 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
                 estado TEXT NOT NULL DEFAULT 'PENDIENTE',
                 intentos INTEGER NOT NULL DEFAULT 0,
                 proximo_intento INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY (remitente_id, id)
+                cuenta_local TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (cuenta_local, remitente_id, id)
             )
             """.trimIndent()
         )
@@ -87,14 +88,18 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
         if (oldVersion < 4) {
             crearTablaPaquetesVistos(db)
         }
-        if (oldVersion < 5) {
+        if (oldVersion < 6) {
             db.execSQL("ALTER TABLE $TABLA_OUTBOX RENAME TO mensajes_outbox_anterior")
             db.execSQL("DROP INDEX IF EXISTS idx_outbox_chat")
             db.execSQL("DROP INDEX IF EXISTS idx_outbox_estado")
             onCreate(db)
+            val proximoIntento = if (oldVersion >= 5) "proximo_intento" else "0"
+            // El historial grupal legado no registra a quién pertenecía la copia recibida.
+            // Solo se puede atribuir con certeza al autor; no se asigna a la sesión abierta al migrar.
             db.execSQL(
-                """INSERT INTO $TABLA_OUTBOX (id, chat_id, remitente_id, destinatario_id, contenido, timestamp, estado, intentos)
-                    SELECT id, chat_id, remitente_id, destinatario_id, contenido, timestamp, estado, intentos
+                """INSERT INTO $TABLA_OUTBOX (id, chat_id, remitente_id, destinatario_id, contenido, timestamp, estado, intentos, proximo_intento, cuenta_local)
+                    SELECT id, chat_id, remitente_id, destinatario_id, contenido, timestamp, estado, intentos,
+                        $proximoIntento, CASE WHEN destinatario_id IS NULL THEN remitente_id ELSE '' END
                     FROM mensajes_outbox_anterior"""
             )
             db.execSQL(
@@ -155,7 +160,11 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
         put("timestamp", msg.timestamp)
         put("estado", msg.estado.name)
         put("intentos", msg.intentos)
+        put("cuenta_local", cuentaDe(msg))
     }
+
+    private fun cuentaDe(msg: MensajeOutbox): String =
+        if (msg.destinatarioId == null) msg.cuentaLocal.ifBlank { msg.remitenteId } else ""
 
     private fun Cursor.aMensaje() = MensajeOutbox(
         id = getString(getColumnIndexOrThrow("id")),
@@ -166,7 +175,8 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
         timestamp = getLong(getColumnIndexOrThrow("timestamp")),
         estado = runCatching { EstadoEnvioOutbox.valueOf(getString(getColumnIndexOrThrow("estado"))) }
             .getOrDefault(EstadoEnvioOutbox.PENDIENTE),
-        intentos = getInt(getColumnIndexOrThrow("intentos"))
+        intentos = getInt(getColumnIndexOrThrow("intentos")),
+        cuentaLocal = getString(getColumnIndexOrThrow("cuenta_local"))
     )
 
     private fun consultar(
@@ -197,25 +207,20 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
      * @return true si se insertó una fila nueva.
      */
     suspend fun guardarRecibido(msg: MensajeOutbox): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val fila = writableDatabase.insertWithOnConflict(
-                TABLA_OUTBOX, null,
-                ContentValues().desde(msg.copy(estado = EstadoEnvioOutbox.ENVIADO)),
-                SQLiteDatabase.CONFLICT_IGNORE
-            )
-            if (fila != -1L) notificarCambio()
-            fila != -1L
-        } catch (e: Exception) {
-            Log.e(TAG, "Error guardando mensaje recibido ${msg.id}: ${e.message}", e)
-            false
-        }
+        val fila = writableDatabase.insertWithOnConflict(
+            TABLA_OUTBOX, null,
+            ContentValues().desde(msg.copy(estado = EstadoEnvioOutbox.ENVIADO)),
+            SQLiteDatabase.CONFLICT_IGNORE
+        )
+        if (fila != -1L) notificarCambio()
+        fila != -1L
     }
 
     suspend fun obtenerPendientes(miId: String, limite: Int): List<MensajeOutbox> =
         withContext(Dispatchers.IO) {
             consultar(
-                "remitente_id = ? AND estado IN ('PENDIENTE', 'ACEPTADO_POR_ENLACE') AND proximo_intento <= ?",
-                arrayOf(miId, System.currentTimeMillis().toString()),
+                "remitente_id = ? AND cuenta_local IN ('', ?) AND estado IN ('PENDIENTE', 'ACEPTADO_POR_ENLACE') AND proximo_intento <= ?",
+                arrayOf(miId, miId, System.currentTimeMillis().toString()),
                 orden = "proximo_intento ASC, timestamp ASC, id ASC",
                 limite = limite.toString()
             )
@@ -279,7 +284,7 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
         val baseMs = minOf(2_000L shl msg.intentos.coerceIn(0, 8), 5 * 60_000L)
         val esperaMs = baseMs - kotlin.random.Random.nextLong(baseMs / 4)
         val estado = when {
-            aceptado && msg.destinatarioId == null -> EstadoEnvioOutbox.ENVIADO
+            aceptado && msg.destinatarioId == null -> EstadoEnvioOutbox.PUBLICADO_POR_ENLACE
             intentos >= MAX_INTENTOS_OUTBOX -> EstadoEnvioOutbox.REQUIERE_ATENCION
             aceptado || msg.estado == EstadoEnvioOutbox.ACEPTADO_POR_ENLACE -> EstadoEnvioOutbox.ACEPTADO_POR_ENLACE
             else -> EstadoEnvioOutbox.PENDIENTE
@@ -290,8 +295,8 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
                 put("intentos", intentos)
                 put("proximo_intento", System.currentTimeMillis() + esperaMs)
             },
-            "id = ? AND remitente_id = ? AND estado IN ('PENDIENTE', 'ACEPTADO_POR_ENLACE') AND intentos = ?",
-            arrayOf(msg.id, msg.remitenteId, msg.intentos.toString())
+            "id = ? AND remitente_id = ? AND cuenta_local = ? AND estado IN ('PENDIENTE', 'ACEPTADO_POR_ENLACE') AND intentos = ?",
+            arrayOf(msg.id, msg.remitenteId, cuentaDe(msg), msg.intentos.toString())
         )
         if (cambios > 0 && estado != msg.estado) notificarCambio()
     }
@@ -299,8 +304,8 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
     suspend fun marcarIncompatible(msg: MensajeOutbox): Unit = withContext(Dispatchers.IO) {
         val cambios = writableDatabase.update(
             TABLA_OUTBOX, ContentValues().apply { put("estado", EstadoEnvioOutbox.REQUIERE_ATENCION.name) },
-            "id = ? AND remitente_id = ? AND estado IN ('PENDIENTE', 'ACEPTADO_POR_ENLACE')",
-            arrayOf(msg.id, msg.remitenteId)
+            "id = ? AND remitente_id = ? AND cuenta_local = ? AND estado IN ('PENDIENTE', 'ACEPTADO_POR_ENLACE')",
+            arrayOf(msg.id, msg.remitenteId, cuentaDe(msg))
         )
         if (cambios > 0) notificarCambio()
     }
@@ -308,10 +313,8 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
     suspend fun obtenerMensajesPorChat(chatId: String): List<MensajeOutbox> =
         withContext(Dispatchers.IO) { consultar("chat_id = ?", arrayOf(chatId)) }
 
-    suspend fun obtenerUltimoMensaje(chatId: String): MensajeOutbox? =
-        withContext(Dispatchers.IO) {
-            consultar("chat_id = ?", arrayOf(chatId), orden = "timestamp DESC", limite = "1").firstOrNull()
-        }
+    suspend fun obtenerMensajesPorChat(chatId: String, miId: String): List<MensajeOutbox> =
+        withContext(Dispatchers.IO) { consultar("chat_id = ? AND cuenta_local IN ('', ?)", arrayOf(chatId, miId)) }
 
     suspend fun obtenerTodosLosMensajes(): List<MensajeOutbox> =
         withContext(Dispatchers.IO) { consultar(null, null) }
@@ -437,7 +440,9 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
     /** Elimina un mensaje específico de la outbox local por su id. */
     suspend fun eliminarMensaje(id: String, miId: String): Boolean = withContext(Dispatchers.IO) {
         try {
-            val borradas = writableDatabase.delete(TABLA_OUTBOX, "id = ? AND remitente_id = ?", arrayOf(id, miId))
+            val borradas = writableDatabase.delete(
+                TABLA_OUTBOX, "id = ? AND remitente_id = ? AND cuenta_local IN ('', ?)", arrayOf(id, miId, miId)
+            )
             if (borradas > 0) notificarCambio()
             borradas > 0
         } catch (e: Exception) {
@@ -447,14 +452,24 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
     }
 
     /** Elimina todos los mensajes e historial de un chat o conversación local. */
-    suspend fun eliminarConversacion(chatId: String, chatIdAlternativo: String? = null): Boolean = withContext(Dispatchers.IO) {
+    suspend fun eliminarConversacion(chatId: String, chatIdAlternativo: String?, miId: String): Boolean = withContext(Dispatchers.IO) {
         try {
             val db = writableDatabase
             val chatsABorrar = listOfNotNull(chatId, chatIdAlternativo).distinct()
             var borradas = 0
-            for (c in chatsABorrar) {
-                borradas += db.delete(TABLA_OUTBOX, "chat_id = ?", arrayOf(c))
-                db.delete(TABLA_DIRECTOS, "chat_id = ?", arrayOf(c))
+            db.beginTransaction()
+            try {
+                for (c in chatsABorrar) {
+                    borradas += db.delete(
+                        TABLA_OUTBOX,
+                        "chat_id = ? AND (cuenta_local = ? OR (cuenta_local = '' AND (remitente_id = ? OR destinatario_id = ?)))",
+                        arrayOf(c, miId, miId, miId)
+                    )
+                    borradas += db.delete(TABLA_DIRECTOS, "chat_id = ? AND mi_id = ?", arrayOf(c, miId))
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
             }
             if (borradas > 0) notificarCambio()
             true

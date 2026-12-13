@@ -5,6 +5,7 @@ import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.model.EncuentroRemoto
 import com.renea.arete_social.domain.model.EstadoEncuentro
 import com.renea.arete_social.domain.model.ModoRuta
+import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
 import com.renea.arete_social.domain.model.SesionEncuentro
 import com.renea.arete_social.domain.model.SolicitudEncuentro
 import com.renea.arete_social.domain.model.Ubicacion
@@ -25,25 +26,33 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import android.util.Log
-import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-private const val CHAT_ID_ENCUENTROS_MESH = "encuentros-mesh"
+private const val CHAT_ID_ENCUENTROS_MESH = ProtocoloCanalesMesh.CANAL_ENCUENTROS_MESH
 
 /**
  * Encuentros entre dos amistades en el mapa (§5B.5), con soporte en tiempo real
  * para Bluetooth Mesh / red mallada local y repositorios locales.
  *
  * Flujo completo:
- *  1. Yo pido un encuentro ([solicitarEncuentro]) -> sesión PENDIENTE; se envía la invitación
- *     por BLE Mesh y al servidor.
+ *  1. Yo pido un encuentro ([solicitarEncuentro]) -> sesión PENDIENTE; se registra y se
+ *     envía la invitación por mesh con el mismo ID.
  *  2. La otra persona ve la invitación ([solicitudesRecibidas]) y la acepta o la rechaza ([responderSolicitud]).
- *  3. Al aceptar, el encuentro pasa a ACTIVO: ambas publican su posición periódicamente por BLE Mesh y
- *     servidor, viéndose en el mapa en tiempo real.
+ *  3. Al aceptar, el encuentro pasa a ACTIVO: ambas publican su posición periódicamente por mesh local.
  *  4. Con las dos posiciones se calcula la ruta ([CalculadorRuta]) y se recalcula al moverse o cambiar de modo.
- *  5. Cualquiera de las dos puede terminar ([terminarEncuentro]); se notifica por BLE y servidor.
+ *  5. Cualquiera de las dos puede terminar ([terminarEncuentro]); se notifica por mesh local.
  */
 object GestorEncuentros {
 
@@ -61,7 +70,7 @@ object GestorEncuentros {
         val nombreDe: suspend (String) -> String?,
         val router: MessageRouter? = null,
         val miNombreProveedor: (() -> String)? = null,
-        val transmisorUdp: ((String) -> Unit)? = null
+        val puedeEncontrarseCon: suspend (String) -> Boolean
     )
 
     private class UltimoCalculo(
@@ -119,10 +128,10 @@ object GestorEncuentros {
         nombreDe: suspend (String) -> String?,
         router: MessageRouter? = null,
         miNombreProveedor: (() -> String)? = null,
-        transmisorUdp: ((String) -> Unit)? = null
+        puedeEncontrarseCon: suspend (String) -> Boolean = { true }
     ) {
         if (dependencias?.miId != miId) limpiarEstado()
-        dependencias = Dependencias(repositorio, calculador, miId, nombreDe, router, miNombreProveedor, transmisorUdp)
+        dependencias = Dependencias(repositorio, calculador, miId, nombreDe, router, miNombreProveedor, puedeEncontrarseCon)
 
         val alcance = scope?.takeIf { it.isActive }
             ?: CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scope = it }
@@ -167,13 +176,16 @@ object GestorEncuentros {
     }
 
     /** La pantalla del mapa la llama cada vez que cambia mi GPS; se publica en el siguiente sondeo y por BLE. */
-    fun actualizarMiUbicacion(ubicacion: Ubicacion) {
-        miUbicacion = ubicacion
+    fun actualizarMiUbicacion(ubicacion: Ubicacion?) {
+        miUbicacion = ubicacion?.takeIf { it.esPosicionReciente() }
         val sesion = _sesionActiva.value
         val d = dependencias
-        if (sesion?.estado == EstadoEncuentro.ACTIVO && d != null) {
-            transmitirUbicacionMesh(d, sesion.id, sesion.amigoId, ubicacion)
+        val reciente = miUbicacion
+        if (sesion?.estado == EstadoEncuentro.ACTIVO && d != null && reciente != null) {
+            transmitirUbicacionMesh(d, sesion.id, sesion.amigoId, reciente)
             scope?.launch { mutex.withLock { recalcularRuta(d) } }
+        } else if (reciente == null) {
+            _sesionActiva.update { it?.copy(ruta = null) }
         }
     }
 
@@ -202,10 +214,15 @@ object GestorEncuentros {
             soySolicitante = true
         )
 
-        // Enviar por Bluetooth Mesh / red mallada local y WiFi UDP
         alcance.launch {
+            capturar { d.repositorio.solicitar(amigoId, encuentroId) }
+                .onFailure { Log.w("Encuentros", "No se pudo registrar la solicitud local") }
+            if (_sesionActiva.value?.id != encuentroId) {
+                capturar { d.repositorio.terminar(encuentroId) }
+                return@launch
+            }
             val miNombre = d.miNombreProveedor?.invoke() ?: "Tu amistad"
-            emitirPaqueteLocal(d, amigoId) {
+            val enviado = emitirPaqueteLocal(d, amigoId) {
                 put("type", "ENCUENTRO_SOLICITUD")
                 put("encuentroId", encuentroId)
                 put("remitenteId", d.miId)
@@ -213,20 +230,10 @@ object GestorEncuentros {
                 put("targetId", amigoId)
                 put("timestamp", System.currentTimeMillis())
             }
-        }
-
-        // Sincronizar en repositorio si está disponible
-        alcance.launch {
-            capturar { d.repositorio.solicitar(amigoId) }
-                .onSuccess { servidorId ->
-                    _sesionActiva.update { sesion ->
-                        if (sesion?.id == encuentroId) sesion.copy(id = servidorId) else sesion
-                    }
-                    mutex.withLock { sincronizar() }
-                }
-                .onFailure {
-                    Log.w("Encuentros", "Sincronización omitida (operando offline/Bluetooth): ${it.message}")
-                }
+            if (!enviado && d.router != null && _sesionActiva.value?.id == encuentroId) {
+                terminarEncuentro()
+                _aviso.value = "No se pudo enviar la invitación. Comprueba la amistad y el enlace local."
+            }
         }
     }
 
@@ -234,29 +241,17 @@ object GestorEncuentros {
     fun responderSolicitud(solicitud: SolicitudEncuentro, acepta: Boolean) {
         val d = dependencias ?: return
         val alcance = scope ?: return
-        if (acepta && _sesionActiva.value != null) {
+        if (acepta && (_sesionActiva.value != null || enRespuesta.isNotEmpty())) {
             _aviso.value = "Termina tu encuentro actual antes de aceptar otro."
             return
         }
-        enRespuesta += solicitud.id
+        if (!enRespuesta.add(solicitud.id)) return
         _solicitudesRecibidas.update { lista -> lista.filterNot { it.id == solicitud.id } }
 
-        if (acepta) {
-            nombres[solicitud.remitenteId] = solicitud.remitenteNombre
-            _sesionActiva.value = SesionEncuentro(
-                id = solicitud.id,
-                amigoId = solicitud.remitenteId,
-                amigoNombre = solicitud.remitenteNombre,
-                estado = EstadoEncuentro.ACTIVO,
-                soySolicitante = false
-            )
-            ultimoCalculo = null
-        }
-
-        // Notificar respuesta por Mesh / Bluetooth y WiFi UDP
+        // Notificar respuesta por mesh local.
         alcance.launch {
             val miNombre = d.miNombreProveedor?.invoke() ?: "Tu amistad"
-            emitirPaqueteLocal(d, solicitud.remitenteId) {
+            val enviado = emitirPaqueteLocal(d, solicitud.remitenteId) {
                 put("type", "ENCUENTRO_RESPUESTA")
                 put("encuentroId", solicitud.id)
                 put("remitenteId", d.miId)
@@ -265,15 +260,28 @@ object GestorEncuentros {
                 put("acepta", acepta)
             }
 
+            if (!enviado && d.router != null) {
+                enRespuesta -= solicitud.id
+                _solicitudesRecibidas.update { lista ->
+                    if (lista.any { it.id == solicitud.id }) lista else listOf(solicitud) + lista
+                }
+                _aviso.value = "No se pudo enviar la respuesta del encuentro."
+                return@launch
+            }
             if (acepta) {
+                nombres[solicitud.remitenteId] = solicitud.remitenteNombre
+                _sesionActiva.value = SesionEncuentro(
+                    id = solicitud.id,
+                    amigoId = solicitud.remitenteId,
+                    amigoNombre = solicitud.remitenteNombre,
+                    estado = EstadoEncuentro.ACTIVO,
+                    soySolicitante = false
+                )
+                ultimoCalculo = null
                 miUbicacion?.let { ubi ->
                     transmitirUbicacionMesh(d, solicitud.id, solicitud.remitenteId, ubi)
                 }
             }
-        }
-
-        // Registrar también en el repositorio
-        alcance.launch {
             capturar { d.repositorio.responder(solicitud.id, acepta) }
                 .onFailure {
                     Log.w("Encuentros", "Respuesta omitida (operando offline/Bluetooth): ${it.message}")
@@ -291,7 +299,7 @@ object GestorEncuentros {
         _sesionActiva.value = null
         ultimoCalculo = null
 
-        // Notificar terminación por Mesh / Bluetooth y WiFi UDP
+        // Notificar terminación por mesh local.
         d?.let { dep ->
             scope?.launch {
                 emitirPaqueteLocal(dep, sesion.amigoId) {
@@ -332,32 +340,28 @@ object GestorEncuentros {
     private suspend fun emitirPaqueteLocal(
         d: Dependencias,
         destinatarioId: String,
-        payloadBuilder: JSONObject.() -> Unit
-    ) {
-        if (d.router == null) return
-        val jsonStr = runCatching {
-            val obj = JSONObject().apply(payloadBuilder)
-            @Suppress("USELESS_CAST")
-            (obj.toString() as String?).takeUnless { it.isNullOrBlank() }
-        }.getOrNull() ?: return
-        d.router?.let { router ->
+        payloadBuilder: JsonObjectBuilder.() -> Unit
+    ): Boolean {
+        val router = d.router ?: return false
+        return capturar {
+            if (!d.puedeEncontrarseCon(destinatarioId)) return@capturar false
             val paquete = PaqueteMesh(
                 id = UUID.randomUUID().toString(),
                 chatId = CHAT_ID_ENCUENTROS_MESH,
                 remitenteId = d.miId,
                 destinatarioId = destinatarioId,
-                contenido = jsonStr,
+                contenido = buildJsonObject(payloadBuilder).toString(),
                 ttl = 1
             )
-            runCatching {
-                router.enviarPorTransporte(destinatarioId, paquete, setOf("ble", "wifi"))
-            }
-        }
+            router.enviarPorTransporte(destinatarioId, paquete, setOf("ble", "wifi"))
+        }.getOrDefault(false)
     }
 
     private fun transmitirUbicacionMesh(d: Dependencias, encuentroId: String, amigoId: String, ubi: Ubicacion) {
         val alcance = scope ?: return
         alcance.launch {
+            val activa = _sesionActiva.value
+            if (activa?.id != encuentroId || activa.estado != EstadoEncuentro.ACTIVO || !ubi.esPosicionReciente()) return@launch
             emitirPaqueteLocal(d, amigoId) {
                 put("type", "ENCUENTRO_UBICACION")
                 put("encuentroId", encuentroId)
@@ -365,6 +369,7 @@ object GestorEncuentros {
                 put("targetId", amigoId)
                 put("lat", ubi.latitud)
                 put("lon", ubi.longitud)
+                put("timestamp", ubi.timestamp)
             }
         }
     }
@@ -372,20 +377,21 @@ object GestorEncuentros {
     private suspend fun procesarPaqueteMesh(p: PaqueteMesh) {
         val d = dependencias ?: return
         if (p.remitenteId.mismoId(d.miId)) return
-        if (p.destinatarioId != null && !p.destinatarioId.mismoId(d.miId)) return
-        if (p.chatId != CHAT_ID_ENCUENTROS_MESH && !p.contenido.startsWith("{\"type\":\"ENCUENTRO_")) return
+        if (p.destinatarioId?.mismoId(d.miId) != true || p.chatId != CHAT_ID_ENCUENTROS_MESH) return
 
-        runCatching {
-            val json = JSONObject(p.contenido)
-            if (!p.remitenteId.mismoId(json.optString("remitenteId"))) return@runCatching
-            val destino = json.optString("targetId")
-            if (destino.isNotBlank() && !destino.mismoId(d.miId)) return@runCatching
-            when (json.optString("type")) {
+        capturar {
+            val json = Json.parseToJsonElement(p.contenido).jsonObject
+            val remitenteId = json["remitenteId"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val destino = json["targetId"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val encuentroId = json["encuentroId"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (!p.remitenteId.mismoId(remitenteId) || !destino.mismoId(d.miId) ||
+                encuentroId.isBlank() || !d.puedeEncontrarseCon(remitenteId)
+            ) return@capturar
+            when (json["type"]?.jsonPrimitive?.contentOrNull) {
                 "ENCUENTRO_SOLICITUD" -> {
-                    val encuentroId = json.optString("encuentroId")
-                    val remitenteId = json.optString("remitenteId")
-                    val remitenteNombre = json.optString("remitenteNombre", "Tu amistad")
-                    val ts = json.optLong("timestamp", System.currentTimeMillis())
+                    val remitenteNombre = json["remitenteNombre"]?.jsonPrimitive?.contentOrNull ?: "Tu amistad"
+                    val ts = json["timestamp"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis()
+                    if (System.currentTimeMillis() - ts !in 0..120_000L) return@capturar
                     if (encuentroId !in cerrados && encuentroId !in enRespuesta) {
                         nombres[remitenteId] = remitenteNombre
                         _solicitudesRecibidas.update { lista ->
@@ -396,18 +402,16 @@ object GestorEncuentros {
                     }
                 }
                 "ENCUENTRO_RESPUESTA" -> {
-                    val encuentroId = json.optString("encuentroId")
-                    val remitenteId = json.optString("remitenteId")
-                    val remitenteNombre = json.optString("remitenteNombre", "Tu amistad")
-                    val acepta = json.optBoolean("acepta", false)
+                    val remitenteNombre = json["remitenteNombre"]?.jsonPrimitive?.contentOrNull ?: "Tu amistad"
+                    val acepta = json["acepta"]?.jsonPrimitive?.booleanOrNull ?: return@capturar
 
                     val actual = _sesionActiva.value
-                    if (actual != null && actual.id == encuentroId && actual.amigoId.mismoId(remitenteId)) {
+                    if (actual?.id == encuentroId && actual.amigoId.mismoId(remitenteId) &&
+                        actual.soySolicitante && actual.estado == EstadoEncuentro.PENDIENTE
+                    ) {
                         if (acepta) {
                             nombres[remitenteId] = remitenteNombre
                             _sesionActiva.value = actual.copy(
-                                id = encuentroId,
-                                amigoId = remitenteId,
                                 amigoNombre = remitenteNombre,
                                 estado = EstadoEncuentro.ACTIVO
                             )
@@ -416,32 +420,32 @@ object GestorEncuentros {
                                 transmitirUbicacionMesh(d, encuentroId, remitenteId, ubi)
                             }
                         } else {
+                            cerrados += encuentroId
                             _sesionActiva.value = null
                             ultimoCalculo = null
                             _aviso.value = "$remitenteNombre rechazó el encuentro."
                         }
+                        capturar { d.repositorio.responder(encuentroId, acepta) }
                     }
                 }
                 "ENCUENTRO_UBICACION" -> {
-                    val encuentroId = json.optString("encuentroId")
-                    val remitenteId = json.optString("remitenteId")
-                    val lat = json.optDouble("lat", Double.NaN)
-                    val lon = json.optDouble("lon", Double.NaN)
+                    val lat = json["lat"]?.jsonPrimitive?.doubleOrNull ?: return@capturar
+                    val lon = json["lon"]?.jsonPrimitive?.doubleOrNull ?: return@capturar
                     if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0 || (lat == 0.0 && lon == 0.0)) {
-                        return@runCatching
+                        return@capturar
                     }
                     val actual = _sesionActiva.value
                     if (actual != null && actual.estado == EstadoEncuentro.ACTIVO &&
                         actual.id == encuentroId && actual.amigoId.mismoId(remitenteId)
                     ) {
-                        val ubi = Ubicacion(latitud = lat, longitud = lon, timestamp = System.currentTimeMillis())
-                        _sesionActiva.update { it?.copy(amigoUbicacion = ubi) }
-                        recalcularRuta(d)
+                        val timestamp = json["timestamp"]?.jsonPrimitive?.longOrNull ?: p.timestamp
+                        val ubi = Ubicacion(latitud = lat, longitud = lon, timestamp = timestamp)
+                        if (!ubi.esPosicionReciente() || timestamp < (actual.amigoUbicacion?.timestamp ?: 0L)) return@capturar
+                        _sesionActiva.update { if (it?.id == encuentroId) it.copy(amigoUbicacion = ubi) else it }
+                        mutex.withLock { recalcularRuta(d) }
                     }
                 }
                 "ENCUENTRO_TERMINAR" -> {
-                    val encuentroId = json.optString("encuentroId")
-                    val remitenteId = json.optString("remitenteId")
                     val actual = _sesionActiva.value
                     if (actual != null && actual.id == encuentroId && actual.amigoId.mismoId(remitenteId)) {
                         cerrados += encuentroId
@@ -452,34 +456,8 @@ object GestorEncuentros {
                     }
                 }
             }
+            Unit
         }.onFailure { Log.w("GestorEncuentros", "Error al procesar paquete mesh de encuentro", it) }
-    }
-
-    /**
-     * Punto de entrada para paquetes ENCUENTRO_* que llegan por canal WiFi UDP
-     * (llamado desde GestorLlamadasYAudio.procesarPaqueteJsonWifi).
-     * Aplica la misma lógica que [procesarPaqueteMesh] pero sin verificar chatId.
-     */
-    fun procesarPaqueteJson(json: JSONObject) {
-        val d = dependencias ?: return
-        scope?.launch {
-            runCatching {
-                // Ignorar si el remitente somos nosotros mismos
-                val remitenteId = json.optString("remitenteId")
-                if (remitenteId.mismoId(d.miId)) return@runCatching
-                val targetId = json.optString("targetId")
-                if (targetId.isNotBlank() && !targetId.mismoId(d.miId)) return@runCatching
-
-                val paquete = PaqueteMesh(
-                    id = UUID.randomUUID().toString(),
-                    chatId = CHAT_ID_ENCUENTROS_MESH,
-                    remitenteId = remitenteId,
-                    destinatarioId = targetId.ifBlank { null },
-                    contenido = json.toString()
-                )
-                procesarPaqueteMesh(paquete)
-            }.onFailure { Log.w("GestorEncuentros", "Error al procesar paquete JSON WiFi", it) }
-        }
     }
 
     // ─── Sondeo ──────────────────────────────────────────────────────────────

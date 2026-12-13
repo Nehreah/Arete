@@ -20,5 +20,9 @@ data class Comunidad(
      * vacío: no rompe nada existente que construya [Comunidad] sin este campo, y
      * [CommunityListItemCard] ya maneja una lista vacía mostrando solo el conteo.
      */
-    val avataresPreview: List<String> = emptyList()
+    val avataresPreview: List<String> = emptyList(),
+    val categoria: String? = null
 )
+
+internal fun String.esTipoComunidadAbierta(): Boolean =
+    trim().uppercase() in setOf("ABIERTA", "PUBLICA", "PÚBLICA", "PUBLIC")

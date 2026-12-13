@@ -274,6 +274,13 @@ class GestorPerfilBleTest {
             gestor()
             // Inicializar previo
             cache.guardarRecibido(SnapshotPerfil(usuarioId = "amigo", nombre = "Amigo", privado = false))
+            cache.actualizarMiPerfil("amigo", "Amigo", "Parte 1 y Parte 2", privado = false)
+            val manifiesto = requireNotNull(cache.miManifiesto("amigo", esAmigo = false))
+            router.entrantes.emit(paquete(
+                "amigo",
+                "yo",
+                com.renea.arete_social.domain.model.ProtocoloPerfilV2.codificarManifiesto(manifiesto)
+            ))
 
             val chunk1 = "{\"descripcion\":\"Parte 1 "
             val chunk2 = "y Parte 2\"}"

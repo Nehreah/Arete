@@ -66,7 +66,7 @@ object AjustesRed {
         return if (guardados == null) {
             RELAYS_POR_DEFECTO
         } else {
-            guardados.toList()
+            guardados.filter(::esRelayWss)
         }
     }
 
@@ -76,14 +76,18 @@ object AjustesRed {
     fun guardarRelays(context: Context, relays: List<String>) {
         val limpiados = relays.mapNotNull { raw ->
             val limpia = raw.trim().trimEnd('/')
-            val uri = runCatching { java.net.URI(limpia) }.getOrNull() ?: return@mapNotNull null
-            limpia.takeIf { uri.scheme in setOf("https", "wss") && uri.host != null && uri.userInfo == null }
+            limpia.takeIf(::esRelayWss)
         }.toSet()
         prefs(context)
             .edit()
             .putStringSet(CLAVE_RELAYS, limpiados)
             .apply()
         cambiosRelay.value = System.nanoTime()
+    }
+
+    private fun esRelayWss(valor: String): Boolean {
+        val uri = runCatching { java.net.URI(valor) }.getOrNull() ?: return false
+        return uri.scheme == "wss" && uri.host != null && uri.userInfo == null && uri.fragment == null
     }
 
     /**

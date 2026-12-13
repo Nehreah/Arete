@@ -166,6 +166,8 @@ fun ContenidoRadar(
 
     val fotoPerfilActual = (estadoPerfil as? PerfilUiState.Listo)?.usuario?.foto
     val nombrePerfilActual = (estadoPerfil as? PerfilUiState.Listo)?.usuario?.nombre ?: ""
+    val permitirTeselasEnLinea = (estadoPerfil as? PerfilUiState.Listo)?.usuario?.estadoVisibilidad
+        ?.let { it != com.renea.arete_social.domain.model.Visibilidad.INVISIBLE } == true
 
     val ultimaGuardada = remember { com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimaUbicacion() }
     val posicionInicial = estado.ubicacionPropia?.takeIf { it.latitud != 0.0 || it.longitud != 0.0 }?.let {
@@ -280,6 +282,7 @@ fun ContenidoRadar(
             }
             // Eventos (violeta; dorado si solo los ves por el Modo Súper).
             estado.eventosCercanos.forEach { evento ->
+                if (evento.cancelado || !evento.ubicacionConocida) return@forEach
                 val vis = estado.visibilidad[com.renea.arete_social.domain.model.claveEntidad(
                     com.renea.arete_social.domain.model.TipoEntidadMapa.EVENTO, evento.id
                 )]
@@ -421,7 +424,8 @@ fun ContenidoRadar(
                             onAbrirPantallaSecundaria(PantallaSecundaria.VerEvento(id.removePrefix("evento:")))
                     }
                 },
-                mostrarDialogoDescarga = mostrarDialogoDescarga,
+                mostrarDialogoDescarga = mostrarDialogoDescarga && permitirTeselasEnLinea,
+                permitirTeselasEnLinea = permitirTeselasEnLinea,
                 onCerrarDialogoDescarga = { mostrarDialogoDescarga = false }
             )
 
@@ -1104,7 +1108,8 @@ fun ContenidoRadar(
                             }
                         } else {
                             Text(
-                                text = "Esperando ubicación de $amigoNombre...",
+                                text = if (ubicacionPropia == null) "Esperando tu ubicación GPS..."
+                                else "Esperando ubicación de $amigoNombre...",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.5.sp
                             )

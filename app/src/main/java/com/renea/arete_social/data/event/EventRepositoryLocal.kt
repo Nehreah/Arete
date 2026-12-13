@@ -4,7 +4,6 @@ import com.renea.arete_social.data.identity.IdentityManager
 import com.renea.arete_social.data.local.room.AppLocalDatabase
 import com.renea.arete_social.data.local.room.entity.EventEntity
 import kotlinx.coroutines.flow.Flow
-import java.security.MessageDigest
 import java.util.UUID
 import com.renea.arete_social.domain.util.toHex
 
@@ -72,7 +71,8 @@ class EventRepositoryLocal(
         privacy: String = "COMMUNITY",
         communityIdHex: String? = null,
         fotoUrl: String? = null,
-        fotoHash: String? = null
+        fotoHash: String? = null,
+        creadorId: String? = null
     ): LocalEvent {
         if (!identityManager.isLoaded) {
             identityManager.generateAndLoad()
@@ -81,11 +81,9 @@ class EventRepositoryLocal(
         val organizerIkBytes = identityManager.ikPublicBytes
         val organizerIkHex = organizerIkBytes.toHex()
 
-        // ID determinista = SHA-256(organizerIk || title || dateTimeMs)
-        val seed = "$organizerIkHex:$title:$dateTimeMs".toByteArray(Charsets.UTF_8)
-        val eventId = MessageDigest.getInstance("SHA-256")
-            .digest(seed)
-            .toHex()
+        // Mantener el formato de ID que usan los chats; cada alta tiene una identidad independiente.
+        val eventId = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(UUID.randomUUID().toString().toByteArray(Charsets.UTF_8)).toHex()
 
         val firmaHex = firmarEstadoEvento(
             eventId = eventId,
@@ -113,7 +111,14 @@ class EventRepositoryLocal(
             fotoHash = fotoHash
         )
 
-        eventDao.upsertEvent(entity)
+        if (creadorId == null) {
+            eventDao.upsertEvent(entity)
+        } else {
+            eventDao.guardarEventoConParticipantes(
+                entity,
+                listOf(com.renea.arete_social.data.local.room.entity.EventParticipantEntity(eventId, creadorId, "ADMIN"))
+            )
+        }
         return entityToDomain(entity)
     }
 

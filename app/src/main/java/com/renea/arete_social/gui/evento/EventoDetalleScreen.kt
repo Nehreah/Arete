@@ -116,7 +116,7 @@ fun EventoDetalleScreen(
             is EventoDetalleUiState.Error -> RadarErrorScreen(mensaje = actual.mensaje)
 
             is EventoDetalleUiState.Listo -> {
-                val yaUnido = actual.evento.participantesIds.contains(viewModel.usuarioId)
+                val yaUnido = actual.asistenciaElegida
 
                 RadarScreenColumn {
                     // Portada del evento
@@ -258,17 +258,21 @@ fun EventoDetalleScreen(
                         }
                     )
                     RadarLabel("👥 ${actual.evento.participantesIds.size} participantes")
+                    actual.evento.solicitudAsistencia?.let { RadarLabel(it.etiqueta) }
+                    actual.errorAccion?.let { RadarLabel(it) }
 
                     // Botones de acción principales
-                    if (actual.uniendose) {
+                    if (actual.evento.cancelado) {
+                        RadarLabel("Evento cancelado")
+                    } else if (actual.uniendose) {
                         RadarLoading(modifier = Modifier.height(60.dp))
-                    } else if (yaUnido) {
+                    } else if (yaUnido && !actual.esCreador) {
                         RadarOutlinedButton(
                             texto = "Salir del evento",
                             onClick = { viewModel.salir() },
                             modifier = Modifier.fillMaxWidth()
                         )
-                    } else {
+                    } else if (!actual.esCreador) {
                         RadarButton(
                             texto = "Unirme al evento",
                             onClick = { viewModel.unirse() },
@@ -276,13 +280,19 @@ fun EventoDetalleScreen(
                         )
                     }
 
-                    RadarButton(
-                        texto = "Abrir chat del evento",
-                        onClick = { onAbrirChat(actual.evento.chatId) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    if (VisibilidadEvento.efectiva(actual.evento.comunidadId, actual.evento.visibilidad) == VisibilidadEvento.PUBLICO &&
+                        !actual.evento.cancelado
+                    ) {
+                        RadarButton(
+                            texto = "Abrir chat del evento",
+                            onClick = { onAbrirChat(actual.evento.chatId) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else if (!actual.evento.cancelado) {
+                        RadarLabel("Chat restringido no disponible")
+                    }
 
-                    if (onVerEnMapa != null) {
+                    if (onVerEnMapa != null && actual.evento.ubicacionConocida) {
                         RadarOutlinedButton(
                             texto = "📍 Ver lugar en el mapa",
                             onClick = { onVerEnMapa(actual.evento.ubicacion.latitud, actual.evento.ubicacion.longitud) },

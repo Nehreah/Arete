@@ -222,7 +222,8 @@ internal fun PetScene(
                     mood = mood,
                     activeAnimation = activeAnimation,
                     onAnimationEnd = onAnimationEnd,
-                    onTap = onCuddle
+                    onTap = onCuddle,
+                    previewAdultPixelArt = habitatOwner && pet.petType == PetType.GATO && pet.stage == PetStage.HUEVO
                 )
                 }
             }

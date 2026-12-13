@@ -1,0 +1,1 @@
+Fase 04: 2918 comprobaciones de dominio superadas (sin Android ni serializaci?n real)

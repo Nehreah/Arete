@@ -31,6 +31,11 @@ class AppLocalDatabaseMigrationTest {
 
         assertEquals(7, AppLocalDatabase.MIGRATION_7_8.startVersion)
         assertEquals(8, AppLocalDatabase.MIGRATION_7_8.endVersion)
+
+        assertEquals(8, AppLocalDatabase.MIGRATION_8_9.startVersion)
+        assertEquals(9, AppLocalDatabase.MIGRATION_8_9.endVersion)
+        assertEquals(9, AppLocalDatabase.MIGRATION_9_10.startVersion)
+        assertEquals(10, AppLocalDatabase.MIGRATION_9_10.endVersion)
     }
 
     @Test
@@ -48,6 +53,8 @@ class AppLocalDatabaseMigrationTest {
         AppLocalDatabase.MIGRATION_5_6.migrate(db)
         AppLocalDatabase.MIGRATION_6_7.migrate(db)
         AppLocalDatabase.MIGRATION_7_8.migrate(db)
+        AppLocalDatabase.MIGRATION_8_9.migrate(db)
+        AppLocalDatabase.MIGRATION_9_10.migrate(db)
 
         verify(atLeast = 10) { db.execSQL(any()) }
         // Verify key tables and columns are altered or created
@@ -57,5 +64,8 @@ class AppLocalDatabaseMigrationTest {
         assert(executedStatements.any { it.contains("peer_libreria") })
         assert(executedStatements.any { it.contains("local_event_participant") })
         assert(executedStatements.any { it.contains("foto_hash") })
+        assert(executedStatements.any { it.contains("ADD COLUMN categoria") })
+        assert(executedStatements.any { it.contains("CREATE TABLE local_event_rsvp") })
+        assert(executedStatements.any { it.contains("ADD COLUMN rsvp_revision") })
     }
 }

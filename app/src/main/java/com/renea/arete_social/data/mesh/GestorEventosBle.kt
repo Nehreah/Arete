@@ -2,20 +2,27 @@ package com.renea.arete_social.data.mesh
 
 import android.annotation.SuppressLint
 import android.util.Base64
+import androidx.room.withTransaction
 import com.renea.arete_social.data.local.room.AppLocalDatabase
 import com.renea.arete_social.data.local.room.entity.EventEntity
+import com.renea.arete_social.data.local.room.entity.EventParticipantEntity
 import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.model.FeatureFlags
 import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
+import com.renea.arete_social.domain.model.coordenadasValidas
+import com.renea.arete_social.domain.model.esVisibilidadEventoPublica
 import com.renea.arete_social.domain.util.SyncLogger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.util.UUID
@@ -37,10 +44,15 @@ class GestorEventosBle(
     private val esAmigo: (String) -> Boolean,
     private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    private val signEventoEstado: ((eventId: String, organizerIkHex: String, version: Long, isCancelled: Boolean, dateTimeMs: Long, title: String) -> String?)? = null
+    private val signEventoEstado: ((eventId: String, organizerIkHex: String, version: Long, isCancelled: Boolean, dateTimeMs: Long, title: String) -> String?)? = null,
+    private val esMiembroComunidad: suspend (String, String) -> Boolean = { _, _ -> false },
+    private val firmarEventoCompleto: ((ByteArray) -> String)? = null,
+    private val verificarEventoCompleto: ((String, ByteArray, String) -> Boolean)? = null
 ) {
     private val TAG = "GestorEventosBle"
     private var job: Job? = null
+    private var jobRsvp: Job? = null
+    private val avisoRsvp = Channel<Unit>(Channel.CONFLATED)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val ultimaRespuestaPorPeer = ConcurrentHashMap<String, Long>()
     /** Último `emittedAtMs` procesado por peer remitente. Permite detectar resúmenes frescos
@@ -86,14 +98,26 @@ class GestorEventosBle(
         val version: Long = 1L,
         val fotoUrl: String? = null,
         val fotoHash: String? = null,
-        val participantes: List<String> = emptyList()
+        val participantes: List<String> = emptyList(),
+        val roles: Map<String, String>? = null
     )
+
+    @Serializable
+    private data class SolicitudRsvp(val eventoId: String, val solicitudId: String, val asistir: Boolean, val revision: Long)
+
+    @Serializable
+    private data class ReciboRsvp(val eventoId: String, val solicitudId: String, val versionEvento: Long? = null)
 
     companion object {
         const val PREFIX_SUMMARY = "EVT_SUMMARY:"
         const val PREFIX_REQ = "EVT_REQ:"
         const val PREFIX_RESP = "EVT_RESP:"
         const val PREFIX_RSVP = "EVT_RSVP:"
+        private const val PREFIX_RSVP_BAJA = "EVT_RSVP_BAJA:"
+        private const val PREFIX_RSVP_V2 = "EVT_RSVP_V2:"
+        private const val PREFIX_RSVP_RECIBO = "EVT_RSVP_ACK:"
+        private const val REINTENTO_RSVP_MS = 15_000L
+        private const val PREFIX_FIRMA = "EVT2:"
         private const val COOLDOWN_RESP_MS = 5_000L
     }
 
@@ -107,11 +131,25 @@ class GestorEventosBle(
                         .onFailure { SyncLogger.w(TAG, "Error procesando paquete de eventos: ${it.message}") }
                 }
         }
+        jobRsvp = scope.launch {
+            while (true) {
+                try {
+                    enviarRsvpPendientes()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    SyncLogger.w(TAG, "No se pudieron revisar las solicitudes pendientes: ${e.message}")
+                }
+                withTimeoutOrNull(REINTENTO_RSVP_MS) { avisoRsvp.receive() }
+            }
+        }
     }
 
     fun detener() {
         job?.cancel()
         job = null
+        jobRsvp?.cancel()
+        jobRsvp = null
     }
 
     /**
@@ -119,10 +157,11 @@ class GestorEventosBle(
      */
     fun emitirResumenEventos(destinatarioDirecto: String? = null) {
         val miId = miIdProveedor() ?: return
+        if (destinatarioDirecto != null) reintentarRsvp()
         scope.launch {
             runCatching {
                 val eventos = database.eventDao().getAllEventsIncludingCancelled().filter { evento ->
-                    if (destinatarioDirecto == null) esPublico(evento.privacy)
+                    if (destinatarioDirecto == null) evento.privacy.esVisibilidadEventoPublica()
                     else puedeAcceder(evento, destinatarioDirecto)
                 }
                 if (eventos.isEmpty()) return@launch
@@ -179,40 +218,62 @@ class GestorEventosBle(
                 if (paquete.destinatarioId == null) return
                 procesarRespuesta(paquete)
             }
-            paquete.contenido.startsWith(PREFIX_RSVP) -> {
-                if (paquete.destinatarioId == null) return
+            paquete.contenido.startsWith(PREFIX_RSVP) || paquete.contenido.startsWith(PREFIX_RSVP_BAJA) ||
+                paquete.contenido.startsWith(PREFIX_RSVP_V2) -> {
+                if (!esMismoUsuario(paquete.destinatarioId, miId)) return
                 procesarRsvp(paquete)
+            }
+            paquete.contenido.startsWith(PREFIX_RSVP_RECIBO) -> {
+                if (!esMismoUsuario(paquete.destinatarioId, miId)) return
+                procesarReciboRsvp(paquete, miId)
             }
         }
     }
 
-    private suspend fun procesarRsvp(paquete: PaqueteMesh) {
-        val cuerpo = paquete.contenido.removePrefix(PREFIX_RSVP).trim()
-        val partes = cuerpo.split(":")
-        if (partes.size < 2) return
-        val eventoId = partes[0]
-        val asistenteId = partes[1]
-        val evento = database.eventDao().getEvent(eventoId) ?: return
+    private fun esMismoUsuario(a: String?, b: String): Boolean =
+        a != null && (a.equals(b, ignoreCase = true) || resolverIdentidad?.mismoUsuario(a, b) == true)
 
-        // Solo el organizador fusiona y redistribuye la asistencia
-        val miId = miIdProveedor() ?: return
-        val esOrganizador = resolverIdentidad?.esMio(evento.organizerIkHex) == true ||
-            evento.organizerIkHex.equals(miId, ignoreCase = true)
-        val remitenteEsAsistente = asistenteId == paquete.remitenteId ||
-            resolverIdentidad?.mismoUsuario(asistenteId, paquete.remitenteId) == true
-        if (!remitenteEsAsistente) {
-            SyncLogger.w(TAG, "RSVP rechazado: asistente '$asistenteId' no coincide con remitente '${paquete.remitenteId}'")
-            return
+    private suspend fun procesarRsvp(paquete: PaqueteMesh) {
+        val esLegado = !paquete.contenido.startsWith(PREFIX_RSVP_V2)
+        val solicitud = if (esLegado) {
+            val asistir = paquete.contenido.startsWith(PREFIX_RSVP)
+            val partes = paquete.contenido.removePrefix(if (asistir) PREFIX_RSVP else PREFIX_RSVP_BAJA).trim().split(':', limit = 2)
+            if (partes.size != 2 || !esMismoUsuario(partes[1], paquete.remitenteId)) return
+            SolicitudRsvp(partes[0], paquete.id, asistir, paquete.timestamp)
+        } else {
+            json.decodeFromString(SolicitudRsvp.serializer(), paquete.contenido.removePrefix(PREFIX_RSVP_V2))
         }
-        if (esOrganizador && puedeAcceder(evento, paquete.remitenteId)) {
-            // Persistir al asistente de forma idempotente
-            val participante = com.renea.arete_social.data.local.room.entity.EventParticipantEntity(
-                eventoId = eventoId,
-                usuarioId = asistenteId,
-                rol = "ASISTENTE",
-                updatedAtMs = System.currentTimeMillis()
+        if (solicitud.eventoId.length !in 1..128 || solicitud.solicitudId.length !in 1..64) return
+        if (solicitud.revision !in 1..(System.currentTimeMillis() + PaqueteMesh.TOLERANCIA_FUTURO_MS)) return
+        val eventoId = solicitud.eventoId
+        val miId = miIdProveedor() ?: return
+        val actual = database.eventDao().getEvent(eventoId) ?: return
+        if (!esOrganizadorLocal(actual)) return
+        var cambio = false
+        val versionConfirmada = database.withTransaction {
+            val evento = database.eventDao().getEvent(eventoId) ?: return@withTransaction null
+            if (miIdProveedor() != miId || !esOrganizadorLocal(evento) ||
+                evento.isCancelled || !puedeAcceder(evento, paquete.remitenteId) ||
+                esOrganizador(evento, paquete.remitenteId)
+            ) return@withTransaction null
+            val participanteDao = database.eventParticipantDao()
+            val id = resolverIdentidad?.ikDe(paquete.remitenteId) ?: paquete.remitenteId
+            val anteriores = participanteDao.getParticipacionesIncluidasBajas(eventoId).filter {
+                esMismoUsuario(it.usuarioId, id) || esMismoUsuario(it.usuarioId, paquete.remitenteId)
+            }
+            if (anteriores.any { it.rol == "EXPULSADO" }) return@withTransaction null
+            val previa = anteriores.maxByOrNull { it.revisionRsvp }
+            val revisionPrevia = previa?.revisionRsvp ?: 0L
+            if (solicitud.revision < revisionPrevia) return@withTransaction null
+            if (solicitud.revision == revisionPrevia) {
+                return@withTransaction evento.version.takeIf { (previa?.rol != "BAJA") == solicitud.asistir }
+            }
+            val rol = anteriores.firstOrNull { it.rol != "BAJA" }?.rol ?: "ASISTENTE"
+            anteriores.filter { it.usuarioId != id }.forEach { participanteDao.removeParticipant(eventoId, it.usuarioId) }
+            participanteDao.upsertParticipant(
+                EventParticipantEntity(eventoId, id, if (solicitud.asistir) rol else "BAJA",
+                    revisionRsvp = solicitud.revision)
             )
-            database.eventParticipantDao().upsertParticipant(participante)
 
             val nuevaVersion = evento.version + 1
             val nuevaFirma = signEventoEstado?.invoke(
@@ -229,27 +290,67 @@ class GestorEventosBle(
                 firmaOrganizador = nuevaFirma
             )
             database.eventDao().upsertEvent(actualizado)
-            SyncLogger.i(TAG, "RSVP confirmado de $asistenteId para evento $eventoId (nueva version: $nuevaVersion)")
+            cambio = true
+            nuevaVersion
+        }
+        if (cambio) {
             onEventoActualizado?.invoke()
             emitirResumenEventos()
         }
+        if (!esLegado) {
+            val recibo = ReciboRsvp(eventoId, solicitud.solicitudId, versionConfirmada)
+            enviarRsvp(miId, paquete.remitenteId, PREFIX_RSVP_RECIBO + json.encodeToString(ReciboRsvp.serializer(), recibo))
+        }
     }
 
-    /** Emite confirmación de asistencia P2P firmada hacia el organizador del evento */
-    fun emitirRsvp(eventoId: String, organizadorId: String) {
+    fun reintentarRsvp() {
+        avisoRsvp.trySend(Unit)
+    }
+
+    private suspend fun enviarRsvpPendientes() {
         val miId = miIdProveedor() ?: return
-        scope.launch {
-            val paquete = PaqueteMesh(
-                id = "evt-rsvp-${UUID.randomUUID()}",
-                chatId = ProtocoloCanalesMesh.CANAL_EVENT_SYNC,
-                remitenteId = miId,
-                destinatarioId = organizadorId,
-                contenido = "$PREFIX_RSVP$eventoId:$miId",
-                ttl = 1
-            )
-            val directo = router.enviarADestino(organizadorId, paquete)
-            if (!directo) router.reenviar(paquete)
-            SyncLogger.i(TAG, "RSVP emitido para evento $eventoId hacia organizador $organizadorId")
+        if (router.peersLocalesConectados.value == 0) return
+        val cuenta = resolverIdentidad?.ikDe(miId) ?: miId
+        for (pendiente in database.eventRsvpDao().pendientes(cuenta)) {
+            if (miIdProveedor() != miId) return
+            val evento = database.eventDao().getEvent(pendiente.eventoId) ?: continue
+            if (evento.isCancelled || !puedeAcceder(evento, miId)) continue
+            val organizador = resolverIdentidad?.usuarioDe(evento.organizerIkHex) ?: evento.organizerIkHex
+            val solicitud = SolicitudRsvp(pendiente.eventoId, pendiente.solicitudId, pendiente.asistir, pendiente.revision)
+            enviarRsvp(miId, organizador, PREFIX_RSVP_V2 + json.encodeToString(SolicitudRsvp.serializer(), solicitud))
+        }
+        for (evento in database.eventRsvpDao().eventosPorActualizar(cuenta)) {
+            if (miIdProveedor() != miId) return
+            if (!puedeAcceder(evento, miId)) continue
+            val organizador = resolverIdentidad?.usuarioDe(evento.organizerIkHex) ?: evento.organizerIkHex
+            solicitarEvento(evento.id, organizador, miId)
+        }
+    }
+
+    private suspend fun enviarRsvp(miId: String, destino: String, contenido: String) {
+        if (miIdProveedor() != miId) return
+        val paquete = PaqueteMesh(
+            id = "evt-rsvp-${UUID.randomUUID()}", chatId = ProtocoloCanalesMesh.CANAL_EVENT_SYNC,
+            remitenteId = miId, destinatarioId = destino, contenido = contenido, ttl = 1
+        )
+        if (!router.enviarADestino(destino, paquete)) router.reenviar(paquete)
+    }
+
+    private suspend fun procesarReciboRsvp(paquete: PaqueteMesh, miId: String) {
+        val recibo = json.decodeFromString(ReciboRsvp.serializer(), paquete.contenido.removePrefix(PREFIX_RSVP_RECIBO))
+        if (recibo.versionEvento != null && recibo.versionEvento < 1L) return
+        val evento = database.eventDao().getEvent(recibo.eventoId) ?: return
+        if (evento.isCancelled || !esOrganizador(evento, paquete.remitenteId) || !puedeAcceder(evento, miId)) return
+        val cuenta = resolverIdentidad?.ikDe(miId) ?: miId
+        if (miIdProveedor() != miId) return
+        val actualizado = database.eventRsvpDao().confirmar(
+            cuenta, recibo.eventoId, recibo.solicitudId, recibo.versionEvento != null, recibo.versionEvento
+        )
+        if (actualizado > 0) {
+            onEventoActualizado?.invoke()
+            if (recibo.versionEvento != null && recibo.versionEvento > evento.version) {
+                solicitarEvento(evento.id, paquete.remitenteId, miId)
+            }
         }
     }
 
@@ -267,7 +368,7 @@ class GestorEventosBle(
         val esBatchFresco = emittedAtMsBatch > ultimoProcesado
 
         for (summary in summaries) {
-            if (paquete.destinatarioId == null && !esPublico(summary.privacy)) continue
+            if (paquete.destinatarioId == null && !summary.privacy.esVisibilidadEventoPublica()) continue
             val local = database.eventDao().getEvent(summary.id)
             val necesitaSolicitar = local == null || summary.version > local.version
             if (necesitaSolicitar) {
@@ -281,8 +382,8 @@ class GestorEventosBle(
         }
     }
 
-    private suspend fun solicitarEvento(eventoId: String, remitentePeer: String) {
-        val miId = miIdProveedor() ?: return
+    private suspend fun solicitarEvento(eventoId: String, remitentePeer: String, miId: String? = miIdProveedor()) {
+        if (miId == null || miIdProveedor() != miId) return
         val paquete = PaqueteMesh(
             id = "evt-req-${UUID.randomUUID()}",
             chatId = ProtocoloCanalesMesh.CANAL_EVENT_SYNC,
@@ -295,42 +396,40 @@ class GestorEventosBle(
         if (!directo) router.reenviar(paquete)
     }
 
-    private fun esPublico(privacidad: String): Boolean =
-        privacidad.uppercase() in setOf("PUBLIC", "PUBLICO", "PÚBLICO")
+    private fun esOrganizador(evento: EventEntity, usuario: String): Boolean =
+        evento.organizerIkHex.equals(usuario, ignoreCase = true) ||
+            resolverIdentidad?.mismoUsuario(evento.organizerIkHex, usuario) == true
 
-    private suspend fun puedeAcceder(evento: EventEntity, usuario: String): Boolean =
-        when (evento.privacy.uppercase()) {
+    private fun esOrganizadorLocal(evento: EventEntity): Boolean =
+        resolverIdentidad?.esMio(evento.organizerIkHex) == true ||
+            miIdProveedor()?.let { esOrganizador(evento, it) } == true
+
+    internal suspend fun puedeAcceder(evento: EventEntity, usuario: String): Boolean {
+        if (esOrganizador(evento, usuario) || (usuario == miIdProveedor() && esOrganizadorLocal(evento))) return true
+        return when (evento.privacy.trim().uppercase()) {
             "FRIENDS", "AMIGOS" -> {
-                val ik = resolverIdentidad?.ikDe(usuario) ?: usuario
-                esAmigo(usuario) || esAmigo(ik)
+                if (usuario != miIdProveedor() && !esOrganizadorLocal(evento)) return false
+                val amistad = if (usuario == miIdProveedor()) evento.organizerIkHex else usuario
+                esAmigo(amistad) || resolverIdentidad?.ikDe(amistad)?.let(esAmigo) == true ||
+                    resolverIdentidad?.usuarioDe(amistad)?.let(esAmigo) == true
             }
-            "COMMUNITY", "COMUNIDAD" -> {
-                val commId = evento.communityIdHex
-                if (commId.isNullOrBlank()) false
-                else {
-                    // paquete.remitenteId puede ser UUID de sesión; los miembros se guardan como IK hex.
-                    // Resolver el UUID → IK hex antes de comparar; sin esto, la lista de miembros
-                    // nunca coincidía y la petición se rechazaba silenciosamente.
-                    val miembros = database.communityDao().getActiveMembers(commId)
-                    miembros.any { member ->
-                        member.authorIkHex == usuario || resolverIdentidad?.mismoUsuario(member.authorIkHex, usuario) == true
-                    }
-                }
-            }
-            else -> esPublico(evento.privacy)
+            "COMMUNITY", "COMUNIDAD" -> evento.communityIdHex?.let { esMiembroComunidad(it, usuario) } == true
+            else -> evento.privacy.esVisibilidadEventoPublica()
         }
+    }
 
     private suspend fun procesarPeticion(paquete: PaqueteMesh) {
-        val eventoId = paquete.contenido.removePrefix(PREFIX_REQ).trim()
-        val evento = database.eventDao().getEvent(eventoId) ?: return
-        if (!puedeAcceder(evento, paquete.remitenteId)) {
-            SyncLogger.d(TAG, "Petición de evento $eventoId rechazada para ${paquete.remitenteId} por política de privacidad")
-            return
-        }
-
         val miId = miIdProveedor() ?: return
-        val participantesActuales = database.eventParticipantDao().getParticipants(evento.id).map { it.usuarioId }
-        val payload = EventoPayload(
+        val eventoId = paquete.contenido.removePrefix(PREFIX_REQ).trim()
+        val (evento, participantesActuales) = database.withTransaction {
+            val evento = database.eventDao().getEvent(eventoId) ?: return@withTransaction null
+            if (!puedeAcceder(evento, paquete.remitenteId)) return@withTransaction null
+            val participantes = database.eventParticipantDao().getParticipants(evento.id)
+                .associate { it.usuarioId to it.rol }.toSortedMap()
+            evento to participantes
+        } ?: return
+        if (miIdProveedor() != miId) return
+        var payload = EventoPayload(
             id = evento.id,
             organizerIkHex = evento.organizerIkHex,
             title = evento.title,
@@ -347,8 +446,16 @@ class GestorEventosBle(
             version = evento.version,
             fotoUrl = null,
             fotoHash = evento.fotoHash,
-            participantes = participantesActuales
+            participantes = participantesActuales.keys.toList(),
+            roles = participantesActuales
         )
+        if (esOrganizadorLocal(evento)) {
+            firmarEventoCompleto?.let { firmar ->
+                payload = payload.copy(firmaOrganizador = PREFIX_FIRMA + firmar(datosFirmados(payload)))
+            }
+        } else if (!evento.privacy.esVisibilidadEventoPublica() || !firmaCompletaValida(payload)) {
+            return
+        }
 
         val jsonStr = json.encodeToString(EventoPayload.serializer(), payload)
         val base64 = Base64.encodeToString(jsonStr.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
@@ -372,23 +479,18 @@ class GestorEventosBle(
             json.decodeFromString(EventoPayload.serializer(), jsonStr)
         }.getOrNull() ?: return
 
-        val local = database.eventDao().getEvent(payload.id)
-        // Blindaje contra secuestro/falsificación de eventos: Si el evento ya existe, el organizador
-        // DEBE ser idéntico al registrado originalmente. Nadie más puede actualizar o cancelar un evento ajeno.
-        if (local != null && !local.organizerIkHex.equals(payload.organizerIkHex, ignoreCase = true)) {
-            SyncLogger.w(TAG, "Rechazada actualización de evento ${payload.id}: organizador no coincide (${payload.organizerIkHex} != ${local.organizerIkHex})")
-            return
-        }
-
-        // La firma exterior del organizador cubre el payload completo, incluida la privacidad.
-        val remitenteEsOrganizador = payload.organizerIkHex.equals(paquete.remitenteId, ignoreCase = true) ||
-            resolverIdentidad?.mismoUsuario(payload.organizerIkHex, paquete.remitenteId) == true
-        if (!remitenteEsOrganizador) {
-            SyncLogger.w(TAG, "Rechazado evento cuyo paquete no proviene del organizador")
-            return
-        }
-
-        if (local == null || payload.version > local.version) {
+        if (payload.version < 1 || ((payload.latitude != null || payload.longitude != null) &&
+                !coordenadasValidas(payload.latitude, payload.longitude))) return
+        val firmaValida = firmaCompletaValida(payload)
+        if (payload.firmaOrganizador?.startsWith(PREFIX_FIRMA) == true && !firmaValida) return
+        val roles = payload.roles ?: payload.participantes.associateWith { "ASISTENTE" }
+        if (roles.any { (id, rol) -> id.isBlank() || rol !in setOf("ASISTENTE", "ADMIN") }) return
+        val miId = miIdProveedor() ?: return
+        val cambio = database.withTransaction {
+            val local = database.eventDao().getEvent(payload.id)
+            if (local != null && (esOrganizadorLocal(local) || !local.organizerIkHex.equals(payload.organizerIkHex, ignoreCase = true) ||
+                    payload.version <= local.version || (local.isCancelled && !payload.isCancelled))
+            ) return@withTransaction false
             val entity = EventEntity(
                 id = payload.id,
                 organizerIkHex = payload.organizerIkHex,
@@ -404,40 +506,37 @@ class GestorEventosBle(
                 updatedAtMs = payload.updatedAtMs,
                 firmaOrganizador = payload.firmaOrganizador,
                 version = payload.version,
-                fotoUrl = local?.fotoUrl,
+                fotoUrl = local?.fotoUrl?.takeIf { local.fotoHash == payload.fotoHash },
                 fotoHash = payload.fotoHash
             )
-            database.eventDao().upsertEvent(entity)
+            if (!esOrganizador(entity, paquete.remitenteId) &&
+                (!firmaValida || !entity.privacy.esVisibilidadEventoPublica())) return@withTransaction false
+            if (!puedeAcceder(entity, miId)) return@withTransaction false
+            database.eventDao().guardarEventoConParticipantes(
+                entity,
+                roles.map { (id, rol) -> EventParticipantEntity(payload.id, id, rol, payload.updatedAtMs) }
+            )
 
-            // Sincronizar participantes si el organizador los envió
-            if (payload.participantes.isNotEmpty()) {
-                val existentes = database.eventParticipantDao().getParticipants(payload.id)
-                // Eliminar participantes retirados/expulsados
-                existentes.forEach { p ->
-                    if (!payload.participantes.contains(p.usuarioId)) {
-                        database.eventParticipantDao().removeParticipant(payload.id, p.usuarioId)
-                    }
-                }
-                // Añadir participantes activos
-                payload.participantes.forEach { uid ->
-                    if (existentes.none { it.usuarioId == uid }) {
-                        database.eventParticipantDao().upsertParticipant(
-                            com.renea.arete_social.data.local.room.entity.EventParticipantEntity(
-                                eventoId = payload.id,
-                                usuarioId = uid,
-                                rol = "ASISTENTE",
-                                updatedAtMs = payload.updatedAtMs
-                            )
-                        )
-                    }
-                }
-            }
 
             SyncLogger.i(TAG, "Evento ${payload.id} ('${payload.title}') guardado/actualizado vía P2P (cancelado=${payload.isCancelled})")
-            // Disparar callback para que el repositorio emita eventosActualizados →
-            // MapaViewModel y ComunidadDetalleViewModel se refrescan sin necesitar un
-            // cambio de posición GPS.
-            onEventoActualizado?.invoke()
+            true
         }
+        if (cambio) onEventoActualizado?.invoke()
+    }
+
+    private fun datosFirmados(payload: EventoPayload): ByteArray {
+        val canonico = payload.copy(
+            firmaOrganizador = null, fotoUrl = null,
+            participantes = payload.participantes.sorted(), roles = payload.roles?.toSortedMap()
+        )
+        return ("ARETE-EVENTO-V2|" + json.encodeToString(EventoPayload.serializer(), canonico)).toByteArray(Charsets.UTF_8)
+    }
+
+    private fun firmaCompletaValida(payload: EventoPayload): Boolean {
+        val firma = payload.firmaOrganizador?.takeIf { it.startsWith(PREFIX_FIRMA) } ?: return false
+        if (payload.roles == null || payload.fotoUrl != null) return false
+        return verificarEventoCompleto?.invoke(
+            payload.organizerIkHex, datosFirmados(payload), firma.removePrefix(PREFIX_FIRMA)
+        ) == true
     }
 }

@@ -19,5 +19,6 @@ data class EventParticipantEntity(
     @ColumnInfo(name = "evento_id") val eventoId: String,
     @ColumnInfo(name = "usuario_id") val usuarioId: String,
     @ColumnInfo(name = "rol") val rol: String = "ASISTENTE",
-    @ColumnInfo(name = "updated_at_ms") val updatedAtMs: Long = System.currentTimeMillis()
+    @ColumnInfo(name = "updated_at_ms") val updatedAtMs: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "rsvp_revision", defaultValue = "0") val revisionRsvp: Long = 0L
 )

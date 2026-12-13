@@ -160,7 +160,8 @@ class PerfilViewModel(
                 ritmoMusical = usuario.ritmoMusical,
                 serieFavorita = usuario.serieFavorita,
                 libroFavorito = usuario.libroFavorito,
-                signoZodiacal = usuario.signoZodiacal
+                signoZodiacal = usuario.signoZodiacal,
+                reemplazarCamposOpcionales = true
             )
         }
         // Disparar broadcast BLE/LAN inmediato para que peers cercanos reciban el perfil actualizado

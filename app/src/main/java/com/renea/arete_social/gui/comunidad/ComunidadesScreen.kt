@@ -1131,7 +1131,7 @@ private fun ComunidadCardItem(
                         letterSpacing = 1.sp
                     )
                     Text(
-                        text = comunidad.tipo.uppercase(),
+                        text = listOfNotNull(comunidad.tipo, comunidad.categoria).joinToString(" · ").uppercase(),
                         color = MaterialTheme.colorScheme.primary,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,

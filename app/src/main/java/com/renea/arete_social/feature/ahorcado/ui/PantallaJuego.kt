@@ -277,24 +277,7 @@ private fun Cuerpo(
     val terminada = controlador.fase == FasePartida.Terminada
     val maxErrores = controlador.reglas.maxErrores
     val etapa = etapaMuneco(estado.errores, maxErrores)
-    var expresion by remember(controlador) { mutableStateOf("normal") }
-    var erroresPrevios by remember(controlador) { mutableStateOf(estado.errores) }
-    var turnosPrevios by remember(controlador) { mutableStateOf(estado.turnos) }
-    LaunchedEffect(controlador, estado.turnos, estado.errores, estado.fin, controlador.fase) {
-        expresion = when {
-            estado.fin == Fin.RESUELTO -> "victory"
-            estado.fin != null -> "defeat"
-            estado.errores > erroresPrevios -> "error"
-            estado.turnos > turnosPrevios -> "correct"
-            else -> "normal"
-        }
-        erroresPrevios = estado.errores
-        turnosPrevios = estado.turnos
-        if (estado.fin == null && controlador.fase == FasePartida.Jugando) {
-            kotlinx.coroutines.delay(900L)
-            expresion = "thinking"
-        }
-    }
+    val expresion = recordarExpresionMichi(controlador, estado, controlador.fase == FasePartida.Jugando)
 
     Column(
         modifier

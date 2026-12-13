@@ -13,8 +13,25 @@ data class Evento(
     val chatId: String,
     val visibilidad: VisibilidadEvento = VisibilidadEvento.PUBLICO,
     val fotoUrl: String? = null,
-    val adminsIds: List<String> = emptyList()
-)
+    val adminsIds: List<String> = emptyList(),
+    val cancelado: Boolean = false,
+    val ubicacionConocida: Boolean = true,
+    val solicitudAsistencia: EstadoSolicitudAsistencia? = null
+) {
+    fun asistenciaElegida(asisteEnLista: Boolean): Boolean = when (solicitudAsistencia) {
+        EstadoSolicitudAsistencia.ALTA_PENDIENTE, EstadoSolicitudAsistencia.ALTA_CONFIRMADA -> true
+        EstadoSolicitudAsistencia.BAJA_PENDIENTE, EstadoSolicitudAsistencia.BAJA_CONFIRMADA -> false
+        EstadoSolicitudAsistencia.RECHAZADA, null -> asisteEnLista
+    }
+}
+
+enum class EstadoSolicitudAsistencia(val etiqueta: String) {
+    ALTA_PENDIENTE("Asistencia pendiente de confirmación"),
+    BAJA_PENDIENTE("Baja pendiente de confirmación"),
+    ALTA_CONFIRMADA("Asistencia confirmada por el organizador"),
+    BAJA_CONFIRMADA("Baja confirmada por el organizador"),
+    RECHAZADA("El organizador no aceptó la solicitud")
+}
 
 data class ParticipanteEvento(
     val usuarioId: String,
@@ -58,3 +75,6 @@ enum class VisibilidadEvento {
         }
     }
 }
+
+internal fun String.esVisibilidadEventoPublica(): Boolean =
+    trim().uppercase() in setOf("PUBLIC", "PUBLICO", "PÚBLICO")

@@ -6,6 +6,8 @@ import com.renea.arete_social.data.crypto.GestorIdentidadEcdsa
 import com.renea.arete_social.data.crypto.PinesIdentidad
 import com.renea.arete_social.data.local.outbox.GestorOutboxLocal
 import com.renea.arete_social.domain.mesh.MessageRouter
+import com.renea.arete_social.domain.mesh.MichiPrivateChannel
+import com.renea.arete_social.domain.mesh.MichiPrivateLease
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.mesh.PeerConnection
 import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
@@ -54,6 +56,7 @@ class MessageRouterMesh(
     private val puedeAnunciarIdentidad: () -> Boolean = { true }
 ) : MessageRouter {
 
+    private val cifradorMichi = cifradorE2ee
     private val proteccion = cifradorE2ee?.let(::ProteccionMesh)
     internal var recibirDirecto: (suspend (PaqueteMesh) -> Boolean)? = null
     private val paquetesVistos     = ConcurrentHashMap<String, Long>()
@@ -165,6 +168,114 @@ class MessageRouterMesh(
         return nu1.isNotEmpty() && nu1 == nu2
     }
 
+    private data class MichiLink(val lease: MichiPrivateLease, val firmaLocal: String, val firmaRemota: String,
+        val cifradoRemoto: String, val recibir: suspend (String) -> Unit)
+    @Volatile private var michiLink: MichiLink? = null
+
+    private fun claveMichiVerificada(owner: String): String? = runCatching {
+        if (tieneAlertaTofu(owner) || pinesIdentidad.obtenerEstado(owner) != EstadoVerificacionIdentidad.VERIFICADO) null
+        else pinesIdentidad.obtener(owner)
+    }.getOrNull()
+
+    private fun claveMichiCifrado(owner: String): String? = runCatching {
+        val cipher = cifradorMichi ?: return null
+        if (!MichiPrivateChannel.verifiedEncryption(cipher.obtenerOrigenClavePublicaConocida(owner))) null
+        else cipher.obtenerClavePublicaConocida(owner)
+    }.getOrNull()
+
+    /** Read-only readiness hint, not an authorization or proof of remote pet identity. */
+    internal fun michiPeerReady(local: String, remote: String): Boolean =
+        usuarioIdProveedor() == local && MichiPrivateChannel.owners(local, remote) &&
+            claveMichiVerificada(remote) != null && claveMichiCifrado(remote) != null &&
+            candidatosPara(remote).any { peer ->
+                val d = peer.dispositivo
+                peer.estaConectado() && MichiPrivateChannel.localTransport(canalDePeer(peer)) &&
+                    listOfNotNull(d.id, d.macAddress).any { usuarioAutenticadoDe(it) == remote }
+            }
+
+    /** Only an explicit foreground feature session may call this. No automatic subscription.
+     * permitted must check current friendship, block state, foreground and local authorization.
+     * The caller MUST validate structured messages and bilateral consent before durable storage. */
+    internal class MichiConnection internal constructor(val localKey: String, val remoteKey: String,
+        private val valid: () -> Boolean, private val send: suspend (String) -> Boolean,
+        private val signer: (String) -> String?,
+        private val finish: () -> Unit) : AutoCloseable {
+        fun live() = valid()
+        suspend fun transmit(clear: String) = send(clear)
+        fun sign(data: String) = signer(data)
+        override fun close() = finish()
+    }
+
+    @Synchronized internal fun abrirMichiPrivado(local: String, remote: String,
+        permitted: () -> Boolean, recibir: suspend (String) -> Unit): MichiConnection? {
+        // El intercambio Michi sigue siendo experimental: ningún llamador puede abrirlo en release.
+        if (!com.renea.arete_social.BuildConfig.DEBUG) return null
+        if (usuarioIdProveedor() != local || gestorIdentidad == null || !MichiPrivateChannel.owners(local, remote)) return null
+        val localKey = gestorIdentidad.obtenerClavePublicaBase64() ?: return null
+        val firma = claveMichiVerificada(remote) ?: return null
+        val cifrado = claveMichiCifrado(remote) ?: return null
+        val lease = MichiPrivateLease(local, remote, System.currentTimeMillis(), permitted)
+        if (!lease.live(System.currentTimeMillis())) return null
+        cerrarMichiPrivado()
+        val link = MichiLink(lease, localKey, firma, cifrado, recibir)
+        michiLink = link
+        return MichiConnection(localKey, firma, { michiVigente(link) },
+            { clear -> enviarMichiPrivado(link, clear) },
+            { data -> if (michiVigente(link)) gestorIdentidad.firmar(data) else null },
+            { synchronized(this) { if (michiLink === link) cerrarMichiPrivado() } })
+    }
+    @Synchronized private fun cerrarMichiPrivado() {
+        michiLink?.lease?.close()
+        michiLink = null
+    }
+    private fun michiVigente(link: MichiLink): Boolean {
+        val lease = link.lease
+        val valid = com.renea.arete_social.BuildConfig.DEBUG && michiLink === link &&
+            usuarioIdProveedor() == lease.local && lease.live(System.currentTimeMillis()) &&
+            gestorIdentidad?.obtenerClavePublicaBase64() == link.firmaLocal &&
+            claveMichiVerificada(lease.remote) == link.firmaRemota && claveMichiCifrado(lease.remote) == link.cifradoRemoto
+        if (!valid) lease.close()
+        return valid
+    }
+    private fun origenMichi(peer: PeerConnection, origin: String): Boolean =
+        peer.dispositivo.id == origin || peer.dispositivo.macAddress == origin
+
+    private suspend fun recibirMichiPrivado(p: PaqueteMesh, origin: String?) {
+        val link = michiLink ?: return
+        val lease = link.lease
+        val gi = gestorIdentidad ?: return
+        val cipher = cifradorMichi ?: return
+        if (origin == null || !michiVigente(link) || !MichiPrivateChannel.accepts(p, lease.local, lease.remote, System.currentTimeMillis()) ||
+            p.clavePublicaRemitente != link.firmaRemota || usuarioAutenticadoDe(origin) != lease.remote ||
+            peers.values.none { it.estaConectado() && MichiPrivateChannel.localTransport(canalDePeer(it)) && origenMichi(it, origin) } ||
+            !permitir(origin)) return
+        if (!gi.verificarFirma(p.datosFirmados(), p.firma ?: return, link.firmaRemota)) return
+        val clear = runCatching { cipher.descifrarVerificado(p.contenido, link.cifradoRemoto, lease.local, lease.remote, lease.local, MichiPrivateChannel.ID) }.getOrNull() ?: return
+        if (clear.length !in 1..MichiPrivateChannel.MAX_CLEAR || !michiVigente(link) || !lease.claim(p.id, System.currentTimeMillis())) return
+        if (michiVigente(link)) link.recibir(clear) // no general SharedFlow, no relay, no outbox
+    }
+
+    /** Directed local delivery only. true = link accepted frame, NOT social receipt. */
+    private suspend fun enviarMichiPrivado(link: MichiLink, clear: String): Boolean {
+        val lease = link.lease
+        val cipher = cifradorMichi ?: return false
+        if (clear.length !in 1..MichiPrivateChannel.MAX_CLEAR || !michiVigente(link)) return false
+        val encrypted = runCatching { cipher.cifrar(clear, link.cifradoRemoto, lease.local, lease.remote, MichiPrivateChannel.ID) }.getOrNull() ?: return false
+        val packet = firmarPropio(PaqueteMesh(java.util.UUID.randomUUID().toString(), MichiPrivateChannel.ID,
+            lease.local, lease.remote, encrypted, ttl = 1))
+        if (!MichiPrivateChannel.accepts(packet, lease.remote, lease.local, System.currentTimeMillis()) ||
+            !michiVigente(link) || !lease.claim(packet.id, System.currentTimeMillis())) return false
+        for (peer in candidatosPara(lease.remote)) {
+            val d = peer.dispositivo
+            if (!MichiPrivateChannel.localTransport(canalDePeer(peer)) ||
+                listOfNotNull(d.id, d.macAddress).none { usuarioAutenticadoDe(it) == lease.remote }) continue
+            if (!michiVigente(link)) return false
+            // Do not automatically try another link after an ambiguous failure.
+            return try { peer.enviar(packet) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
+        }
+        return false
+    }
+
     override suspend fun enrutar(paquete: PaqueteMesh, origenMac: String?) {
         enrutarInterno(paquete, origenMac)
     }
@@ -176,6 +287,10 @@ class MessageRouterMesh(
         enrutarInterno(paquete, mac)
 
     private suspend fun enrutarInterno(paquete: PaqueteMesh, origenMac: String?): Boolean {
+        if (paquete.chatId == MichiPrivateChannel.ID) {
+            recibirMichiPrivado(paquete, origenMac)
+            return false // Transport receipt is NOT a confirmed social encounter.
+        }
         val miId = usuarioIdProveedor()
         val esPropio = coincidenIds(paquete.remitenteId, miId)
         if (!esPropio && miId == null && gestorIdentidad != null) return false
@@ -492,6 +607,7 @@ class MessageRouterMesh(
         paquete: PaqueteMesh,
         canalesPermitidos: Set<String>?
     ): Boolean {
+        if (paquete.chatId == MichiPrivateChannel.ID) return false
         val paqueteAEnviar = prepararSalida(paquete) ?: return false
         val candidatos = candidatosPara(destinatarioId).filter { peer ->
             canalesPermitidos == null || canalDePeer(peer) in canalesPermitidos
@@ -521,6 +637,7 @@ class MessageRouterMesh(
         reenviarConConteo(paquete, origenPeerId = null) > 0
 
     override suspend fun reenviarLocal(paquete: PaqueteMesh, canalesPermitidos: Set<String>): Boolean {
+        if (paquete.chatId == MichiPrivateChannel.ID) return false
         val paqueteAEnviar = prepararSalida(paquete) ?: return false
         var enviados = 0
         for ((_, peer) in peers) {
@@ -547,6 +664,7 @@ class MessageRouterMesh(
     }
 
     private suspend fun reenviarConConteo(paquete: PaqueteMesh, origenPeerId: String? = null): Int {
+        if (paquete.chatId == MichiPrivateChannel.ID) return 0
         val paqueteAEnviar = prepararSalida(paquete) ?: return 0
 
         // Relay probabilístico por densidad de red
@@ -688,6 +806,7 @@ class MessageRouterMesh(
     }
 
     override fun reiniciar() {
+        cerrarMichiPrivado()
         paquetesVistos.clear()
         mensajesPendientes.clear()
         peers.clear()

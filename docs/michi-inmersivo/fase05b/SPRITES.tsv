@@ -1,0 +1,19 @@
+archivo	etapa	accion	direccion	frame	duracion_ms	ancla	bbox_alpha	sha256
+app/src/main/res/drawable-nodpi/michi_bebe_terminal_north_00.png	bebe	terminal	north	00	160	32,59	(20, 19, 44, 59)	f1895be41718edc089ebcd4d4fec52fba4bafed5ffdaa6b2c9de18b5e4050873
+app/src/main/res/drawable-nodpi/michi_bebe_terminal_north_01.png	bebe	terminal	north	01	160	32,59	(18, 19, 44, 59)	0cd46286bec1e3ab2bf2a13613cd87c226d3aa167bd8b415842671d9187263ad
+app/src/main/res/drawable-nodpi/michi_bebe_terminal_north_02.png	bebe	terminal	north	02	160	32,59	(20, 19, 44, 59)	f1895be41718edc089ebcd4d4fec52fba4bafed5ffdaa6b2c9de18b5e4050873
+app/src/main/res/drawable-nodpi/michi_bebe_terminal_north_03.png	bebe	terminal	north	03	160	32,59	(20, 19, 46, 59)	13469144ef9b5908674b43a4ed25acf3d851982163e3e57ffcbd198c62f935b9
+app/src/main/res/drawable-nodpi/michi_nino_terminal_north_00.png	nino	terminal	north	00	160	32,59	(18, 13, 46, 59)	c4bc10a1f9137d3381916bcbf6d1ac16bb0168342c0149e94c7391ab72247352
+app/src/main/res/drawable-nodpi/michi_nino_terminal_north_01.png	nino	terminal	north	01	160	32,59	(16, 13, 46, 59)	e88c9a1f437b600aa5da16e9859dc102d5dab08fd61e352c48c14a6e64aa59df
+app/src/main/res/drawable-nodpi/michi_nino_terminal_north_02.png	nino	terminal	north	02	160	32,59	(18, 13, 46, 59)	c4bc10a1f9137d3381916bcbf6d1ac16bb0168342c0149e94c7391ab72247352
+app/src/main/res/drawable-nodpi/michi_nino_terminal_north_03.png	nino	terminal	north	03	160	32,59	(18, 13, 48, 59)	4c8bb8bfa76da0968c9e82c449239e6571266191bb84056161f0eeca9473f0ca
+app/src/main/res/drawable-nodpi/michi_adult_terminal_north_00.png	adult	terminal	north	00	160	32,59	(15, 3, 49, 59)	15417c2b67f5b661e0f5307dae04a3224fa79e903bec72dfb1c1b4f777a34d46
+app/src/main/res/drawable-nodpi/michi_adult_terminal_north_01.png	adult	terminal	north	01	160	32,59	(14, 3, 49, 59)	49592b64e1fa9622d769dff0ced826ca614a883dd9f3c4da0fc27d7b44d1795b
+app/src/main/res/drawable-nodpi/michi_adult_terminal_north_02.png	adult	terminal	north	02	160	32,59	(15, 3, 49, 59)	15417c2b67f5b661e0f5307dae04a3224fa79e903bec72dfb1c1b4f777a34d46
+app/src/main/res/drawable-nodpi/michi_adult_terminal_north_03.png	adult	terminal	north	03	160	32,59	(15, 3, 50, 59)	0034925acebe5e5fdb49e82696071161d8907bbfc3e4f92fbab6948515aa4211
+app/src/main/res/drawable-nodpi/michi_anciano_terminal_north_00.png	anciano	terminal	north	00	160	32,59	(15, 3, 49, 59)	09f1fb38bc871c14a2f06aaea8bc4dcac912f3d503148600fd4a4bf3c6abc395
+app/src/main/res/drawable-nodpi/michi_anciano_terminal_north_01.png	anciano	terminal	north	01	160	32,59	(14, 3, 49, 59)	3e5321929601ccfff1646d1571dafe2f41b3abe8a7afcf06473678f5ee1fc888
+app/src/main/res/drawable-nodpi/michi_anciano_terminal_north_02.png	anciano	terminal	north	02	160	32,59	(15, 3, 49, 59)	09f1fb38bc871c14a2f06aaea8bc4dcac912f3d503148600fd4a4bf3c6abc395
+app/src/main/res/drawable-nodpi/michi_anciano_terminal_north_03.png	anciano	terminal	north	03	160	32,59	(15, 3, 50, 59)	c3465125d6827652f31e141ef52d173ef1cc1bffa5368499a66e8993a93c8536
+app/src/main/res/drawable-nodpi/michi_bebe_rest_transition_2.png	bebe	rest	south/3-4	2	120	32,59	(19, 27, 44, 60)	bc0d0cdac3e7c6bff2c16a0170ff93458435d97761864c34eb6ccfc210ea3adf
+app/src/main/res/drawable-nodpi/michi_nino_rest_transition_2.png	nino	rest	south/3-4	2	120	32,59	(18, 23, 46, 60)	bcc39558dc7c630ba701a84f182a65a9d0c4fd3c364e2bb0a97ea7c767109ff0

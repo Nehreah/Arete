@@ -4,7 +4,6 @@ import com.renea.arete_social.domain.model.EncuentroRemoto
 import com.renea.arete_social.domain.model.EstadoEncuentro
 import com.renea.arete_social.domain.model.Ubicacion
 import com.renea.arete_social.domain.repository.RepositorioEncuentros
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 class RepositorioEncuentrosLocal(
@@ -14,20 +13,18 @@ class RepositorioEncuentrosLocal(
     private val encuentros = ConcurrentHashMap<String, EncuentroRemoto>()
     private val ubicaciones = ConcurrentHashMap<String, ConcurrentHashMap<String, Ubicacion>>()
 
-    override suspend fun solicitar(amigoId: String): String {
+    override suspend fun solicitar(amigoId: String, encuentroId: String) {
         val miId = miUsuarioIdProveedor() ?: "yo"
-        val id = UUID.randomUUID().toString()
         val ahora = System.currentTimeMillis()
         val remoto = EncuentroRemoto(
-            id = id,
+            id = encuentroId,
             solicitanteId = miId,
             invitadoId = amigoId,
             estado = EstadoEncuentro.PENDIENTE,
             expiraEnMillis = ahora + 10 * 60 * 1000L,
             creadoEnMillis = ahora
         )
-        encuentros[id] = remoto
-        return id
+        encuentros.putIfAbsent(encuentroId, remoto)
     }
 
     override suspend fun responder(encuentroId: String, acepta: Boolean): EstadoEncuentro {

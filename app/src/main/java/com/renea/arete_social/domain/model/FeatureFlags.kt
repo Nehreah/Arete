@@ -93,7 +93,8 @@ object ProtocoloCanalesMesh {
         CANAL_SENALES_MESH,
         CANAL_ENCUENTROS_MESH,
         CANAL_VISITA_SYNC,
-        CANAL_AMBIENTE_SYNC
+        CANAL_AMBIENTE_SYNC,
+        com.renea.arete_social.domain.mesh.MichiPrivateChannel.ID
     )
 
     /**

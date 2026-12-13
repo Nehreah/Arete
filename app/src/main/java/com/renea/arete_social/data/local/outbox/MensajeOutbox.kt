@@ -8,6 +8,7 @@ enum class EstadoEnvioOutbox {
     ENVIANDO,
     ENVIADO,
     ACEPTADO_POR_ENLACE,
+    PUBLICADO_POR_ENLACE,
     ENTREGADO,
     REQUIERE_ATENCION
 }
@@ -24,7 +25,8 @@ data class MensajeOutbox(
     val contenido: String,
     val timestamp: Long,
     val estado: EstadoEnvioOutbox = EstadoEnvioOutbox.PENDIENTE,
-    val intentos: Int = 0
+    val intentos: Int = 0,
+    val cuentaLocal: String = ""
 ) {
     fun toDomain(): Mensaje = Mensaje(
         id = id,
@@ -35,7 +37,8 @@ data class MensajeOutbox(
         destinatarioId = destinatarioId,
         estadoEntrega = when (estado) {
             EstadoEnvioOutbox.PENDIENTE, EstadoEnvioOutbox.ENVIANDO -> EstadoEntregaMensaje.PENDIENTE
-            EstadoEnvioOutbox.ACEPTADO_POR_ENLACE -> EstadoEntregaMensaje.ACEPTADO_POR_ENLACE
+            EstadoEnvioOutbox.ACEPTADO_POR_ENLACE, EstadoEnvioOutbox.PUBLICADO_POR_ENLACE ->
+                EstadoEntregaMensaje.ACEPTADO_POR_ENLACE
             EstadoEnvioOutbox.ENVIADO -> EstadoEntregaMensaje.SIN_CONFIRMACION
             EstadoEnvioOutbox.ENTREGADO -> EstadoEntregaMensaje.ENTREGADO
             EstadoEnvioOutbox.REQUIERE_ATENCION -> EstadoEntregaMensaje.REQUIERE_ATENCION

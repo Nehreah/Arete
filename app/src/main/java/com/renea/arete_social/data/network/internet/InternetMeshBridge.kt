@@ -175,7 +175,8 @@ class InternetMeshBridge(
             canal.startsWith("local-dm-") -> paquete.destinatarioId != null && cifradorE2ee?.esCifrado(paquete.contenido) == true
             canal == ProtocoloCanalesMesh.CANAL_RECIBO_DM -> paquete.destinatarioId != null &&
                 paquete.contenido.length in 1..64
-            canal.startsWith("community:sync:") -> paquete.contenido.startsWith("COMM_CIFRADO:")
+            canal.startsWith("community:sync:") -> paquete.destinatarioId != null &&
+                paquete.contenido.startsWith(com.renea.arete_social.data.mesh.ProteccionMesh.PREFIJO)
             else -> false
         }
     }
@@ -228,7 +229,8 @@ class InternetMeshBridge(
         val seleccion = alternativas.firstNotNullOfOrNull { red ->
             val capacidades = cm?.getNetworkCapabilities(red)
             if (capacidades != null && capacidades.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                capacidades.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED) &&
+                (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.P ||
+                    capacidades.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED)) &&
                 capacidades.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
                 !capacidades.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) &&
                 (permitirEnDatosMoviles() || !capacidades.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))
@@ -530,5 +532,6 @@ class InternetMeshBridge(
         }
         _conectadoAInternet.value = false
         redRelay = null
+        ultimoFetchPorTag.clear()
     }
 }

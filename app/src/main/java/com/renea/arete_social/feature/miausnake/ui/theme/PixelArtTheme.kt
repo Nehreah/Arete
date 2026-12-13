@@ -89,8 +89,6 @@ class PixelArtTheme(context: Context, override val palette: GamePalette = GamePa
         listOf(load(R.drawable.miau_pixel_bug_moth), load(R.drawable.miau_pixel_bug_moth_pulse0), load(R.drawable.miau_pixel_bug_moth_glitch), load(R.drawable.miau_pixel_bug_moth_pulse1))
     )
     private val effects = listOf(load(R.drawable.miau_pixel_fx_0), load(R.drawable.miau_pixel_fx_1), load(R.drawable.miau_pixel_fx_2), load(R.drawable.miau_pixel_fx_3))
-    private val periods = longArrayOf(850, 1100, 620, 480, 1250, 940)
-    private val flashes = longArrayOf(100, 150, 80, 90, 130, 180)
     private var lastFood: com.renea.arete_social.feature.miausnake.core.Cell? = null
     private var lastCount = -1
     private var lastTime = -1L
@@ -121,9 +119,7 @@ class PixelArtTheme(context: Context, override val palette: GamePalette = GamePa
         lastCount = count; lastFood = foodCell; lastTime = timeMs
         val i = Math.floorMod(count, insects.size)
         val frames = insects[i]
-        val phase = Math.floorMod(timeMs + i * 137L, periods[i])
-        val burst = flashes[i] * 3L
-        val frame = if (phase < burst) 1 + (phase / flashes[i]).toInt() else 0
+        val frame = BugGlitchCycle.frame(i, timeMs)
         val rect = layout.cellRect(foodCell)
         if (!sprite(frames[frame] ?: frames[0], rect)) with(fallback) { food(rect) }
     }

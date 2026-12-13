@@ -79,7 +79,7 @@ class MapaViewModel(
     fun iniciar() {
         if (trabajos.isNotEmpty()) return
 
-        var ultimaLoc: com.renea.arete_social.domain.model.Ubicacion? = GestorSesionLocal.obtenerUltimaUbicacion()
+        var ultimaLoc = GestorSesionLocal.obtenerUltimaUbicacion()?.takeIf { it.esPosicionReciente() }
 
         iniciarServiciosDeDescubrimiento()
         refrescarObrasCercanas(emptyList())
@@ -99,6 +99,9 @@ class MapaViewModel(
                     }
                 }
                 .collect { ubicacion ->
+                    if (!ubicacion.esPosicionReciente() || ubicacion.timestamp < (ultimaLoc?.timestamp ?: 0L)) {
+                        return@collect
+                    }
                     ultimaLoc = ubicacion
                     hayUbicacion = true
                     GestorSesionLocal.guardarUltimaUbicacion(ubicacion.latitud, ubicacion.longitud, ubicacion.timestamp)
@@ -124,23 +127,12 @@ class MapaViewModel(
                 }
         }
 
-        // Heartbeat de presencia cada 30 segundos:
-        // Si el usuario no se mueve físicamente, el GPS deja de emitir. Con este refresco,
-        // la ubicación se mantiene vigente en el radar local de los demás.
         trabajos += viewModelScope.launch {
             while (isActive) {
-                delay(30_000L)
-                // No refrescar si la ubicación está pausada por inactividad (ahorra batería y privacidad)
-                if (gestorAutoPausa?.estaPausado() == true) continue
-                ultimaLoc?.let { loc ->
-                    val ahora = System.currentTimeMillis()
-                    // B-09: No refrescar timestamp si la fijación GPS tiene más de 2 minutos
-                    if (ahora - loc.timestamp <= 120_000L) {
-                        val refrescada = loc.copy(timestamp = ahora)
-                        prepararUbicacionParaSubir(refrescada)?.let { paraSubir ->
-                            runCatching { repositorioUsuarios.actualizarUbicacion(usuarioId, paraSubir) }
-                        }
-                    }
+                delay(10_000L)
+                if (ultimaLoc?.esPosicionReciente() == false) {
+                    ultimaLoc = null
+                    actualizar { it.copy(ubicacionPropia = null) }
                 }
             }
         }

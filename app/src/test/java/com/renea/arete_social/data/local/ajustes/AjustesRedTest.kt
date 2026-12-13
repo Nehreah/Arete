@@ -49,7 +49,7 @@ class AjustesRedTest {
 
     @Test
     fun agregarYEliminarRelay_persisteCorrectamente() {
-        val nuevoRelay = "https://mi-nodo-relay.com"
+        val nuevoRelay = "wss://mi-nodo-relay.com"
         AjustesRed.agregarRelay(dummyContext, nuevoRelay)
         var relays = AjustesRed.obtenerRelaysConfigurados(dummyContext)
         assertTrue(relays.contains(nuevoRelay))

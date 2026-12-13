@@ -84,20 +84,7 @@ class ComunidadDetalleViewModel(
                     val eventosReales = runCatching {
                         withTimeoutOrNull(1000L) { repositorioEventos.listarPorComunidad(comunidadId) }
                     }.getOrNull() ?: return@collect
-                    val listaEventos = eventosReales.map { ev ->
-                        EventoComunidad(
-                            id = ev.id,
-                            titulo = ev.nombre,
-                            fecha = formatearFecha(ev.fecha),
-                            ubicacion = "📍 Lat: ${String.format(Locale.ROOT, "%.4f", ev.ubicacion.latitud)}, Lon: ${String.format(Locale.ROOT, "%.4f", ev.ubicacion.longitud)}",
-                            descripcion = ev.descripcion,
-                            asistentes = ev.participantesIds.size,
-                            asistire = ev.participantesIds.any { mismoId(it, usuarioId) },
-                            latitud = ev.ubicacion.latitud,
-                            longitud = ev.ubicacion.longitud,
-                            eventoReal = ev
-                        )
-                    }
+                    val listaEventos = eventosReales.map(::convertirEvento)
                     _estado.value = actual.copy(eventos = listaEventos)
                 }
             }
@@ -174,20 +161,7 @@ class ComunidadDetalleViewModel(
             val eventosReales = runCatching {
                 withTimeoutOrNull(1000L) { repositorioEventos.listarPorComunidad(comunidadId) }
             }.getOrNull() ?: emptyList()
-            val listaEventos = eventosReales.map { ev ->
-                EventoComunidad(
-                    id = ev.id,
-                    titulo = ev.nombre,
-                    fecha = formatearFecha(ev.fecha),
-                    ubicacion = "📍 Lat: ${String.format(Locale.ROOT, "%.4f", ev.ubicacion.latitud)}, Lon: ${String.format(Locale.ROOT, "%.4f", ev.ubicacion.longitud)}",
-                    descripcion = ev.descripcion,
-                    asistentes = ev.participantesIds.size,
-                    asistire = ev.participantesIds.any { mismoId(it, usuarioId) },
-                    latitud = ev.ubicacion.latitud,
-                    longitud = ev.ubicacion.longitud,
-                    eventoReal = ev
-                )
-            }
+            val listaEventos = eventosReales.map(::convertirEvento)
 
             // Carga de archivos reales de la comunidad
             val listaArchivos = runCatching { repositorioComunidades.listarArchivosComunidad(comunidadId) }.getOrDefault(emptyList())
@@ -321,15 +295,22 @@ class ComunidadDetalleViewModel(
                 }
             }
 
-            repositorioComunidades.crearPublicacionMuro(
-                comunidadId = comunidadId,
-                autorId = usuarioId,
-                autorNombre = miNombre,
-                contenido = textoLimpio,
-                imagenBytes = bytes,
-                extension = ext,
-                categoria = categoria
-            )
+            try {
+                repositorioComunidades.crearPublicacionMuro(
+                    comunidadId = comunidadId,
+                    autorId = usuarioId,
+                    autorNombre = miNombre,
+                    contenido = textoLimpio,
+                    imagenBytes = bytes,
+                    extension = ext,
+                    categoria = categoria
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(context, e.message ?: "No se pudo publicar.", android.widget.Toast.LENGTH_SHORT).show()
+                return@launch
+            }
 
             cargar()
         }
@@ -345,22 +326,31 @@ class ComunidadDetalleViewModel(
         }
     }
 
+    private fun convertirEvento(evento: com.renea.arete_social.domain.model.Evento): EventoComunidad {
+        val ubicacion = evento.ubicacion.takeIf { evento.ubicacionConocida }
+        return EventoComunidad(
+            id = evento.id,
+            titulo = evento.nombre,
+            fecha = formatearFecha(evento.fecha),
+            ubicacion = ubicacion?.let { String.format(Locale.ROOT, "📍 Lat: %.4f, Lon: %.4f", it.latitud, it.longitud) }
+                ?: "Sin ubicación",
+            descripcion = evento.descripcion,
+            asistentes = evento.participantesIds.size,
+            asistire = evento.asistenciaElegida(evento.participantesIds.any { mismoId(it, usuarioId) }),
+            latitud = ubicacion?.latitud,
+            longitud = ubicacion?.longitud,
+            eventoReal = evento,
+            puedeCambiarAsistencia = !evento.cancelado && !mismoId(evento.creadorId, usuarioId)
+        )
+    }
+
     fun toggleAsistir(eventoId: String) {
         val actual = _estado.value
         if (actual !is ComunidadDetalleUiState.Listo) return
 
         val evento = actual.eventos.find { it.id == eventoId } ?: return
+        if (!evento.puedeCambiarAsistencia) return
         val vaAAsistir = !evento.asistire
-
-        val actualizados = actual.eventos.map { ev ->
-            if (ev.id == eventoId) {
-                val nuevosAsistentes = if (vaAAsistir) ev.asistentes + 1 else (ev.asistentes - 1).coerceAtLeast(0)
-                ev.copy(asistire = vaAAsistir, asistentes = nuevosAsistentes)
-            } else {
-                ev
-            }
-        }
-        _estado.value = actual.copy(eventos = actualizados)
 
         viewModelScope.launch {
             runCatching {
@@ -369,7 +359,7 @@ class ComunidadDetalleViewModel(
                 } else {
                     repositorioEventos.salir(eventoId, usuarioId)
                 }
-            }
+            }.onSuccess { cargar() }
         }
     }
 

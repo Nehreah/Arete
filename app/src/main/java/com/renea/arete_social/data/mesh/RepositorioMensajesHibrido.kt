@@ -48,7 +48,8 @@ class RepositorioMensajesHibrido(
     private val pinesIdentidad: com.renea.arete_social.data.crypto.PinesIdentidad? = null,
     private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
     private val gestorIdentidad: com.renea.arete_social.data.crypto.GestorIdentidadEcdsa? = null,
-    private val estaBloqueado: suspend (String) -> Boolean = { false }
+    private val estaBloqueado: suspend (String) -> Boolean = { false },
+    private val chatGrupalRestringido: suspend (String) -> Boolean = { false }
 ) : RepositorioMensajes {
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -56,7 +57,7 @@ class RepositorioMensajesHibrido(
     private val ultimoIdentEnviadoPorPeer = ConcurrentHashMap<String, Long>()
 
     /** Chats (ids UI y ids Mesh) que el usuario abrió: sus mensajes de grupo se persisten aunque la pantalla se cierre. */
-    private val chatsSeguidos: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val chatsSeguidos: MutableSet<Pair<String, String>> = ConcurrentHashMap.newKeySet()
 
     @Volatile
     var onMensajeNuevoRecibido: ((remitenteId: String, chatId: String, contenido: String, mensajeId: String, timestamp: Long) -> Unit)? = null
@@ -68,7 +69,10 @@ class RepositorioMensajesHibrido(
     }
 
     init {
-        (messageRouter as? MessageRouterMesh)?.recibirDirecto = ::recibirDirecto
+        (messageRouter as? MessageRouterMesh)?.let { router ->
+            router.recibirDirecto = ::recibirDirecto
+            router.guardarDifusionLocal = ::guardarDifusion
+        }
         // Receptor global: ningún paquete se pierde por estar la pantalla del chat cerrada.
         scope.launch {
             messageRouter.todosLosPaquetesEntrantes().collect { paquete ->
@@ -239,45 +243,55 @@ class RepositorioMensajesHibrido(
         // Paquetes internos de la app (JSON con "type"): solo regalos y avisos de amistad se
         // conservan como mensaje (se ven en texto amable). El resto son datos técnicos: nunca
         // deben aparecer como mensajes ni crear chats fantasma.
-        val esProtocolo = TextoMensaje.esProtocolo(p.contenido)
-        if (esProtocolo && !TextoMensaje.protocoloVisibleEnChat(p.contenido)) return
-        if (esProtocolo && p.destinatarioId == null) return
-
+        if (p.destinatarioId == null) {
+            if (messageRouter !is MessageRouterMesh && !chatGrupalRestringido(p.chatId)) {
+                miUsuarioIdProveedor()?.let { guardarDifusion(p, it) }
+            }
+            return
+        }
+        // Los DMs de texto se guardan en recibirDirecto; aquí solo van avisos visibles del protocolo.
+        if (!TextoMensaje.esProtocolo(p.contenido) || !TextoMensaje.protocoloVisibleEnChat(p.contenido)) return
         val outbox = gestorOutboxLocal ?: return
         val miId = miUsuarioIdProveedor() ?: return
-        if (coincidenIds(p.remitenteId, miId)) return                         // eco propio: ya está en la Outbox
-
-        val esDirecto = p.destinatarioId != null
-        if (esDirecto && !esProtocolo) return // Los DMs se guardan en recibirDirecto antes del recibo.
-        if (esDirecto && estaBloqueado(p.remitenteId)) return
-
-        // H-04: Para paquetes directos (DM), derivar SIEMPRE el chatDestino local determinístico
-        // a partir de los dos IDs, en vez de confiar en p.chatId que puede ser manipulado.
-        val chatDestino = if (esDirecto || esProtocolo) localChatId(miId, p.remitenteId) else p.chatId
-
-        if (esDirecto) {
-            if (!coincidenIds(p.destinatarioId, miId)) return                  // dirigido a otro: solo se retransmite
-            outbox.registrarChatDirecto(chatDestino, miId, p.remitenteId)
-        } else {
-            // Difusión (general/sala/evento…): solo si el usuario sigue ese chat, para no llenar
-            // el disco con mensajes de salas ajenas que solo estamos retransmitiendo.
-            if (p.chatId != ID_CHAT_GENERAL && p.chatId !in chatsSeguidos) return
-        }
-
-        val insertado = outbox.guardarRecibido(
+        if (coincidenIds(p.remitenteId, miId) || !coincidenIds(p.destinatarioId, miId) || estaBloqueado(p.remitenteId)) return
+        val chatDestino = localChatId(miId, p.remitenteId)
+        outbox.registrarChatDirecto(chatDestino, miId, p.remitenteId)
+        outbox.guardarRecibido(
             MensajeOutbox(
                 id = p.id,
                 chatId = chatDestino,
                 remitenteId = p.remitenteId,
-                destinatarioId = p.destinatarioId,               // null en difusión: NUNCA "yo"
+                destinatarioId = p.destinatarioId,
                 contenido = p.contenido,
                 timestamp = p.timestamp
             )
         )
-        // Solo notificar si es un mensaje genuinamente nuevo (no duplicado en SQLite)
-        // y no es un paquete de protocolo (regalo/solicitud/respuesta ya tienen su propia notificación).
-        if (insertado && !esProtocolo) {
-            onMensajeNuevoRecibido?.invoke(p.remitenteId, chatDestino, p.contenido, p.id, p.timestamp)
+    }
+
+    private suspend fun guardarDifusion(paquete: PaqueteMesh, miId: String) {
+        val almacen = gestorOutboxLocal ?: return
+        if (paquete.chatId != ID_CHAT_GENERAL && (miId to paquete.chatId) !in chatsSeguidos) return
+        if (ProtocoloCanalesMesh.esCanalP2P(paquete.chatId) ||
+            paquete.chatId == com.renea.arete_social.domain.model.ProtocoloPerfilBle.CHAT_ID ||
+            paquete.chatId == com.renea.arete_social.domain.model.ProtocoloPaseBle.CHAT_ID ||
+            paquete.chatId == "senales-mesh" || TextoMensaje.esProtocolo(paquete.contenido) ||
+            paquete.contenido.startsWith("[IDENT:") || paquete.contenido.startsWith("[SENAL:") ||
+            coincidenIds(paquete.remitenteId, miId) || estaBloqueado(paquete.remitenteId)
+        ) return
+        if (miUsuarioIdProveedor() != miId) return
+        if (almacen.guardarRecibido(
+                MensajeOutbox(
+                    paquete.id, paquete.chatId, paquete.remitenteId,
+                    contenido = paquete.contenido, timestamp = paquete.timestamp, cuentaLocal = miId
+                )
+            )
+        ) {
+            if (miUsuarioIdProveedor() != miId) return
+            runCatching {
+                onMensajeNuevoRecibido?.invoke(
+                    paquete.remitenteId, paquete.chatId, paquete.contenido, paquete.id, paquete.timestamp
+                )
+            }
         }
     }
 
@@ -303,7 +317,7 @@ class RepositorioMensajesHibrido(
 
     /** Resuelve el id del interlocutor a partir de los mensajes guardados en el chat local. */
     private suspend fun resolverPorPrefijo(chatId: String, miId: String): String? {
-        return gestorOutboxLocal?.obtenerMensajesPorChat(chatId)?.firstNotNullOfOrNull { m ->
+        return gestorOutboxLocal?.obtenerMensajesPorChat(chatId, miId)?.firstNotNullOfOrNull { m ->
             when {
                 coincidenIds(m.destinatarioId, miId) && !coincidenIds(m.remitenteId, miId) -> m.remitenteId
                 m.destinatarioId != null && coincidenIds(m.remitenteId, miId) -> m.destinatarioId
@@ -327,7 +341,9 @@ class RepositorioMensajesHibrido(
 
     override suspend fun buscarChatDirectoExistente(usuarioId1: String, usuarioId2: String): String? {
         val local = localChatId(usuarioId1, usuarioId2)
-        val tieneLocal = gestorOutboxLocal?.obtenerMensajesPorChat(local)?.isNotEmpty() == true
+        val tieneLocal = gestorOutboxLocal?.obtenerMensajesPorChat(local, usuarioId1)?.any {
+            coincidenIds(it.remitenteId, usuarioId1) || coincidenIds(it.destinatarioId, usuarioId1)
+        } == true
         return if (tieneLocal) local else null
     }
 
@@ -372,10 +388,13 @@ class RepositorioMensajesHibrido(
     }
 
     override suspend fun obtenerUltimoMensajeLocal(chatId: String, usuarioIdActual: String): Mensaje? {
+        if (chatGrupalRestringido(chatId)) return null
         val outbox = gestorOutboxLocal ?: return null
         val otro = outbox.obtenerOtroDeChatDirecto(chatId, usuarioIdActual)
         val candidatos = setOfNotNull(chatId, otro?.let { localChatId(usuarioIdActual, it) })
-        return candidatos.mapNotNull { outbox.obtenerUltimoMensaje(it) }
+        return candidatos.flatMap { outbox.obtenerMensajesPorChat(it, usuarioIdActual) }
+            .filter { it.destinatarioId == null || coincidenIds(it.remitenteId, usuarioIdActual) ||
+                coincidenIds(it.destinatarioId, usuarioIdActual) }
             .maxByOrNull { it.timestamp }?.toDomain()
     }
 
@@ -410,7 +429,7 @@ class RepositorioMensajesHibrido(
         outbox.obtenerPendientes(miId, MAX_PENDIENTES_REPUBLICAR)
             .forEach { item ->
                 if (miUsuarioIdProveedor() != miId) return@withLock
-                if (item.contenido.length > PaqueteMesh.MAX_CONTENIDO_MESH_CHARS ||
+                if (chatGrupalRestringido(item.chatId) || item.contenido.length > PaqueteMesh.MAX_CONTENIDO_MESH_CHARS ||
                     (item.destinatarioId != null && cifradorE2ee?.esCifrado(item.contenido) != true)
                 ) {
                     outbox.marcarIncompatible(item)
@@ -441,12 +460,13 @@ class RepositorioMensajesHibrido(
         idMensaje: String?,
         timestamp: Long?
     ): Mensaje {
+        check(!chatGrupalRestringido(chatId)) { "Este chat requiere cifrado de grupo y está deshabilitado." }
         val mensajeId = idMensaje ?: UUID.randomUUID().toString()
         val ahora = timestamp ?: System.currentTimeMillis()
 
         // null para general/salas/eventos: NUNCA se inventa un destinatario.
         val destinatario = obtenerDestinatarioChatDirecto(chatId, remitenteId)
-        chatsSeguidos.add(chatId)
+        chatsSeguidos.add(remitenteId to chatId)
 
         // El chat directo requiere cifrado incluso para texto que parece una señal de control.
         if (destinatario != null) {
@@ -490,8 +510,10 @@ class RepositorioMensajesHibrido(
             else -> chatId
         }
         // Registrar ANTES de suscribirse: el receptor global ya guarda los mensajes de grupo de este chat.
-        chatsSeguidos.add(chatId)
-        chatsSeguidos.add(meshChatId)
+        if (miId != null) {
+            chatsSeguidos.add(miId to chatId)
+            chatsSeguidos.add(miId to meshChatId)
+        }
         val chatsABuscar = setOf(chatId, meshChatId)
 
         val outbox = gestorOutboxLocal
@@ -500,10 +522,13 @@ class RepositorioMensajesHibrido(
                 // StateFlow: emite el valor actual al suscribirse (= carga inicial) y luego cada cambio.
                 outbox.outboxCambios.collect {
                     mapa.clear()
-                    for (c in chatsABuscar) outbox.obtenerMensajesPorChat(c)
-                        .filter { it.destinatarioId == null || coincidenIds(it.remitenteId, miId) || coincidenIds(it.destinatarioId, miId) }
-                        .filter { !TextoMensaje.esProtocolo(it.contenido) || TextoMensaje.protocoloVisibleEnChat(it.contenido) }
-                        .forEach { mapa["${it.remitenteId}:${it.id}"] = it.toDomain() }
+                    for (c in chatsABuscar) {
+                        if (miId == null || miUsuarioIdProveedor() != miId || chatGrupalRestringido(c)) continue
+                        outbox.obtenerMensajesPorChat(c, miId)
+                            .filter { it.destinatarioId == null || coincidenIds(it.remitenteId, miId) || coincidenIds(it.destinatarioId, miId) }
+                            .filter { !TextoMensaje.esProtocolo(it.contenido) || TextoMensaje.protocoloVisibleEnChat(it.contenido) }
+                            .forEach { mapa["${it.remitenteId}:${it.id}"] = it.toDomain() }
+                    }
                     emitir()
                 }
             }
@@ -523,12 +548,12 @@ class RepositorioMensajesHibrido(
     }
 
     override suspend fun eliminarConversacion(chatId: String): Boolean {
-        val miId = miUsuarioIdProveedor()
-        val otro = if (miId != null) obtenerDestinatarioChatDirecto(chatId, miId) else null
-        val altChatId = if (miId != null && otro != null) localChatId(miId, otro) else null
-        val borrado = gestorOutboxLocal?.eliminarConversacion(chatId, altChatId) ?: false
-        chatsSeguidos.remove(chatId)
-        altChatId?.let { chatsSeguidos.remove(it) }
+        val miId = miUsuarioIdProveedor() ?: return false
+        val otro = obtenerDestinatarioChatDirecto(chatId, miId)
+        val altChatId = otro?.let { localChatId(miId, it) }
+        val borrado = gestorOutboxLocal?.eliminarConversacion(chatId, altChatId, miId) ?: false
+        chatsSeguidos.remove(miId to chatId)
+        altChatId?.let { chatsSeguidos.remove(miId to it) }
         return borrado
     }
 }

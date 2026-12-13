@@ -50,7 +50,14 @@ class GestorSnapshotLocal(
                     foto = usuario.foto,
                     portada = usuario.portada,
                     fotoHash = fotoHash,
-                    portadaHash = portadaHash
+                    portadaHash = portadaHash,
+                    hobby = usuario.hobby,
+                    deporte = usuario.deporte,
+                    ritmoMusical = usuario.ritmoMusical,
+                    serieFavorita = usuario.serieFavorita,
+                    libroFavorito = usuario.libroFavorito,
+                    signoZodiacal = usuario.signoZodiacal,
+                    reemplazarCamposOpcionales = true
                 )
                 SyncLogger.d(TAG, "Snapshot de perfil actualizado automáticamente para $miId")
             }.onFailure {

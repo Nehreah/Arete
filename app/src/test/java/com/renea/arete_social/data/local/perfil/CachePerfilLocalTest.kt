@@ -137,8 +137,7 @@ class CachePerfilLocalTest {
         assertTrue(manifiesto.esPrivado)
     }
 
-    @Test fun `snapshot recibido preserva intereses previos al actualizar manifiesto`() {
-        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    @Test fun `snapshot recibido elimina intereses cuando el nuevo manifiesto ya no los anuncia`() {
         val c = cache()
         // 1. Guardar snap con intereses
         c.guardarRecibido(recibido("otro").copy(privado = false, intereses = listOf("deporte")))
@@ -148,8 +147,7 @@ class CachePerfilLocalTest {
                 usuarioId = "otro", nombre = "Otro", esPrivado = false
             )
         )
-        // Los intereses previos se preservan (guardarManifiestoRecibido no los borra)
         val s = c.recibido("otro")!!
-        assertNotNull(s.intereses)
+        assertNull(s.intereses)
     }
 }

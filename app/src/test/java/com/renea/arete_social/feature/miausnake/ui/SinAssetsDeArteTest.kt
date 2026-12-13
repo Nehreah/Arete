@@ -10,42 +10,8 @@ import java.io.File
  * del feature solo contenga código. Los recursos del resto de Aréte (íconos, etc.) no se tocan.
  */
 class SinAssetsDeArteTest {
-    // Fase pixel art: únicamente los PNG aprobados en v216.
-    private val arteAprobado = setOf(
-            "miau_pixel_body_ew.png",
-            "miau_pixel_body_ne.png",
-            "miau_pixel_body_ns.png",
-            "miau_pixel_body_nw.png",
-            "miau_pixel_body_se.png",
-            "miau_pixel_body_ws.png",
-            "miau_pixel_bug_ant.png",
-            "miau_pixel_bug_ant_glitch.png",
-            "miau_pixel_bug_beetle.png",
-            "miau_pixel_bug_beetle_glitch.png",
-            "miau_pixel_bug_dragonfly.png",
-            "miau_pixel_bug_dragonfly_glitch.png",
-            "miau_pixel_bug_fly.png",
-            "miau_pixel_bug_fly_glitch.png",
-            "miau_pixel_bug_ladybug.png",
-            "miau_pixel_bug_ladybug_glitch.png",
-            "miau_pixel_bug_moth.png",
-            "miau_pixel_bug_moth_glitch.png",
-            "miau_pixel_floor.png",
-            "miau_pixel_fx_0.png",
-            "miau_pixel_fx_1.png",
-            "miau_pixel_fx_2.png",
-            "miau_pixel_fx_3.png",
-            "miau_pixel_head_e.png",
-            "miau_pixel_head_n.png",
-            "miau_pixel_head_s.png",
-            "miau_pixel_head_w.png",
-            "miau_pixel_tail_e.png",
-            "miau_pixel_tail_n.png",
-            "miau_pixel_tail_s.png",
-            "miau_pixel_tail_w.png"
-    )
     private val extensiones = setOf(
-        "png", "webp", "jpg", "jpeg", "gif", "svg", "xml.png", "9.png",
+        "png", "webp", "jpg", "jpeg", "gif", "svg",
         "ogg", "mp3", "wav", "m4a", "flac", "mid", "midi", "aac",
         "ttf", "otf", "woff", "woff2"
     )
@@ -54,15 +20,17 @@ class SinAssetsDeArteTest {
         listOf(File("."), File("app")).first { File(it, "src/main").isDirectory }
 
     @Test fun `solo hay arte aprobado de Miau Snake en res y assets`() {
-        val src = File(modulo(), "src")
+        val app = modulo().canonicalFile
+        val src = File(app, "src")
+        val arteAprobado = File(app.parentFile, "scripts/miausnake/arte_aprobado.txt").readLines().toSet()
         val infractores = src.walkTopDown()
             .filter { it.isFile }
             .filter { f ->
-                val path = f.path.replace('\\', '/')
+                val path = f.relativeTo(src).invariantSeparatorsPath
                 (path.contains("/res/") || path.contains("/assets/")) &&
                     f.name.lowercase().let { n -> n.contains("miau") || n.contains("snake") } &&
                     f.extension.lowercase() in extensiones &&
-                    !(path.contains("/src/main/res/drawable-nodpi/") && f.name in arteAprobado)
+                    path !in arteAprobado
             }
             .map { it.path }
             .toList()

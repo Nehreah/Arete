@@ -2,7 +2,6 @@ package com.renea.arete_social.feature.eventos
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.renea.arete_social.domain.model.RolComunidad
 import com.renea.arete_social.domain.repository.RepositorioEventos
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,7 +12,6 @@ class EventoDetalleViewModel(
     private val repositorioEventos: RepositorioEventos,
     private val eventoId: String,
     val usuarioId: String,
-    private val repositorioComunidades: com.renea.arete_social.domain.repository.RepositorioComunidades? = null,
     private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
 ) : ViewModel() {
 
@@ -28,6 +26,7 @@ class EventoDetalleViewModel(
 
     init {
         viewModelScope.launch { cargar() }
+        viewModelScope.launch { repositorioEventos.eventosActualizados.collect { cargar() } }
     }
 
     fun recargar() {
@@ -44,20 +43,21 @@ class EventoDetalleViewModel(
 
         val participantesConRoles = repositorioEventos.listarParticipantesConRoles(eventoId)
         val esCreador = mismoId(evento.creadorId, usuarioId)
-        val esAdminEvento = evento.adminsIds.any { mismoId(it, usuarioId) }
-        var esAdminComunidad = false
-        if (!evento.comunidadId.isNullOrBlank() && repositorioComunidades != null) {
-            val rol = repositorioComunidades.obtenerRolMiembro(evento.comunidadId, usuarioId)
-            esAdminComunidad = RolComunidad.desdeCodigo(rol).puedeGestionar()
-        }
-        val puedeGestionar = esCreador || esAdminEvento || esAdminComunidad
-
         _estado.value = EventoDetalleUiState.Listo(
             evento = evento,
             uniendose = false,
             participantesConRoles = participantesConRoles,
-            puedeGestionar = puedeGestionar,
-            esCreador = esCreador
+            puedeGestionar = esCreador && !evento.cancelado,
+            esCreador = esCreador,
+            asistenciaElegida = evento.asistenciaElegida(evento.participantesIds.any { mismoId(it, usuarioId) })
+        )
+    }
+
+    private fun mostrarError(error: Throwable) {
+        val actual = _estado.value as? EventoDetalleUiState.Listo ?: return
+        _estado.value = actual.copy(
+            uniendose = false,
+            errorAccion = error.message ?: "No se pudo confirmar el cambio."
         )
     }
 
@@ -68,12 +68,7 @@ class EventoDetalleViewModel(
         viewModelScope.launch {
             runCatching { repositorioEventos.unirse(eventoId, usuarioId) }
                 .onSuccess { cargar() }   // suspend: se ejecuta secuencialmente tras el upsert
-                .onFailure {
-                    val trasFallo = _estado.value
-                    if (trasFallo is EventoDetalleUiState.Listo) {
-                        _estado.value = trasFallo.copy(uniendose = false)
-                    }
-                }
+                .onFailure(::mostrarError)
         }
     }
 
@@ -84,12 +79,7 @@ class EventoDetalleViewModel(
         viewModelScope.launch {
             runCatching { repositorioEventos.salir(eventoId, usuarioId) }
                 .onSuccess { cargar() }   // suspend: lee después del removeParticipant
-                .onFailure {
-                    val trasFallo = _estado.value
-                    if (trasFallo is EventoDetalleUiState.Listo) {
-                        _estado.value = trasFallo.copy(uniendose = false)
-                    }
-                }
+                .onFailure(::mostrarError)
         }
     }
 
@@ -125,7 +115,7 @@ class EventoDetalleViewModel(
             }.onSuccess {
                 cargar()
                 onExito()
-            }
+            }.onFailure(::mostrarError)
         }
     }
 
@@ -135,7 +125,7 @@ class EventoDetalleViewModel(
                 repositorioEventos.asignarRol(eventoId, usuarioDestinoId, nuevoRol)
             }.onSuccess {
                 cargar()
-            }
+            }.onFailure(::mostrarError)
         }
     }
 
@@ -144,20 +134,12 @@ class EventoDetalleViewModel(
         if (actual !is EventoDetalleUiState.Listo) return
         if (!actual.puedeGestionar) return
 
-        // Actualización optimista
-        _estado.value = actual.copy(
-            evento = actual.evento.copy(
-                participantesIds = actual.evento.participantesIds.filterNot { it == asistenteId }
-            ),
-            participantesConRoles = actual.participantesConRoles.filterNot { it.usuarioId == asistenteId }
-        )
-
         viewModelScope.launch {
             runCatching {
                 repositorioEventos.expulsarParticipante(eventoId, asistenteId)
             }.onSuccess {
                 cargar()
-            }
+            }.onFailure(::mostrarError)
         }
     }
 
@@ -167,7 +149,7 @@ class EventoDetalleViewModel(
                 repositorioEventos.eliminar(eventoId)
             }.onSuccess {
                 onEliminado()
-            }
+            }.onFailure(::mostrarError)
         }
     }
 }

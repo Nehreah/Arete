@@ -13,10 +13,13 @@ interface EventParticipantDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertParticipant(participant: EventParticipantEntity)
 
-    @Query("SELECT * FROM local_event_participant WHERE evento_id = :eventoId ORDER BY updated_at_ms ASC")
+    @Query("SELECT * FROM local_event_participant WHERE evento_id = :eventoId AND rol IN ('ADMIN', 'ASISTENTE') ORDER BY updated_at_ms ASC")
     suspend fun getParticipants(eventoId: String): List<EventParticipantEntity>
 
-    @Query("SELECT * FROM local_event_participant WHERE evento_id = :eventoId ORDER BY updated_at_ms ASC")
+    @Query("SELECT * FROM local_event_participant WHERE evento_id = :eventoId")
+    suspend fun getParticipacionesIncluidasBajas(eventoId: String): List<EventParticipantEntity>
+
+    @Query("SELECT * FROM local_event_participant WHERE evento_id = :eventoId AND rol IN ('ADMIN', 'ASISTENTE') ORDER BY updated_at_ms ASC")
     fun observeParticipants(eventoId: String): Flow<List<EventParticipantEntity>>
 
     @Query("DELETE FROM local_event_participant WHERE evento_id = :eventoId AND usuario_id = :usuarioId")

@@ -24,7 +24,7 @@ android {
         applicationId = "com.renea.arete_social"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
+        versionCode = 3
         versionName = "Genesis"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -157,6 +157,11 @@ dependencies {
 
 kotlin {
     jvmToolchain(21)
+}
+
+tasks.withType<Test>().configureEach {
+    inputs.file(rootProject.file("scripts/miausnake/arte_aprobado.txt"))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 // Compilación reproducible: neutralizar marcas de tiempo en empaquetado y forzar ordenación determinista

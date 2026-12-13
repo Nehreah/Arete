@@ -45,7 +45,8 @@ class CommunityLedger(
         val description: String,
         val initialEpochIdHex: String,
         val tipo: String = "PRIVADA",
-        val fotoUrl: String? = null
+        val fotoUrl: String? = null,
+        val categoria: String? = null
     )
 
     @Serializable
@@ -114,9 +115,7 @@ class CommunityLedger(
 
         // Operación delegada o de miembro: evaluada contra la columna del dueño
         val status = spine.evaluateDelegatedOperation(envelope)
-        if (status == OwnerSpine.EvaluationStatus.INVALID_CUTOFF || status == OwnerSpine.EvaluationStatus.INVALID_AUTHORITY) {
-            return status
-        }
+        if (status != OwnerSpine.EvaluationStatus.CONFIRMED) return status
 
         // Verificar autoridad según el estado actual
         val authorMember = state.getMember(envelope.authorIk)
@@ -179,10 +178,7 @@ class CommunityLedger(
         operations[opIdHex] = envelope
         operationStatuses[opIdHex] = status
 
-        if (status == OwnerSpine.EvaluationStatus.CONFIRMED || status == OwnerSpine.EvaluationStatus.PROVISIONAL) {
-            updateStateWithOperation(envelope)
-        }
-
+        updateStateWithOperation(envelope)
         return status
     }
 

@@ -63,7 +63,8 @@ fun OsmMapa(
     bloquearPager: Boolean = true,
     mostrarDialogoDescarga: Boolean = false,
     onCerrarDialogoDescarga: () -> Unit = {},
-    onMapViewReady: ((MapView) -> Unit)? = null
+    onMapViewReady: ((MapView) -> Unit)? = null,
+    permitirTeselasEnLinea: Boolean = true
 ) {
     val contexto = LocalContext.current
     val densidad = contexto.resources.displayMetrics.density
@@ -75,7 +76,7 @@ fun OsmMapa(
 
     val mapView = remember(contexto) {
         MapaVista(contexto).apply {
-            setUseDataConnection(true)
+            setUseDataConnection(permitirTeselasEnLinea)
             setMultiTouchControls(true)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             isTilesScaledToDpi = true
@@ -94,6 +95,9 @@ fun OsmMapa(
     }
     val conciliador = remember(mapView) {
         ConciliadorOverlays(mapView, iconos, densidad).also { it.fijarOverlaysBase() }
+    }
+    androidx.compose.runtime.LaunchedEffect(mapView, permitirTeselasEnLinea) {
+        mapView.setUseDataConnection(permitirTeselasEnLinea)
     }
 
     androidx.compose.runtime.LaunchedEffect(mapView) {

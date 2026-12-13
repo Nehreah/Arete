@@ -1,0 +1,6 @@
+Sintaxis OK: app/src/main/java/com/renea/arete_social/gui/tamagotchi/MichiAmbientPolicy.kt
+Sintaxis OK: app/src/main/java/com/renea/arete_social/gui/tamagotchi/MichiAmbientSettings.kt
+Sintaxis OK: app/src/main/java/com/renea/arete_social/gui/tamagotchi/MichiImmersiveScene.kt
+Sintaxis OK: app/src/main/java/com/renea/arete_social/gui/tamagotchi/PixelHabitatBackground.kt
+Sintaxis OK: app/src/main/java/com/renea/arete_social/gui/tamagotchi/PetView.kt
+Sintaxis OK: tools/michi-inmersivo/Check14.kt

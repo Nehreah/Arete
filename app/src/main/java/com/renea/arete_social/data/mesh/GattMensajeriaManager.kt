@@ -110,10 +110,7 @@ class GattMensajeriaManager(
     private val notifAck = ConcurrentHashMap<String, CompletableDeferred<Int>>()
     private val notifMutex = ConcurrentHashMap<String, Mutex>()
     private val ultimoLiveStateServidor = ConcurrentHashMap<String, String>()
-    private val inboundChannel = Channel<Pair<PaqueteMesh, String?>>(
-        capacity = 512,
-        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
-    )
+    private val inboundChannel = Channel<Pair<PaqueteMesh, String?>>(capacity = 512)
     private var jobInbound: Job? = null
     @Volatile var onModoTiempoRealCambiado: ((Boolean) -> Unit)? = null
 
@@ -125,12 +122,11 @@ class GattMensajeriaManager(
         p.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH &&
             p.contenido.contains("|LT|")
 
-    private fun encolarEntrante(paquete: PaqueteMesh, origenMac: String) {
-        if (iniciado.get() && jobInbound?.isActive == true) {
-            inboundChannel.trySend(paquete to origenMac)
-        } else {
-            scope.launch { messageRouter.enrutar(paquete, origenMac = origenMac) }
-        }
+    private fun encolarEntrante(paquete: PaqueteMesh, origenMac: String): Boolean {
+        if (!iniciado.get() || jobInbound?.isActive != true) return false
+        val encolado = inboundChannel.trySend(paquete to origenMac).isSuccess
+        if (!encolado) Log.w(TAG, "Cola de entrada GATT llena")
+        return encolado
     }
 
     private fun tienePermisoConnect(): Boolean =
@@ -176,7 +172,7 @@ class GattMensajeriaManager(
             context,
             receptorBluetooth,
             IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
-            ContextCompat.RECEIVER_NOT_EXPORTED
+            ContextCompat.RECEIVER_EXPORTED
         )
         iniciarServidor()
         iniciarConector()
@@ -198,8 +194,10 @@ class GattMensajeriaManager(
 
     private val receptorBluetooth = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, intent: Intent?) {
+            if (intent?.action != BluetoothAdapter.ACTION_STATE_CHANGED || !iniciado.get() || !tienePermisoConnect()) return
             when (intent?.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
                 BluetoothAdapter.STATE_OFF -> {
+                    if (bluetoothAdapter.isEnabled) return
                     Log.d(TAG, "Bluetooth apagado: cerrando servidor y clientes GATT")
                     cerrarClientes()
                     cerrarServidor()
@@ -394,7 +392,7 @@ class GattMensajeriaManager(
             Log.d(TAG, "GattServer onCharacteristicWriteRequest: dev=${device.address} prep=$preparedWrite resp=$responseNeeded off=$offset len=${value.size}")
             // Escrituras "preparadas"/con desplazamiento y tramas enormes no forman parte del
             // protocolo: se rechazan (cualquier dispositivo BLE puede escribir en esta característica).
-            val aceptable = characteristic.uuid == ANTIRED_GATT_MSG_UUID && !preparedWrite &&
+            var aceptable = characteristic.uuid == ANTIRED_GATT_MSG_UUID && !preparedWrite &&
                 offset == 0 && value.size in 1..MAX_TRAMA_BYTES
             if (aceptable) {
                 val payloadCompleto = GattFramer.ensamblar(device.address, value)
@@ -402,11 +400,7 @@ class GattMensajeriaManager(
                     val paquete = runCatching {
                         json.decodeFromString<PaqueteMesh>(String(payloadCompleto, Charsets.UTF_8))
                     }.getOrNull()
-                    if (paquete != null) {
-                        encolarEntrante(paquete, device.address)
-                    } else {
-                        Log.w(TAG, "[${device.address}] Paquete ensamblado no deserializable")
-                    }
+                    aceptable = paquete != null && encolarEntrante(paquete, device.address)
                 }
             } else {
                 Log.w(TAG, "[${device.address}] Escritura rechazada (prep=$preparedWrite off=$offset len=${value.size})")

@@ -97,6 +97,7 @@ private enum class CategoriaDificultad(val titulo: String) {
 fun AhorcadoEnMichi(
     coordinator: AhorcadoSessionCoordinator,
     nombreMascota: String,
+    interrumpirPorLlamada: Boolean = false,
     onCerrar: (CierreAhorcado?) -> Unit
 ) {
     val estado by coordinator.estado.collectAsState()
@@ -332,6 +333,11 @@ fun AhorcadoEnMichi(
         onCerrar(cierre)
     }
 
+    // Una llamada aceptada tiene prioridad. Usa el mismo cierre que el botón salir.
+    LaunchedEffect(interrumpirPorLlamada) {
+        if (interrumpirPorLlamada) salir()
+    }
+
     Dialog(
         onDismissRequest = { salir() },
         properties = DialogProperties(
@@ -353,7 +359,7 @@ fun AhorcadoEnMichi(
             onDispose { vista.keepScreenOn = false }
         }
 
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        com.renea.arete_social.gui.tamagotchi.MichiPortraitGameFrame(MaterialTheme.colorScheme.background) {
             val actual = estado
             val c = controlador
             val numPartida = when (actual) {

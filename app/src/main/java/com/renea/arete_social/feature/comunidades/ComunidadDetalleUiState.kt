@@ -22,7 +22,9 @@ data class PublicacionMuro(
      * true → la publicación no se ha sincronizado local/mesh todavía.
      * Se muestra al autor con etiqueta "Pendiente de envío".
      */
-    val pendiente: Boolean = false
+    val pendiente: Boolean = false,
+    val firmaAutor: String? = null,
+    val miniaturaFirmada: String? = null
 )
 
 @Serializable
@@ -45,7 +47,8 @@ data class EventoComunidad(
     val asistire: Boolean = false,
     val latitud: Double? = null,
     val longitud: Double? = null,
-    val eventoReal: Evento? = null
+    val eventoReal: Evento? = null,
+    val puedeCambiarAsistencia: Boolean = true
 )
 
 @Serializable

@@ -232,6 +232,7 @@ private fun TableroCoop(v: VistaCoop, c: CoopCoordinator) {
     val terminada = v.fase == FaseCoop.TERMINADO
     val maxEquipo = v.reglas.erroresPorJugador * 2
     val etapa = etapaMuneco(base.errores, maxEquipo)
+    val expresion = recordarExpresionMichi(v.sessionId, base, v.fase == FaseCoop.JUGANDO)
     var dialogoCompleta by remember { mutableStateOf(false) }
 
     Column(
@@ -305,7 +306,8 @@ private fun TableroCoop(v: VistaCoop, c: CoopCoordinator) {
                 Muneco(
                     etapa = etapa,
                     fin = base.fin,
-                    animacionActiva = !terminada,
+                    expresion = expresion,
+                    animacionActiva = v.fase == FaseCoop.JUGANDO,
                     colorHorca = esquema.outline,
                     colorFigura = esquema.onSurface,
                     descripcion = "Corrupción digital del equipo: $etapa de $ETAPAS_MUNECO. Tú ${v.erroresMios} errores, ${v.peerName} ${v.erroresRival} errores.",

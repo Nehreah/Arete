@@ -95,7 +95,10 @@ class CachePerfilLocal(
 
     private fun modificarMio(miId: String, cambio: (SnapshotPerfil) -> SnapshotPerfil) = synchronized(this) {
         val actual = miSnapshot(miId) ?: SnapshotPerfil(usuarioId = miId, privado = true)
-        escribir(PREFIJO_MIO + miId, cambio(actual).copy(actualizadoEn = reloj()))
+        val actualizado = cambio(actual)
+        if (actualizado != actual || miSnapshot(miId) == null) {
+            escribir(PREFIJO_MIO + miId, actualizado.copy(actualizadoEn = reloj(), perfilVer = actual.perfilVer + 1))
+        }
     }
 
     /** [privado] decide a quién se entrega por Bluetooth: false = a cualquiera cercano, true = solo a amistades. */
@@ -113,22 +116,23 @@ class CachePerfilLocal(
         ritmoMusical: String? = null,
         serieFavorita: String? = null,
         libroFavorito: String? = null,
-        signoZodiacal: String? = null
+        signoZodiacal: String? = null,
+        reemplazarCamposOpcionales: Boolean = false
     ) = modificarMio(miId) {
         it.copy(
             nombre = nombre,
             descripcion = descripcion,
             privado = privado,
-            foto = foto ?: it.foto,
-            portada = portada ?: it.portada,
-            fotoHash = fotoHash ?: it.fotoHash,
-            portadaHash = portadaHash ?: it.portadaHash,
-            hobby = hobby ?: it.hobby,
-            deporte = deporte ?: it.deporte,
-            ritmoMusical = ritmoMusical ?: it.ritmoMusical,
-            serieFavorita = serieFavorita ?: it.serieFavorita,
-            libroFavorito = libroFavorito ?: it.libroFavorito,
-            signoZodiacal = signoZodiacal ?: it.signoZodiacal
+            foto = if (reemplazarCamposOpcionales) foto else foto ?: it.foto,
+            portada = if (reemplazarCamposOpcionales) portada else portada ?: it.portada,
+            fotoHash = if (reemplazarCamposOpcionales) fotoHash else fotoHash ?: it.fotoHash,
+            portadaHash = if (reemplazarCamposOpcionales) portadaHash else portadaHash ?: it.portadaHash,
+            hobby = if (reemplazarCamposOpcionales) hobby else hobby ?: it.hobby,
+            deporte = if (reemplazarCamposOpcionales) deporte else deporte ?: it.deporte,
+            ritmoMusical = if (reemplazarCamposOpcionales) ritmoMusical else ritmoMusical ?: it.ritmoMusical,
+            serieFavorita = if (reemplazarCamposOpcionales) serieFavorita else serieFavorita ?: it.serieFavorita,
+            libroFavorito = if (reemplazarCamposOpcionales) libroFavorito else libroFavorito ?: it.libroFavorito,
+            signoZodiacal = if (reemplazarCamposOpcionales) signoZodiacal else signoZodiacal ?: it.signoZodiacal
         )
     }
 
@@ -332,29 +336,44 @@ class CachePerfilLocal(
     }
 
     fun guardarManifiestoRecibido(m: ManifiestoPerfil) = synchronized(this) {
-        val previo = recibido(m.usuarioId)
+        val previo = recibido(m.usuarioId) ?: SnapshotPerfil(usuarioId = m.usuarioId)
+        val usuarioId = m.usuarioId
+        val tieneGustos = TipoSeccionPerfil.GUSTOS.name in m.secciones && !m.esPrivado
+        val tieneBitacora = TipoSeccionPerfil.BITACORA.name in m.secciones && !m.esPrivado
+        val tieneLibreria = TipoSeccionPerfil.LIBRERIA.name in m.secciones && !m.esPrivado
+        peerSectionDao?.let { dao ->
+            scope.launch {
+                if (!tieneGustos) dao.deleteGustos(usuarioId)
+                if (!tieneBitacora) dao.clearBitacora(usuarioId)
+                if (!tieneLibreria) dao.deleteLibreria(usuarioId)
+            }
+        }
         val nuevo = if (m.esPrivado) {
-            (previo ?: SnapshotPerfil(usuarioId = m.usuarioId)).copy(
+            SnapshotPerfil(
+                usuarioId = usuarioId,
                 nombre = m.nombre,
                 privado = true,
-                descripcion = "",
-                foto = null,
-                fotoHash = null,
-                portada = null,
-                portadaHash = null,
-                estados = emptyList(),
-                obras = emptyList(),
-                intereses = null, // Los desconocidos no exponen gustos
-                actualizadoEn = reloj()
+                perfilVer = m.versionGlobal
             )
         } else {
-            (previo ?: SnapshotPerfil(usuarioId = m.usuarioId)).copy(
+            previo.copy(
                 nombre = m.nombre,
                 privado = false,
-                fotoHash = m.fotoHash ?: previo?.fotoHash,
-                portadaHash = m.portadaHash ?: previo?.portadaHash,
-                actualizadoEn = reloj()
-                // intereses: se preservan del previo o se actualizan vía guardarSeccionRecibida(GUSTOS)
+                perfilVer = m.versionGlobal,
+                descripcion = previo.descripcion.takeIf { TipoSeccionPerfil.BASE.name in m.secciones }.orEmpty(),
+                foto = previo.foto.takeIf { m.fotoHash != null && m.fotoHash == previo.fotoHash },
+                portada = previo.portada.takeIf { m.portadaHash != null && m.portadaHash == previo.portadaHash },
+                fotoHash = m.fotoHash,
+                portadaHash = m.portadaHash,
+                estados = previo.estados.takeIf { tieneBitacora }.orEmpty(),
+                obras = previo.obras.takeIf { tieneLibreria }.orEmpty(),
+                intereses = previo.intereses.takeIf { tieneGustos },
+                hobby = previo.hobby.takeIf { tieneGustos },
+                deporte = previo.deporte.takeIf { tieneGustos },
+                ritmoMusical = previo.ritmoMusical.takeIf { tieneGustos },
+                serieFavorita = previo.serieFavorita.takeIf { tieneGustos },
+                libroFavorito = previo.libroFavorito.takeIf { tieneGustos },
+                signoZodiacal = previo.signoZodiacal.takeIf { tieneGustos }
             )
         }
         guardarRecibido(nuevo)
@@ -427,12 +446,12 @@ class CachePerfilLocal(
                     // Guardamos los intereses y gustos personales en el snapshot recibido
                     previo.copy(
                         intereses = d.intereses,
-                        hobby = d.hobby ?: previo.hobby,
-                        deporte = d.deporte ?: previo.deporte,
-                        ritmoMusical = d.ritmoMusical ?: previo.ritmoMusical,
-                        serieFavorita = d.serieFavorita ?: previo.serieFavorita,
-                        libroFavorito = d.libroFavorito ?: previo.libroFavorito,
-                        signoZodiacal = d.signoZodiacal ?: previo.signoZodiacal
+                        hobby = d.hobby,
+                        deporte = d.deporte,
+                        ritmoMusical = d.ritmoMusical,
+                        serieFavorita = d.serieFavorita,
+                        libroFavorito = d.libroFavorito,
+                        signoZodiacal = d.signoZodiacal
                     )
                 } else previo
             }

@@ -1,0 +1,33 @@
+{
+  "python": "3.13.5",
+  "java_disponible": true,
+  "kotlinc_disponible": true,
+  "gradle_omitido": false,
+  "pruebas": [
+    {
+      "nombre": "integridad",
+      "codigo": 0,
+      "log": "integridad.log"
+    },
+    {
+      "nombre": "mapas",
+      "codigo": 0,
+      "log": "mapas.log"
+    },
+    {
+      "nombre": "jvm",
+      "codigo": 0,
+      "log": "jvm.log"
+    },
+    {
+      "nombre": "gradle",
+      "codigo": 1,
+      "log": "gradle.log"
+    }
+  ],
+  "base": {
+    "archivos_base": 1640,
+    "diferencias": []
+  },
+  "estado": "NO_SUPERADO"
+}

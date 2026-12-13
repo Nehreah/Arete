@@ -38,6 +38,10 @@ class RepositorioModeracionLocal(
     }
 
     
+    /** Synchronous local snapshot for foreground authorization. Null means unavailable. */
+    internal fun bloqueosMichiActuales(): Set<String>? =
+        prefs?.getStringSet("usuarios_bloqueados", emptySet())?.toSet()
+
     override suspend fun obtenerUsuariosBloqueados(): Set<String> {
         return prefs?.getStringSet("usuarios_bloqueados", emptySet()) ?: emptySet()
     }
