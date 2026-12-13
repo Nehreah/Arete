@@ -52,6 +52,7 @@ class ChatRestringidoSeguridadTest {
         val cambios = MutableStateFlow(0L)
         val outbox: GestorOutboxLocal = mockk(relaxed = true)
         val colaSalida = mutableListOf<Pair<String?, PaqueteMesh>>()
+        val destinosPendientes = mutableMapOf<String, MutableSet<String>>()
 
         var autorizadoLocal = false
         val autorizadosRemotos = mutableSetOf<String>()
@@ -87,9 +88,11 @@ class ChatRestringidoSeguridadTest {
                 }
             }
             coEvery { outbox.obtenerPendientes(any(), any()) } answers {
-                historial.filter { it.remitenteId == id && it.estado == EstadoEnvioOutbox.PENDIENTE }
+                historial.filter { it.remitenteId == id && it.estado in setOf(
+                    EstadoEnvioOutbox.PENDIENTE, EstadoEnvioOutbox.PUBLICADO_POR_ENLACE
+                ) }
             }
-            coEvery { outbox.registrarIntento(any(), any()) } answers {
+            coEvery { outbox.registrarIntento(any(), any(), any()) } answers {
                 val item = firstArg<MensajeOutbox>()
                 val ok = secondArg<Boolean>()
                 val idx = historial.indexOfFirst { it.id == item.id && it.remitenteId == item.remitenteId }
@@ -102,6 +105,24 @@ class ChatRestringidoSeguridadTest {
                     )
                     if (nuevo != previo) cambios.value++
                 }
+            }
+            coEvery { outbox.coincideGrupoGuardado(any()) } answers {
+                val mensaje = firstArg<MensajeOutbox>()
+                historial.any { it == mensaje }
+            }
+            coEvery { outbox.prepararDestinosGrupo(any(), any(), any()) } answers {
+                destinosPendientes.getOrPut(secondArg()) { thirdArg<List<String>>().toMutableSet() }.toList()
+            }
+            coEvery { outbox.cerrarDestinoGrupo(any(), any(), any(), any()) } answers {
+                val mid = secondArg<String>()
+                val idx = historial.indexOfFirst { it.id == mid && it.remitenteId == firstArg<String>() }
+                if (idx >= 0 && destinosPendientes[mid]?.remove(thirdArg()) == true) {
+                    if (arg<String?>(3) != null) {
+                        historial[idx] = historial[idx].copy(estado = EstadoEnvioOutbox.REPLICADO)
+                        cambios.value++
+                    }
+                    true
+                } else false
             }
             coEvery { outbox.marcarIncompatible(any()) } answers {
                 val item = firstArg<MensajeOutbox>()
@@ -407,7 +428,24 @@ class ChatRestringidoSeguridadTest {
         advanceUntilIdle()
         assertEquals(EstadoEnvioOutbox.PUBLICADO_POR_ENLACE, org.historial.single().estado)
 
-        // Entrega legítima al par -> el par persiste y emite acuse grupal -> REPLICADO
+        // El par guarda el mensaje aunque se pierda el primer recibo.
+        while (org.colaSalida.isNotEmpty()) {
+            val (_, paq) = org.colaSalida.removeAt(0)
+            peer.router.enrutar(paq, "ble:${org.id}")
+        }
+        withContext(Dispatchers.Default) {
+            repeat(40) {
+                if (peer.colaSalida.any { it.second.chatId == ProtocoloCanalesMesh.CANAL_RECIBO_DM }) return@withContext
+                delay(25)
+            }
+        }
+        assertEquals(1, peer.historial.size)
+        assertTrue(peer.colaSalida.any { it.second.chatId == ProtocoloCanalesMesh.CANAL_RECIBO_DM })
+        peer.colaSalida.clear()
+        assertEquals(EstadoEnvioOutbox.PUBLICADO_POR_ENLACE, org.historial.single().estado)
+
+        // Un nuevo envío del mismo mensaje debe producir un recibo sin duplicar la fila.
+        org.repo.republicarPendientesPorMesh()
         while (org.colaSalida.isNotEmpty()) {
             val (_, paq) = org.colaSalida.removeAt(0)
             peer.router.enrutar(paq, "ble:${org.id}")
@@ -426,6 +464,7 @@ class ChatRestringidoSeguridadTest {
 
         assertEquals(EstadoEnvioOutbox.REPLICADO, org.historial.single().estado)
         assertEquals(EstadoEntregaMensaje.REPLICADO, observadosOrg.last().single().estadoEntrega)
+        assertEquals(1, peer.historial.size)
         jobObs.cancel()
     }
 }

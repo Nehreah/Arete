@@ -56,6 +56,58 @@ class IdentityManager {
     private var _ikPublic: ECPublicKey? = null
 
     private var _deviceId: java.util.UUID? = null
+    private var cuentaCargada: String? = null
+
+    /** Mantiene distintas las identidades de cuentas locales aunque compartan el dispositivo. */
+    @Synchronized
+    fun abrirCuenta(context: android.content.Context, cuenta: String, puedeMigrarLegado: Boolean = false) {
+        if (cuentaCargada == cuenta && isLoaded && _deviceId != null) return
+        liberarCuenta()
+        val app = context.applicationContext
+        val prefs = obtenerPrefsSeguras(app)
+        val legado = app.getSharedPreferences(PREFS_NAME_LEGACY, android.content.Context.MODE_PRIVATE)
+        val sufijo = MessageDigest.getInstance("SHA-256").digest(cuenta.toByteArray(Charsets.UTF_8)).toHex()
+        val claveFrase = "ik_mnemonic_words:$sufijo"
+        val claveDispositivo = "local_device_id:$sufijo"
+        val fraseActual = prefs.getString(claveFrase, null)
+        val migrar = fraseActual == null && puedeMigrarLegado &&
+            prefs.getString("cuenta_identidad_legada", null).let { it == null || it == cuenta }
+        val fraseLegada = if (migrar) {
+            prefs.getString("ik_mnemonic_words", null) ?: legado.getString("ik_mnemonic_words", null)
+        } else null
+        val dispositivo = prefs.getString(claveDispositivo, null) ?: if (fraseLegada != null) {
+            prefs.getString("local_device_id", null) ?: legado.getString("local_device_id", null)
+        } else null
+        val devId = dispositivo?.let { runCatching { java.util.UUID.fromString(it) }.getOrNull() }
+            ?: java.util.UUID.randomUUID()
+        val palabras = (fraseActual ?: fraseLegada)?.split(" ")?.filter { it.isNotBlank() }
+        if (palabras != null) loadFromPhrase(palabras)
+        val frase = palabras ?: generateAndLoad()
+        if (fraseActual == null || dispositivo != devId.toString()) {
+            val editor = prefs.edit().putString(claveFrase, frase.joinToString(" "))
+                .putString(claveDispositivo, devId.toString())
+            if (fraseLegada != null) {
+                editor.putString("cuenta_identidad_legada", cuenta)
+                    .remove("ik_mnemonic_words").remove("local_device_id")
+            }
+            if (!editor.commit()) {
+                liberarCuenta()
+                error("No se pudo guardar la identidad de la cuenta.")
+            }
+        }
+        if (fraseLegada != null && prefs !== legado) {
+            legado.edit().remove("ik_mnemonic_words").remove("local_device_id").commit()
+        }
+        _deviceId = devId
+        cuentaCargada = cuenta
+    }
+
+    @Synchronized
+    fun liberarCuenta() {
+        wipeMemory()
+        _deviceId = null
+        cuentaCargada = null
+    }
 
     /**
      * Asegura que la clave de identidad (IK) y el deviceId persistidos en disco estén cargados.
@@ -122,8 +174,7 @@ class IdentityManager {
      * (utilizado exclusivamente al eliminar permanentemente la cuenta).
      */
     fun wipePersisted(context: android.content.Context) {
-        wipeMemory()
-        _deviceId = null
+        liberarCuenta()
         val appContext = context.applicationContext
         val seguras = obtenerPrefsSeguras(appContext).edit().clear().commit()
         val heredadas = appContext.getSharedPreferences(PREFS_NAME_LEGACY, android.content.Context.MODE_PRIVATE)

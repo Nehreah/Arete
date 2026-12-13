@@ -14,10 +14,11 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "GestorOutboxLocal"
 private const val DB_NAME = "antired_outbox.db"
-private const val DB_VERSION = 6
+private const val DB_VERSION = 7
 private const val TABLA_OUTBOX = "mensajes_outbox"
 private const val TABLA_DIRECTOS = "chats_directos_local"
 private const val TABLA_PAQUETES_VISTOS = "paquetes_vistos"
+private const val TABLA_REPLICAS_GRUPO = "replicas_grupo"
 
 /** Máximo de reintentos hacia la red Mesh antes de dejar de insistir con un mensaje. */
 const val MAX_INTENTOS_OUTBOX = 20
@@ -35,6 +36,7 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.enableWriteAheadLogging()
+        db.setForeignKeyConstraintsEnabled(true)
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -58,6 +60,7 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
         crearIndices(db)
         crearTablaDirectos(db)
         crearTablaPaquetesVistos(db)
+        crearTablaReplicasGrupo(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -107,6 +110,7 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
             )
             db.execSQL("DROP TABLE mensajes_outbox_anterior")
         }
+        if (oldVersion == 6) crearTablaReplicasGrupo(db)
     }
 
     override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -126,6 +130,22 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
             """.trimIndent()
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_paquetes_vistos_tiempo ON $TABLA_PAQUETES_VISTOS(visto_en)")
+    }
+
+    private fun crearTablaReplicasGrupo(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLA_REPLICAS_GRUPO (
+                cuenta TEXT NOT NULL,
+                id_mensaje TEXT NOT NULL,
+                destino TEXT NOT NULL,
+                pendiente INTEGER NOT NULL DEFAULT 1,
+                PRIMARY KEY (cuenta, id_mensaje, destino),
+                FOREIGN KEY (cuenta, cuenta, id_mensaje)
+                    REFERENCES $TABLA_OUTBOX (cuenta_local, remitente_id, id) ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
     }
 
     private fun crearTablaDirectos(db: SQLiteDatabase) {
@@ -216,14 +236,80 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
         fila != -1L
     }
 
+    internal suspend fun coincideGrupoGuardado(msg: MensajeOutbox): Boolean = withContext(Dispatchers.IO) {
+        readableDatabase.query(
+            TABLA_OUTBOX, arrayOf("id"),
+            "cuenta_local = ? AND remitente_id = ? AND id = ? AND chat_id = ? AND destinatario_id IS NULL AND contenido = ?",
+            arrayOf(cuentaDe(msg), msg.remitenteId, msg.id, msg.chatId, msg.contenido),
+            null, null, null, "1"
+        ).use { it.moveToFirst() }
+    }
+
+    private val replicaPendiente = """
+        EXISTS (SELECT 1 FROM $TABLA_REPLICAS_GRUPO r
+            WHERE r.cuenta = $TABLA_OUTBOX.cuenta_local AND r.cuenta = $TABLA_OUTBOX.remitente_id
+            AND r.id_mensaje = $TABLA_OUTBOX.id AND r.pendiente = 1)
+        """.trimIndent()
+
     suspend fun obtenerPendientes(miId: String, limite: Int): List<MensajeOutbox> =
         withContext(Dispatchers.IO) {
             consultar(
-                "remitente_id = ? AND cuenta_local IN ('', ?) AND estado IN ('PENDIENTE', 'ACEPTADO_POR_ENLACE') AND proximo_intento <= ?",
+                """
+                remitente_id = ? AND cuenta_local IN ('', ?) AND proximo_intento <= ? AND (
+                    estado IN ('PENDIENTE', 'ACEPTADO_POR_ENLACE', 'PUBLICADO_POR_ENLACE')
+                    OR (estado = 'REPLICADO' AND $replicaPendiente)
+                )
+                """.trimIndent(),
                 arrayOf(miId, miId, System.currentTimeMillis().toString()),
                 orden = "proximo_intento ASC, timestamp ASC, id ASC",
                 limite = limite.toString()
             )
+        }
+
+    internal suspend fun prepararDestinosGrupo(miId: String, id: String, destinos: List<String>): List<String> =
+        withContext(Dispatchers.IO) {
+            val db = writableDatabase
+            db.beginTransaction()
+            try {
+                if (leerDestinosGrupo(db, miId, id, soloPendientes = false).isEmpty()) {
+                    for (destino in destinos) {
+                        db.insertOrThrow(TABLA_REPLICAS_GRUPO, null, ContentValues().apply {
+                            put("cuenta", miId)
+                            put("id_mensaje", id)
+                            put("destino", destino)
+                        })
+                    }
+                }
+                val pendientes = leerDestinosGrupo(db, miId, id, soloPendientes = true)
+                db.setTransactionSuccessful()
+                pendientes
+            } finally {
+                db.endTransaction()
+            }
+        }
+
+    private fun leerDestinosGrupo(db: SQLiteDatabase, miId: String, id: String, soloPendientes: Boolean): List<String> {
+        val filtro = "cuenta = ? AND id_mensaje = ?" + if (soloPendientes) " AND pendiente = 1" else ""
+        return db.query(TABLA_REPLICAS_GRUPO, arrayOf("destino"), filtro, arrayOf(miId, id), null, null, null)
+            .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+    }
+
+    internal suspend fun cerrarDestinoGrupo(miId: String, id: String, destino: String, chatId: String?) =
+        withContext(Dispatchers.IO) {
+            val db = writableDatabase
+            db.beginTransaction()
+            try {
+                val cambio = db.update(
+                    TABLA_REPLICAS_GRUPO, ContentValues().apply { put("pendiente", 0) },
+                    "cuenta = ? AND id_mensaje = ? AND destino = ? AND pendiente = 1", arrayOf(miId, id, destino)
+                ) > 0
+                if (chatId != null && cambio) confirmarReplicacionGrupo(db, id, miId, chatId)
+                db.setTransactionSuccessful()
+                cambio
+            } finally {
+                db.endTransaction()
+                notificarCambio()
+            }
         }
 
     /** El mensaje y su clave única se confirman en la misma fila, antes del recibo de aplicación. */
@@ -281,7 +367,13 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
 
     /** Marca un mensaje grupal propio como replicado al recibir confirmación duradera de al menos un par. */
     suspend fun confirmarReplicacionGrupo(id: String, miId: String, chatId: String): Boolean = withContext(Dispatchers.IO) {
-        val cambios = writableDatabase.update(
+        val cambios = confirmarReplicacionGrupo(writableDatabase, id, miId, chatId)
+        if (cambios) notificarCambio()
+        cambios
+    }
+
+    private fun confirmarReplicacionGrupo(db: SQLiteDatabase, id: String, miId: String, chatId: String): Boolean =
+        db.update(
             TABLA_OUTBOX, ContentValues().apply { put("estado", EstadoEnvioOutbox.REPLICADO.name) },
             "id = ? AND remitente_id = ? AND chat_id = ? AND destinatario_id IS NULL AND estado IN (?, ?, ?)",
             arrayOf(
@@ -292,18 +384,17 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
                 EstadoEnvioOutbox.ACEPTADO_POR_ENLACE.name,
                 EstadoEnvioOutbox.PUBLICADO_POR_ENLACE.name
             )
-        )
-        if (cambios > 0) notificarCambio()
-        cambios > 0
-    }
+        ) > 0
 
-    suspend fun registrarIntento(msg: MensajeOutbox, aceptado: Boolean): Unit = withContext(Dispatchers.IO) {
+    suspend fun registrarIntento(msg: MensajeOutbox, aceptado: Boolean, grupoRestringido: Boolean = false): Unit = withContext(Dispatchers.IO) {
         val intentos = msg.intentos + 1
         val baseMs = minOf(2_000L shl msg.intentos.coerceIn(0, 8), 5 * 60_000L)
         val esperaMs = baseMs - kotlin.random.Random.nextLong(baseMs / 4)
         val estado = when {
-            aceptado && msg.destinatarioId == null -> EstadoEnvioOutbox.PUBLICADO_POR_ENLACE
-            intentos >= MAX_INTENTOS_OUTBOX -> EstadoEnvioOutbox.REQUIERE_ATENCION
+            msg.estado == EstadoEnvioOutbox.REPLICADO -> EstadoEnvioOutbox.REPLICADO
+            !grupoRestringido && intentos >= MAX_INTENTOS_OUTBOX -> EstadoEnvioOutbox.REQUIERE_ATENCION
+            msg.destinatarioId == null && (aceptado || msg.estado == EstadoEnvioOutbox.PUBLICADO_POR_ENLACE) ->
+                EstadoEnvioOutbox.PUBLICADO_POR_ENLACE
             aceptado || msg.estado == EstadoEnvioOutbox.ACEPTADO_POR_ENLACE -> EstadoEnvioOutbox.ACEPTADO_POR_ENLACE
             else -> EstadoEnvioOutbox.PENDIENTE
         }
@@ -313,8 +404,8 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
                 put("intentos", intentos)
                 put("proximo_intento", System.currentTimeMillis() + esperaMs)
             },
-            "id = ? AND remitente_id = ? AND cuenta_local = ? AND estado IN ('PENDIENTE', 'ACEPTADO_POR_ENLACE') AND intentos = ?",
-            arrayOf(msg.id, msg.remitenteId, cuentaDe(msg), msg.intentos.toString())
+            "id = ? AND remitente_id = ? AND cuenta_local = ? AND estado = ? AND intentos = ?",
+            arrayOf(msg.id, msg.remitenteId, cuentaDe(msg), msg.estado.name, msg.intentos.toString())
         )
         if (cambios > 0 && estado != msg.estado) notificarCambio()
     }
@@ -322,7 +413,7 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
     suspend fun marcarIncompatible(msg: MensajeOutbox): Unit = withContext(Dispatchers.IO) {
         val cambios = writableDatabase.update(
             TABLA_OUTBOX, ContentValues().apply { put("estado", EstadoEnvioOutbox.REQUIERE_ATENCION.name) },
-            "id = ? AND remitente_id = ? AND cuenta_local = ? AND estado IN ('PENDIENTE', 'ACEPTADO_POR_ENLACE')",
+            "id = ? AND remitente_id = ? AND cuenta_local = ? AND estado IN ('PENDIENTE', 'ACEPTADO_POR_ENLACE', 'PUBLICADO_POR_ENLACE')",
             arrayOf(msg.id, msg.remitenteId, cuentaDe(msg))
         )
         if (cambios > 0) notificarCambio()
@@ -469,13 +560,13 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
         var totalBorradas = 0
         try {
             val db = writableDatabase
-            val estadosPurgablesSql = "'${EstadoEnvioOutbox.ENVIADO.name}', '${EstadoEnvioOutbox.ENTREGADO.name}', '${EstadoEnvioOutbox.PUBLICADO_POR_ENLACE.name}', '${EstadoEnvioOutbox.REPLICADO.name}', '${EstadoEnvioOutbox.REQUIERE_ATENCION.name}'"
+            val historialPurgable = "estado IN ('ENVIADO', 'ENTREGADO', 'REPLICADO', 'REQUIERE_ATENCION') AND NOT ($replicaPendiente)"
             val limiteMs = ahoraMs - (maxHorasConfirmados * 3_600_000L)
             db.beginTransaction()
             try {
                 totalBorradas += db.delete(
                     TABLA_OUTBOX,
-                    "timestamp < ? AND estado IN ($estadosPurgablesSql)",
+                    "timestamp < ? AND $historialPurgable",
                     arrayOf(limiteMs.toString())
                 )
                 if (maxPorChat in 1 until Int.MAX_VALUE) {
@@ -483,7 +574,7 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
                     db.rawQuery(
                         """
                         SELECT cuenta_local, chat_id FROM $TABLA_OUTBOX
-                        WHERE estado IN ($estadosPurgablesSql)
+                        WHERE $historialPurgable
                         GROUP BY cuenta_local, chat_id
                         HAVING COUNT(*) > ?
                         """.trimIndent(),
@@ -497,10 +588,10 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
                         totalBorradas += db.delete(
                             TABLA_OUTBOX,
                             """
-                            cuenta_local = ? AND chat_id = ? AND estado IN ($estadosPurgablesSql)
+                            cuenta_local = ? AND chat_id = ? AND $historialPurgable
                             AND rowid NOT IN (
                                 SELECT rowid FROM $TABLA_OUTBOX
-                                WHERE cuenta_local = ? AND chat_id = ? AND estado IN ($estadosPurgablesSql)
+                                WHERE cuenta_local = ? AND chat_id = ? AND $historialPurgable
                                 ORDER BY timestamp DESC, rowid DESC LIMIT $maxPorChat
                             )
                             """.trimIndent(),
@@ -512,10 +603,10 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
                     totalBorradas += db.delete(
                         TABLA_OUTBOX,
                         """
-                        estado IN ($estadosPurgablesSql)
+                        $historialPurgable
                         AND rowid NOT IN (
                             SELECT rowid FROM $TABLA_OUTBOX
-                            WHERE estado IN ($estadosPurgablesSql)
+                            WHERE $historialPurgable
                             ORDER BY timestamp DESC, rowid DESC LIMIT $maxTotal
                         )
                         """.trimIndent(),

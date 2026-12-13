@@ -96,7 +96,7 @@ fun EventoDetalleScreen(
                         nombre = actual.evento.nombre,
                         descripcion = actual.evento.descripcion,
                         fecha = actual.evento.fecha,
-                        ubicacion = actual.evento.ubicacion,
+                         ubicacion = actual.evento.ubicacion.takeIf { actual.evento.ubicacionConocida },
                         visibilidad = actual.evento.visibilidad,
                         portadaBytes = bytes
                     )
@@ -219,17 +219,7 @@ fun EventoDetalleScreen(
                                             text = { Text("Quitar foto de portada") },
                                             onClick = {
                                                 menuGestionAbierto = false
-                                                viewModel.actualizar(
-                                                    nombre = actual.evento.nombre,
-                                                    descripcion = actual.evento.descripcion,
-                                                    fecha = actual.evento.fecha,
-                                                    ubicacion = actual.evento.ubicacion,
-                                                    visibilidad = actual.evento.visibilidad,
-                                                    portadaBytes = null,
-                                                    onExito = {
-                                                        // Limpiar foto url pasándole un valor nulo
-                                                    }
-                                                )
+                                                viewModel.quitarPortada()
                                             }
                                         )
                                     }
@@ -429,7 +419,7 @@ fun EventoDetalleScreen(
                                             nombre = editNombre.trim(),
                                             descripcion = editDescripcion.trim(),
                                             fecha = actual.evento.fecha,
-                                            ubicacion = actual.evento.ubicacion,
+                                             ubicacion = actual.evento.ubicacion.takeIf { actual.evento.ubicacionConocida },
                                             visibilidad = actual.evento.visibilidad,
                                             portadaBytes = null
                                         )

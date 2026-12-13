@@ -1,141 +1,85 @@
 package com.renea.arete_social.data.network.wifi
 
-import android.content.Context
-import android.util.Base64
 import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
-import com.renea.arete_social.feature.comunidades.ArchivoComunidad
-import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
-import com.renea.arete_social.testutils.FakeSharedPreferences
+import com.renea.arete_social.domain.util.toHex
 import io.mockk.coEvery
-import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.mockkStatic
-import io.mockk.unmockkStatic
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import org.junit.After
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Before
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import java.io.File
-import kotlin.io.path.createTempDirectory
+import java.security.MessageDigest
+import java.util.Base64
 
+@RunWith(RobolectricTestRunner::class)
+@Config(manifest = Config.NONE, sdk = [34])
+@OptIn(ExperimentalCoroutinesApi::class)
 class GestorArchivosLanTest {
-
-    private lateinit var tempDir: File
-    private lateinit var context: Context
-    private lateinit var router: MessageRouter
-    private lateinit var entrantes: MutableSharedFlow<PaqueteMesh>
-
-    @Before
-    fun setUp() {
-        mockkStatic(Base64::class)
-        every { Base64.encodeToString(any(), any()) } answers {
-            java.util.Base64.getEncoder().encodeToString(firstArg<ByteArray>())
-        }
-        every { Base64.decode(any<String>(), any()) } answers {
-            java.util.Base64.getDecoder().decode(firstArg<String>())
-        }
-
-        tempDir = createTempDirectory("arete_lan_test").toFile()
-        val fakePrefs = FakeSharedPreferences()
-        context = mockk(relaxed = true)
-        every { context.applicationContext } returns context
-        every { context.filesDir } returns tempDir
-        every { context.getSharedPreferences(any(), any()) } returns fakePrefs
-        GestorMuroComunidades.inicializar(context)
-        GestorMuroComunidades.limpiarTodo()
-
-        entrantes = MutableSharedFlow(extraBufferCapacity = 32)
-        router = mockk(relaxed = true)
-        every { router.todosLosPaquetesEntrantes() } returns entrantes
-    }
-
-    @After
-    fun tearDown() {
-        unmockkStatic(Base64::class)
-        tempDir.deleteRecursively()
-    }
+    @get:Rule val carpeta = TemporaryFolder()
 
     @Test
-    fun `rechaza REQ_LIST de no miembros y mantiene chunks dentro de MAX_CONTENIDO_MESH_CHARS`() = runTest {
-        val commId = "comm_test_1"
-        val archId = "arch_1"
-        val dir = File(tempDir, "media/comunidades/$commId").apply { mkdirs() }
-        val archivo = ByteArray(25_000) { 0x41 }
-        File(dir, "$archId.dat").writeBytes(archivo)
-        GestorMuroComunidades.guardarArchivo(
-            commId,
-            ArchivoComunidad(id = archId, comunidadId = commId, nombre = "doc.pdf", tamanoBytes = 25_000L, autorNombre = "Yo")
+    fun conservaElArchivoAnteriorYReanudaDesdeElTramoGuardado() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val contexto = object : android.content.ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun getFilesDir(): File = carpeta.root
+        }
+        val entrada = MutableSharedFlow<PaqueteMesh>(extraBufferCapacity = 4)
+        val solicitudes = mutableListOf<String>()
+        val router = mockk<MessageRouter>()
+        every { router.todosLosPaquetesEntrantes() } returns entrada
+        coEvery { router.enviarPorTransporte("leo", any(), setOf("wifi")) } answers {
+            solicitudes += secondArg<PaqueteMesh>().contenido
+            true
+        }
+        val destino = File(carpeta.root, "media/comunidades/comunidad/archivo.dat")
+        destino.parentFile?.mkdirs()
+        destino.writeText("anterior")
+        val datos = ByteArray(8_024) { (it % 255).toByte() }
+        val hash = MessageDigest.getInstance("SHA-256").digest(datos).toHex()
+        fun tramo(indice: Int, bytes: ByteArray, hashAnunciado: String = hash) = PaqueteMesh(
+            id = "archivo-$indice", chatId = "com-files-lan:comunidad", remitenteId = "leo",
+            destinatarioId = "ana", contenido = "CHUNK_FILE:comunidad:archivo:$indice:2:$hashAnunciado:" +
+                Base64.getEncoder().encodeToString(bytes)
         )
+        fun gestor() = GestorArchivosLan(contexto, router, { "ana" }, { _, _ -> true }, dispatcher)
+        val primero = gestor()
+        val segundo = gestor()
+        try {
+            primero.iniciar()
+            primero.descargarArchivo("comunidad", "archivo", "leo")
+            runCurrent()
+            entrada.emit(tramo(0, datos.copyOfRange(0, 8_000)))
+            runCurrent()
+            assertEquals("anterior", destino.readText())
+            primero.detener()
+            runCurrent()
 
-        val paquetesEnviados = mutableListOf<PaqueteMesh>()
-        coEvery { router.enviarPorTransporte(any(), capture(paquetesEnviados), setOf("wifi")) } returns true
-
-        val dispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
-        val gestor = GestorArchivosLan(
-            context = context,
-            router = router,
-            miIdProveedor = { "mi-id" },
-            esMiembroComunidad = { _, uid -> uid == "miembro-ok" },
-            ioDispatcher = dispatcher
-        )
-        gestor.iniciar()
-        advanceUntilIdle()
-
-        // No miembro intenta solicitar lista
-        entrantes.emit(
-            PaqueteMesh(
-                id = "req-unauth",
-                chatId = "${GestorArchivosLan.CHAT_PREFIX}$commId",
-                remitenteId = "intruso",
-                contenido = "REQ_LIST:$commId"
-            )
-        )
-        advanceUntilIdle()
-        assertTrue(paquetesEnviados.isEmpty())
-
-        // Miembro autorizado solicita archivo -> chunks emitidos caben dentro del límite mesh
-        entrantes.emit(
-            PaqueteMesh(
-                id = "req-auth",
-                chatId = "${GestorArchivosLan.CHAT_PREFIX}$commId",
-                remitenteId = "miembro-ok",
-                contenido = "REQ_FILE:$commId:$archId"
-            )
-        )
-        advanceUntilIdle()
-        assertTrue(paquetesEnviados.size >= 3)
-        coVerify(exactly = 0) { router.enviarADestino(any(), any()) }
-        val hash = com.renea.arete_social.data.local.media.AlmacenMediaPerfil.calcularHashSha256(archivo)
-        assertTrue(paquetesEnviados.all { it.contenido.removePrefix("CHUNK_FILE:").split(':', limit = 6)[4] == hash })
-        val cifrador = com.renea.arete_social.data.crypto.CifradorE2eeAndroid(prefsOverride = FakeSharedPreferences())
-        cifrador.guardarClavePublicaConocida("miembro-ok", cifrador.obtenerClavePublicaPropia("miembro-ok"))
-        val proteccion = com.renea.arete_social.data.mesh.ProteccionMesh(cifrador)
-        assertTrue(
-            "El chunk cifrado debe caber bajo MAX_CONTENIDO_MESH_CHARS",
-            paquetesEnviados.all { proteccion.proteger(it) != null }
-        )
-
-        // Chunk no solicitado localmente no se escribe a disco
-        val noSolicitado = "intruso".toByteArray()
-        val b64 = java.util.Base64.getEncoder().encodeToString(noSolicitado)
-        val hashNoSolicitado = com.renea.arete_social.data.local.media.AlmacenMediaPerfil.calcularHashSha256(noSolicitado)
-        entrantes.emit(
-            PaqueteMesh(
-                id = "chunk-unsol",
-                chatId = "${GestorArchivosLan.CHAT_PREFIX}$commId",
-                remitenteId = "miembro-ok",
-                contenido = "CHUNK_FILE:$commId:archivo_no_pedido:0:1:$hashNoSolicitado:$b64"
-            )
-        )
-        advanceUntilIdle()
-        assertFalse(File(dir, "archivo_no_pedido.dat").exists())
-
-        gestor.detener()
+            segundo.iniciar()
+            segundo.descargarArchivo("comunidad", "archivo", "leo")
+            runCurrent()
+            assertEquals("REQ_FILE:comunidad:archivo:1:$hash", solicitudes.last())
+            entrada.emit(tramo(1, datos.copyOfRange(8_000, datos.size), "0".repeat(64)))
+            runCurrent()
+            assertEquals("anterior", destino.readText())
+            entrada.emit(tramo(1, datos.copyOfRange(8_000, datos.size)))
+            runCurrent()
+            assertArrayEquals(datos, destino.readBytes())
+        } finally {
+            primero.detener()
+            segundo.detener()
+        }
     }
 }

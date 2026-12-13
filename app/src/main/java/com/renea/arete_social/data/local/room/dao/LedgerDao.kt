@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.renea.arete_social.data.local.room.entity.EpochKeyEntity
+import com.renea.arete_social.data.local.room.entity.CommunityDeliveryEntity
 import com.renea.arete_social.data.local.room.entity.LedgerOperationEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -16,7 +17,7 @@ interface LedgerDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertOperation(operation: LedgerOperationEntity): Long
 
-    @Query("SELECT * FROM ledger_operation WHERE community_id_hex = :communityIdHex ORDER BY owner_head_seq ASC, device_seq ASC")
+    @Query("SELECT * FROM ledger_operation WHERE community_id_hex = :communityIdHex ORDER BY owner_head_seq ASC, device_seq ASC, rowid ASC")
     suspend fun getOperationsForCommunity(communityIdHex: String): List<LedgerOperationEntity>
 
     @Query("SELECT * FROM ledger_operation WHERE community_id_hex = :communityIdHex AND owner_head_seq > :afterOwnerSeq ORDER BY owner_head_seq ASC LIMIT :limit")
@@ -62,4 +63,28 @@ interface LedgerDao {
 
     @Query("DELETE FROM epoch_key WHERE community_id_hex = :communityIdHex")
     suspend fun deleteEpochKeysForCommunity(communityIdHex: String)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun enqueueDeliveries(deliveries: List<CommunityDeliveryEntity>)
+
+    @Query("""
+        SELECT d.* FROM community_delivery d
+        WHERE d.sender_ik = :sender AND d.next_attempt_ms <= :now
+        AND (d.epoch_id IS NULL OR NOT EXISTS (
+            SELECT 1 FROM community_delivery a
+            WHERE a.sender_ik = d.sender_ik AND a.community_id = d.community_id
+            AND a.recipient_ik = d.recipient_ik AND a.epoch_id IS NOT NULL AND a.rowid < d.rowid
+        ))
+        ORDER BY d.next_attempt_ms, d.rowid LIMIT 16
+    """)
+    suspend fun pendingDeliveries(sender: String, now: Long): List<CommunityDeliveryEntity>
+
+    @Query("UPDATE community_delivery SET next_attempt_ms = :next WHERE op_id = :opId AND recipient_ik = :recipient")
+    suspend fun deferDelivery(opId: String, recipient: String, next: Long)
+
+    @Query("DELETE FROM community_delivery WHERE op_id = :opId AND recipient_ik = :recipient AND sender_ik = :sender AND community_id = :community")
+    suspend fun confirmDelivery(opId: String, recipient: String, sender: String, community: String): Int
+
+    @Query("SELECT * FROM community_delivery WHERE op_id = :opId AND sender_ik = :sender AND community_id = :community")
+    suspend fun findDeliveries(opId: String, sender: String, community: String): List<CommunityDeliveryEntity>
 }

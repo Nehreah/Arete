@@ -119,6 +119,14 @@ class EventoDetalleViewModel(
         }
     }
 
+    fun quitarPortada() {
+        viewModelScope.launch {
+            runCatching { repositorioEventos.quitarPortada(eventoId) }
+                .onSuccess { cargar() }
+                .onFailure(::mostrarError)
+        }
+    }
+
     fun asignarRol(usuarioDestinoId: String, nuevoRol: String) {
         viewModelScope.launch {
             runCatching {

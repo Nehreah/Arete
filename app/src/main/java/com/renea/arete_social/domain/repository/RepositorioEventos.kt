@@ -37,6 +37,9 @@ interface RepositorioEventos {
     suspend fun asignarRol(eventoId: String, usuarioId: String, rol: String)
     suspend fun listarParticipantesConRoles(eventoId: String): List<com.renea.arete_social.domain.model.ParticipanteEvento>
     suspend fun subirPortada(eventoId: String, bytes: ByteArray, extension: String = "jpg"): String
+    suspend fun quitarPortada(eventoId: String) {
+        throw UnsupportedOperationException("Este repositorio no permite quitar la portada.")
+    }
     suspend fun eventosCercanos(origen: Ubicacion, radioMetros: Double): List<Evento>
     suspend fun listarPorComunidad(comunidadId: String): List<Evento>
     suspend fun listarMisEventos(usuarioId: String): List<Evento> = emptyList()

@@ -3,6 +3,8 @@ package com.renea.arete_social.feature.auth
 import android.content.Context
 import android.content.SharedPreferences
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Recuerda, en el propio dispositivo, cuál fue el último usuario con sesión
@@ -24,20 +26,25 @@ object GestorSesionLocal {
     private const val KEY_ULTIMA_UBI_TS = "ultima_ubicacion_ts"
 
     private var prefs: SharedPreferences? = null
+    private val _usuarioActivo = MutableStateFlow<String?>(null)
+    val usuarioActivo = _usuarioActivo.asStateFlow()
 
 
     fun inicializar(context: Context) {
         if (prefs != null) return
         prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        _usuarioActivo.value = obtenerUltimoUsuario()
     }
 
     internal fun inicializarConPrefs(prefsParaPrueba: SharedPreferences?) {
         prefs = prefsParaPrueba
+        _usuarioActivo.value = obtenerUltimoUsuario()
     }
 
     /** Se llama tras registrar(), iniciarSesion() o entrarComoInvitado() exitosos. */
     fun guardarUltimoUsuario(usuarioId: String) {
         prefs?.edit()?.putString(KEY_ULTIMO_USUARIO_ID, usuarioId)?.apply()
+        _usuarioActivo.value = obtenerUltimoUsuario()
     }
 
     fun obtenerUltimoUsuario(): String? = prefs?.getString(KEY_ULTIMO_USUARIO_ID, null)
@@ -168,5 +175,6 @@ object GestorSesionLocal {
             ?.remove(KEY_ONBOARDING_COMPLETADO)
             ?.remove(KEY_NOMBRE_MICHI)
             ?.apply()
+        _usuarioActivo.value = null
     }
 }

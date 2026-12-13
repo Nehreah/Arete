@@ -108,6 +108,9 @@ class GestorEventosBle(
     @Serializable
     private data class ReciboRsvp(val eventoId: String, val solicitudId: String, val versionEvento: Long? = null)
 
+    @Serializable
+    private data class RevocacionEvento(val eventoId: String, val versionEvento: Long)
+
     companion object {
         const val PREFIX_SUMMARY = "EVT_SUMMARY:"
         const val PREFIX_REQ = "EVT_REQ:"
@@ -116,6 +119,7 @@ class GestorEventosBle(
         private const val PREFIX_RSVP_BAJA = "EVT_RSVP_BAJA:"
         private const val PREFIX_RSVP_V2 = "EVT_RSVP_V2:"
         private const val PREFIX_RSVP_RECIBO = "EVT_RSVP_ACK:"
+        private const val PREFIX_REVOCACION = "EVT_ACCESS_REVOKED:"
         private const val REINTENTO_RSVP_MS = 15_000L
         private const val PREFIX_FIRMA = "EVT2:"
         private const val COOLDOWN_RESP_MS = 5_000L
@@ -160,7 +164,15 @@ class GestorEventosBle(
         if (destinatarioDirecto != null) reintentarRsvp()
         scope.launch {
             runCatching {
-                val eventos = database.eventDao().getAllEventsIncludingCancelled().filter { evento ->
+                val disponibles = database.eventDao().getAllEventsIncludingCancelled()
+                if (destinatarioDirecto != null) {
+                    for (evento in disponibles) {
+                        if (!evento.privacy.esVisibilidadEventoPublica() && esOrganizadorLocal(evento) &&
+                            fueExpulsado(evento.id, destinatarioDirecto)
+                        ) emitirRevocacion(evento, destinatarioDirecto)
+                    }
+                }
+                val eventos = disponibles.filter { evento ->
                     if (destinatarioDirecto == null) evento.privacy.esVisibilidadEventoPublica()
                     else puedeAcceder(evento, destinatarioDirecto)
                 }
@@ -227,7 +239,30 @@ class GestorEventosBle(
                 if (!esMismoUsuario(paquete.destinatarioId, miId)) return
                 procesarReciboRsvp(paquete, miId)
             }
+            paquete.contenido.startsWith(PREFIX_REVOCACION) -> {
+                if (!esMismoUsuario(paquete.destinatarioId, miId)) return
+                val rev = json.decodeFromString<RevocacionEvento>(paquete.contenido.removePrefix(PREFIX_REVOCACION))
+                val guardada = database.withTransaction {
+                    val evento = database.eventDao().getEvent(rev.eventoId) ?: return@withTransaction false
+                    if (evento.privacy.esVisibilidadEventoPublica() || evento.version > rev.versionEvento ||
+                        !esOrganizador(evento, paquete.remitenteId) || miIdProveedor() != miId
+                    ) return@withTransaction false
+                    val ik = resolverIdentidad?.ikDe(miId) ?: miId
+                    database.eventParticipantDao().upsertParticipant(
+                        EventParticipantEntity(evento.id, ik, "EXPULSADO", System.currentTimeMillis())
+                    )
+                    true
+                }
+                if (guardada) onEventoActualizado?.invoke()
+            }
         }
+    }
+
+    internal suspend fun emitirRevocacion(evento: EventEntity, destinatario: String) {
+        val miId = miIdProveedor() ?: return
+        if (evento.privacy.esVisibilidadEventoPublica() || !esOrganizadorLocal(evento)) return
+        val revocacion = RevocacionEvento(evento.id, evento.version)
+        enviarRsvp(miId, destinatario, PREFIX_REVOCACION + json.encodeToString(RevocacionEvento.serializer(), revocacion))
     }
 
     private fun esMismoUsuario(a: String?, b: String): Boolean =
@@ -406,6 +441,7 @@ class GestorEventosBle(
 
     internal suspend fun puedeAcceder(evento: EventEntity, usuario: String): Boolean {
         if (esOrganizador(evento, usuario) || (usuario == miIdProveedor() && esOrganizadorLocal(evento))) return true
+        if (!evento.privacy.esVisibilidadEventoPublica() && fueExpulsado(evento.id, usuario)) return false
         return when (evento.privacy.trim().uppercase()) {
             "FRIENDS", "AMIGOS" -> {
                 if (usuario != miIdProveedor() && !esOrganizadorLocal(evento)) return false
@@ -418,13 +454,20 @@ class GestorEventosBle(
         }
     }
 
+    internal suspend fun fueExpulsado(evento: String, usuario: String): Boolean =
+        database.eventParticipantDao().getParticipacionesIncluidasBajas(evento)
+            .any { it.rol == "EXPULSADO" && esMismoUsuario(it.usuarioId, usuario) }
+
     private suspend fun procesarPeticion(paquete: PaqueteMesh) {
         val miId = miIdProveedor() ?: return
         val eventoId = paquete.contenido.removePrefix(PREFIX_REQ).trim()
         val (evento, participantesActuales) = database.withTransaction {
             val evento = database.eventDao().getEvent(eventoId) ?: return@withTransaction null
             if (!puedeAcceder(evento, paquete.remitenteId)) return@withTransaction null
-            val participantes = database.eventParticipantDao().getParticipants(evento.id)
+            val dao = database.eventParticipantDao()
+            val filas = if (evento.privacy.esVisibilidadEventoPublica()) dao.getParticipants(evento.id)
+                else dao.getParticipacionesIncluidasBajas(evento.id).filter { it.rol in setOf("ASISTENTE", "ADMIN", "EXPULSADO") }
+            val participantes = filas
                 .associate { it.usuarioId to it.rol }.toSortedMap()
             evento to participantes
         } ?: return
@@ -446,7 +489,7 @@ class GestorEventosBle(
             version = evento.version,
             fotoUrl = null,
             fotoHash = evento.fotoHash,
-            participantes = participantesActuales.keys.toList(),
+            participantes = participantesActuales.filterValues { it != "EXPULSADO" }.keys.toList(),
             roles = participantesActuales
         )
         if (esOrganizadorLocal(evento)) {
@@ -484,7 +527,8 @@ class GestorEventosBle(
         val firmaValida = firmaCompletaValida(payload)
         if (payload.firmaOrganizador?.startsWith(PREFIX_FIRMA) == true && !firmaValida) return
         val roles = payload.roles ?: payload.participantes.associateWith { "ASISTENTE" }
-        if (roles.any { (id, rol) -> id.isBlank() || rol !in setOf("ASISTENTE", "ADMIN") }) return
+        if (roles.any { (id, rol) -> id.isBlank() || (rol !in setOf("ASISTENTE", "ADMIN") &&
+                    (rol != "EXPULSADO" || payload.privacy.esVisibilidadEventoPublica())) }) return
         val miId = miIdProveedor() ?: return
         val cambio = database.withTransaction {
             val local = database.eventDao().getEvent(payload.id)
@@ -506,7 +550,7 @@ class GestorEventosBle(
                 updatedAtMs = payload.updatedAtMs,
                 firmaOrganizador = payload.firmaOrganizador,
                 version = payload.version,
-                fotoUrl = local?.fotoUrl?.takeIf { local.fotoHash == payload.fotoHash },
+                fotoUrl = local?.fotoUrl?.takeIf { payload.fotoHash != null && local.fotoHash == payload.fotoHash },
                 fotoHash = payload.fotoHash
             )
             if (!esOrganizador(entity, paquete.remitenteId) &&

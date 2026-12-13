@@ -36,7 +36,8 @@ class CommunityJoinRequests(
         val applicantDkaPublicKeyDerHex: String,
         val displayName: String,
         val introMessage: String,
-        val requestedAtMs: Long
+        val requestedAtMs: Long,
+        val applicantUsuarioId: String = ""
     )
 
     data class SealedJoinRequest(

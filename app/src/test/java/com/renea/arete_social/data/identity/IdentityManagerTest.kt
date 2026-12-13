@@ -113,4 +113,27 @@ class IdentityManagerTest {
         )
         assertEquals("deviceId debe persistir entre reinicios", dev1, segundoGestor.getOrLoadDeviceId(mockCtx))
     }
+
+    @Test
+    fun unaCuentaNuevaNoHeredaLaIdentidadDeOtra() {
+        val prefs = FakeSharedPreferences()
+        val context = mockk<Context>(relaxed = true)
+        every { context.applicationContext } returns context
+        every { context.getSharedPreferences(any(), any()) } returns prefs
+
+        val legado = IdentityManager().apply { ensureLoaded(context) }
+        val ikLegada = legado.ikPublicBytes
+        val dispositivoLegado = legado.getOrLoadDeviceId(context)
+        val gestor = IdentityManager()
+        gestor.abrirCuenta(context, "ana", puedeMigrarLegado = true)
+        assertTrue(ikLegada.contentEquals(gestor.ikPublicBytes))
+        assertEquals(dispositivoLegado, gestor.getOrLoadDeviceId(context))
+
+        gestor.liberarCuenta()
+        gestor.abrirCuenta(context, "leo", puedeMigrarLegado = true)
+        assertTrue(!ikLegada.contentEquals(gestor.ikPublicBytes))
+        assertTrue(dispositivoLegado != gestor.getOrLoadDeviceId(context))
+        gestor.abrirCuenta(context, "ana")
+        assertTrue(ikLegada.contentEquals(gestor.ikPublicBytes))
+    }
 }

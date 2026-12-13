@@ -24,7 +24,6 @@ import com.renea.arete_social.data.community.CommunityJoinRequests
 import com.renea.arete_social.data.community.CommunityRepositoryLocal
 import com.renea.arete_social.data.community.EpochKeyManager
 import com.renea.arete_social.data.community.RepositorioComunidadesLocalFirst
-import com.renea.arete_social.domain.repository.RepositorioComunidades
 import com.renea.arete_social.data.event.EventRepositoryLocal
 import com.renea.arete_social.data.identity.DeviceKeyManager
 import com.renea.arete_social.data.identity.IdentityManager
@@ -54,6 +53,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import com.renea.arete_social.gui.mapa.PantallaSecundaria
 
@@ -68,12 +70,14 @@ class ContenedorApp(private val context: Context) {
     val identityManager = IdentityManager()
 
     init {
-        identityManager.ensureLoaded(context.applicationContext)
         com.renea.arete_social.data.local.media.AlmacenMediaPerfil.inicializar(context.applicationContext)
         com.renea.arete_social.feature.auth.GestorPerfilDatosTemporales.inicializar(context.applicationContext)
         com.renea.arete_social.feature.auth.GestorAmistades.inicializar(context.applicationContext)
         com.renea.arete_social.feature.auth.GestorPerfilEfemero.inicializar(context.applicationContext)
         com.renea.arete_social.feature.auth.GestorSesionLocal.inicializar(context.applicationContext)
+        com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimoUsuario()?.let {
+            identityManager.abrirCuenta(context, it, puedeMigrarLegado = true)
+        }
         com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades.inicializar(context.applicationContext)
     }
 
@@ -134,7 +138,7 @@ class ContenedorApp(private val context: Context) {
     val pinesIdentidad = com.renea.arete_social.data.crypto.PinesIdentidad(context.applicationContext)
 
     val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad by lazy {
-        GestorResolverIdentidad(identityManager, usuarioIdConFallback)
+        GestorResolverIdentidad(identityManager, { id -> identityManager.abrirCuenta(context, id) }, usuarioIdConFallback)
     }
 
     // ─── Subsistema Local-First y P2P (Auditoría Arquitectónica v3) ───
@@ -143,12 +147,12 @@ class ContenedorApp(private val context: Context) {
     val deviceKeyManager = DeviceKeyManager(context = context.applicationContext)
     val signatureManager = SignatureManager()
     val epochKeyManager = EpochKeyManager()
-    val communityLedgers = java.util.concurrent.ConcurrentHashMap<String, com.renea.arete_social.data.community.CommunityLedger>()
     val communityRepositoryLocal by lazy {
         CommunityRepositoryLocal(
             database = localDatabase,
             signatureManager = signatureManager,
-            epochKeyManager = epochKeyManager
+            epochKeyManager = epochKeyManager,
+            ikActiva = { usuarioIdConFallback()?.let { resolverIdentidad.miIkHex() } }
         )
     }
 
@@ -176,6 +180,7 @@ class ContenedorApp(private val context: Context) {
         }
         val evento = localDatabase.eventDao().getEvent(id) ?: return false
         if (evento.isCancelled) return false
+        if (gestorEventosBle.fueExpulsado(id, usuarioId)) return false
         return when (evento.privacy.trim().uppercase()) {
             "COMMUNITY", "COMUNIDAD" -> evento.communityIdHex?.let {
                 communityMeshSyncManager.esMiembroConAcceso(it, usuarioId)
@@ -188,6 +193,24 @@ class ContenedorApp(private val context: Context) {
                 gestorEventosBle.puedeAcceder(evento, usuarioId)
             else -> evento.privacy.esVisibilidadEventoPublica()
         }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun cambiosAccesoChat(chatId: String): kotlinx.coroutines.flow.Flow<Unit> {
+        val sesion = com.renea.arete_social.feature.auth.GestorSesionLocal.usuarioActivo.map { Unit }
+        if (chatId.length != 64 || chatId.any { it !in "0123456789abcdefABCDEF" }) return sesion
+        val id = chatId.lowercase()
+        val cambiosEvento = localDatabase.eventDao().observeEvent(id).flatMapLatest { evento ->
+            val comunidad = evento?.communityIdHex
+            if (comunidad == null) kotlinx.coroutines.flow.flowOf(Unit)
+            else localDatabase.communityDao().observeMembers(comunidad).map { Unit }
+        }
+        return merge(sesion, cambiosEvento,
+            localDatabase.communityDao().observeCommunity(id).map { Unit },
+            localDatabase.communityDao().observeMembers(id).map { Unit },
+            localDatabase.eventParticipantDao().observeParticipants(id).map { Unit },
+            com.renea.arete_social.feature.auth.GestorAmistades.amigosIds.map { Unit }
+        )
     }
 
     private suspend fun audienciaChatRestringido(chatId: String): List<String> {
@@ -250,7 +273,7 @@ class ContenedorApp(private val context: Context) {
         )
         return (res as? com.renea.arete_social.data.remote.BuzonCiegoCripto.ResultadoDesenvolverSobre.Ok)?.payloadBytes
     }
-    val repositorioComunidades: RepositorioComunidades by lazy {
+    val repositorioComunidades by lazy {
         RepositorioComunidadesLocalFirst(
             localRepo = communityRepositoryLocal,
             remoteRepo = null,
@@ -262,7 +285,8 @@ class ContenedorApp(private val context: Context) {
             almacenMedia = com.renea.arete_social.data.local.media.AlmacenMediaPerfil,
             context = context.applicationContext,
             gestorArchivosLanProveedor = { gestorArchivosLan },
-            resolverIdentidad = resolverIdentidad
+            resolverIdentidad = resolverIdentidad,
+            cambiosCuenta = com.renea.arete_social.feature.auth.GestorSesionLocal.usuarioActivo.map { Unit }
         )
     }
 
@@ -283,7 +307,11 @@ class ContenedorApp(private val context: Context) {
     val communityFileManager = CommunityFileManager(epochKeyManager)
     val recoveryManager = RecoveryManager(identityManager)
     val communityJoinRequests = CommunityJoinRequests(epochKeyManager)
-    val repositorioMurales by lazy { com.renea.arete_social.data.local.mural.RepositorioMuralesLocal(context.applicationContext) }
+    val repositorioMurales by lazy {
+        com.renea.arete_social.data.local.mural.RepositorioMuralesLocal(context.applicationContext) { id ->
+            repositorioComunidades.puedeLeerContenido(id)
+        }
+    }
 
 
     val messageRouter: MessageRouter = MessageRouterMesh(
@@ -515,7 +543,8 @@ class ContenedorApp(private val context: Context) {
         audienciaChatRestringido   = ::audienciaChatRestringido,
         cifrarGrupoRestringido     = ::cifrarGrupoRestringido,
         descifrarGrupoRestringido  = ::descifrarGrupoRestringido,
-        requiereCifradoEpocaGrupo  = ::requiereCifradoEpocaGrupo
+        requiereCifradoEpocaGrupo  = ::requiereCifradoEpocaGrupo,
+        cambiosAccesoChat         = ::cambiosAccesoChat
     )
 
     val mensajes: RepositorioMensajes = mensajesHibrido
@@ -550,6 +579,7 @@ class ContenedorApp(private val context: Context) {
                 .catch { /* ignorar errores de emisión */ }
                 .collect {
                     runCatching {
+                        communityMeshSyncManager.reintentarEntregasPrivadas()
                         val comunidades = localDatabase.communityDao().getAllCommunities()
                         for (c in comunidades) {
                             val bytes = c.communityIdHex.hexToByteArray()
@@ -558,6 +588,12 @@ class ContenedorApp(private val context: Context) {
                         }
                     }
                 }
+        }
+        scopeApp.launch {
+            while (true) {
+                kotlinx.coroutines.delay(15_000L)
+                runCatching { communityMeshSyncManager.reintentarEntregasPrivadas() }
+            }
         }
     }
 
@@ -596,9 +632,7 @@ class ContenedorApp(private val context: Context) {
         },
         cifradorE2ee = cifradorE2ee,
         epochKeyManager = epochKeyManager,
-        comunidadesActivasProveedor = {
-            (communityLedgers.keys + communityRepositoryLocal.getActiveCommunityIdsSync()).distinct()
-        },
+        comunidadesActivasProveedor = { communityRepositoryLocal.getActiveCommunityIds() },
         onCompatibilidadAlerta = { titulo, subtitulo ->
             gestorLlamadas.mostrarNotificacion(
                 com.renea.arete_social.domain.model.NotificacionTactica(
@@ -766,7 +800,8 @@ class ContenedorApp(private val context: Context) {
     /** Arranca/reanuda los transportes disponibles. Cada transporte falla de forma aislada. */
     fun iniciarMesh(iniciarServicio: Boolean = true) {
         // S-01: Cargar la identidad criptográfica del usuario actual antes de anunciar nada en mesh.
-        val actualUid = usuarioIdConFallback()
+        val actualUid = usuarioIdConFallback() ?: return
+        identityManager.abrirCuenta(context, actualUid)
         gestorIdentidad.cambiarUsuario(actualUid)
         com.renea.arete_social.data.local.perfil.GestorInteresesUsuario.establecerUsuario(actualUid)
         com.renea.arete_social.feature.auth.GestorAmistades.inicializar(context.applicationContext, actualUid)
@@ -840,6 +875,7 @@ class ContenedorApp(private val context: Context) {
         scopeApp.launch { runCatching { resolverPerfiles.limpiarAlCerrarSesion() } }
         // S-01: Descargar claves de identidad mesh y épocas de memoria para que no persistan entre cuentas.
         communityRepositoryLocal.clearSessionCache()
+        identityManager.liberarCuenta()
         gestorIdentidad.limpiarIdentidad()
         // S-05: Colgar llamada activa y limpiar estado de audio/sesión de llamadas.
         gestorLlamadas.limpiarSesion()

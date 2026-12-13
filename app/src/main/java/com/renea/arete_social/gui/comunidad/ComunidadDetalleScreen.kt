@@ -214,7 +214,7 @@ fun ComunidadDetalleScreen(
                     onExpulsarMiembro = { id -> viewModel.expulsarMiembro(id) },
                     onInvitarMiembro = { id ->
                         viewModel.invitarMiembro(id) { ok ->
-                            val msg = if (ok) "Invitación privada enviada" else "No se pudo enviar la invitación"
+                             val msg = if (ok) "Invitación guardada para entregar" else "No se pudo guardar la invitación"
                             android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
                         }
                     },

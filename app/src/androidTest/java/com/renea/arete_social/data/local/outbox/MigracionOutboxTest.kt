@@ -47,7 +47,7 @@ class MigracionOutboxTest {
             }
 
             GestorOutboxLocal(contextoPrueba).use { outbox ->
-                assertEquals(6, outbox.readableDatabase.version)
+                assertEquals(7, outbox.readableDatabase.version)
                 val porId = outbox.obtenerMensajesPorChat("chat").associateBy { it.id }
                 assertEquals("histórico", porId.getValue("m1").contenido)
                 assertEquals(EstadoEnvioOutbox.ENVIADO, porId.getValue("m1").estado)

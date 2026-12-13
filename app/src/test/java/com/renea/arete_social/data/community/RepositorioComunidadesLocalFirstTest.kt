@@ -83,10 +83,11 @@ class RepositorioComunidadesLocalFirstTest {
         )
         val local = CommunityEntity(
             communityIdHex = "local-1",
-            name = "Privada Local",
+            name = "Abierta Local",
             description = "En Room",
             ownerIkHex = "aabb",
-            leaderIkHex = null
+            leaderIkHex = null,
+            tipo = "ABIERTA"
         )
 
         coEvery { remoteRepo.listarComunidades() } returns listOf(remota)
@@ -102,10 +103,11 @@ class RepositorioComunidadesLocalFirstTest {
     fun testListarComunidadesOfflineGracefulDegradation() = runBlocking {
         val local = CommunityEntity(
             communityIdHex = "local-1",
-            name = "Privada Local Offline",
+            name = "Abierta Local Offline",
             description = "En Room",
             ownerIkHex = "aabb",
-            leaderIkHex = null
+            leaderIkHex = null,
+            tipo = "ABIERTA"
         )
 
         // Simular fallo de red hacia remoto
@@ -115,7 +117,7 @@ class RepositorioComunidadesLocalFirstTest {
         val lista = repository.listarComunidades()
         assertEquals(1, lista.size)
         assertEquals("local-1", lista[0].id)
-        assertEquals("Privada Local Offline", lista[0].nombre)
+        assertEquals("Abierta Local Offline", lista[0].nombre)
     }
 
     @Test
@@ -125,7 +127,8 @@ class RepositorioComunidadesLocalFirstTest {
             name = "Comunidad Encontrada Local",
             description = "Room",
             ownerIkHex = "aabb",
-            leaderIkHex = null
+            leaderIkHex = null,
+            tipo = "ABIERTA"
         )
 
         coEvery { localRepo.getCommunity("local-target") } returns local
@@ -146,7 +149,8 @@ class RepositorioComunidadesLocalFirstTest {
             name = "Activa",
             description = "Desc",
             ownerIkHex = "aabb",
-            isDissolved = false
+            isDissolved = false,
+            tipo = "ABIERTA"
         )
         val disuelta = CommunityEntity(
             communityIdHex = "comm-disuelta",
@@ -192,7 +196,8 @@ class RepositorioComunidadesLocalFirstTest {
             name = "Comuna",
             description = "Desc",
             ownerIkHex = ikHex,
-            leaderIkHex = null
+            leaderIkHex = null,
+            tipo = "ABIERTA"
         )
         coEvery { localRepo.getCommunity(comm.communityIdHex) } returns comm
         coEvery { localRepo.getActiveMembers(comm.communityIdHex) } returns listOf(

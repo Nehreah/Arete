@@ -373,9 +373,15 @@ class MessageRouterMesh(
 
         // M-02: Clave de deduplicación compuesta (remitenteId:id) para evitar que terceros secuestren IDs
         val claveDedupe = "${paquete.remitenteId}:${paquete.id}"
+        val difusionReintentable = !esPropio && origenMac != null && paquete.destinatarioId == null &&
+            (paquete.reintentoDifusion ?: 0) in 1 until com.renea.arete_social.data.local.outbox.MAX_INTENTOS_OUTBOX &&
+            RepositorioMensajesHibrido.esDifusionChat(paquete) && !chatGrupalRestringido(paquete.chatId)
 
         // 0. Consulta barata de duplicado en memoria
-        if (receptor == null && paquetesVistos.containsKey(claveDedupe)) {
+        val visto = paquetesVistos[claveDedupe]
+        if (receptor == null && visto != null &&
+            (!difusionReintentable || System.currentTimeMillis() - visto < 8_000L)
+        ) {
             Log.d(TAG, "[dedup-mem] Paquete $claveDedupe ya visto, descartado")
             return false
         }
@@ -383,7 +389,9 @@ class MessageRouterMesh(
         val esEfimeroDirecto = paquete.ttl <= 1 && esCanalEfimero(paquete.chatId)
 
         // 0b. Consulta persistente SQLite (omitida en canales efímeros TTL 1 para evitar latencia de disco por tick)
-        if (receptor == null && !esEfimeroDirecto && gestorOutboxLocal?.esPaqueteVisto(claveDedupe) == true) {
+        if (receptor == null && !esEfimeroDirecto && !difusionReintentable &&
+            gestorOutboxLocal?.esPaqueteVisto(claveDedupe) == true
+        ) {
             Log.d(TAG, "[dedup-sqlite] Paquete $claveDedupe ya visto en historial persistente, descartado")
             return false
         }
@@ -575,8 +583,11 @@ class MessageRouterMesh(
                 primeraClave.forEach { paquetesVistos.remove(it) }
             }
         }
-        if (paquetesVistos.putIfAbsent(claveDedupe, System.currentTimeMillis()) != null) return false
-        if (!esEfimeroDirecto) {
+        val ahoraVisto = System.currentTimeMillis()
+        val marcado = if (difusionReintentable && visto != null) paquetesVistos.replace(claveDedupe, visto, ahoraVisto)
+            else paquetesVistos.putIfAbsent(claveDedupe, ahoraVisto) == null
+        if (!marcado) return false
+        if (!esEfimeroDirecto && !difusionReintentable) {
             gestorOutboxLocal?.marcarPaqueteVisto(claveDedupe, System.currentTimeMillis())
 
             // R-01: Supresión de eco anti-mula (si este paquete ya fue visto recientemente por BLE, no retransmitir por internet)

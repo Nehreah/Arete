@@ -62,7 +62,7 @@ class EpochKeyManager {
         val map = epochKeys.computeIfAbsent(commKey) { ConcurrentHashMap() }
         map[epKey] = ke.clone()
 
-        if (isCanonical || !canonicalEpochs.containsKey(commKey)) {
+        if (isCanonical) {
             canonicalEpochs[commKey] = epKey
         }
     }

@@ -14,7 +14,9 @@ import com.renea.arete_social.data.protocol.OwnerSpine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import kotlin.time.Duration.Companion.milliseconds
@@ -41,11 +43,29 @@ class RepositorioComunidadesLocalFirst(
     private val almacenMedia: AlmacenMediaPerfil? = null,
     private val context: android.content.Context? = null,
     private val gestorArchivosLanProveedor: (() -> com.renea.arete_social.data.network.wifi.GestorArchivosLan?)? = null,
-    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
+    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
+    private val cambiosCuenta: Flow<Unit> = flowOf(Unit)
 ) : RepositorioComunidades {
 
 
     private val localDeviceId: UUID get() = deviceIdProvider()
+
+    private fun ikActiva(): String? = if (resolverIdentidad != null) {
+        resolverIdentidad.miUsuarioId()?.let { resolverIdentidad.miIkHex().takeIf(String::isNotBlank) }
+    } else identityManager.takeIf { it.isLoaded }?.ikPublicBytes?.toHex()
+
+    private suspend fun puedeLeer(comunidad: CommunityEntity, verInvitacion: Boolean = false): Boolean {
+        if (comunidad.isDissolved) return false
+        if (comunidad.tipo.esTipoComunidadAbierta()) return true
+        val ik = ikActiva() ?: return false
+        val estado = localRepo.memberStatus(comunidad.communityIdHex, ik)
+        if (verInvitacion && estado in setOf("INVITED", "REQUESTED")) return true
+        return estado == "ACTIVE" && localRepo.getLedger(comunidad.communityIdHex).getState()
+            .members[ik]?.status == CommunityMemberState.MemberStatus.ACTIVE
+    }
+
+    internal suspend fun puedeLeerContenido(id: String): Boolean =
+        localRepo.getCommunity(id)?.let { puedeLeer(it) } == true
 
     override suspend fun crearComunidad(
         nombre: String,
@@ -115,7 +135,7 @@ class RepositorioComunidadesLocalFirst(
 
     override suspend fun listarComunidades(): List<Comunidad> {
         val entidadesLocales = if (featureFlagP2p) {
-            runCatching { localRepo.getAllCommunities().filterNot { it.isDissolved } }.getOrDefault(emptyList())
+            localRepo.getAllCommunities().filter { puedeLeer(it, verInvitacion = true) }
         } else {
             emptyList()
         }
@@ -157,7 +177,7 @@ class RepositorioComunidadesLocalFirst(
         if (featureFlagP2p) {
             val local = localRepo.getCommunity(id)
             if (local != null) {
-                return if (local.isDissolved) null else entityToDomain(local)
+                return local.takeIf { puedeLeer(it, verInvitacion = true) }?.let { entityToDomain(it) }
             }
         }
         return runCatching {
@@ -168,8 +188,8 @@ class RepositorioComunidadesLocalFirst(
     override fun observarComunidad(id: String): Flow<Comunidad?> = flow {
         if (featureFlagP2p) {
             if (remoteRepo == null || localRepo.getCommunity(id) != null) {
-                emitAll(localRepo.observeCommunity(id).map { local ->
-                    local?.takeUnless { it.isDissolved }?.let { entityToDomain(it) }
+                emitAll(combine(localRepo.observeCommunity(id), localRepo.observeMembers(id), cambiosCuenta) { local, _, _ ->
+                    local?.takeIf { puedeLeer(it, verInvitacion = true) }?.let { entityToDomain(it) }
                 })
                 return@flow
             }
@@ -215,6 +235,8 @@ class RepositorioComunidadesLocalFirst(
         if (local != null) {
             check(!local.isDissolved) { "La comunidad está disuelta." }
             val esPrivada = !local.tipo.esTipoComunidadAbierta()
+            check(!esPrivada || puedeLeer(local, verInvitacion = true)) { "Falta una invitación para esta cuenta." }
+            check(resolverIdentidad?.esMio(usuarioId) != false) { "La solicitud debe salir de la cuenta activa." }
             val status = if (esPrivada) "REQUESTED" else "ACTIVE"
             if (esPrivada && !identityManager.isLoaded) identityManager.generateAndLoad()
             val idEfectivo = resolverIkHex(usuarioId)
@@ -233,7 +255,8 @@ class RepositorioComunidadesLocalFirst(
                     applicantDkaPublicKeyDerHex = dkaPubHex,
                     displayName = miNombre.orEmpty(),
                     introMessage = "",
-                    requestedAtMs = System.currentTimeMillis()
+                    requestedAtMs = System.currentTimeMillis(),
+                    applicantUsuarioId = resolverIdentidad?.miUsuarioId() ?: usuarioId
                 )
                 val bodyBytes = kotlinx.serialization.json.Json.encodeToString(
                     CommunityJoinRequests.JoinRequestPayload.serializer(),
@@ -257,7 +280,10 @@ class RepositorioComunidadesLocalFirst(
                 )
                 val signedJoin = com.renea.arete_social.data.identity.SignatureManager()
                     .signOperation(joinOp, identityManager.ikPrivateKey)
-                val resJoin = localRepo.applyOperation(comunidadId, signedJoin)
+                val sync = checkNotNull(syncManagerProveedor?.invoke()) { "La sincronización no está disponible." }
+                val entregas = sync.prepararSolicitudIngresoPrivada(comunidadId, signedJoin)
+                check(entregas.isNotEmpty()) { "Falta un destinatario validado para la solicitud." }
+                val resJoin = localRepo.applyOperation(comunidadId, signedJoin, controls = entregas)
                 check(resJoin == OwnerSpine.EvaluationStatus.CONFIRMED) {
                     "No se pudo confirmar la solicitud de ingreso en el registro local."
                 }
@@ -265,7 +291,7 @@ class RepositorioComunidadesLocalFirst(
                     runCatching { localRepo.removeLocalMember(comunidadId, usuarioId) }
                 }
                 runCatching {
-                    syncManagerProveedor?.invoke()?.enviarSolicitudIngresoPrivada(comunidadId, signedJoin)
+                    sync.reintentarEntregasPrivadas()
                 }
                 return
             }
@@ -311,10 +337,19 @@ class RepositorioComunidadesLocalFirst(
                         headHash = state.currentHeadHash,
                         bodyBytes = ByteArray(0)
                     )
-                    val res = localRepo.applyOperation(comunidadId, signedLeave)
+                    val sync = syncManagerProveedor?.invoke()
+                    val privada = !local.tipo.esTipoComunidadAbierta()
+                    val avisos = if (privada) sync?.prepararBajaPrivada(signedLeave, state).orEmpty() else emptyList()
+                    val res = localRepo.applyOperation(comunidadId, signedLeave, controls = avisos)
                     if (res != OwnerSpine.EvaluationStatus.CONFIRMED) return
+                    if (privada) {
+                        localRepo.clearEpochKeysForCommunity(comunidadId)
+                        sync?.reintentarEntregasPrivadas()
+                        return
+                    }
                 }
             }
+            if (!local.tipo.esTipoComunidadAbierta()) return
             localRepo.removeLocalMember(comunidadId, usuarioId)
             if (targetIk != null && !targetIk.equals(usuarioId, ignoreCase = true)) {
                 localRepo.removeLocalMember(comunidadId, targetIk)
@@ -390,26 +425,18 @@ class RepositorioComunidadesLocalFirst(
             )
             val signedExpel = com.renea.arete_social.data.identity.SignatureManager()
                 .signOperation(op, identityManager.ikPrivateKey)
-            val resultado = localRepo.applyOperation(comunidadId, signedExpel)
-            if (resultado != OwnerSpine.EvaluationStatus.CONFIRMED) return
+            if (local.tipo.esTipoComunidadAbierta()) {
+                check(localRepo.applyOperation(comunidadId, signedExpel) == OwnerSpine.EvaluationStatus.CONFIRMED) {
+                    "No se pudo confirmar la expulsión."
+                }
+            } else {
+                checkNotNull(localRepo.rotateEpochKey(comunidadId, myIk, devId, identityManager.ikPrivateKey, signedExpel, targetIk)) {
+                    "No se pudo confirmar la expulsión y la nueva clave."
+                }
+                syncManagerProveedor?.invoke()?.reintentarEntregasPrivadas()
+            }
             if (!targetIk.equals(usuarioId, ignoreCase = true)) {
                 localRepo.removeLocalMember(comunidadId, usuarioId)
-            }
-            if (!local.tipo.esTipoComunidadAbierta()) {
-                val rotada = runCatching {
-                    localRepo.rotateEpochKey(comunidadId, myIk, devId, identityManager.ikPrivateKey)
-                }.getOrNull()
-                if (rotada != null) {
-                    runCatching {
-                        syncManagerProveedor?.invoke()?.distribuirNuevaEpocaTrasExpulsion(
-                            communityIdHex = comunidadId,
-                            newEpochIdBytes = rotada.first,
-                            newKe = rotada.second,
-                            opsIncluidas = listOfNotNull(signedExpel, rotada.third),
-                            expelledIkHex = targetIk
-                        )
-                    }
-                }
             }
             runCatching {
                 syncManagerProveedor?.invoke()?.emitirResumenInventario(hexToBytes(comunidadId))
@@ -550,6 +577,7 @@ class RepositorioComunidadesLocalFirst(
     override suspend fun listarMiembrosConRoles(comunidadId: String): Map<String, String> {
         val local = localRepo.getCommunity(comunidadId)
         if (local != null) {
+            if (!puedeLeer(local)) return emptyMap()
             val rolesRoom = localRepo.getActiveMembers(comunidadId).associate { m ->
                 val id = resolverIdentidad?.usuarioDe(m.authorIkHex) ?: m.authorIkHex
                 id to m.role
@@ -705,6 +733,7 @@ class RepositorioComunidadesLocalFirst(
     override suspend fun listarMiembrosIds(comunidadId: String): List<String> {
         val local = localRepo.getCommunity(comunidadId)
         if (local != null) {
+            if (!puedeLeer(local)) return emptyList()
             val miembrosRoom = localRepo.getActiveMembers(comunidadId).map { m ->
                 resolverIdentidad?.usuarioDe(m.authorIkHex) ?: m.authorIkHex
             }
@@ -731,7 +760,7 @@ class RepositorioComunidadesLocalFirst(
     ): PublicacionMuro {
         val local = localRepo.getCommunity(comunidadId)
         if (local != null) {
-            check(!local.isDissolved && esMiembro(comunidadId, autorId)) { "Solo los miembros activos pueden publicar." }
+            check(puedeLeer(local) && esMiembro(comunidadId, autorId)) { "Solo los miembros activos pueden publicar." }
             check(resolverIdentidad?.esMio(autorId) != false) { "No puedes publicar en nombre de otra persona." }
             var fotoGuardadaPath: String? = null
             val media = almacenMedia
@@ -780,6 +809,7 @@ class RepositorioComunidadesLocalFirst(
     override suspend fun listarPublicacionesMuro(comunidadId: String): List<PublicacionMuro> {
         val local = localRepo.getCommunity(comunidadId)
         if (local != null) {
+            if (!puedeLeer(local)) return emptyList()
             context?.let { ctx ->
                 GestorMuroComunidades.inicializar(ctx)
                 val lista = GestorMuroComunidades.obtenerPublicaciones(comunidadId)
@@ -795,6 +825,7 @@ class RepositorioComunidadesLocalFirst(
     override suspend fun toggleLikePublicacion(comunidadId: String, publicacionId: String, usuarioId: String): PublicacionMuro? {
         val local = localRepo.getCommunity(comunidadId)
         if (local != null) {
+            if (!puedeLeer(local) || resolverIdentidad?.esMio(usuarioId) == false) return null
             context?.let { ctx ->
                 GestorMuroComunidades.inicializar(ctx)
                 val actualizado = GestorMuroComunidades.toggleLike(comunidadId, publicacionId, usuarioId)
@@ -816,6 +847,9 @@ class RepositorioComunidadesLocalFirst(
         bytes: ByteArray,
         tipoMime: String
     ): ArchivoComunidad {
+        check(puedeLeerContenido(comunidadId) && esMiembro(comunidadId, autorId) &&
+            resolverIdentidad?.esMio(autorId) != false
+        ) { "Solo los miembros activos pueden subir archivos." }
         val fileId = UUID.randomUUID().toString()
         var rutaArchivo = ""
         context?.let { ctx ->
@@ -844,6 +878,7 @@ class RepositorioComunidadesLocalFirst(
     }
 
     override suspend fun listarArchivosComunidad(comunidadId: String): List<ArchivoComunidad> {
+        if (!puedeLeerContenido(comunidadId)) return emptyList()
         context?.let { ctx ->
             com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades.inicializar(ctx)
             val archivos = com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades.obtenerArchivos(comunidadId)
@@ -864,9 +899,13 @@ class RepositorioComunidadesLocalFirst(
 
     override suspend fun listarSolicitudesPendientes(comunidadId: String): List<String> {
         if (!featureFlagP2p) return emptyList()
-        return runCatching {
+        val comunidad = localRepo.getCommunity(comunidadId) ?: return emptyList()
+        val ik = ikActiva() ?: return emptyList()
+        if (!puedeLeer(comunidad, verInvitacion = true)) return emptyList()
+        val rol = localRepo.getLedger(comunidadId).getState().members[ik]?.role
+        return if (rol != null && CommunityAuthority.hasPermission(rol, CommunityAuthority.Permission.APPROVE_JOIN)) {
             localRepo.getPendingRequests(comunidadId).map { it.authorIkHex }
-        }.getOrDefault(emptyList())
+        } else listOf(ik).filter { localRepo.memberStatus(comunidadId, it) == "REQUESTED" }
     }
 
     override suspend fun aprobarMiembro(comunidadId: String, solicitanteId: String) {
@@ -886,13 +925,16 @@ class RepositorioComunidadesLocalFirst(
 
         // Obtener el head actual del ledger para encadenar la operación si tenemos IK hex válida
         val ledger = localRepo.getLedger(comunidadId)
-        val signedAccept = run {
+        run {
             val state = ledger.getState()
             val communityIdBytes = hexToBytes(comunidadId)
             val epochIdBytes = hexToBytes(local.currentEpochIdHex)
 
             // Cuerpo: RoleDesignateBody para que el CommunityLedger decodifique la membresía correctamente
-            val body = CommunityLedger.RoleDesignateBody(targetIkHex = targetIk, role = "MEMBER")
+            val body = CommunityLedger.RoleDesignateBody(
+                targetIkHex = targetIk, role = "MEMBER",
+                targetUsuarioId = resolverIdentidad?.usuarioDe(targetIk)?.takeIf { it != targetIk }
+            )
             val bodyBytes = kotlinx.serialization.json.Json.encodeToString(CommunityLedger.RoleDesignateBody.serializer(), body).toByteArray(Charsets.UTF_8)
 
             val op = com.renea.arete_social.data.protocol.OperationEnvelope(
@@ -913,33 +955,19 @@ class RepositorioComunidadesLocalFirst(
             )
 
             val signed = com.renea.arete_social.data.identity.SignatureManager().signOperation(op, identityManager.ikPrivateKey)
-            val resultado = localRepo.applyOperation(comunidadId, signed)
+            val resultado = localRepo.applyOperation(
+                comunidadId, signed,
+                keyRecipientIk = targetIk.takeUnless { local.tipo.esTipoComunidadAbierta() }
+            )
             check(resultado == OwnerSpine.EvaluationStatus.CONFIRMED) {
                 "No se pudo confirmar la aprobación en el registro de la comunidad."
             }
-            signed
         }
         if (!targetIk.equals(solicitanteId, ignoreCase = true)) {
             runCatching { localRepo.removeLocalMember(comunidadId, solicitanteId) }
         }
 
-        if (!local.tipo.esTipoComunidadAbierta()) {
-            val epochPair = runCatching { localRepo.getCurrentEpochKeyPair(comunidadId) }.getOrNull()
-            val dkaPubHex = runCatching { localRepo.findLatestJoinRequestDkaHex(comunidadId, targetIk) }.getOrNull()
-            if (epochPair != null) {
-                runCatching {
-                    syncManagerProveedor?.invoke()?.entregarClaveEpocaAMiembro(
-                        communityIdHex = comunidadId,
-                        epochIdBytes = epochPair.first,
-                        ke = epochPair.second,
-                        targetIkHex = targetIk,
-                        targetDkaPubHex = dkaPubHex,
-                        targetUsuarioId = solicitanteId,
-                        opsIncluidas = listOf(signedAccept)
-                    )
-                }
-            }
-        }
+        if (!local.tipo.esTipoComunidadAbierta()) syncManagerProveedor?.invoke()?.reintentarEntregasPrivadas()
 
         // Emitir sincronización y membrecía al mesh para que el miembro aprobado se entere
         runCatching {

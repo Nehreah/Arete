@@ -36,6 +36,8 @@ class AppLocalDatabaseMigrationTest {
         assertEquals(9, AppLocalDatabase.MIGRATION_8_9.endVersion)
         assertEquals(9, AppLocalDatabase.MIGRATION_9_10.startVersion)
         assertEquals(10, AppLocalDatabase.MIGRATION_9_10.endVersion)
+        assertEquals(10, AppLocalDatabase.MIGRATION_10_11.startVersion)
+        assertEquals(11, AppLocalDatabase.MIGRATION_10_11.endVersion)
     }
 
     @Test
@@ -55,6 +57,7 @@ class AppLocalDatabaseMigrationTest {
         AppLocalDatabase.MIGRATION_7_8.migrate(db)
         AppLocalDatabase.MIGRATION_8_9.migrate(db)
         AppLocalDatabase.MIGRATION_9_10.migrate(db)
+        AppLocalDatabase.MIGRATION_10_11.migrate(db)
 
         verify(atLeast = 10) { db.execSQL(any()) }
         // Verify key tables and columns are altered or created
@@ -67,5 +70,6 @@ class AppLocalDatabaseMigrationTest {
         assert(executedStatements.any { it.contains("ADD COLUMN categoria") })
         assert(executedStatements.any { it.contains("CREATE TABLE local_event_rsvp") })
         assert(executedStatements.any { it.contains("ADD COLUMN rsvp_revision") })
+        assert(executedStatements.any { it.contains("CREATE TABLE community_delivery") })
     }
 }

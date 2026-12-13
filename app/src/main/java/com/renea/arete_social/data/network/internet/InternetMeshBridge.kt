@@ -71,7 +71,7 @@ class InternetMeshBridge private constructor(
     private val aliasesProveedor: (() -> List<String>)? = null,
     private val cifradorE2ee: com.renea.arete_social.domain.crypto.CifradorE2ee? = null,
     private val epochKeyManager: com.renea.arete_social.data.community.EpochKeyManager? = null,
-    private val comunidadesActivasProveedor: (() -> List<String>)? = null,
+    private val comunidadesActivasProveedor: (suspend () -> List<String>)? = null,
     private val onCompatibilidadAlerta: ((titulo: String, subtitulo: String) -> Unit)? = null,
     relayTransportOverride: RelayTransport? = null,
     private val prefsRelayOverride: SharedPreferences? = null
@@ -90,7 +90,7 @@ class InternetMeshBridge private constructor(
         aliasesProveedor: (() -> List<String>)? = null,
         cifradorE2ee: com.renea.arete_social.domain.crypto.CifradorE2ee? = null,
         epochKeyManager: com.renea.arete_social.data.community.EpochKeyManager? = null,
-        comunidadesActivasProveedor: (() -> List<String>)? = null,
+        comunidadesActivasProveedor: (suspend () -> List<String>)? = null,
         onCompatibilidadAlerta: ((titulo: String, subtitulo: String) -> Unit)? = null
     ) : this(
         context = context,
@@ -121,7 +121,7 @@ class InternetMeshBridge private constructor(
         aliasesProveedor: (() -> List<String>)? = null,
         cifradorE2ee: com.renea.arete_social.domain.crypto.CifradorE2ee? = null,
         epochKeyManager: com.renea.arete_social.data.community.EpochKeyManager? = null,
-        comunidadesActivasProveedor: (() -> List<String>)? = null,
+        comunidadesActivasProveedor: (suspend () -> List<String>)? = null,
         onCompatibilidadAlerta: ((titulo: String, subtitulo: String) -> Unit)? = null
     ) : this(
         context = context,

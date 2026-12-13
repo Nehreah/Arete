@@ -9,6 +9,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class GestorResolverIdentidad(
     private val identityManager: IdentityManager,
+    private val prepararCuenta: (String) -> Unit = {},
     private val miUsuarioIdProveedor: () -> String?
 ) : ResolverIdentidad {
 
@@ -18,6 +19,8 @@ class GestorResolverIdentidad(
     override fun miUsuarioId(): String? = miUsuarioIdProveedor()
 
     override fun miIkHex(): String {
+        val usuario = miUsuarioId() ?: return ""
+        prepararCuenta(usuario)
         if (!identityManager.isLoaded) {
             identityManager.generateAndLoad()
         }

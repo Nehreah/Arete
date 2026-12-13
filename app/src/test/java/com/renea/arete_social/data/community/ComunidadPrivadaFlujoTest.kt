@@ -79,6 +79,7 @@ class ComunidadPrivadaFlujoTest {
         val members = linkedMapOf<Pair<String, String>, CommunityMemberEntity>()
         val operations = linkedMapOf<String, LedgerOperationEntity>()
         val epochKeys = linkedMapOf<Pair<String, String>, EpochKeyEntity>()
+        val entregas = linkedMapOf<Pair<String, String>, com.renea.arete_social.data.local.room.entity.CommunityDeliveryEntity>()
 
         val communityDao: CommunityDao = mockk(relaxed = true)
         val ledgerDao: LedgerDao = mockk(relaxed = true)
@@ -196,6 +197,38 @@ class ComunidadPrivadaFlujoTest {
                 val e = firstArg<EpochKeyEntity>()
                 epochKeys[e.communityIdHex to e.epochIdHex] = e
             }
+            coEvery { ledgerDao.getEpochKey(any(), any()) } answers {
+                epochKeys[firstArg<String>() to secondArg<String>()]
+            }
+            coEvery { ledgerDao.enqueueDeliveries(any()) } answers {
+                firstArg<List<com.renea.arete_social.data.local.room.entity.CommunityDeliveryEntity>>().forEach {
+                    entregas.putIfAbsent(it.opId to it.recipientIk, it)
+                }
+            }
+            coEvery { ledgerDao.pendingDeliveries(any(), any()) } answers {
+                val ik = firstArg<String>()
+                val ahora = secondArg<Long>()
+                entregas.values.filter { it.senderIk == ik && it.nextAttemptMs <= ahora }
+            }
+            coEvery { ledgerDao.findDeliveries(any(), any(), any()) } answers {
+                val opId = firstArg<String>()
+                val ik = secondArg<String>()
+                val comunidad = thirdArg<String>()
+                entregas.values.filter { it.opId == opId && it.senderIk == ik && it.communityId == comunidad }
+            }
+            coEvery { ledgerDao.deferDelivery(any(), any(), any()) } answers {
+                val id = firstArg<String>() to secondArg<String>()
+                entregas[id]?.let { entregas[id] = it.copy(nextAttemptMs = thirdArg()) }
+                Unit
+            }
+            coEvery { ledgerDao.confirmDelivery(any(), any(), any(), any()) } answers {
+                val id = firstArg<String>() to secondArg<String>()
+                val entrega = entregas[id]
+                if (entrega?.senderIk == thirdArg<String>() && entrega.communityId == arg<String>(3)) {
+                    entregas.remove(id)
+                    1
+                } else 0
+            }
             coEvery { ledgerDao.getAllEpochKeys(any()) } answers {
                 val id = firstArg<String>()
                 epochKeys.values.filter { it.communityIdHex == id }
@@ -307,6 +340,7 @@ class ComunidadPrivadaFlujoTest {
             listOf(ana, leo, carol, eve).filter { it !== a }.forEach { b -> b.registrarEn(a) }
         }
 
+        val sinConexion = mutableSetOf<String>()
         suspend fun drenarTodos(espia: MutableList<PaqueteMesh>) {
             var progreso: Boolean
             do {
@@ -319,8 +353,9 @@ class ComunidadPrivadaFlujoTest {
                         for ((dest, paq) in items) {
                             espia += paq
                             val destinos = if (dest != null) listOfNotNull(nodos[dest]) else nodos.values.filter { it !== n }
-                            for (rec in destinos) {
-                                rec.router.enrutar(paq, "ble:${n.usuarioId}")
+                             for (rec in destinos) {
+                                 if (rec.usuarioId in sinConexion) continue
+                                 rec.router.enrutar(paq, "ble:${n.usuarioId}")
                             }
                         }
                     }
@@ -416,6 +451,7 @@ class ComunidadPrivadaFlujoTest {
 
         // 5. Ana expulsa a Leo -> debe rotar Ke_0 -> Ke_1 y entregar Ke_1 solo a Carol (NO a Leo)
         espiaRed.clear()
+        sinConexion += carol.usuarioId
         ana.repo.expulsarMiembro(comunidad.id, leoIk)
         advanceUntilIdle()
         drenarTodos(espiaRed)
@@ -429,6 +465,19 @@ class ComunidadPrivadaFlujoTest {
 
         val epoch1 = ana.epochKeyManager.getCurrentEpochId(comunidad.id.hexToByteArray())!!
         assertNotEquals(epoch0.toHex(), epoch1.toHex())
+        assertNull(carol.epochKeyManager.getEpochKey(comunidad.id.hexToByteArray(), epoch1))
+        assertTrue(ana.entregas.values.any { it.recipientIk == carolIk && it.epochId == epoch1.toHex() })
+        ana.localRepo.clearSessionCache()
+        sinConexion.clear()
+        ana.entregas.replaceAll { _, entrega -> entrega.copy(nextAttemptMs = 0) }
+        ana.syncManager.reintentarEntregasPrivadas()
+        drenarTodos(espiaRed)
+        advanceUntilIdle()
+        drenarTodos(espiaRed)
+        advanceUntilIdle()
+        assertFalse("El recibo confirmado retira la entrega de la cola", ana.entregas.values.any {
+            it.recipientIk == carolIk && it.epochId == epoch1.toHex()
+        })
         val ke1Ana = ana.epochKeyManager.getEpochKey(comunidad.id.hexToByteArray(), epoch1)!!
         val ke1Carol = carol.epochKeyManager.getEpochKey(comunidad.id.hexToByteArray(), epoch1)
         assertNotNull("Carol (miembro activo) debe recibir la clave rotada Ke_1", ke1Carol)

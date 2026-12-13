@@ -13,6 +13,7 @@ import com.renea.arete_social.data.local.room.dao.LedgerDao
 import com.renea.arete_social.data.local.room.dao.PeerProfileDao
 import com.renea.arete_social.data.local.room.dao.PeerSectionDao
 import com.renea.arete_social.data.local.room.entity.CommunityEntity
+import com.renea.arete_social.data.local.room.entity.CommunityDeliveryEntity
 import com.renea.arete_social.data.local.room.entity.CommunityMemberEntity
 import com.renea.arete_social.data.local.room.entity.EpochKeyEntity
 import com.renea.arete_social.data.local.room.entity.EventEntity
@@ -38,6 +39,7 @@ import com.renea.arete_social.data.local.room.entity.PeerProfileEntity
         LocalIdentityEntity::class,
         CommunityEntity::class,
         CommunityMemberEntity::class,
+        CommunityDeliveryEntity::class,
         LedgerOperationEntity::class,
         EpochKeyEntity::class,
         EventEntity::class,
@@ -48,7 +50,7 @@ import com.renea.arete_social.data.local.room.entity.PeerProfileEntity
         PeerBitacoraEntity::class,
         PeerLibreriaEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = true
 )
 abstract class AppLocalDatabase : RoomDatabase() {
@@ -218,6 +220,26 @@ abstract class AppLocalDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE community_delivery (
+                        op_id TEXT NOT NULL,
+                        recipient_ik TEXT NOT NULL,
+                        community_id TEXT NOT NULL,
+                        sender_ik TEXT NOT NULL,
+                        epoch_id TEXT,
+                        preceding_op_id TEXT,
+                        next_attempt_ms INTEGER NOT NULL,
+                        control_payload TEXT,
+                        PRIMARY KEY(op_id, recipient_ik)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppLocalDatabase? = null
 
@@ -230,7 +252,7 @@ abstract class AppLocalDatabase : RoomDatabase() {
                 )
                     .addMigrations(
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
-                        MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10
+                        MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11
                     )
                     .build()
                     .also { INSTANCE = it }

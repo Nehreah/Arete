@@ -219,7 +219,7 @@ class NostrRelayTransport private constructor(
         uri: URI,
         relayUrl: String,
         tagsSinceMs: Map<String, Long>
-    ): ResultadoConsultaRelay {
+    ): ResultadoConsultaRelay = SesionConsulta(uri).use { sesion ->
         val grupos = agruparTagsPorCursor(tagsSinceMs)
         val pubkeysPorTag = tagsSinceMs.keys.associateWith { obtenerOGenerarKeyPair(it).pubKeyHex }
         val tagPorPubkey = pubkeysPorTag.entries.associate { (k, v) -> v to k }
@@ -230,7 +230,13 @@ class NostrRelayTransport private constructor(
 
         for ((bucketTags, minSinceSec) in grupos) {
             val limite = (bucketTags.size * 50).coerceIn(50, 200)
-            val (eventos, bucketCompleto) = consultarPaginas(uri, bucketTags, pubkeysPorTag, minSinceSec, limite)
+            val (eventos, bucketCompleto) = try {
+                consultarPaginas(sesion, bucketTags, pubkeysPorTag, minSinceSec, limite)
+            } catch (e: java.io.IOException) {
+                Log.d(TAG, "Consulta incompleta de ${uri.host}: ${e.message}")
+                relayCompleto = false
+                continue
+            }
             if (!bucketCompleto) relayCompleto = false
 
             for (ev in eventos) {
@@ -275,7 +281,7 @@ class NostrRelayTransport private constructor(
                 }
             }
         }
-        return ResultadoConsultaRelay(
+        ResultadoConsultaRelay(
             relayUrl = relayUrl,
             sobresPorTag = porTag,
             completo = relayCompleto
@@ -319,15 +325,14 @@ class NostrRelayTransport private constructor(
         put("limit", limite)
     }
 
-    private fun ejecutarSolicitudNostr(uri: URI, filtro: JsonObject): List<JsonObject> {
+    private fun ejecutarSolicitudNostr(sesion: SesionConsulta, filtro: JsonObject): List<JsonObject> {
         val subId = "sub_${java.util.UUID.randomUUID().toString().take(8)}"
         val solicitud = buildJsonArray {
             add("REQ")
             add(subId)
             add(filtro)
         }.toString()
-        return consultarEventosOverride?.invoke(uri, solicitud, subId)
-            ?: consultarEventosNostr(uri, solicitud, subId)
+        return sesion.consultar(solicitud, subId)
     }
 
     private fun agregarEventosValidos(
@@ -343,7 +348,7 @@ class NostrRelayTransport private constructor(
     }
 
     private fun consultarPaginas(
-        uri: URI,
+        sesion: SesionConsulta,
         tags: List<String>,
         pubkeysPorTag: Map<String, String>,
         minSinceSec: Long,
@@ -361,7 +366,7 @@ class NostrRelayTransport private constructor(
                 limite = limite
             )
             val pagina = try {
-                ejecutarSolicitudNostr(uri, filtro)
+                ejecutarSolicitudNostr(sesion, filtro)
             } catch (e: java.io.IOException) {
                 if (reunidos.isEmpty()) throw e
                 return reunidos.values.toList() to false
@@ -377,7 +382,7 @@ class NostrRelayTransport private constructor(
             val estancado = hasta != null && masAntiguo >= hasta
             if (estancado || todosMismoSegundo) {
                 val desempateOk = desempatarSegundo(
-                    uri = uri,
+                    sesion = sesion,
                     tags = tags,
                     pubkeysPorTag = pubkeysPorTag,
                     segundo = masAntiguo,
@@ -398,7 +403,7 @@ class NostrRelayTransport private constructor(
     }
 
     private fun desempatarSegundo(
-        uri: URI,
+        sesion: SesionConsulta,
         tags: List<String>,
         pubkeysPorTag: Map<String, String>,
         segundo: Long,
@@ -414,7 +419,7 @@ class NostrRelayTransport private constructor(
                 limite = lim
             )
             return try {
-                val pagina = ejecutarSolicitudNostr(uri, filtro)
+                val pagina = ejecutarSolicitudNostr(sesion, filtro)
                 agregarEventosValidos(pagina, reunidos)
                 pagina.size
             } catch (_: java.io.IOException) {
@@ -528,35 +533,56 @@ class NostrRelayTransport private constructor(
         }
     }
 
-    private fun consultarEventosNostr(uri: URI, reqMensaje: String, subId: String): List<JsonObject> {
-        val lista = mutableListOf<JsonObject>()
-        var socket: Socket? = null
-        try {
-            socket = abrirWebSocket(uri)
-            val os = socket.getOutputStream()
-            val isStream = socket.getInputStream()
+    /** Una sesión por consulta agrupada, acotada al relay y a la red de esa consulta. */
+    private inner class SesionConsulta(private val uri: URI) : java.io.Closeable {
+        private var socket: Socket? = null
 
-            escribirFrameTextoWs(os, reqMensaje)
-            socket.soTimeout = 4000
+        fun consultar(reqMensaje: String, subId: String): List<JsonObject> {
+            consultarEventosOverride?.let { return it(uri, reqMensaje, subId) }
+            val reutilizando = socket != null
+            val lista = mutableListOf<JsonObject>()
+            try {
+                val conexion = socket ?: abrirWebSocket(uri).also { socket = it }
+                val os = conexion.getOutputStream()
+                val isStream = conexion.getInputStream()
+                escribirFrameTextoWs(os, reqMensaje)
 
-            val limiteTiempo = System.currentTimeMillis() + 4000
-            while (System.currentTimeMillis() < limiteTiempo) {
-                val frame = leerFrameWs(isStream, os) ?: break
-                val arr = runCatching { Json.parseToJsonElement(frame).jsonArray }.getOrNull() ?: continue
-                val tipo = arr.getOrNull(0)?.jsonPrimitive?.content
-                val idSub = arr.getOrNull(1)?.jsonPrimitive?.content
-                when {
-                    tipo == "EVENT" && idSub == subId -> arr.getOrNull(2)?.jsonObject?.let(lista::add)
-                    tipo == "EOSE" && idSub == subId -> return lista
-                    tipo == "AUTH" || (tipo == "CLOSED" && idSub == subId) ->
-                        throw java.io.IOException("El relay requiere autenticación o cerró la suscripción")
+                val limiteTiempo = System.currentTimeMillis() + 4000
+                while (System.currentTimeMillis() < limiteTiempo) {
+                    val frame = leerFrameWs(isStream, os) ?: break
+                    val arr = runCatching { Json.parseToJsonElement(frame).jsonArray }.getOrNull() ?: continue
+                    val tipo = arr.getOrNull(0)?.jsonPrimitive?.content
+                    val idSub = arr.getOrNull(1)?.jsonPrimitive?.content
+                    // AUTH puede ser un desafío opcional: no revelar una identidad al relay.
+                    if (idSub != subId) continue
+                    when (tipo) {
+                        "EVENT" -> arr.getOrNull(2)?.jsonObject?.let(lista::add)
+                        "EOSE" -> {
+                            val cierre = buildJsonArray { add("CLOSE"); add(subId) }.toString()
+                            runCatching { escribirFrameTextoWs(os, cierre) }.onFailure { close() }
+                            return lista
+                        }
+                        "CLOSED" -> throw SuscripcionCerrada()
+                    }
                 }
+                throw java.io.IOException("Respuesta de relay incompleta")
+            } catch (e: java.io.IOException) {
+                close()
+                if (reutilizando && e !is SuscripcionCerrada) return consultar(reqMensaje, subId)
+                throw e
+            } catch (e: Exception) {
+                close()
+                throw e
             }
-        } finally {
-            runCatching { socket?.close() }
         }
-        throw java.io.IOException("Respuesta de relay incompleta")
+
+        override fun close() {
+            runCatching { socket?.close() }
+            socket = null
+        }
     }
+
+    private class SuscripcionCerrada : java.io.IOException("El relay cerró la suscripción.")
 
     private fun abrirWebSocket(uri: URI): Socket {
         require(uri.scheme.equals("wss", ignoreCase = true))

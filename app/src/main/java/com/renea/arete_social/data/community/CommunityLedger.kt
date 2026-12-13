@@ -52,7 +52,8 @@ class CommunityLedger(
     @Serializable
     data class RoleDesignateBody(
         val targetIkHex: String,
-        val role: String // "LEADER", "ADMIN", "MODERATOR"
+        val role: String, // "LEADER", "ADMIN", "MODERATOR"
+        val targetUsuarioId: String? = null
     )
 
     @Serializable
@@ -157,6 +158,9 @@ class CommunityLedger(
                     if (!CommunityAuthority.hasPermission(authorMember.role, CommunityAuthority.Permission.APPROVE_JOIN)) {
                         return OwnerSpine.EvaluationStatus.INVALID_AUTHORITY
                     }
+                    if (targetMember?.status == CommunityMemberState.MemberStatus.EXPELLED) {
+                        return OwnerSpine.EvaluationStatus.INVALID_AUTHORITY
+                    }
                 }
                 OperationEnvelope.TYPE_EXPEL -> {
                     if (!CommunityAuthority.hasPermission(authorMember.role, CommunityAuthority.Permission.EXPEL_MEMBER)) {
@@ -170,6 +174,9 @@ class CommunityLedger(
                 OperationEnvelope.TYPE_EPOCH_ROTATE -> {
                     if (!CommunityAuthority.hasPermission(authorMember.role, CommunityAuthority.Permission.ROTATE_EPOCH)) {
                         return OwnerSpine.EvaluationStatus.INVALID_AUTHORITY
+                    }
+                    if (envelope.bodyBytes.isNotEmpty() && !envelope.bodyBytes.contentEquals(state.currentEpochId)) {
+                        return OwnerSpine.EvaluationStatus.PROVISIONAL
                     }
                 }
             }

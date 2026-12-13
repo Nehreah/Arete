@@ -26,7 +26,10 @@ internal class ProteccionMesh(private val cifrador: CifradorE2ee) {
                         paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_PRIVATE_INVITE) ||
                             paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_PRIVATE_JOIN_REQ) ||
                             paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_EPOCH_KEY_SHARE) ||
-                            paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_PRIVATE_REVOCATION)
+                             paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_PRIVATE_REVOCATION) ||
+                             paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_DELIVERY_RECEIPT) ||
+                             paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_PRIVATE_MEMBER_OP) ||
+                             paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_PRIVATE_LEAVE)
                         )) ||
                     tieneSobre(paquete))) ||
             (paquete.destinatarioId != null &&

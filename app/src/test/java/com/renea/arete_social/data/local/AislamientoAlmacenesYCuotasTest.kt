@@ -156,6 +156,7 @@ class AislamientoAlmacenesYCuotasTest {
             )
             outbox.guardarMensaje(grpMsg)
             outbox.guardarMensaje(dmMsg)
+            assertEquals(listOf("grp-1", "dm-1").toSet(), outbox.obtenerPendientes("yo", 10).map { it.id }.toSet())
 
             assertEquals(EstadoEntregaMensaje.PUBLICADO, grpMsg.toDomain().estadoEntrega)
             assertEquals(EstadoEntregaMensaje.ACEPTADO_POR_ENLACE, dmMsg.toDomain().estadoEntrega)
@@ -180,6 +181,28 @@ class AislamientoAlmacenesYCuotasTest {
         } finally {
             outbox.purgarTodo()
             outbox.close()
+        }
+    }
+
+    @Test
+    fun `grupo conserva la entrega pendiente de otro miembro tras cerrar y abrir la base`() = runBlocking {
+        val contexto = RuntimeEnvironment.getApplication()
+        val mensaje = MensajeOutbox("g-offline", "grupo", "yo", contenido = "Hola", timestamp = System.currentTimeMillis())
+        GestorOutboxLocal(contexto).use { outbox ->
+            outbox.purgarTodo()
+            outbox.guardarMensaje(mensaje)
+            assertEquals(listOf("ana", "leo"), outbox.prepararDestinosGrupo("yo", mensaje.id, listOf("ana", "leo")))
+            assertTrue(outbox.cerrarDestinoGrupo("yo", mensaje.id, "ana", mensaje.chatId))
+        }
+        GestorOutboxLocal(contexto).use { outbox ->
+            try {
+                assertEquals(mensaje.id, outbox.obtenerPendientes("yo", 10).single().id)
+                assertEquals(listOf("leo"), outbox.prepararDestinosGrupo("yo", mensaje.id, listOf("ana", "leo")))
+                assertTrue(outbox.cerrarDestinoGrupo("yo", mensaje.id, "leo", mensaje.chatId))
+                assertTrue(outbox.obtenerPendientes("yo", 10).isEmpty())
+            } finally {
+                outbox.purgarTodo()
+            }
         }
     }
 }

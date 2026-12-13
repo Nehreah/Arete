@@ -192,6 +192,10 @@ class RepositorioEventosLocalFirst(
             evento.copy(version = evento.version + 1, updatedAtMs = ahora) to participantes
         }
         check(guardado) { "El evento no existe." }
+        eventDao.getEvent(eventoId)?.let { evento ->
+            val destino = resolverIdentidad?.usuarioDe(id) ?: usuarioId
+            gestorEventosBleProveedor?.invoke()?.emitirRevocacion(evento, destino)
+        }
         gestorEventosBleProveedor?.invoke()?.emitirResumenEventos()
         notificarActualizado()
         remoteRepo?.let { runCatching { withTimeoutOrNull(1000L) { it.expulsarParticipante(eventoId, usuarioId) } } }
@@ -346,6 +350,25 @@ class RepositorioEventosLocalFirst(
             }
         }
         return remoteRepo?.let { runCatching { withTimeoutOrNull(2000L) { it.subirPortada(eventoId, bytes, extension) } }.getOrNull() } ?: ""
+    }
+
+    override suspend fun quitarPortada(eventoId: String) {
+        val guardado = guardarRevision(eventoId) { evento ->
+            check(!evento.isCancelled) { "El evento está cancelado." }
+            val version = evento.version + 1
+            val firma = localRepo.firmarEstadoEvento(
+                evento.id, evento.organizerIkHex, version, evento.isCancelled, evento.dateTimeMs, evento.title
+            ) ?: evento.firmaOrganizador
+            evento.copy(fotoUrl = null, fotoHash = null, updatedAtMs = System.currentTimeMillis(),
+                version = version, firmaOrganizador = firma) to null
+        }
+        if (guardado) {
+            gestorEventosBleProveedor?.invoke()?.emitirResumenEventos()
+            notificarActualizado()
+        } else {
+            val remoto = checkNotNull(remoteRepo) { "El evento no existe." }
+            remoto.quitarPortada(eventoId)
+        }
     }
 
     private suspend inline fun guardarRevision(

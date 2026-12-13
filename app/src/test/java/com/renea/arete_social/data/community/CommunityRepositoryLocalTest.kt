@@ -75,6 +75,33 @@ class CommunityRepositoryLocalTest {
     }
 
     @Test
+    fun `la segunda cuenta no consulta ni rehidrata claves privadas de la primera`() = runBlocking {
+        val ownerIk = ownerIdentity.ikPublicBytes.toHex()
+        var cuenta = ownerIk
+        val repo = CommunityRepositoryLocal(db, signatureManager, epochKeyManager, protector) { cuenta }
+        val (id, _) = repo.createCommunity(
+            name = "Privada",
+            description = "",
+            ownerIk = ownerIdentity.ikPublicBytes,
+            deviceId = ownerIdentity.getOrLoadDeviceId(),
+            deviceEpoch = 1,
+            dksPrivateKey = ownerIdentity.ikPrivateKey,
+            tipo = "PRIVADA"
+        )
+        val clave = repo.getCurrentEpochKeyPair(id)!!.second
+        cuenta = intruderIdentity.ikPublicBytes.toHex()
+        repo.clearEpochKeysForCommunity(id)
+        assertTrue(repo.getActiveCommunityIds().isEmpty())
+        assertNull(repo.getCurrentEpochKeyPair(id))
+        repo.rehydrateAllEpochKeys()
+        assertNull(epochKeyManager.getCurrentEpochId(id.hexToByteArray()))
+
+        cuenta = ownerIk
+        assertEquals(listOf(id), repo.getActiveCommunityIds())
+        assertArrayEquals(clave, repo.getCurrentEpochKeyPair(id)!!.second)
+    }
+
+    @Test
     fun `limpiar sesion y rehidratar sin reiniciar proceso reconstruye ledger y claves desde Room`() = runBlocking {
         val repoOwner = RepositorioComunidadesLocalFirst(
             localRepo = localRepo,
@@ -199,7 +226,7 @@ class CommunityRepositoryLocalTest {
         assertEquals("MEMBER", repoOwner.obtenerRolMiembro(creada.id, "usr-miembro"))
 
         // Intruso intenta expulsar, asignar rol o transferir liderazgo -> ni Room ni Ledger cambian
-        repoIntruder.expulsarMiembro(creada.id, "usr-miembro")
+        assertTrue(runCatching { repoIntruder.expulsarMiembro(creada.id, "usr-miembro") }.isFailure)
         repoIntruder.asignarRol(creada.id, "usr-miembro", "ADMIN")
         repoIntruder.transferirLiderazgo(creada.id, "usr-miembro")
         // Objetivo sin IK conocida tampoco muta Room

@@ -27,7 +27,8 @@ data class PaqueteMesh(
     val saltosRealizados: Int = 0,
     val timestamp: Long = System.currentTimeMillis(),
     val firma: String? = null,
-    val clavePublicaRemitente: String? = null
+    val clavePublicaRemitente: String? = null,
+    val reintentoDifusion: Int? = null
 ) {
     /**
      * Bytes que se firman. Cubre TODOS los campos de identidad y enrutamiento (id, chat, remitente,
@@ -43,6 +44,7 @@ data class PaqueteMesh(
         for (campo in listOf(id, chatId, remitenteId, destinatarioId.orEmpty(), timestamp.toString(), contenido)) {
             append(campo.length).append(':').append(campo).append('|')
         }
+        reintentoDifusion?.let { append("difusion-reintento:").append(it).append('|') }
     }
 
     companion object {
