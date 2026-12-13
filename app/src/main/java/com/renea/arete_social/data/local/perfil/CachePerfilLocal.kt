@@ -203,11 +203,12 @@ class CachePerfilLocal(
             )
         }
 
+        val verSeccion = snapshot.perfilVer.coerceAtLeast(1L)
         val secMap = mutableMapOf<String, SeccionHeader>()
         if (snapshot.descripcion.isNotBlank()) {
             val bytesDesc = snapshot.descripcion.toByteArray(Charsets.UTF_8)
             secMap[TipoSeccionPerfil.BASE.name] = SeccionHeader(
-                version = 1L,
+                version = verSeccion,
                 hashSha256 = AlmacenMediaPerfil.calcularHashSha256(bytesDesc),
                 tamanoBytes = bytesDesc.size
             )
@@ -216,7 +217,7 @@ class CachePerfilLocal(
             val jsonEstados = json.encodeToString(SeccionBitacoraDatos.serializer(), SeccionBitacoraDatos(snapshot.estados))
             val b = jsonEstados.toByteArray(Charsets.UTF_8)
             secMap[TipoSeccionPerfil.BITACORA.name] = SeccionHeader(
-                version = 1L,
+                version = verSeccion,
                 hashSha256 = AlmacenMediaPerfil.calcularHashSha256(b),
                 tamanoBytes = b.size
             )
@@ -225,7 +226,7 @@ class CachePerfilLocal(
             val jsonObras = json.encodeToString(SeccionLibreriaDatos.serializer(), SeccionLibreriaDatos(snapshot.obras))
             val b = jsonObras.toByteArray(Charsets.UTF_8)
             secMap[TipoSeccionPerfil.LIBRERIA.name] = SeccionHeader(
-                version = 1L,
+                version = verSeccion,
                 hashSha256 = AlmacenMediaPerfil.calcularHashSha256(b),
                 tamanoBytes = b.size
             )
@@ -258,7 +259,7 @@ class CachePerfilLocal(
             )
             val b = jsonGustos.toByteArray(Charsets.UTF_8)
             secMap[TipoSeccionPerfil.GUSTOS.name] = SeccionHeader(
-                version = 1L,
+                version = verSeccion,
                 hashSha256 = AlmacenMediaPerfil.calcularHashSha256(b),
                 tamanoBytes = b.size
             )
@@ -274,7 +275,7 @@ class CachePerfilLocal(
                 )
                 val b = jsonCartas.toByteArray(Charsets.UTF_8)
                 secMap[TipoSeccionPerfil.CARTAS.name] = SeccionHeader(
-                    version = 1L,
+                    version = verSeccion,
                     hashSha256 = AlmacenMediaPerfil.calcularHashSha256(b),
                     tamanoBytes = b.size
                 )
@@ -335,19 +336,37 @@ class CachePerfilLocal(
         }
     }
 
-    fun guardarManifiestoRecibido(m: ManifiestoPerfil) = synchronized(this) {
-        val previo = recibido(m.usuarioId) ?: SnapshotPerfil(usuarioId = m.usuarioId)
+    private fun limpiarSeccionesRoomSiFaltan(
+        usuarioId: String,
+        tieneGustos: Boolean,
+        tieneBitacora: Boolean,
+        tieneLibreria: Boolean
+    ) {
+        val dao = peerSectionDao ?: return
+        if (tieneGustos && tieneBitacora && tieneLibreria) return
+        scope.launch {
+            if (!tieneGustos) dao.deleteGustos(usuarioId)
+            if (!tieneBitacora) dao.clearBitacora(usuarioId)
+            if (!tieneLibreria) dao.deleteLibreria(usuarioId)
+        }
+    }
+
+    private fun mismoContenidoSeccion(a: SeccionHeader, b: SeccionHeader): Boolean =
+        a.tamanoBytes == b.tamanoBytes &&
+            a.hashSha256.isNotBlank() &&
+            a.hashSha256.equals(b.hashSha256, ignoreCase = true)
+
+    fun guardarManifiestoRecibido(m: ManifiestoPerfil): Boolean = synchronized(this) {
+        val existente = recibido(m.usuarioId)
+        if (existente != null && m.versionGlobal > 0L && existente.perfilVer > 0L && m.versionGlobal < existente.perfilVer) {
+            return@synchronized false
+        }
+        val previo = existente ?: SnapshotPerfil(usuarioId = m.usuarioId)
         val usuarioId = m.usuarioId
         val tieneGustos = TipoSeccionPerfil.GUSTOS.name in m.secciones && !m.esPrivado
         val tieneBitacora = TipoSeccionPerfil.BITACORA.name in m.secciones && !m.esPrivado
         val tieneLibreria = TipoSeccionPerfil.LIBRERIA.name in m.secciones && !m.esPrivado
-        peerSectionDao?.let { dao ->
-            scope.launch {
-                if (!tieneGustos) dao.deleteGustos(usuarioId)
-                if (!tieneBitacora) dao.clearBitacora(usuarioId)
-                if (!tieneLibreria) dao.deleteLibreria(usuarioId)
-            }
-        }
+        limpiarSeccionesRoomSiFaltan(usuarioId, tieneGustos, tieneBitacora, tieneLibreria)
         val nuevo = if (m.esPrivado) {
             SnapshotPerfil(
                 usuarioId = usuarioId,
@@ -356,6 +375,12 @@ class CachePerfilLocal(
                 perfilVer = m.versionGlobal
             )
         } else {
+            val aplicadasVigentes = previo.seccionesAplicadas.mapNotNull { (sec, headerPrevio) ->
+                val headerNuevo = m.secciones[sec] ?: return@mapNotNull null
+                if (mismoContenidoSeccion(headerPrevio, headerNuevo) && headerNuevo.version >= headerPrevio.version) {
+                    sec to headerNuevo
+                } else null
+            }.toMap()
             previo.copy(
                 nombre = m.nombre,
                 privado = false,
@@ -373,18 +398,26 @@ class CachePerfilLocal(
                 ritmoMusical = previo.ritmoMusical.takeIf { tieneGustos },
                 serieFavorita = previo.serieFavorita.takeIf { tieneGustos },
                 libroFavorito = previo.libroFavorito.takeIf { tieneGustos },
-                signoZodiacal = previo.signoZodiacal.takeIf { tieneGustos }
+                signoZodiacal = previo.signoZodiacal.takeIf { tieneGustos },
+                seccionesAplicadas = aplicadasVigentes
             )
         }
         guardarRecibido(nuevo)
+        true
     }
 
-    fun guardarSeccionRecibida(usuarioId: String, seccion: TipoSeccionPerfil, jsonDatos: String) = synchronized(this) {
+    fun guardarSeccionRecibida(
+        usuarioId: String,
+        seccion: TipoSeccionPerfil,
+        jsonDatos: String,
+        cabeceraAplicada: SeccionHeader? = null
+    ) = synchronized(this) {
         val previo = recibido(usuarioId) ?: SnapshotPerfil(usuarioId = usuarioId)
+        var aplicado = true
         val actualizado = when (seccion) {
             TipoSeccionPerfil.BASE -> {
                 val d = runCatching { json.decodeFromString(SeccionBaseDatos.serializer(), jsonDatos) }.getOrNull()
-                if (d != null) previo.copy(descripcion = d.descripcion) else previo
+                if (d != null) previo.copy(descripcion = d.descripcion) else { aplicado = false; previo }
             }
             TipoSeccionPerfil.BITACORA -> {
                 val d = runCatching { json.decodeFromString(SeccionBitacoraDatos.serializer(), jsonDatos) }.getOrNull()
@@ -404,7 +437,7 @@ class CachePerfilLocal(
                         }
                     }
                     previo.copy(estados = d.estados)
-                } else previo
+                } else { aplicado = false; previo }
             }
             TipoSeccionPerfil.LIBRERIA -> {
                 val d = runCatching { json.decodeFromString(SeccionLibreriaDatos.serializer(), jsonDatos) }.getOrNull()
@@ -427,7 +460,7 @@ class CachePerfilLocal(
                         }
                     }
                     previo.copy(obras = d.obras)
-                } else previo
+                } else { aplicado = false; previo }
             }
             TipoSeccionPerfil.GUSTOS -> {
                 val d = runCatching { json.decodeFromString(SeccionGustosDatos.serializer(), jsonDatos) }.getOrNull()
@@ -453,16 +486,21 @@ class CachePerfilLocal(
                         libroFavorito = d.libroFavorito,
                         signoZodiacal = d.signoZodiacal
                     )
-                } else previo
+                } else { aplicado = false; previo }
             }
             TipoSeccionPerfil.CARTAS -> {
                 // Las cartas recibidas vía manifiesto se almacenan separadamente; aquí solo
                 // actualizamos el timestamp para indicar que el intercambio fue exitoso.
                 previo.copy(actualizadoEn = reloj())
             }
-            else -> previo
+            else -> { aplicado = false; previo }
         }
-        guardarRecibido(actualizado)
+        val conCabecera = if (aplicado && cabeceraAplicada != null) {
+            actualizado.copy(seccionesAplicadas = actualizado.seccionesAplicadas + (seccion.name to cabeceraAplicada))
+        } else {
+            actualizado
+        }
+        guardarRecibido(conCabecera)
     }
 
     // ── Perfiles recibidos por Bluetooth ─────────────────────────────────────
@@ -472,7 +510,39 @@ class CachePerfilLocal(
         val guardado = snapshot.copy(actualizadoEn = reloj())
         escribir(PREFIJO_RECIBIDO + guardado.usuarioId, guardado)
         recibidos.update { it + (guardado.usuarioId to guardado) }
+        limpiarSeccionesRoomSiFaltan(
+            usuarioId = guardado.usuarioId,
+            tieneGustos = !guardado.privado && guardado.intereses != null,
+            tieneBitacora = !guardado.privado && guardado.estados.isNotEmpty(),
+            tieneLibreria = !guardado.privado && guardado.obras.isNotEmpty()
+        )
         podar()
+    }
+
+    /** Revoca datos cacheados de un contacto (fin de amistad, bloqueo o cambio a privado). */
+    fun revocarRecibido(usuarioId: String, mantenerNombre: Boolean = true) = synchronized(this) {
+        val res = resolverIdentidad
+        val claves = recibidos.value.keys.filter { k ->
+            k == usuarioId || res?.mismoUsuario(k, usuarioId) == true
+        }.ifEmpty { listOf(usuarioId) }
+        limpiarSeccionesRoomSiFaltan(usuarioId, tieneGustos = false, tieneBitacora = false, tieneLibreria = false)
+        for (clave in claves) {
+            val previo = recibidos.value[clave]
+            if (mantenerNombre && previo != null) {
+                val revocado = SnapshotPerfil(
+                    usuarioId = clave,
+                    nombre = previo.nombre,
+                    privado = true,
+                    perfilVer = previo.perfilVer,
+                    actualizadoEn = reloj()
+                )
+                escribir(PREFIJO_RECIBIDO + clave, revocado)
+                recibidos.update { it + (clave to revocado) }
+            } else {
+                prefs.edit().remove(PREFIJO_RECIBIDO + clave).apply()
+                recibidos.update { it - clave }
+            }
+        }
     }
 
     fun recibido(duenoId: String): SnapshotPerfil? {
@@ -504,9 +574,6 @@ class CachePerfilLocal(
             modificado = true
         } else if (actual.portadaHash == hashSha256) {
             portada = rutaArchivo
-            modificado = true
-        } else if (actual.fotoHash == null && actual.portadaHash == null) {
-            foto = rutaArchivo
             modificado = true
         }
         if (actual.estados.any { it.fotoHash == hashSha256 }) {
@@ -540,6 +607,17 @@ class CachePerfilLocal(
         if (sobrantes.isEmpty()) return
         prefs.edit().also { ed -> sobrantes.forEach { ed.remove(PREFIJO_RECIBIDO + it) } }.apply()
         recibidos.update { it - sobrantes }
+    }
+
+    /** Limpia solo snapshots de terceros al cerrar sesión (conserva el perfil propio por cuenta). */
+    fun limpiarRecibidos() = synchronized(this) {
+        val claves = prefs.all.keys.filter { it.startsWith(PREFIJO_RECIBIDO) }
+        if (claves.isNotEmpty()) {
+            val ed = prefs.edit()
+            claves.forEach { ed.remove(it) }
+            ed.apply()
+        }
+        recibidos.value = emptyMap()
     }
 
     fun limpiarTodo() = synchronized(this) {

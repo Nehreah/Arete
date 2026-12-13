@@ -11,8 +11,12 @@ import com.renea.arete_social.domain.model.Chat
 import com.renea.arete_social.domain.model.Mensaje
 import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
 import com.renea.arete_social.domain.model.TipoChat
+import com.renea.arete_social.data.mesh.sync.CommunityMeshSyncManager
 import com.renea.arete_social.domain.repository.RepositorioMensajes
 import com.renea.arete_social.domain.util.toHex
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.util.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -49,12 +53,37 @@ class RepositorioMensajesHibrido(
     private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
     private val gestorIdentidad: com.renea.arete_social.data.crypto.GestorIdentidadEcdsa? = null,
     private val estaBloqueado: suspend (String) -> Boolean = { false },
-    private val chatGrupalRestringido: suspend (String) -> Boolean = { false }
+    private val chatGrupalRestringido: suspend (String) -> Boolean = { false },
+    private val puedeEnChatRestringido: suspend (String, String) -> Boolean = { _, _ -> false },
+    private val audienciaChatRestringido: suspend (String) -> List<String> = { emptyList() },
+    private val cifrarGrupoRestringido: suspend (String, String, ByteArray) -> ByteArray? = { _, _, _ -> null },
+    private val descifrarGrupoRestringido: suspend (String, String, ByteArray) -> ByteArray? = { _, _, _ -> null },
+    private val requiereCifradoEpocaGrupo: suspend (String) -> Boolean = { false }
 ) : RepositorioMensajes {
+
+    @Serializable
+    private data class MensajeGrupoRestringido(
+        val id: String,
+        val texto: String
+    )
+
+    companion object {
+        internal const val PREFIX_GRP_MSG = "GRP_MSG:1:"
+        internal const val PREFIJO_RECIBO_GRUPO = "GRP:"
+        internal const val SEP_RECIBO_GRUPO = '|'
+        private const val MAX_RECIBOS_EMITIDOS = 1024
+    }
+
+    private val json = Json { ignoreUnknownKeys = true }
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val mutexDrenaje = Mutex()
     private val ultimoIdentEnviadoPorPeer = ConcurrentHashMap<String, Long>()
+    private val recibosEmitidos = object : LinkedHashMap<String, Boolean>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean =
+            size > MAX_RECIBOS_EMITIDOS
+    }
+    @Volatile private var ultimaRetencionOutboxMs: Long = 0L
 
     /** Chats (ids UI y ids Mesh) que el usuario abrió: sus mensajes de grupo se persisten aunque la pantalla se cierre. */
     private val chatsSeguidos: MutableSet<Pair<String, String>> = ConcurrentHashMap.newKeySet()
@@ -98,9 +127,7 @@ class RepositorioMensajesHibrido(
         val miId = miUsuarioIdProveedor() ?: return false
         if (!coincidenIds(p.destinatarioId, miId) || estaBloqueado(p.remitenteId)) return false
         if (p.chatId == ProtocoloCanalesMesh.CANAL_RECIBO_DM) {
-            val original = outbox.obtenerMensajePropio(p.contenido, miId) ?: return false
-            val destino = original.destinatarioId ?: return false
-            return coincidenIds(destino, p.remitenteId) && outbox.confirmarEntrega(original.id, miId, destino)
+            return procesarAcuseRecibo(p, outbox, miId)
         }
         val cifrador = cifradorE2ee ?: return false
         val destino = p.destinatarioId ?: return false
@@ -113,21 +140,62 @@ class RepositorioMensajesHibrido(
         val mensaje = MensajeOutbox(p.id, chat, p.remitenteId, p.destinatarioId, p.contenido, p.timestamp)
         val resultado = outbox.confirmarRecepcionDirecta(mensaje, miId)
         if (resultado == GestorOutboxLocal.RecepcionDirecta.CONFLICTO) return false
+        emitirAcuseRecibo(miId = miId, destino = p.remitenteId, contenido = p.id, deduplicar = false)
+        if (resultado == GestorOutboxLocal.RecepcionDirecta.NUEVO) {
+            runCatching { onMensajeNuevoRecibido?.invoke(p.remitenteId, chat, p.contenido, p.id, p.timestamp) }
+        }
+        return true
+    }
+
+    private suspend fun procesarAcuseRecibo(
+        p: PaqueteMesh,
+        outbox: GestorOutboxLocal,
+        miId: String
+    ): Boolean {
+        if (p.contenido.startsWith(PREFIJO_RECIBO_GRUPO)) {
+            val cuerpo = p.contenido.removePrefix(PREFIJO_RECIBO_GRUPO)
+            val sep = cuerpo.lastIndexOf(SEP_RECIBO_GRUPO)
+            if (sep <= 0 || sep >= cuerpo.lastIndex) return false
+            val chatGrupo = cuerpo.substring(0, sep)
+            val msgId = cuerpo.substring(sep + 1)
+            val original = outbox.obtenerMensajePropio(msgId, miId) ?: return false
+            if (original.destinatarioId != null || original.chatId != chatGrupo) return false
+            if (chatGrupalRestringido(chatGrupo) && !puedeEnChatRestringido(chatGrupo, p.remitenteId)) return false
+            return outbox.confirmarReplicacionGrupo(original.id, miId, chatGrupo)
+        }
+        val original = outbox.obtenerMensajePropio(p.contenido, miId) ?: return false
+        val destino = original.destinatarioId ?: return false
+        return coincidenIds(destino, p.remitenteId) && outbox.confirmarEntrega(original.id, miId, destino)
+    }
+
+    private fun emitirAcuseRecibo(
+        miId: String,
+        destino: String,
+        contenido: String,
+        deduplicar: Boolean = true
+    ) {
+        if (deduplicar) {
+            val clave = "$miId|$destino|$contenido"
+            val yaEmitido = synchronized(recibosEmitidos) {
+                if (recibosEmitidos.containsKey(clave)) true
+                else {
+                    recibosEmitidos[clave] = true
+                    false
+                }
+            }
+            if (yaEmitido) return
+        }
         scope.launch {
             if (miUsuarioIdProveedor() != miId) return@launch
             val recibo = PaqueteMesh(
                 id = UUID.randomUUID().toString(),
                 chatId = ProtocoloCanalesMesh.CANAL_RECIBO_DM,
                 remitenteId = miId,
-                destinatarioId = p.remitenteId,
-                contenido = p.id
+                destinatarioId = destino,
+                contenido = contenido
             )
-            if (!messageRouter.enviarADestino(p.remitenteId, recibo)) messageRouter.reenviar(recibo)
+            if (!messageRouter.enviarADestino(destino, recibo)) messageRouter.reenviar(recibo)
         }
-        if (resultado == GestorOutboxLocal.RecepcionDirecta.NUEVO) {
-            runCatching { onMensajeNuevoRecibido?.invoke(p.remitenteId, chat, p.contenido, p.id, p.timestamp) }
-        }
-        return true
     }
 
     private suspend fun persistirPaqueteEntrante(p: PaqueteMesh) {
@@ -249,6 +317,10 @@ class RepositorioMensajesHibrido(
             }
             return
         }
+        if (chatGrupalRestringido(p.chatId)) {
+            recibirMensajeGrupoRestringido(p)
+            return
+        }
         // Los DMs de texto se guardan en recibirDirecto; aquí solo van avisos visibles del protocolo.
         if (!TextoMensaje.esProtocolo(p.contenido) || !TextoMensaje.protocoloVisibleEnChat(p.contenido)) return
         val outbox = gestorOutboxLocal ?: return
@@ -266,6 +338,53 @@ class RepositorioMensajesHibrido(
                 timestamp = p.timestamp
             )
         )
+    }
+
+    private suspend fun recibirMensajeGrupoRestringido(p: PaqueteMesh) {
+        val outbox = gestorOutboxLocal ?: return
+        val miId = miUsuarioIdProveedor() ?: return
+        if (coincidenIds(p.remitenteId, miId) || !coincidenIds(p.destinatarioId, miId) || estaBloqueado(p.remitenteId)) return
+        if (!puedeEnChatRestringido(p.chatId, p.remitenteId) || !puedeEnChatRestringido(p.chatId, miId)) return
+
+        val contenidoClaro = if (p.contenido.startsWith(CommunityMeshSyncManager.PREFIX_CIFRADO)) {
+            val datos = runCatching {
+                Base64.getDecoder().decode(p.contenido.removePrefix(CommunityMeshSyncManager.PREFIX_CIFRADO))
+            }.getOrNull() ?: return
+            val contexto = p.copy(contenido = "").datosFirmados()
+            val descifrado = descifrarGrupoRestringido(p.chatId, contexto, datos) ?: return
+            descifrado.toString(Charsets.UTF_8)
+        } else {
+            if (requiereCifradoEpocaGrupo(p.chatId)) return
+            p.contenido
+        }
+        if (!contenidoClaro.startsWith(PREFIX_GRP_MSG)) return
+        val msg = runCatching {
+            json.decodeFromString(MensajeGrupoRestringido.serializer(), contenidoClaro.removePrefix(PREFIX_GRP_MSG))
+        }.getOrNull() ?: return
+        if (msg.id.isBlank() || msg.id.length > 64 || msg.texto.isBlank()) return
+        if (miUsuarioIdProveedor() != miId) return
+
+        val guardado = outbox.guardarRecibido(
+            MensajeOutbox(
+                id = msg.id,
+                chatId = p.chatId,
+                remitenteId = p.remitenteId,
+                destinatarioId = null,
+                contenido = msg.texto,
+                timestamp = p.timestamp,
+                cuentaLocal = miId
+            )
+        )
+        if (guardado && miUsuarioIdProveedor() == miId) {
+            emitirAcuseRecibo(
+                miId = miId,
+                destino = p.remitenteId,
+                contenido = "$PREFIJO_RECIBO_GRUPO${p.chatId}$SEP_RECIBO_GRUPO${msg.id}"
+            )
+            runCatching {
+                onMensajeNuevoRecibido?.invoke(p.remitenteId, p.chatId, msg.texto, msg.id, p.timestamp)
+            }
+        }
     }
 
     private suspend fun guardarDifusion(paquete: PaqueteMesh, miId: String) {
@@ -287,6 +406,11 @@ class RepositorioMensajesHibrido(
             )
         ) {
             if (miUsuarioIdProveedor() != miId) return
+            emitirAcuseRecibo(
+                miId = miId,
+                destino = paquete.remitenteId,
+                contenido = "$PREFIJO_RECIBO_GRUPO${paquete.chatId}$SEP_RECIBO_GRUPO${paquete.id}"
+            )
             runCatching {
                 onMensajeNuevoRecibido?.invoke(
                     paquete.remitenteId, paquete.chatId, paquete.contenido, paquete.id, paquete.timestamp
@@ -295,9 +419,12 @@ class RepositorioMensajesHibrido(
         }
     }
 
-    /** Olvida el estado de sesión en memoria (chats seguidos). Se llama al cerrar sesión. */
+    /** Olvida el estado de sesión en memoria (chats seguidos y cachés efímeras). Se llama al cerrar sesión. */
     fun reiniciarSesion() {
         chatsSeguidos.clear()
+        ultimoIdentEnviadoPorPeer.clear()
+        synchronized(recibosEmitidos) { recibosEmitidos.clear() }
+        ultimaRetencionOutboxMs = 0L
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
@@ -348,14 +475,14 @@ class RepositorioMensajesHibrido(
     }
 
     override suspend fun obtenerDestinatarioChatDirecto(chatId: String, usuarioIdActual: String): String? {
-        if (chatId == ID_CHAT_GENERAL) return null
+        if (chatId == ID_CHAT_GENERAL || chatGrupalRestringido(chatId)) return null
         val outbox = gestorOutboxLocal
 
         // 1. Mapa local persistido (sin red, sin adivinar).
-        outbox?.obtenerOtroDeChatDirecto(chatId, usuarioIdActual)?.let { return it }
+        outbox?.obtenerOtroDeChatDirecto(chatId, usuarioIdActual)?.takeIf { it.isNotBlank() }?.let { return it }
 
         // 2. Historial local: solo filas con destinatario (DMs). Las de grupo tienen destinatario NULL.
-        outbox?.obtenerDestinatarioDirecto(chatId, usuarioIdActual)?.let { return it }
+        outbox?.obtenerDestinatarioDirecto(chatId, usuarioIdActual)?.takeIf { it.isNotBlank() }?.let { return it }
 
         // 3. `local-dm-…`: resolver por prefijo o derivación directa
         if (chatId.startsWith(PREFIJO_LOCAL_DM)) return resolverPorPrefijo(chatId, usuarioIdActual)
@@ -370,8 +497,8 @@ class RepositorioMensajesHibrido(
             outbox.obtenerChatsDirectosLocales(usuarioIdActual).forEach { (chat, otro) ->
                 if (!mapa.containsKey(chat)) mapa[chat] = otro
             }
-            // Historial de versiones anteriores: solo mensajes con destinatario (DMs), nunca grupos.
-            for (msg in outbox.obtenerTodosLosMensajes()) {
+            // Historial de versiones anteriores: solo mensajes directos de la cuenta actual, nunca grupos ni otras sesiones.
+            for (msg in outbox.obtenerMensajesDirectosDeUsuario(usuarioIdActual)) {
                 val dest = msg.destinatarioId ?: continue
                 val otro = when {
                     coincidenIds(msg.remitenteId, usuarioIdActual) -> dest
@@ -425,11 +552,58 @@ class RepositorioMensajesHibrido(
     suspend fun republicarPendientesPorMesh() = mutexDrenaje.withLock {
         val outbox = gestorOutboxLocal ?: return@withLock
         val miId = miUsuarioIdProveedor() ?: return@withLock
+        val ahoraMs = System.currentTimeMillis()
+        if (ahoraMs - ultimaRetencionOutboxMs >= 10 * 60_000L) {
+            ultimaRetencionOutboxMs = ahoraMs
+            outbox.aplicarRetencionYCuotas(ahoraMs = ahoraMs)
+        }
         if (messageRouter.peersConectados.value == 0) return@withLock
         outbox.obtenerPendientes(miId, MAX_PENDIENTES_REPUBLICAR)
             .forEach { item ->
                 if (miUsuarioIdProveedor() != miId) return@withLock
-                if (chatGrupalRestringido(item.chatId) || item.contenido.length > PaqueteMesh.MAX_CONTENIDO_MESH_CHARS ||
+                if (chatGrupalRestringido(item.chatId)) {
+                    if (!puedeEnChatRestringido(item.chatId, miId) || item.contenido.length > PaqueteMesh.MAX_CONTENIDO_MESH_CHARS) {
+                        outbox.marcarIncompatible(item)
+                        return@forEach
+                    }
+                    val destinos = audienciaChatRestringido(item.chatId)
+                        .filter { it.isNotBlank() && !coincidenIds(it, miId) && !estaBloqueado(it) }
+                        .distinct()
+                    if (destinos.isEmpty()) return@forEach
+                    val payloadClaro = PREFIX_GRP_MSG + json.encodeToString(
+                        MensajeGrupoRestringido.serializer(),
+                        MensajeGrupoRestringido(item.id, item.contenido)
+                    )
+                    val requiereEpoca = requiereCifradoEpocaGrupo(item.chatId)
+                    var algunoEnviado = false
+                    for (dest in destinos) {
+                        val pkgId = UUID.nameUUIDFromBytes("${item.id}|$dest".toByteArray(Charsets.UTF_8)).toString()
+                        val base = PaqueteMesh(
+                            id = pkgId,
+                            chatId = item.chatId,
+                            remitenteId = item.remitenteId,
+                            destinatarioId = dest,
+                            contenido = payloadClaro,
+                            timestamp = item.timestamp
+                        )
+                        val contenidoFinal = if (requiereEpoca) {
+                            val sobre = cifrarGrupoRestringido(
+                                item.chatId,
+                                base.copy(contenido = "").datosFirmados(),
+                                payloadClaro.toByteArray(Charsets.UTF_8)
+                            ) ?: continue
+                            CommunityMeshSyncManager.PREFIX_CIFRADO + Base64.getEncoder().encodeToString(sobre)
+                        } else payloadClaro
+                        if (contenidoFinal.length > PaqueteMesh.MAX_CONTENIDO_MESH_CHARS) continue
+                        val paqueteFinal = base.copy(contenido = contenidoFinal)
+                        val directo = messageRouter.enviarADestino(dest, paqueteFinal)
+                        val ok = directo || (item.intentos == 0 && messageRouter.reenviarConConfirmacion(paqueteFinal))
+                        if (ok) algunoEnviado = true
+                    }
+                    outbox.registrarIntento(item, algunoEnviado)
+                    return@forEach
+                }
+                if (item.contenido.length > PaqueteMesh.MAX_CONTENIDO_MESH_CHARS ||
                     (item.destinatarioId != null && cifradorE2ee?.esCifrado(item.contenido) != true)
                 ) {
                     outbox.marcarIncompatible(item)
@@ -460,7 +634,11 @@ class RepositorioMensajesHibrido(
         idMensaje: String?,
         timestamp: Long?
     ): Mensaje {
-        check(!chatGrupalRestringido(chatId)) { "Este chat requiere cifrado de grupo y está deshabilitado." }
+        if (chatGrupalRestringido(chatId)) {
+            check(puedeEnChatRestringido(chatId, remitenteId)) {
+                "No tienes permiso para escribir en este chat restringido."
+            }
+        }
         val mensajeId = idMensaje ?: UUID.randomUUID().toString()
         val ahora = timestamp ?: System.currentTimeMillis()
 
@@ -523,7 +701,9 @@ class RepositorioMensajesHibrido(
                 outbox.outboxCambios.collect {
                     mapa.clear()
                     for (c in chatsABuscar) {
-                        if (miId == null || miUsuarioIdProveedor() != miId || chatGrupalRestringido(c)) continue
+                        if (miId == null || miUsuarioIdProveedor() != miId ||
+                            (chatGrupalRestringido(c) && !puedeEnChatRestringido(c, miId))
+                        ) continue
                         outbox.obtenerMensajesPorChat(c, miId)
                             .filter { it.destinatarioId == null || coincidenIds(it.remitenteId, miId) || coincidenIds(it.destinatarioId, miId) }
                             .filter { !TextoMensaje.esProtocolo(it.contenido) || TextoMensaje.protocoloVisibleEnChat(it.contenido) }
@@ -536,6 +716,10 @@ class RepositorioMensajesHibrido(
             // Sin persistencia local (tests): escuchar la Mesh en vivo.
             launch {
                 messageRouter.paquetesEntrantes(meshChatId).collect { p ->
+                    val actualId = miUsuarioIdProveedor()
+                    if (chatGrupalRestringido(chatId) &&
+                        (actualId == null || !puedeEnChatRestringido(chatId, actualId) || !puedeEnChatRestringido(chatId, p.remitenteId))
+                    ) return@collect
                     mapa[p.id] = Mensaje(p.id, chatId, p.remitenteId, p.contenido, p.timestamp)
                     emitir()
                 }

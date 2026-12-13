@@ -150,4 +150,29 @@ class CachePerfilLocalTest {
         val s = c.recibido("otro")!!
         assertNull(s.intereses)
     }
+
+    @Test fun `actualizarRutaMedia ignora rutas tardias sin hash esperado y revocarRecibido limpia copia`() {
+        val c = cache()
+        c.guardarRecibido(
+            recibido("otro").copy(
+                privado = false,
+                descripcion = "Bio",
+                foto = null,
+                fotoHash = null,
+                portada = null,
+                portadaHash = null,
+                intereses = listOf("arte")
+            )
+        )
+        c.actualizarRutaMedia("otro", "hash-viejo", "/ruta/obsoleta.jpg")
+        assertNull(c.recibido("otro")!!.foto)
+
+        c.revocarRecibido("otro", mantenerNombre = true)
+        val revocado = c.recibido("otro")!!
+        assertTrue(revocado.privado)
+        assertEquals("otro", revocado.nombre)
+        assertEquals("", revocado.descripcion)
+        assertTrue(revocado.estados.isEmpty())
+        assertNull(revocado.intereses)
+    }
 }

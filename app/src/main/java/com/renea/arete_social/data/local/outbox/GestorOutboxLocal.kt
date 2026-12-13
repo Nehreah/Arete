@@ -279,6 +279,24 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
         cambios > 0
     }
 
+    /** Marca un mensaje grupal propio como replicado al recibir confirmación duradera de al menos un par. */
+    suspend fun confirmarReplicacionGrupo(id: String, miId: String, chatId: String): Boolean = withContext(Dispatchers.IO) {
+        val cambios = writableDatabase.update(
+            TABLA_OUTBOX, ContentValues().apply { put("estado", EstadoEnvioOutbox.REPLICADO.name) },
+            "id = ? AND remitente_id = ? AND chat_id = ? AND destinatario_id IS NULL AND estado IN (?, ?, ?)",
+            arrayOf(
+                id,
+                miId,
+                chatId,
+                EstadoEnvioOutbox.PENDIENTE.name,
+                EstadoEnvioOutbox.ACEPTADO_POR_ENLACE.name,
+                EstadoEnvioOutbox.PUBLICADO_POR_ENLACE.name
+            )
+        )
+        if (cambios > 0) notificarCambio()
+        cambios > 0
+    }
+
     suspend fun registrarIntento(msg: MensajeOutbox, aceptado: Boolean): Unit = withContext(Dispatchers.IO) {
         val intentos = msg.intentos + 1
         val baseMs = minOf(2_000L shl msg.intentos.coerceIn(0, 8), 5 * 60_000L)
@@ -314,7 +332,20 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
         withContext(Dispatchers.IO) { consultar("chat_id = ?", arrayOf(chatId)) }
 
     suspend fun obtenerMensajesPorChat(chatId: String, miId: String): List<MensajeOutbox> =
-        withContext(Dispatchers.IO) { consultar("chat_id = ? AND cuenta_local IN ('', ?)", arrayOf(chatId, miId)) }
+        withContext(Dispatchers.IO) {
+            consultar(
+                "chat_id = ? AND (destinatario_id IS NOT NULL OR cuenta_local = ?)",
+                arrayOf(chatId, miId)
+            )
+        }
+
+    suspend fun obtenerMensajesDirectosDeUsuario(miId: String): List<MensajeOutbox> =
+        withContext(Dispatchers.IO) {
+            consultar(
+                "destinatario_id IS NOT NULL AND (remitente_id = ? OR destinatario_id = ?) AND cuenta_local IN ('', ?)",
+                arrayOf(miId, miId, miId)
+            )
+        }
 
     suspend fun obtenerTodosLosMensajes(): List<MensajeOutbox> =
         withContext(Dispatchers.IO) { consultar(null, null) }
@@ -422,19 +453,84 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
         }
 
     suspend fun purgarAntiguos(maxHoras: Long = 48): Unit = withContext(Dispatchers.IO) {
+        aplicarRetencionYCuotas(maxHorasConfirmados = maxHoras, maxPorChat = Int.MAX_VALUE, maxTotal = Int.MAX_VALUE)
+    }
+
+    /**
+     * Aplica retención temporal y cuotas de almacenamiento al historial confirmado sin perder
+     * nunca mensajes offline todavía pendientes de entrega (`PENDIENTE`, `ACEPTADO_POR_ENLACE`).
+     */
+    suspend fun aplicarRetencionYCuotas(
+        ahoraMs: Long = System.currentTimeMillis(),
+        maxHorasConfirmados: Long = 168L,
+        maxPorChat: Int = 500,
+        maxTotal: Int = 5_000
+    ): Int = withContext(Dispatchers.IO) {
+        var totalBorradas = 0
         try {
-            val limiteMs = System.currentTimeMillis() - (maxHoras * 3600 * 1000)
-            // Solo purgar mensajes que ya fueron confirmados como ENVIADOS.
-            // Los mensajes PENDIENTES nunca se borran automáticamente para no perder envíos offline.
-            val borradas = writableDatabase.delete(
-                TABLA_OUTBOX,
-                "timestamp < ? AND estado = ?",
-                arrayOf(limiteMs.toString(), EstadoEnvioOutbox.ENVIADO.name)
-            )
-            if (borradas > 0) notificarCambio()
+            val db = writableDatabase
+            val estadosPurgablesSql = "'${EstadoEnvioOutbox.ENVIADO.name}', '${EstadoEnvioOutbox.ENTREGADO.name}', '${EstadoEnvioOutbox.PUBLICADO_POR_ENLACE.name}', '${EstadoEnvioOutbox.REPLICADO.name}', '${EstadoEnvioOutbox.REQUIERE_ATENCION.name}'"
+            val limiteMs = ahoraMs - (maxHorasConfirmados * 3_600_000L)
+            db.beginTransaction()
+            try {
+                totalBorradas += db.delete(
+                    TABLA_OUTBOX,
+                    "timestamp < ? AND estado IN ($estadosPurgablesSql)",
+                    arrayOf(limiteMs.toString())
+                )
+                if (maxPorChat in 1 until Int.MAX_VALUE) {
+                    val excedidos = mutableListOf<Pair<String, String>>()
+                    db.rawQuery(
+                        """
+                        SELECT cuenta_local, chat_id FROM $TABLA_OUTBOX
+                        WHERE estado IN ($estadosPurgablesSql)
+                        GROUP BY cuenta_local, chat_id
+                        HAVING COUNT(*) > ?
+                        """.trimIndent(),
+                        arrayOf(maxPorChat.toString())
+                    ).use { c ->
+                        while (c.moveToNext()) {
+                            excedidos += c.getString(0) to c.getString(1)
+                        }
+                    }
+                    for ((cuenta, chat) in excedidos) {
+                        totalBorradas += db.delete(
+                            TABLA_OUTBOX,
+                            """
+                            cuenta_local = ? AND chat_id = ? AND estado IN ($estadosPurgablesSql)
+                            AND rowid NOT IN (
+                                SELECT rowid FROM $TABLA_OUTBOX
+                                WHERE cuenta_local = ? AND chat_id = ? AND estado IN ($estadosPurgablesSql)
+                                ORDER BY timestamp DESC, rowid DESC LIMIT $maxPorChat
+                            )
+                            """.trimIndent(),
+                            arrayOf(cuenta, chat, cuenta, chat)
+                        )
+                    }
+                }
+                if (maxTotal in 1 until Int.MAX_VALUE) {
+                    totalBorradas += db.delete(
+                        TABLA_OUTBOX,
+                        """
+                        estado IN ($estadosPurgablesSql)
+                        AND rowid NOT IN (
+                            SELECT rowid FROM $TABLA_OUTBOX
+                            WHERE estado IN ($estadosPurgablesSql)
+                            ORDER BY timestamp DESC, rowid DESC LIMIT $maxTotal
+                        )
+                        """.trimIndent(),
+                        null
+                    )
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+            if (totalBorradas > 0) notificarCambio()
         } catch (e: Exception) {
-            Log.e(TAG, "Error purgando outbox: ${e.message}", e)
+            Log.e(TAG, "Error aplicando retención y cuotas en outbox: ${e.message}", e)
         }
+        totalBorradas
     }
 
     /** Elimina un mensaje específico de la outbox local por su id. */

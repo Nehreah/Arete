@@ -1,6 +1,8 @@
 package com.renea.arete_social.data.local.perfil
 
+import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.data.local.room.dao.PeerProfileDao
+import com.renea.arete_social.data.local.room.dao.PeerSectionDao
 import com.renea.arete_social.data.local.room.entity.PeerProfileEntity
 import com.renea.arete_social.domain.model.SnapshotPerfil
 import com.renea.arete_social.domain.model.Usuario
@@ -16,8 +18,39 @@ import kotlinx.coroutines.flow.map
 class ResolverPerfilesLocal(
     private val peerProfileDao: PeerProfileDao,
     private val cacheUsuariosLocal: CacheUsuariosLocal?,
-    private val cachePerfilLocal: CachePerfilLocal?
+    private val cachePerfilLocal: CachePerfilLocal?,
+    private val peerSectionDao: PeerSectionDao? = null,
+    private val esAmigoProveedor: (String) -> Boolean = { uid ->
+        runCatching { com.renea.arete_social.feature.auth.GestorAmistades.esAmigo(uid) }.getOrDefault(false)
+    },
+    private val esMediaPropiaEnUso: (String) -> Boolean = { false }
 ) : ResolverPerfiles {
+
+    private fun esAmigoSeguro(usuarioId: String): Boolean =
+        runCatching { esAmigoProveedor(usuarioId) }.getOrDefault(false)
+
+    private fun perfilVisible(
+        usuarioId: String,
+        nombre: String,
+        descripcion: String,
+        foto: String?,
+        portada: String?,
+        esPrivado: Boolean,
+        esAmigoReg: Boolean,
+        ultimaVezVisto: Long
+    ): PerfilPar {
+        val amigo = esAmigoSeguro(usuarioId) || esAmigoReg
+        val ocultar = esPrivado && !amigo
+        return PerfilPar(
+            usuarioId = usuarioId,
+            nombre = nombre,
+            descripcion = if (ocultar) "" else descripcion,
+            foto = if (ocultar) null else foto,
+            portada = if (ocultar) null else portada,
+            esAmigo = amigo,
+            ultimaVezVisto = ultimaVezVisto
+        )
+    }
 
     override suspend fun resolverNombre(usuarioId: String): String {
         if (usuarioId.isBlank()) return "Alguien"
@@ -38,12 +71,23 @@ class ResolverPerfilesLocal(
 
     override suspend fun resolverFoto(usuarioId: String): String? {
         if (usuarioId.isBlank()) return null
+        val amigo = esAmigoSeguro(usuarioId)
         val peer = peerProfileDao.getPeer(usuarioId)
-        if (peer != null && !peer.fotoPath.isNullOrBlank()) return peer.fotoPath
+        if (peer != null) {
+            if (peer.esPrivado && !amigo && !peer.esAmigo) return null
+            if (!peer.fotoPath.isNullOrBlank()) return peer.fotoPath
+            if (peer.fotoHash == null) return null
+        }
         val ble = cachePerfilLocal?.recibido(usuarioId)
-        if (ble != null && !ble.foto.isNullOrBlank()) return ble.foto
+        if (ble != null) {
+            if (ble.privado && !amigo) return null
+            if (!ble.foto.isNullOrBlank()) return ble.foto
+            if (ble.fotoHash == null) return null
+        }
         val usuario = cacheUsuariosLocal?.obtener(usuarioId)
-        if (usuario != null && !usuario.foto.isNullOrBlank()) return usuario.foto
+        if (usuario != null && (!usuario.perfilPrivado || amigo) && !usuario.foto.isNullOrBlank()) {
+            return usuario.foto
+        }
         return null
     }
 
@@ -51,37 +95,40 @@ class ResolverPerfilesLocal(
         if (usuarioId.isBlank()) return null
         val peer = peerProfileDao.getPeer(usuarioId)
         if (peer != null) {
-            return PerfilPar(
+            return perfilVisible(
                 usuarioId = peer.usuarioId,
                 nombre = peer.nombre,
                 descripcion = peer.descripcion,
                 foto = peer.fotoPath,
                 portada = peer.portadaPath,
-                esAmigo = peer.esAmigo,
+                esPrivado = peer.esPrivado,
+                esAmigoReg = peer.esAmigo,
                 ultimaVezVisto = peer.ultimaVezVisto
             )
         }
         val ble = cachePerfilLocal?.recibido(usuarioId)
         if (ble != null) {
-            return PerfilPar(
+            return perfilVisible(
                 usuarioId = ble.usuarioId,
                 nombre = ble.nombre,
                 descripcion = ble.descripcion,
                 foto = ble.foto,
                 portada = ble.portada,
-                esAmigo = false,
+                esPrivado = ble.privado,
+                esAmigoReg = false,
                 ultimaVezVisto = ble.actualizadoEn
             )
         }
         val usuario = cacheUsuariosLocal?.obtener(usuarioId)
         if (usuario != null) {
-            return PerfilPar(
+            return perfilVisible(
                 usuarioId = usuario.id,
                 nombre = usuario.nombre,
                 descripcion = usuario.descripcion,
                 foto = usuario.foto,
                 portada = usuario.portada,
-                esAmigo = false,
+                esPrivado = usuario.perfilPrivado,
+                esAmigoReg = false,
                 ultimaVezVisto = System.currentTimeMillis()
             )
         }
@@ -91,13 +138,14 @@ class ResolverPerfilesLocal(
     override fun observarPerfil(usuarioId: String): Flow<PerfilPar?> {
         return peerProfileDao.observePeer(usuarioId).map { peer ->
             peer?.let {
-                PerfilPar(
+                perfilVisible(
                     usuarioId = it.usuarioId,
                     nombre = it.nombre,
                     descripcion = it.descripcion,
                     foto = it.fotoPath,
                     portada = it.portadaPath,
-                    esAmigo = it.esAmigo,
+                    esPrivado = it.esPrivado,
+                    esAmigoReg = it.esAmigo,
                     ultimaVezVisto = it.ultimaVezVisto
                 )
             }
@@ -135,21 +183,40 @@ class ResolverPerfilesLocal(
 
     override suspend fun registrarPerfilRecibido(snapshot: SnapshotPerfil) {
         if (snapshot.usuarioId.isBlank()) return
+        val amigo = esAmigoSeguro(snapshot.usuarioId)
+        val ocultarPrivado = snapshot.privado && !amigo
         val previo = peerProfileDao.getPeer(snapshot.usuarioId)
+        val usuarioPrevio = cacheUsuariosLocal?.obtener(snapshot.usuarioId)
+        val nuevoFotoPath = if (ocultarPrivado) null else {
+            snapshot.foto ?: previo?.fotoPath?.takeIf { snapshot.fotoHash != null && snapshot.fotoHash == previo.fotoHash }
+        }
+        val nuevoPortadaPath = if (ocultarPrivado) null else {
+            snapshot.portada ?: previo?.portadaPath?.takeIf { snapshot.portadaHash != null && snapshot.portadaHash == previo.portadaHash }
+        }
+        val nuevoFotoHash = if (ocultarPrivado) null else snapshot.fotoHash
+        val nuevoPortadaHash = if (ocultarPrivado) null else snapshot.portadaHash
+        val nuevaDesc = if (ocultarPrivado) "" else snapshot.descripcion
+
         val entidad = PeerProfileEntity(
             usuarioId = snapshot.usuarioId,
             nombre = snapshot.nombre.ifBlank { previo?.nombre ?: "Alguien" },
-            descripcion = snapshot.descripcion,
-            fotoPath = snapshot.foto ?: previo?.fotoPath?.takeIf { snapshot.fotoHash != null && snapshot.fotoHash == previo.fotoHash },
-            fotoHash = snapshot.fotoHash,
-            portadaPath = snapshot.portada ?: previo?.portadaPath?.takeIf { snapshot.portadaHash != null && snapshot.portadaHash == previo.portadaHash },
-            portadaHash = snapshot.portadaHash,
+            descripcion = nuevaDesc,
+            fotoPath = nuevoFotoPath,
+            fotoHash = nuevoFotoHash,
+            portadaPath = nuevoPortadaPath,
+            portadaHash = nuevoPortadaHash,
             perfilVer = snapshot.perfilVer,
-            esAmigo = com.renea.arete_social.feature.auth.GestorAmistades.esAmigo(snapshot.usuarioId),
+            esAmigo = amigo,
             esPrivado = snapshot.privado,
             ultimaVezVisto = System.currentTimeMillis()
         )
         peerProfileDao.insertOrUpdate(entidad)
+
+        peerSectionDao?.let { dao ->
+            if (ocultarPrivado || snapshot.intereses == null) dao.deleteGustos(snapshot.usuarioId)
+            if (ocultarPrivado || snapshot.estados.isEmpty()) dao.clearBitacora(snapshot.usuarioId)
+            if (ocultarPrivado || snapshot.obras.isEmpty()) dao.deleteLibreria(snapshot.usuarioId)
+        }
 
         cacheUsuariosLocal?.guardar(
             Usuario(
@@ -158,22 +225,32 @@ class ResolverPerfilesLocal(
                 foto = entidad.fotoPath,
                 portada = entidad.portadaPath,
                 descripcion = entidad.descripcion,
-                hobby = snapshot.hobby,
-                deporte = snapshot.deporte,
-                ritmoMusical = snapshot.ritmoMusical,
-                serieFavorita = snapshot.serieFavorita,
-                libroFavorito = snapshot.libroFavorito,
-                signoZodiacal = snapshot.signoZodiacal,
+                hobby = if (ocultarPrivado) null else snapshot.hobby,
+                deporte = if (ocultarPrivado) null else snapshot.deporte,
+                ritmoMusical = if (ocultarPrivado) null else snapshot.ritmoMusical,
+                serieFavorita = if (ocultarPrivado) null else snapshot.serieFavorita,
+                libroFavorito = if (ocultarPrivado) null else snapshot.libroFavorito,
+                signoZodiacal = if (ocultarPrivado) null else snapshot.signoZodiacal,
                 perfilPrivado = snapshot.privado
             )
         )
+
+        limpiarMediaHuerfanaSiCorresponde(previo?.fotoPath, entidad.fotoPath)
+        limpiarMediaHuerfanaSiCorresponde(previo?.portadaPath, entidad.portadaPath)
+        limpiarMediaHuerfanaSiCorresponde(usuarioPrevio?.foto, entidad.fotoPath)
+        limpiarMediaHuerfanaSiCorresponde(usuarioPrevio?.portada, entidad.portadaPath)
     }
 
     override suspend fun registrarInteraccionMensaje(remitenteId: String, remitenteNombre: String?, remitenteFoto: String?) {
         if (remitenteId.isBlank()) return
         val previo = peerProfileDao.getPeer(remitenteId)
         val nombre = remitenteNombre?.takeIf { it.isNotBlank() && it != "Alguien" } ?: previo?.nombre ?: "Alguien"
-        val foto = remitenteFoto?.takeIf { it.isNotBlank() } ?: previo?.fotoPath
+        val amigo = esAmigoSeguro(remitenteId) || previo?.esAmigo == true
+        val foto = if (previo?.esPrivado == true && !amigo) {
+            null
+        } else {
+            remitenteFoto?.takeIf { it.isNotBlank() } ?: previo?.fotoPath
+        }
         peerProfileDao.insertOrUpdate(
             PeerProfileEntity(
                 usuarioId = remitenteId,
@@ -184,7 +261,8 @@ class ResolverPerfilesLocal(
                 portadaPath = previo?.portadaPath,
                 portadaHash = previo?.portadaHash,
                 perfilVer = previo?.perfilVer ?: 0L,
-                esAmigo = previo?.esAmigo ?: false,
+                esAmigo = amigo,
+                esPrivado = previo?.esPrivado ?: false,
                 ultimaVezVisto = System.currentTimeMillis()
             )
         )
@@ -192,6 +270,7 @@ class ResolverPerfilesLocal(
 
     override suspend fun actualizarRutaMediaPar(usuarioId: String, hashSha256: String, rutaArchivo: String) {
         val peer = peerProfileDao.getPeer(usuarioId) ?: return
+        if (peer.esPrivado && !esAmigoSeguro(usuarioId) && !peer.esAmigo) return
         var nuevoFotoPath = peer.fotoPath
         var nuevoPortadaPath = peer.portadaPath
         var modificado = false
@@ -201,9 +280,6 @@ class ResolverPerfilesLocal(
             modificado = true
         } else if (peer.portadaHash == hashSha256) {
             nuevoPortadaPath = rutaArchivo
-            modificado = true
-        } else if (peer.fotoHash == null && peer.portadaHash == null) {
-            nuevoFotoPath = rutaArchivo
             modificado = true
         }
 
@@ -223,11 +299,94 @@ class ResolverPerfilesLocal(
                     ritmoMusical = usuarioPrevio?.ritmoMusical,
                     serieFavorita = usuarioPrevio?.serieFavorita,
                     libroFavorito = usuarioPrevio?.libroFavorito,
-                    signoZodiacal = usuarioPrevio?.signoZodiacal
+                    signoZodiacal = usuarioPrevio?.signoZodiacal,
+                    perfilPrivado = peer.esPrivado
                 )
             )
         }
         cachePerfilLocal?.actualizarRutaMedia(usuarioId, hashSha256, rutaArchivo)
+    }
+
+    override suspend fun revocarAccesoPerfil(usuarioId: String, mantenerNombre: Boolean) {
+        if (usuarioId.isBlank()) return
+        val previo = peerProfileDao.getPeer(usuarioId)
+        val usuarioPrevio = cacheUsuariosLocal?.obtener(usuarioId)
+        val nombrePrevio = previo?.nombre?.takeIf { it.isNotBlank() && it != "Alguien" }
+            ?: usuarioPrevio?.nombre?.takeIf { it.isNotBlank() }
+            ?: "Alguien"
+
+        peerSectionDao?.let { dao ->
+            dao.deleteGustos(usuarioId)
+            dao.clearBitacora(usuarioId)
+            dao.deleteLibreria(usuarioId)
+        }
+        cachePerfilLocal?.revocarRecibido(usuarioId, mantenerNombre)
+
+        if (mantenerNombre) {
+            peerProfileDao.insertOrUpdate(
+                PeerProfileEntity(
+                    usuarioId = usuarioId,
+                    nombre = nombrePrevio,
+                    descripcion = "",
+                    fotoPath = null,
+                    fotoHash = null,
+                    portadaPath = null,
+                    portadaHash = null,
+                    perfilVer = previo?.perfilVer ?: 0L,
+                    esAmigo = false,
+                    esPrivado = true,
+                    ultimaVezVisto = previo?.ultimaVezVisto ?: System.currentTimeMillis()
+                )
+            )
+            cacheUsuariosLocal?.guardar(
+                Usuario(
+                    id = usuarioId,
+                    nombre = nombrePrevio,
+                    foto = null,
+                    portada = null,
+                    descripcion = "",
+                    perfilPrivado = true
+                )
+            )
+        } else {
+            peerProfileDao.deletePeer(usuarioId)
+            cacheUsuariosLocal?.eliminar(usuarioId)
+        }
+
+        limpiarMediaHuerfanaSiCorresponde(previo?.fotoPath, null)
+        limpiarMediaHuerfanaSiCorresponde(previo?.portadaPath, null)
+        limpiarMediaHuerfanaSiCorresponde(usuarioPrevio?.foto, null)
+        limpiarMediaHuerfanaSiCorresponde(usuarioPrevio?.portada, null)
+    }
+
+    private suspend fun limpiarMediaHuerfanaSiCorresponde(rutaAnterior: String?, rutaActual: String?) {
+        if (rutaAnterior.isNullOrBlank() || rutaAnterior == rutaActual) return
+        val archivo = AlmacenMediaPerfil.archivoImagenLocal(rutaAnterior) ?: return
+        if (esMediaPropiaEnUso(archivo.absolutePath)) return
+        val referenciada = peerProfileDao.getAllPeers().any {
+            it.fotoPath == archivo.absolutePath || it.portadaPath == archivo.absolutePath
+        }
+        if (!referenciada) {
+            runCatching { archivo.delete() }
+        }
+    }
+
+    override suspend fun limpiarAlCerrarSesion() {
+        val peersPrevios = peerProfileDao.getAllPeers()
+        for (p in peersPrevios) {
+            peerSectionDao?.let { dao ->
+                dao.deleteGustos(p.usuarioId)
+                dao.clearBitacora(p.usuarioId)
+                dao.deleteLibreria(p.usuarioId)
+            }
+            peerProfileDao.deletePeer(p.usuarioId)
+        }
+        cachePerfilLocal?.limpiarRecibidos()
+        cacheUsuariosLocal?.limpiar()
+        for (p in peersPrevios) {
+            limpiarMediaHuerfanaSiCorresponde(p.fotoPath, null)
+            limpiarMediaHuerfanaSiCorresponde(p.portadaPath, null)
+        }
     }
 
     override suspend fun podarDesconocidos(limiteTimestamp: Long) {

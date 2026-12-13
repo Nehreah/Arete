@@ -203,20 +203,77 @@ class RepositorioComunidadesLocalFirst(
         else -> "MEMBER"
     }
 
+    override suspend fun invitarMiembro(comunidadId: String, usuarioId: String): Boolean {
+        if (!featureFlagP2p) return false
+        return runCatching {
+            syncManagerProveedor?.invoke()?.invitarMiembroPrivado(comunidadId, usuarioId) ?: false
+        }.getOrDefault(false)
+    }
+
     override suspend fun unirseAComunidad(comunidadId: String, usuarioId: String) {
         val local = localRepo.getCommunity(comunidadId)
         if (local != null) {
             check(!local.isDissolved) { "La comunidad está disuelta." }
             val esPrivada = !local.tipo.esTipoComunidadAbierta()
             val status = if (esPrivada) "REQUESTED" else "ACTIVE"
-            val idEfectivo = resolverIkHex(usuarioId) ?: usuarioId
+            if (esPrivada && !identityManager.isLoaded) identityManager.generateAndLoad()
+            val idEfectivo = resolverIkHex(usuarioId)
+                ?: if (esPrivada) bytesToHex(identityManager.ikPublicBytes).lowercase() else usuarioId
             val actual = localRepo.getActiveMembers(comunidadId).any { idsCoinciden(it.authorIkHex, idEfectivo) }
             if (actual) return
+            val miNombre = runCatching { com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimoNombre() }.getOrNull()
+
+            if (esPrivada) {
+                val myIk = identityManager.ikPublicBytes
+                val devId = localDeviceId
+                val dkaPubHex = deviceKeyManager.getOrCreateDkaKeyPair(devId.toString()).public.encoded.toHex()
+                val state = localRepo.getLedger(comunidadId).getState()
+                val joinBody = CommunityJoinRequests.JoinRequestPayload(
+                    applicantIkHex = bytesToHex(myIk).lowercase(),
+                    applicantDkaPublicKeyDerHex = dkaPubHex,
+                    displayName = miNombre.orEmpty(),
+                    introMessage = "",
+                    requestedAtMs = System.currentTimeMillis()
+                )
+                val bodyBytes = kotlinx.serialization.json.Json.encodeToString(
+                    CommunityJoinRequests.JoinRequestPayload.serializer(),
+                    joinBody
+                ).toByteArray(Charsets.UTF_8)
+                val joinOp = com.renea.arete_social.data.protocol.OperationEnvelope(
+                    version = 1,
+                    operationType = com.renea.arete_social.data.protocol.OperationEnvelope.TYPE_JOIN_REQUEST,
+                    communityId = hexToBytes(comunidadId),
+                    authorIk = myIk,
+                    deviceId = devId,
+                    deviceEpoch = 1,
+                    deviceSeq = 1L,
+                    prevOpHash = ByteArray(32),
+                    ownerHeadSeq = state.currentHeadSeq,
+                    ownerHeadHash = state.currentHeadHash,
+                    epochId = hexToBytes(local.currentEpochIdHex),
+                    timestamp = System.currentTimeMillis(),
+                    bodyBytes = bodyBytes,
+                    signatureBytes = ByteArray(0)
+                )
+                val signedJoin = com.renea.arete_social.data.identity.SignatureManager()
+                    .signOperation(joinOp, identityManager.ikPrivateKey)
+                val resJoin = localRepo.applyOperation(comunidadId, signedJoin)
+                check(resJoin == OwnerSpine.EvaluationStatus.CONFIRMED) {
+                    "No se pudo confirmar la solicitud de ingreso en el registro local."
+                }
+                if (idEfectivo != usuarioId) {
+                    runCatching { localRepo.removeLocalMember(comunidadId, usuarioId) }
+                }
+                runCatching {
+                    syncManagerProveedor?.invoke()?.enviarSolicitudIngresoPrivada(comunidadId, signedJoin)
+                }
+                return
+            }
+
             localRepo.addLocalMember(comunidadId, idEfectivo, role = "MEMBER", status = status)
             if (idEfectivo != usuarioId) {
                 runCatching { localRepo.removeLocalMember(comunidadId, usuarioId) }
             }
-            val miNombre = runCatching { com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimoNombre() }.getOrNull()
             runCatching {
                 syncManagerProveedor?.invoke()?.emitirUnionMiembro(
                     communityIdHex = comunidadId,
@@ -234,10 +291,36 @@ class RepositorioComunidadesLocalFirst(
     override suspend fun salirDeComunidad(comunidadId: String, usuarioId: String) {
         val local = localRepo.getCommunity(comunidadId)
         if (local != null) {
+            if (idsCoinciden(local.ownerIkHex, usuarioId)) return
             val targetIk = resolverIkHex(usuarioId)
+            val esCuentaLocal = resolverIdentidad?.esMio(usuarioId) == true ||
+                (targetIk != null && resolverIdentidad?.esMio(targetIk) == true)
+            if (esCuentaLocal) {
+                if (!identityManager.isLoaded) identityManager.generateAndLoad()
+                val myIk = identityManager.ikPublicBytes
+                val ledger = runCatching { localRepo.getLedger(comunidadId) }.getOrNull()
+                val enLedger = ledger?.getState()?.getMember(myIk)
+                if (enLedger != null && enLedger.status == CommunityMemberState.MemberStatus.ACTIVE) {
+                    val state = ledger.getState()
+                    val signedLeave = firmarOperacionLocal(
+                        comunidadId = comunidadId,
+                        operationType = com.renea.arete_social.data.protocol.OperationEnvelope.TYPE_LEAVE,
+                        authorIk = myIk,
+                        epochIdHex = local.currentEpochIdHex,
+                        headSeq = state.currentHeadSeq,
+                        headHash = state.currentHeadHash,
+                        bodyBytes = ByteArray(0)
+                    )
+                    val res = localRepo.applyOperation(comunidadId, signedLeave)
+                    if (res != OwnerSpine.EvaluationStatus.CONFIRMED) return
+                }
+            }
             localRepo.removeLocalMember(comunidadId, usuarioId)
             if (targetIk != null && !targetIk.equals(usuarioId, ignoreCase = true)) {
                 localRepo.removeLocalMember(comunidadId, targetIk)
+            }
+            if (esCuentaLocal) {
+                runCatching { localRepo.clearEpochKeysForCommunity(comunidadId) }
             }
             val idParaRed = targetIk ?: usuarioId
             runCatching {
@@ -248,50 +331,89 @@ class RepositorioComunidadesLocalFirst(
         remoteRepo?.let { runCatching { withTimeoutOrNull(1000.milliseconds) { it.salirDeComunidad(comunidadId, usuarioId) } } }
     }
 
+    private fun firmarOperacionLocal(
+        comunidadId: String,
+        operationType: Short,
+        authorIk: ByteArray,
+        epochIdHex: String,
+        headSeq: Long,
+        headHash: ByteArray,
+        bodyBytes: ByteArray
+    ): com.renea.arete_social.data.protocol.OperationEnvelope {
+        val op = com.renea.arete_social.data.protocol.OperationEnvelope(
+            version = 1,
+            operationType = operationType,
+            communityId = hexToBytes(comunidadId),
+            authorIk = authorIk,
+            deviceId = localDeviceId,
+            deviceEpoch = 1,
+            deviceSeq = headSeq + 1,
+            prevOpHash = headHash,
+            ownerHeadSeq = headSeq,
+            ownerHeadHash = headHash,
+            epochId = hexToBytes(epochIdHex),
+            timestamp = System.currentTimeMillis(),
+            bodyBytes = bodyBytes,
+            signatureBytes = ByteArray(0)
+        )
+        return com.renea.arete_social.data.identity.SignatureManager().signOperation(op, identityManager.ikPrivateKey)
+    }
+
     override suspend fun expulsarMiembro(comunidadId: String, usuarioId: String) {
         val local = localRepo.getCommunity(comunidadId)
         if (local != null) {
             if (!identityManager.isLoaded) identityManager.generateAndLoad()
             val myIk = identityManager.ikPublicBytes
             val devId = localDeviceId
-            val targetIk = resolverIkHex(usuarioId)
-            val ledger = runCatching { localRepo.getLedger(comunidadId) }.getOrNull()
-            if (ledger != null && targetIk != null) {
-                val state = ledger.getState()
-                val body = CommunityLedger.RoleDesignateBody(targetIkHex = targetIk, role = "EXPELLED")
-                val bodyBytes = kotlinx.serialization.json.Json.encodeToString(CommunityLedger.RoleDesignateBody.serializer(), body).toByteArray(Charsets.UTF_8)
-                val op = com.renea.arete_social.data.protocol.OperationEnvelope(
-                    version = 1,
-                    operationType = com.renea.arete_social.data.protocol.OperationEnvelope.TYPE_EXPEL,
-                    communityId = hexToBytes(comunidadId),
-                    authorIk = myIk,
-                    deviceId = devId,
-                    deviceEpoch = 1,
-                    deviceSeq = state.currentHeadSeq + 1,
-                    prevOpHash = state.currentHeadHash,
-                    ownerHeadSeq = state.currentHeadSeq,
-                    ownerHeadHash = state.currentHeadHash,
-                    epochId = hexToBytes(local.currentEpochIdHex),
-                    timestamp = System.currentTimeMillis(),
-                    bodyBytes = bodyBytes,
-                    signatureBytes = ByteArray(0)
-                )
-                val signed = com.renea.arete_social.data.identity.SignatureManager().signOperation(op, identityManager.ikPrivateKey)
-                val resultado = localRepo.applyOperation(comunidadId, signed)
-                if (resultado == OwnerSpine.EvaluationStatus.INVALID_AUTHORITY ||
-                    resultado == OwnerSpine.EvaluationStatus.INVALID_CUTOFF
-                ) {
-                    return
+            val targetIk = resolverIkHex(usuarioId) ?: return
+            val ledger = runCatching { localRepo.getLedger(comunidadId) }.getOrNull() ?: return
+            val state = ledger.getState()
+            val body = CommunityLedger.ExpelBody(targetIkHex = targetIk)
+            val bodyBytes = kotlinx.serialization.json.Json.encodeToString(
+                CommunityLedger.ExpelBody.serializer(), body
+            ).toByteArray(Charsets.UTF_8)
+            val op = com.renea.arete_social.data.protocol.OperationEnvelope(
+                version = 1,
+                operationType = com.renea.arete_social.data.protocol.OperationEnvelope.TYPE_EXPEL,
+                communityId = hexToBytes(comunidadId),
+                authorIk = myIk,
+                deviceId = devId,
+                deviceEpoch = 1,
+                deviceSeq = state.currentHeadSeq + 1,
+                prevOpHash = state.currentHeadHash,
+                ownerHeadSeq = state.currentHeadSeq,
+                ownerHeadHash = state.currentHeadHash,
+                epochId = hexToBytes(local.currentEpochIdHex),
+                timestamp = System.currentTimeMillis(),
+                bodyBytes = bodyBytes,
+                signatureBytes = ByteArray(0)
+            )
+            val signedExpel = com.renea.arete_social.data.identity.SignatureManager()
+                .signOperation(op, identityManager.ikPrivateKey)
+            val resultado = localRepo.applyOperation(comunidadId, signedExpel)
+            if (resultado != OwnerSpine.EvaluationStatus.CONFIRMED) return
+            if (!targetIk.equals(usuarioId, ignoreCase = true)) {
+                localRepo.removeLocalMember(comunidadId, usuarioId)
+            }
+            if (!local.tipo.esTipoComunidadAbierta()) {
+                val rotada = runCatching {
+                    localRepo.rotateEpochKey(comunidadId, myIk, devId, identityManager.ikPrivateKey)
+                }.getOrNull()
+                if (rotada != null) {
+                    runCatching {
+                        syncManagerProveedor?.invoke()?.distribuirNuevaEpocaTrasExpulsion(
+                            communityIdHex = comunidadId,
+                            newEpochIdBytes = rotada.first,
+                            newKe = rotada.second,
+                            opsIncluidas = listOfNotNull(signedExpel, rotada.third),
+                            expelledIkHex = targetIk
+                        )
+                    }
                 }
             }
-            localRepo.removeLocalMember(comunidadId, usuarioId)
-            if (targetIk != null && !targetIk.equals(usuarioId, ignoreCase = true)) {
-                localRepo.removeLocalMember(comunidadId, targetIk)
-            }
-            val idParaRed = targetIk ?: usuarioId
             runCatching {
                 syncManagerProveedor?.invoke()?.emitirResumenInventario(hexToBytes(comunidadId))
-                syncManagerProveedor?.invoke()?.emitirSalidaMiembro(comunidadId, idParaRed)
+                syncManagerProveedor?.invoke()?.emitirSalidaMiembro(comunidadId, targetIk)
             }
             return
         }
@@ -301,50 +423,43 @@ class RepositorioComunidadesLocalFirst(
     override suspend fun transferirLiderazgo(comunidadId: String, nuevoLiderId: String) {
         val local = localRepo.getCommunity(comunidadId)
         if (local != null) {
-            // Transferencia de liderazgo en la Columna del Dueño
             if (!identityManager.isLoaded) identityManager.generateAndLoad()
             val myIk = identityManager.ikPublicBytes
             val myIkHex = bytesToHex(myIk)
             if (!local.ownerIkHex.equals(myIkHex, ignoreCase = true)) return
 
-            val targetIk = resolverIkHex(nuevoLiderId)
+            val targetIk = resolverIkHex(nuevoLiderId) ?: return
             val devId = localDeviceId
-            val ledger = runCatching { localRepo.getLedger(comunidadId) }.getOrNull()
-            if (ledger != null && targetIk != null) {
-                val state = ledger.getState()
-                val body = CommunityLedger.RoleDesignateBody(targetIkHex = targetIk, role = "LEADER")
-                val bodyBytes = kotlinx.serialization.json.Json.encodeToString(CommunityLedger.RoleDesignateBody.serializer(), body).toByteArray(Charsets.UTF_8)
+            val ledger = runCatching { localRepo.getLedger(comunidadId) }.getOrNull() ?: return
+            val state = ledger.getState()
+            val body = CommunityLedger.RoleDesignateBody(targetIkHex = targetIk, role = "LEADER")
+            val bodyBytes = kotlinx.serialization.json.Json.encodeToString(
+                CommunityLedger.RoleDesignateBody.serializer(), body
+            ).toByteArray(Charsets.UTF_8)
 
-                val op = com.renea.arete_social.data.protocol.OperationEnvelope(
-                    version = 1,
-                    operationType = com.renea.arete_social.data.protocol.OperationEnvelope.TYPE_LEADER_DESIGNATE,
-                    communityId = hexToBytes(comunidadId),
-                    authorIk = myIk,
-                    deviceId = devId,
-                    deviceEpoch = 1,
-                    deviceSeq = state.currentHeadSeq + 1,
-                    prevOpHash = state.currentHeadHash,
-                    ownerHeadSeq = state.currentHeadSeq,
-                    ownerHeadHash = state.currentHeadHash,
-                    epochId = hexToBytes(local.currentEpochIdHex),
-                    timestamp = System.currentTimeMillis(),
-                    bodyBytes = bodyBytes,
-                    signatureBytes = ByteArray(0)
-                )
+            val op = com.renea.arete_social.data.protocol.OperationEnvelope(
+                version = 1,
+                operationType = com.renea.arete_social.data.protocol.OperationEnvelope.TYPE_LEADER_DESIGNATE,
+                communityId = hexToBytes(comunidadId),
+                authorIk = myIk,
+                deviceId = devId,
+                deviceEpoch = 1,
+                deviceSeq = state.currentHeadSeq + 1,
+                prevOpHash = state.currentHeadHash,
+                ownerHeadSeq = state.currentHeadSeq,
+                ownerHeadHash = state.currentHeadHash,
+                epochId = hexToBytes(local.currentEpochIdHex),
+                timestamp = System.currentTimeMillis(),
+                bodyBytes = bodyBytes,
+                signatureBytes = ByteArray(0)
+            )
 
-                val signed = com.renea.arete_social.data.identity.SignatureManager().signOperation(op, identityManager.ikPrivateKey)
-                val resultado = localRepo.applyOperation(comunidadId, signed)
-                if (resultado == OwnerSpine.EvaluationStatus.INVALID_AUTHORITY ||
-                    resultado == OwnerSpine.EvaluationStatus.INVALID_CUTOFF
-                ) {
-                    return
-                }
-            }
+            val signed = com.renea.arete_social.data.identity.SignatureManager()
+                .signOperation(op, identityManager.ikPrivateKey)
+            val resultado = localRepo.applyOperation(comunidadId, signed)
+            if (resultado != OwnerSpine.EvaluationStatus.CONFIRMED) return
 
-            val idEfectivo = targetIk ?: nuevoLiderId
-            localRepo.updateLeader(comunidadId, idEfectivo)
-            localRepo.updateMemberRole(comunidadId, idEfectivo, "LEADER")
-            if (!idEfectivo.equals(nuevoLiderId, ignoreCase = true)) {
+            if (!targetIk.equals(nuevoLiderId, ignoreCase = true)) {
                 localRepo.updateMemberRole(comunidadId, nuevoLiderId, "LEADER")
             }
 
@@ -364,7 +479,7 @@ class RepositorioComunidadesLocalFirst(
             val myIk = identityManager.ikPublicBytes
             val devId = localDeviceId
             val rolNormalizado = normalizarRolLedger(rol)
-            val targetIk = resolverIkHex(usuarioId)
+            val targetIk = resolverIkHex(usuarioId) ?: return
             val ledger = runCatching { localRepo.getLedger(comunidadId) }.getOrNull() ?: return
             val state = ledger.getState()
 
@@ -374,37 +489,35 @@ class RepositorioComunidadesLocalFirst(
                 else -> com.renea.arete_social.data.protocol.OperationEnvelope.TYPE_ROLE_REVOKE
             }
 
-            if (targetIk != null) {
-                val body = CommunityLedger.RoleDesignateBody(targetIkHex = targetIk, role = rolNormalizado)
-                val bodyBytes = kotlinx.serialization.json.Json.encodeToString(CommunityLedger.RoleDesignateBody.serializer(), body).toByteArray(Charsets.UTF_8)
+            val body = CommunityLedger.RoleDesignateBody(targetIkHex = targetIk, role = rolNormalizado)
+            val bodyBytes = kotlinx.serialization.json.Json.encodeToString(
+                CommunityLedger.RoleDesignateBody.serializer(), body
+            ).toByteArray(Charsets.UTF_8)
 
-                val op = com.renea.arete_social.data.protocol.OperationEnvelope(
-                    version = 1,
-                    operationType = opType,
-                    communityId = hexToBytes(comunidadId),
-                    authorIk = myIk,
-                    deviceId = devId,
-                    deviceEpoch = 1,
-                    deviceSeq = state.currentHeadSeq + 1,
-                    prevOpHash = state.currentHeadHash,
-                    ownerHeadSeq = state.currentHeadSeq,
-                    ownerHeadHash = state.currentHeadHash,
-                    epochId = hexToBytes(local.currentEpochIdHex),
-                    timestamp = System.currentTimeMillis(),
-                    bodyBytes = bodyBytes,
-                    signatureBytes = ByteArray(0)
-                )
+            val op = com.renea.arete_social.data.protocol.OperationEnvelope(
+                version = 1,
+                operationType = opType,
+                communityId = hexToBytes(comunidadId),
+                authorIk = myIk,
+                deviceId = devId,
+                deviceEpoch = 1,
+                deviceSeq = state.currentHeadSeq + 1,
+                prevOpHash = state.currentHeadHash,
+                ownerHeadSeq = state.currentHeadSeq,
+                ownerHeadHash = state.currentHeadHash,
+                epochId = hexToBytes(local.currentEpochIdHex),
+                timestamp = System.currentTimeMillis(),
+                bodyBytes = bodyBytes,
+                signatureBytes = ByteArray(0)
+            )
 
-                val signed = com.renea.arete_social.data.identity.SignatureManager().signOperation(op, identityManager.ikPrivateKey)
-                val resultado = localRepo.applyOperation(comunidadId, signed)
-                if (resultado == OwnerSpine.EvaluationStatus.INVALID_AUTHORITY ||
-                    resultado == OwnerSpine.EvaluationStatus.INVALID_CUTOFF
-                ) {
-                    return
-                }
-                localRepo.updateMemberRole(comunidadId, targetIk, rolNormalizado)
+            val signed = com.renea.arete_social.data.identity.SignatureManager()
+                .signOperation(op, identityManager.ikPrivateKey)
+            val resultado = localRepo.applyOperation(comunidadId, signed)
+            if (resultado != OwnerSpine.EvaluationStatus.CONFIRMED) return
+            if (!targetIk.equals(usuarioId, ignoreCase = true)) {
+                localRepo.updateMemberRole(comunidadId, usuarioId, rolNormalizado)
             }
-            localRepo.updateMemberRole(comunidadId, usuarioId, rolNormalizado)
 
             runCatching {
                 syncManagerProveedor?.invoke()?.emitirResumenInventario(hexToBytes(comunidadId))
@@ -531,8 +644,8 @@ class RepositorioComunidadesLocalFirst(
             )
 
             val signed = com.renea.arete_social.data.identity.SignatureManager().signOperation(op, identityManager.ikPrivateKey)
-            localRepo.applyOperation(comunidadId, signed)
-            localRepo.updateCommunity(local.copy(isDissolved = true, updatedAtMs = System.currentTimeMillis()))
+            val resultado = localRepo.applyOperation(comunidadId, signed)
+            if (resultado != OwnerSpine.EvaluationStatus.CONFIRMED) return
 
             runCatching {
                 syncManagerProveedor?.invoke()?.emitirResumenInventario(hexToBytes(comunidadId))
@@ -773,7 +886,7 @@ class RepositorioComunidadesLocalFirst(
 
         // Obtener el head actual del ledger para encadenar la operación si tenemos IK hex válida
         val ledger = localRepo.getLedger(comunidadId)
-        run {
+        val signedAccept = run {
             val state = ledger.getState()
             val communityIdBytes = hexToBytes(comunidadId)
             val epochIdBytes = hexToBytes(local.currentEpochIdHex)
@@ -804,9 +917,28 @@ class RepositorioComunidadesLocalFirst(
             check(resultado == OwnerSpine.EvaluationStatus.CONFIRMED) {
                 "No se pudo confirmar la aprobación en el registro de la comunidad."
             }
+            signed
         }
         if (!targetIk.equals(solicitanteId, ignoreCase = true)) {
             runCatching { localRepo.removeLocalMember(comunidadId, solicitanteId) }
+        }
+
+        if (!local.tipo.esTipoComunidadAbierta()) {
+            val epochPair = runCatching { localRepo.getCurrentEpochKeyPair(comunidadId) }.getOrNull()
+            val dkaPubHex = runCatching { localRepo.findLatestJoinRequestDkaHex(comunidadId, targetIk) }.getOrNull()
+            if (epochPair != null) {
+                runCatching {
+                    syncManagerProveedor?.invoke()?.entregarClaveEpocaAMiembro(
+                        communityIdHex = comunidadId,
+                        epochIdBytes = epochPair.first,
+                        ke = epochPair.second,
+                        targetIkHex = targetIk,
+                        targetDkaPubHex = dkaPubHex,
+                        targetUsuarioId = solicitanteId,
+                        opsIncluidas = listOf(signedAccept)
+                    )
+                }
+            }
         }
 
         // Emitir sincronización y membrecía al mesh para que el miembro aprobado se entere

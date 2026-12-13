@@ -35,6 +35,15 @@ data class RelayEnvelope(
 }
 
 /**
+ * Resultado de consulta de sobres en un relay concreto durante un ciclo de sincronización.
+ */
+data class ResultadoConsultaRelay(
+    val relayUrl: String,
+    val sobresPorTag: Map<String, List<RelayEnvelope>>,
+    val completo: Boolean
+)
+
+/**
  * Interfaz de transporte de relé ciego según las secciones 4.2 y 10.6 de la auditoría v3.
  *
  * Principio rector: El relé es un buzón no confiable (untrusted mailbox store-and-forward).
@@ -81,6 +90,37 @@ interface RelayTransport {
             resultado[tag] = fetch(tag, since)
         }
         return resultado to true
+    }
+
+    /**
+     * Lista de identificadores estables (p. ej. URLs) de los relays configurados actualmente.
+     */
+    fun relaysActivosIds(): List<String> = emptyList()
+
+    /**
+     * Consulta múltiples buzones con un cursor independiente por relay y por etiqueta.
+     * Devuelve el resultado detallado de cada relay (incluido si su consulta fue completa)
+     * para avanzar o retener el cursor por relay de forma aislada.
+     */
+    suspend fun fetchManyPorRelay(
+        tagsSincePorRelayMs: Map<String, Map<String, Long>>
+    ): List<ResultadoConsultaRelay> {
+        if (tagsSincePorRelayMs.isEmpty()) return emptyList()
+        val agregados = LinkedHashMap<String, Long>()
+        for (porTag in tagsSincePorRelayMs.values) {
+            for ((tag, since) in porTag) {
+                val previo = agregados[tag]
+                if (previo == null || since < previo) agregados[tag] = since
+            }
+        }
+        val (sobres, completo) = fetchMany(agregados)
+        return tagsSincePorRelayMs.keys.map { relayUrl ->
+            ResultadoConsultaRelay(
+                relayUrl = relayUrl,
+                sobresPorTag = sobres,
+                completo = completo
+            )
+        }
     }
 
     /**

@@ -280,16 +280,16 @@ fun EventoDetalleScreen(
                         )
                     }
 
-                    if (VisibilidadEvento.efectiva(actual.evento.comunidadId, actual.evento.visibilidad) == VisibilidadEvento.PUBLICO &&
-                        !actual.evento.cancelado
-                    ) {
+                    val esPublico = VisibilidadEvento.efectiva(actual.evento.comunidadId, actual.evento.visibilidad) == VisibilidadEvento.PUBLICO
+                    val chatDisponible = !actual.evento.cancelado && (esPublico || actual.esCreador || yaUnido)
+                    if (chatDisponible) {
                         RadarButton(
                             texto = "Abrir chat del evento",
                             onClick = { onAbrirChat(actual.evento.chatId) },
                             modifier = Modifier.fillMaxWidth()
                         )
                     } else if (!actual.evento.cancelado) {
-                        RadarLabel("Chat restringido no disponible")
+                        RadarLabel("Chat solo para participantes autorizados")
                     }
 
                     if (onVerEnMapa != null && actual.evento.ubicacionConocida) {

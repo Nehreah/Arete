@@ -50,25 +50,35 @@ class SesionLifecycleTest {
     }
 
     @Test
-    fun `eliminarCuenta delega el borrado completo una sola vez y notifica completado`() = runTest(testDispatcher) {
-        val outbox = mockk<GestorOutboxLocal>(relaxed = true)
-        val cacheUsuarios = CacheUsuariosLocal(FakeSharedPreferences())
+    fun `eliminarCuenta solo solicita el borrado una vez y no adelanta exito`() = runTest(testDispatcher) {
         val vm = SesionViewModel()
-        var limpiaApp = false
-        var completado = false
-
-        vm.eliminarCuenta(
-            contexto = null,
-            gestorOutboxLocal = outbox,
-            cacheUsuariosLocal = cacheUsuarios,
-            onLimpiarDatosApp = { limpiaApp = true },
-            onCompletado = { completado = true }
-        )
+        val sesion = vm.estado.value
+        var solicitudes = 0
+        repeat(2) {
+            vm.eliminarCuenta(solicitarBorrado = { solicitudes++ }, onError = { error(it) })
+        }
         advanceUntilIdle()
 
-        assertTrue(limpiaApp)
-        assertTrue(completado)
-        coVerify(exactly = 0) { outbox.purgarTodo() }
-        assertEquals(SesionUiState.Inactivo, vm.estado.value)
+        assertEquals(1, solicitudes)
+        assertEquals(sesion, vm.estado.value)
+        assertEquals("usr-test-123", GestorSesionLocal.obtenerUltimoUsuario())
+    }
+
+    @Test
+    fun `si Android rechaza el borrado se conserva la sesion y se puede reintentar`() = runTest(testDispatcher) {
+        val vm = SesionViewModel()
+        val sesion = vm.estado.value
+        val errores = mutableListOf<String>()
+        vm.eliminarCuenta(solicitarBorrado = { error("Android rechazó la solicitud") }, onError = { errores.add(it) })
+        advanceUntilIdle()
+
+        assertTrue(errores.single().contains("volver a intentarlo"))
+        assertEquals(sesion, vm.estado.value)
+        assertEquals("usr-test-123", GestorSesionLocal.obtenerUltimoUsuario())
+
+        var reintento = false
+        vm.eliminarCuenta(solicitarBorrado = { reintento = true }, onError = { error(it) })
+        advanceUntilIdle()
+        assertTrue(reintento)
     }
 }

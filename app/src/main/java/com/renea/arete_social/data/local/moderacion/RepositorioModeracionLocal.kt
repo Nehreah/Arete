@@ -7,43 +7,49 @@ import com.renea.arete_social.domain.model.TipoReporte
 import com.renea.arete_social.domain.repository.RepositorioModeracion
 
 class RepositorioModeracionLocal(
-    context: Context? = null
+    context: Context? = null,
+    private val miUsuarioIdProveedor: (() -> String?)? = null,
+    prefsOverride: SharedPreferences? = null
 ) : RepositorioModeracion {
 
-    private val prefs: SharedPreferences? = context?.getSharedPreferences("antired_moderacion_local_prefs", Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences? =
+        prefsOverride ?: context?.getSharedPreferences("antired_moderacion_local_prefs", Context.MODE_PRIVATE)
 
-    
+    private fun claveBloqueados(): String {
+        val uid = miUsuarioIdProveedor?.invoke()?.trim()?.takeIf { it.isNotEmpty() }
+        return if (uid != null) "usuarios_bloqueados_$uid" else "usuarios_bloqueados"
+    }
+
     override suspend fun estaBloqueado(usuarioId: String): Boolean {
         if (usuarioId.isBlank()) return false
-        val bloqueados = prefs?.getStringSet("usuarios_bloqueados", emptySet()) ?: emptySet()
+        val bloqueados = prefs?.getStringSet(claveBloqueados(), emptySet()) ?: emptySet()
         return bloqueados.contains(usuarioId)
     }
 
-    
     override suspend fun bloquearUsuario(usuarioId: String): Result<Unit> {
         if (usuarioId.isBlank()) return Result.success(Unit)
-        val actual = prefs?.getStringSet("usuarios_bloqueados", emptySet())?.toMutableSet() ?: mutableSetOf()
+        val clave = claveBloqueados()
+        val actual = prefs?.getStringSet(clave, emptySet())?.toMutableSet() ?: mutableSetOf()
         actual.add(usuarioId)
-        prefs?.edit()?.putStringSet("usuarios_bloqueados", actual)?.apply()
+        prefs?.edit()?.putStringSet(clave, actual)?.apply()
         return Result.success(Unit)
     }
 
-    
     override suspend fun desbloquearUsuario(usuarioId: String): Result<Unit> {
         if (usuarioId.isBlank()) return Result.success(Unit)
-        val actual = prefs?.getStringSet("usuarios_bloqueados", emptySet())?.toMutableSet() ?: mutableSetOf()
+        val clave = claveBloqueados()
+        val actual = prefs?.getStringSet(clave, emptySet())?.toMutableSet() ?: mutableSetOf()
         actual.remove(usuarioId)
-        prefs?.edit()?.putStringSet("usuarios_bloqueados", actual)?.apply()
+        prefs?.edit()?.putStringSet(clave, actual)?.apply()
         return Result.success(Unit)
     }
 
-    
     /** Synchronous local snapshot for foreground authorization. Null means unavailable. */
     internal fun bloqueosMichiActuales(): Set<String>? =
-        prefs?.getStringSet("usuarios_bloqueados", emptySet())?.toSet()
+        prefs?.getStringSet(claveBloqueados(), emptySet())?.toSet()
 
     override suspend fun obtenerUsuariosBloqueados(): Set<String> {
-        return prefs?.getStringSet("usuarios_bloqueados", emptySet()) ?: emptySet()
+        return prefs?.getStringSet(claveBloqueados(), emptySet()) ?: emptySet()
     }
 
     override suspend fun enviarReporte(

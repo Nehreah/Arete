@@ -73,7 +73,9 @@ class MeshForegroundService : Service() {
         if (intent == null) {
             val sesion = com.renea.arete_social.feature.auth.GestorSesionLocal
             val contenedor = (application as? com.renea.arete_social.AreteApp)?.contenedor
-            if (sesion.obtenerUltimoUsuario() == null || !sesion.estaOnboardingCompletado() || contenedor == null) {
+            val sinPermiso = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                !tienePermisoDispositivoConectado(this)
+            if (sinPermiso || sesion.obtenerUltimoUsuario() == null || !sesion.estaOnboardingCompletado() || contenedor == null) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY

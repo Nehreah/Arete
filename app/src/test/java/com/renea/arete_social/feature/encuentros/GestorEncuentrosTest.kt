@@ -7,6 +7,7 @@ import com.renea.arete_social.domain.model.EncuentroRemoto
 import com.renea.arete_social.domain.model.EstadoEncuentro
 import com.renea.arete_social.domain.model.ModoRuta
 import com.renea.arete_social.domain.model.RutaEncuentro
+import com.renea.arete_social.domain.model.SolicitudEncuentro
 import com.renea.arete_social.domain.model.Ubicacion
 import com.renea.arete_social.domain.repository.RepositorioEncuentros
 import com.renea.arete_social.domain.ruta.CalculadorRuta
@@ -67,6 +68,8 @@ class GestorEncuentrosTest {
     fun tearDown() {
         GestorEncuentros.terminarEncuentro()
         GestorEncuentros.detener()
+        GestorEncuentros.timeoutConfirmacionMs = 12_000L
+        GestorEncuentros.reintentoRespuestaMs = 3_500L
     }
 
     @Test
@@ -109,6 +112,9 @@ class GestorEncuentrosTest {
                     put("acepta", true)
                 }.toString()
             ))
+            val confirmacion = Json.parseToJsonElement(salientes.receive().contenido).jsonObject
+            assertEquals("ENCUENTRO_CONFIRMACION", confirmacion.getValue("type").jsonPrimitive.content)
+            assertEquals(id, confirmacion.getValue("encuentroId").jsonPrimitive.content)
             val ubicacionPropia = Json.parseToJsonElement(salientes.receive().contenido).jsonObject
             assertEquals("ENCUENTRO_UBICACION", ubicacionPropia.getValue("type").jsonPrimitive.content)
             assertEquals(id, ubicacionPropia.getValue("encuentroId").jsonPrimitive.content)
@@ -219,5 +225,135 @@ class GestorEncuentrosTest {
         assertEquals(5, puntos.size)
         assertEquals(4.0, puntos.first().latitud, 0.0001)
         assertEquals(5.0, puntos.last().latitud, 0.0001)
+    }
+
+    @Test
+    fun `invitado permanece pendiente sin enviar coordenadas hasta recibir confirmacion de extremo a extremo`() = runBlocking {
+        val yo = "invitado-1"
+        val amigo = "solicitante-1"
+        val entrantes = MutableSharedFlow<PaqueteMesh>()
+        val salientes = Channel<PaqueteMesh>(Channel.UNLIMITED)
+        val router = mockk<MessageRouter>()
+        every { router.todosLosPaquetesEntrantes() } returns entrantes
+        coEvery { router.enviarPorTransporte(amigo, any(), setOf("ble", "wifi")) } coAnswers {
+            salientes.send(secondArg())
+            true
+        }
+
+        GestorEncuentros.detener()
+        GestorEncuentros.iniciar(FakeRepo, FakeCalculador, yo, { "Solicitante" }, router)
+        val miPos = Ubicacion(4.60, -74.07)
+        GestorEncuentros.actualizarMiUbicacion(miPos)
+
+        withTimeout(5_000L) {
+            entrantes.subscriptionCount.first { it > 0 }
+            val encuentroId = "enc-confirm-1"
+            val solicitud = SolicitudEncuentro(encuentroId, amigo, "Solicitante", System.currentTimeMillis())
+            GestorEncuentros.responderSolicitud(solicitud, acepta = true)
+
+            val respuesta = Json.parseToJsonElement(salientes.receive().contenido).jsonObject
+            assertEquals("ENCUENTRO_RESPUESTA", respuesta.getValue("type").jsonPrimitive.content)
+            val sesionPendiente = GestorEncuentros.sesionActiva.first { it?.id == encuentroId }!!
+            assertEquals(EstadoEncuentro.PENDIENTE, sesionPendiente.estado)
+            assertTrue("No debe haber emitido ubicación antes de confirmación", salientes.tryReceive().isFailure)
+
+            // Confirmación del solicitante -> recién aquí pasa a ACTIVO y comparte su GPS
+            entrantes.emit(
+                PaqueteMesh(
+                    id = "conf-1",
+                    chatId = com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_ENCUENTROS_MESH,
+                    remitenteId = amigo,
+                    destinatarioId = yo,
+                    contenido = buildJsonObject {
+                        put("type", "ENCUENTRO_CONFIRMACION")
+                        put("encuentroId", encuentroId)
+                        put("remitenteId", amigo)
+                        put("remitenteNombre", "Solicitante")
+                        put("targetId", yo)
+                    }.toString()
+                )
+            )
+            val sesionActiva = GestorEncuentros.sesionActiva.first { it?.estado == EstadoEncuentro.ACTIVO }!!
+            assertEquals(encuentroId, sesionActiva.id)
+            val ubicacion = Json.parseToJsonElement(salientes.receive().contenido).jsonObject
+            assertEquals("ENCUENTRO_UBICACION", ubicacion.getValue("type").jsonPrimitive.content)
+            assertEquals(encuentroId, ubicacion.getValue("encuentroId").jsonPrimitive.content)
+        }
+    }
+
+    @Test
+    fun `respuesta fallida o sin confirmacion no deja sesion colgada ni bloqueados participan`() = runBlocking {
+        val yo = "invitado-2"
+        val amigo = "solicitante-2"
+        val bloqueado = "bloqueado-9"
+        val entrantes = MutableSharedFlow<PaqueteMesh>()
+        val salientes = Channel<PaqueteMesh>(Channel.UNLIMITED)
+        var permitirRed = false
+        var habilitado = true
+        val router = mockk<MessageRouter>()
+        every { router.todosLosPaquetesEntrantes() } returns entrantes
+        coEvery { router.enviarPorTransporte(any(), any(), setOf("ble", "wifi")) } coAnswers {
+            if (!permitirRed) false
+            else {
+                salientes.send(secondArg())
+                true
+            }
+        }
+
+        GestorEncuentros.detener()
+        GestorEncuentros.reintentoRespuestaMs = 30L
+        GestorEncuentros.timeoutConfirmacionMs = 120L
+        GestorEncuentros.iniciar(
+            repositorio = FakeRepo,
+            calculador = FakeCalculador,
+            miId = yo,
+            nombreDe = { "Amigo" },
+            router = router,
+            puedeEncontrarseCon = { uid -> habilitado && uid != bloqueado }
+        )
+
+        withTimeout(5_000L) {
+            entrantes.subscriptionCount.first { it > 0 }
+
+            // 1. Invitación de un bloqueado debe ignorarse
+            entrantes.emit(
+                PaqueteMesh(
+                    id = "sol-bloqueado",
+                    chatId = com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_ENCUENTROS_MESH,
+                    remitenteId = bloqueado,
+                    destinatarioId = yo,
+                    contenido = buildJsonObject {
+                        put("type", "ENCUENTRO_SOLICITUD")
+                        put("encuentroId", "enc-bloq")
+                        put("remitenteId", bloqueado)
+                        put("targetId", yo)
+                        put("timestamp", System.currentTimeMillis())
+                    }.toString()
+                )
+            )
+            kotlinx.coroutines.delay(50)
+            assertTrue(GestorEncuentros.solicitudesRecibidas.value.isEmpty())
+
+            // 2. Si el transporte rechaza al responder, la sesión no pasa a ACTIVO ni PENDIENTE
+            val sol = SolicitudEncuentro("enc-fail", amigo, "Solicitante", System.currentTimeMillis())
+            GestorEncuentros.responderSolicitud(sol, acepta = true)
+            GestorEncuentros.aviso.first { it != null }
+            assertNull(GestorEncuentros.sesionActiva.value)
+
+            // 3. Si el transporte envía respuesta pero nunca llega ENCUENTRO_CONFIRMACION, expira sin filtrar GPS
+            permitirRed = true
+            GestorEncuentros.actualizarMiUbicacion(Ubicacion(4.60, -74.07))
+            GestorEncuentros.consumirAviso()
+            GestorEncuentros.responderSolicitud(sol, acepta = true)
+            GestorEncuentros.aviso.first { it?.contains("confirmación", ignoreCase = true) == true }
+            assertNull(GestorEncuentros.sesionActiva.value)
+            val tiposEnviados = buildList {
+                while (true) {
+                    val m = salientes.tryReceive().getOrNull() ?: break
+                    add(Json.parseToJsonElement(m.contenido).jsonObject.getValue("type").jsonPrimitive.content)
+                }
+            }
+            assertTrue(tiposEnviados.none { it == "ENCUENTRO_UBICACION" })
+        }
     }
 }

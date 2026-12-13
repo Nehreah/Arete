@@ -351,4 +351,69 @@ class GestorPerfilBleTest {
             com.renea.arete_social.domain.model.FeatureFlags.SYNC_V2 = false
         }
     }
+
+    @Test fun `v2 omite retransmitir secciones sin cambios tras reiniciar y descarta manifiestos obsoletos`() = runTest {
+        com.renea.arete_social.domain.model.FeatureFlags.SYNC_V2 = true
+        val prefs = FakeSharedPreferences()
+        try {
+            val cache1 = CachePerfilLocal(prefs, reloj = { ahora })
+            val g1 = GestorPerfilBle(router, cache1, { "yo" }, { it in amigos }, { ahora }, scopeGestor).also { it.iniciar() }
+
+            val emisorPrefs = CachePerfilLocal(FakeSharedPreferences(), reloj = { ahora })
+            emisorPrefs.actualizarMiPerfil("amigo", "Amigo", "Descripción estable", privado = false)
+            val manV1 = requireNotNull(emisorPrefs.miManifiesto("amigo", esAmigo = false))
+
+            // Primer contacto: solicita BASE y guarda sección aplicada con su cabecera
+            router.entrantes.emit(
+                paquete("amigo", "yo", com.renea.arete_social.domain.model.ProtocoloPerfilV2.codificarManifiesto(manV1),
+                    chatId = com.renea.arete_social.domain.model.ProtocoloPerfilV2.CHAT_ID_MANIFEST)
+            )
+            assertTrue(router.enviados.any { it.chatId == com.renea.arete_social.domain.model.ProtocoloPerfilV2.CHAT_ID_SECCIONES })
+            router.enviados.clear()
+
+            val payloadBase = requireNotNull(emisorPrefs.obtenerDatosSeccion("amigo", com.renea.arete_social.domain.model.TipoSeccionPerfil.BASE))
+            val paqSec = com.renea.arete_social.domain.model.ProtocoloPerfilV2.codificarSeccion(
+                duenoId = "amigo",
+                seccion = com.renea.arete_social.domain.model.TipoSeccionPerfil.BASE,
+                indice = 0,
+                total = 1,
+                payloadJson = payloadBase
+            )
+            router.entrantes.emit(paquete("amigo", "yo", paqSec, chatId = com.renea.arete_social.domain.model.ProtocoloPerfilV2.CHAT_ID_SECCIONES))
+            assertEquals("Descripción estable", cache1.recibido("amigo")?.descripcion)
+
+            // Reinicio del gestor con el mismo almacenamiento persistido
+            g1.detener()
+            val cache2 = CachePerfilLocal(prefs, reloj = { ahora })
+            GestorPerfilBle(router, cache2, { "yo" }, { it in amigos }, { ahora }, scopeGestor).also { it.iniciar() }
+
+            // Cambia solo la versión global (p. ej. cambió portada), sin cambiar el contenido de BASE
+            emisorPrefs.actualizarMiPerfil("amigo", "Amigo", "Descripción estable", privado = false, portadaHash = "nueva-portada")
+            val manV2 = requireNotNull(emisorPrefs.miManifiesto("amigo", esAmigo = false))
+            ahora += 1_000L
+            router.entrantes.emit(
+                paquete("amigo", "yo", com.renea.arete_social.domain.model.ProtocoloPerfilV2.codificarManifiesto(manV2),
+                    chatId = com.renea.arete_social.domain.model.ProtocoloPerfilV2.CHAT_ID_MANIFEST)
+            )
+            assertTrue(
+                "No debe volver a solicitar BASE cuyo hash/tamaño no cambió tras reiniciar",
+                router.enviados.none { it.chatId == com.renea.arete_social.domain.model.ProtocoloPerfilV2.CHAT_ID_SECCIONES }
+            )
+            assertEquals(manV2.versionGlobal, cache2.recibido("amigo")?.perfilVer)
+
+            // Manifiesto obsoleto (versión global inferior) debe descartarse sin revertir datos recientes
+            val manObsoleto = manV1.copy(nombre = "Nombre Viejo", versionGlobal = 1L, secciones = emptyMap())
+            ahora += 2_000L
+            router.entrantes.emit(
+                paquete("amigo", "yo", com.renea.arete_social.domain.model.ProtocoloPerfilV2.codificarManifiesto(manObsoleto),
+                    chatId = com.renea.arete_social.domain.model.ProtocoloPerfilV2.CHAT_ID_MANIFEST)
+            )
+            val vigente = cache2.recibido("amigo")!!
+            assertEquals("Amigo", vigente.nombre)
+            assertEquals("Descripción estable", vigente.descripcion)
+            assertEquals(manV2.versionGlobal, vigente.perfilVer)
+        } finally {
+            com.renea.arete_social.domain.model.FeatureFlags.SYNC_V2 = false
+        }
+    }
 }

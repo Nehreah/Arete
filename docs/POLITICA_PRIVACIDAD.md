@@ -19,7 +19,7 @@ Esta política explica el tratamiento de datos en una arquitectura **100% local-
 ## 2. Principio Soberano: Cero Servidores Centrales, Cero Telemetría
 
 1. **Almacenamiento 100% en tu Dispositivo:**
-   Toda tu información (identidad criptográfica, perfil, mensajes, notas de voz, publicaciones locales, cartas, amistades y datos de Michi) se almacena exclusivamente en la memoria interna de tu dispositivo Android mediante bases de datos locales (SQLite/Room) y almacenamiento seguro protegido por Android Keystore.
+   Toda tu información (identidad criptográfica, perfil, mensajes, notas de voz, publicaciones locales, cartas, amistades y datos de Michi) se almacena exclusivamente en el almacenamiento privado de tu dispositivo Android mediante bases de datos locales (SQLite/Room) y copias de seguridad del sistema deshabilitadas en el manifiesto; las claves de época y tu frase de recuperación se cifran con protección respaldada por Android Keystore.
 2. **Comunicaciones Directas Peer-to-Peer (P2P):**
    Bluetooth Low Energy y Wi‑Fi LAN permiten intercambiar datos directamente entre teléfonos. Si habilitas los relays comunitarios en «Radar y red», Aréte puede depositar sobres cifrados en relays Nostr externos. Los relays pueden registrar IP, horarios, etiquetas y tamaño aproximado de los sobres.
 3. **Cero Rastreo, Cero Analítica y Cero Publicidad:**
@@ -45,8 +45,8 @@ Aréte solicita únicamente los permisos indispensables para la operación de la
 
 1. **Generación Local Soberana:**
    Tu identidad no depende de correos electrónicos, números de teléfono ni identificadores de cuentas remotas. Se genera localmente mediante una frase mnemotécnica de 12 palabras (estándar BIP-39) y claves elípticas.
-2. **Cifrado de la Frase Maestra:**
-   Tu frase de recuperación se guarda en almacenamiento cifrado protegido por el hardware seguro de Android. Eres el único custodio de tu frase; si cambias de dispositivo o reinstalas la app, tu frase te permite restaurar tu identidad.
+2. **Cifrado de la Frase Maestra y Acceso Local:**
+   Tu frase de recuperación se guarda en almacenamiento cifrado protegido por el hardware seguro de Android. La aplicación reabre la identidad local directamente sin pantalla de contraseña propia, por lo que la protección de acceso físico sobre el dispositivo depende del bloqueo de pantalla del sistema (PIN, patrón o biometría). Eres el único custodio de tu frase; si cambias de dispositivo o reinstalas la app, tu frase te permite restaurar tu identidad.
 
 ---
 

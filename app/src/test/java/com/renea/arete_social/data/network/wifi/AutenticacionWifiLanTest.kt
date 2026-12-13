@@ -48,7 +48,7 @@ class AutenticacionWifiLanTest {
     @Test
     fun ambasIdentidadesSeVerificanYElPuertoQuedaLigadoAlSaludo() {
         val (cliente, servidor) = intercambiar(rechazarServidor = false)
-        cliente.getOrThrow()
+        assertTrue(cliente.getOrThrow().isNotBlank())
         assertEquals("ana", servidor.getOrThrow().id)
         assertEquals(4711, servidor.getOrThrow().puerto)
         assertTrue(servidor.getOrThrow().clave.isNotBlank())
@@ -61,7 +61,17 @@ class AutenticacionWifiLanTest {
         assertTrue(servidor.isFailure)
     }
 
-    private fun intercambiar(rechazarServidor: Boolean): Pair<Result<Unit>, Result<AutenticacionWifiLan.Par>> =
+    @Test
+    fun rechazaSiCambiaLaClaveEsperadaDelParLan() {
+        val (cliente, servidor) = intercambiar(rechazarServidor = false, claveEsperada = "otra-clave")
+        assertTrue(cliente.isFailure)
+        assertTrue(servidor.isFailure)
+    }
+
+    private fun intercambiar(
+        rechazarServidor: Boolean,
+        claveEsperada: String? = null
+    ): Pair<Result<String>, Result<AutenticacionWifiLan.Par>> =
         runBlocking(Dispatchers.IO) {
             val ana = Identidad("ana")
             val leo = Identidad("leo")
@@ -83,7 +93,13 @@ class AutenticacionWifiLanTest {
                     Socket(loopback, escucha.localPort).use { socket ->
                         socket.soTimeout = 5_000
                         ana.autenticacion { id, clave -> !rechazarServidor && id == "leo" && clave == leo.publica }
-                            .conectar(DataInputStream(socket.getInputStream()), DataOutputStream(socket.getOutputStream()), "leo", 4711)
+                            .conectar(
+                                DataInputStream(socket.getInputStream()),
+                                DataOutputStream(socket.getOutputStream()),
+                                "leo",
+                                4711,
+                                claveEsperada = claveEsperada
+                            )
                     }
                 }
                 cliente to servidor.await()

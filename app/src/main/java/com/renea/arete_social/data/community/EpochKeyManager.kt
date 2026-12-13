@@ -85,6 +85,13 @@ class EpochKeyManager {
         canonicalEpochs.clear()
     }
 
+    /** Elimina de RAM todas las claves de época de una comunidad concreta (ej. al salir o ser expulsado). */
+    fun removeCommunityKeys(communityId: ByteArray) {
+        val commKey = communityId.toHex()
+        epochKeys.remove(commKey)?.values?.forEach { it.fill(0) }
+        canonicalEpochs.remove(commKey)
+    }
+
     /**
      * Deriva una subclave de época (Kmsg o Kfile) mediante HKDF-SHA256:
      * HKDF(Ke, salt = empty, info = "arete/epoch/" + label, len = 32)

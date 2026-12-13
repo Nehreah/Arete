@@ -273,15 +273,10 @@ fun AreteNavHost(contenedor: ContenedorApp) {
                         navController.navigate(Bienvenida) { popUpTo(Mapa) { inclusive = true } }
                     },
                     onEliminarCuenta = {
-                        onboardingCompletado = false
-                        contenedor.detenerMesh()
                         sesionViewModel.eliminarCuenta(
-                            contexto = contextoActual,
-                            gestorOutboxLocal = contenedor.gestorOutboxLocal,
-                            cacheUsuariosLocal = contenedor.cacheUsuarios,
-                            onLimpiarDatosApp = { contenedor.eliminarTodosLosDatosLocales() },
-                            onCompletado = {
-                                navController.navigate(Bienvenida) { popUpTo(Mapa) { inclusive = true } }
+                            solicitarBorrado = contenedor::solicitarBorradoDatosLocales,
+                            onError = { aviso ->
+                                android.widget.Toast.makeText(contextoActual, aviso, android.widget.Toast.LENGTH_LONG).show()
                             }
                         )
                     }

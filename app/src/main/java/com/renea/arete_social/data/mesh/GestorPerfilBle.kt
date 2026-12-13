@@ -207,10 +207,10 @@ class GestorPerfilBle(
                     val perfil = perfilesAnunciados[seccion.duenoId] ?: return
                     val nombre = seccion.tipoSeccion.name
                     val esperado = perfil.manifiesto.secciones[nombre] ?: return
-                    if (perfil.manifiesto.esPrivado || perfil.aplicadas[nombre] == esperado) return
+                    if (perfil.manifiesto.esPrivado || mismoContenidoSeccion(perfil.aplicadas[nombre], esperado)) return
                     val payloadCompleto = reensamblarSeccion(seccion)
                     if (payloadCompleto != null && coincideContenido(seccion.tipoSeccion, payloadCompleto, esperado)) {
-                        cache.guardarSeccionRecibida(seccion.duenoId, seccion.tipoSeccion, payloadCompleto)
+                        cache.guardarSeccionRecibida(seccion.duenoId, seccion.tipoSeccion, payloadCompleto, esperado)
                         perfil.aplicadas[nombre] = esperado
                         cache.recibido(seccion.duenoId)?.let { onPerfilRecibido?.invoke(it) }
                     }
@@ -250,7 +250,11 @@ class GestorPerfilBle(
             avisar("Perfil de ${datos.usuarioId} enviado por ${p.remitenteId}: descartado")
             return
         }
+        val persistido = cache.recibido(datos.usuarioId)
         if (perfilesAnunciados.containsKey(datos.usuarioId)) return
+        if (persistido != null && persistido.perfilVer > 0L && datos.perfilVer > 0L && datos.perfilVer < persistido.perfilVer) {
+            return
+        }
         cache.guardarRecibido(datos)
         onPerfilRecibido?.invoke(datos)
     }
@@ -276,7 +280,7 @@ class GestorPerfilBle(
                 actualizadoEn = ahora
             )
         } else {
-            snapshot
+            snapshot.copy(seccionesAplicadas = emptyMap())
         }
 
         enviar(
@@ -402,7 +406,7 @@ class GestorPerfilBle(
 
     private suspend fun responderObraV2(miId: String, obraId: String, remitente: String) {
         val snapshot = cache.miSnapshot(miId) ?: return
-        if (snapshot.privado && !esAmigo(remitente)) return
+        if (snapshot.privado && !verificarEsAmigo(remitente)) return
         val obra = snapshot.obras.firstOrNull { it.id == obraId } ?: return
         // Si es PDF, solo viaja por Wi-Fi Local (Fase 4.3)
         if (obra.tipo.equals("PDF", ignoreCase = true)) {
@@ -480,12 +484,43 @@ class GestorPerfilBle(
             AlmacenMediaPerfil.calcularHashSha256(bytes).equals(esperado.hashSha256, ignoreCase = true)
     }
 
+    private fun mismoContenidoSeccion(a: SeccionHeader?, b: SeccionHeader?): Boolean {
+        if (a == null || b == null) return false
+        return a.tamanoBytes == b.tamanoBytes &&
+            a.hashSha256.isNotBlank() &&
+            a.hashSha256.equals(b.hashSha256, ignoreCase = true)
+    }
+
     private suspend fun procesarManifiestoEntrante(manifiesto: ManifiestoPerfil, paquete: PaqueteMesh) {
+        val persistido = cache.recibido(manifiesto.usuarioId)
+        if (persistido != null && persistido.perfilVer > 0L &&
+            manifiesto.versionGlobal > 0L && manifiesto.versionGlobal < persistido.perfilVer
+        ) {
+            return
+        }
         val anterior = perfilesAnunciados[manifiesto.usuarioId]
-        if (anterior != null && paquete.timestamp < anterior.timestamp) return
-        val aplicadas = anterior?.aplicadas.orEmpty().filter { (nombre, cabecera) ->
-            !manifiesto.esPrivado && cabecera == manifiesto.secciones[nombre]
-        }.toMutableMap()
+        if (anterior != null) {
+            val verAnterior = anterior.manifiesto.versionGlobal
+            if (manifiesto.versionGlobal > 0L && verAnterior > 0L && manifiesto.versionGlobal < verAnterior) return
+            if (manifiesto.versionGlobal == verAnterior) {
+                if (manifiesto.actualizadoEn > 0L && anterior.manifiesto.actualizadoEn > 0L &&
+                    manifiesto.actualizadoEn < anterior.manifiesto.actualizadoEn
+                ) return
+                if (paquete.timestamp < anterior.timestamp) return
+            }
+        }
+        val baseAplicadas = buildMap {
+            persistido?.seccionesAplicadas?.let(::putAll)
+            anterior?.aplicadas?.let(::putAll)
+        }
+        val aplicadas = baseAplicadas.mapNotNull { (nombre, cabecera) ->
+            val nueva = manifiesto.secciones[nombre]
+            if (!manifiesto.esPrivado && nueva != null &&
+                mismoContenidoSeccion(cabecera, nueva) && nueva.version >= cabecera.version
+            ) {
+                nombre to nueva
+            } else null
+        }.toMap().toMutableMap()
         perfilesAnunciados[manifiesto.usuarioId] = PerfilAnunciado(paquete.timestamp, manifiesto, aplicadas)
         if (perfilesAnunciados.size > 512) {
             perfilesAnunciados.entries.minByOrNull { it.value.timestamp }?.let { perfilesAnunciados.remove(it.key, it.value) }
@@ -493,11 +528,11 @@ class GestorPerfilBle(
         if (anterior?.manifiesto?.secciones != manifiesto.secciones) {
             bufferSecciones.keys.removeIf { it.startsWith("${manifiesto.usuarioId}:") }
         }
-        cache.guardarManifiestoRecibido(manifiesto)
+        if (!cache.guardarManifiestoRecibido(manifiesto)) return
         cache.recibido(manifiesto.usuarioId)?.let { onPerfilRecibido?.invoke(it) }
 
         // Si el perfil es público, o es privado pero somos amigos, solicitar las secciones
-        val amigo = esAmigo(manifiesto.usuarioId) || esAmigo(paquete.remitenteId)
+        val amigo = verificarEsAmigo(manifiesto.usuarioId) || verificarEsAmigo(paquete.remitenteId)
         if (manifiesto.esPrivado && amigo && paquete.destinatarioId == null) {
             val miId = miIdProveedor() ?: return
             enviar(
@@ -512,7 +547,9 @@ class GestorPerfilBle(
             for ((nombreSec, cabecera) in manifiesto.secciones) {
                 val tipo = runCatching { TipoSeccionPerfil.valueOf(nombreSec) }.getOrNull() ?: continue
                 if (tipo == TipoSeccionPerfil.CARTAS && !amigo) continue
-                if (aplicadas[nombreSec] != cabecera) solicitarSeccion(manifiesto.usuarioId, tipo, cabecera.version)
+                if (!mismoContenidoSeccion(aplicadas[nombreSec], cabecera)) {
+                    solicitarSeccion(manifiesto.usuarioId, tipo, cabecera.version)
+                }
             }
         }
     }

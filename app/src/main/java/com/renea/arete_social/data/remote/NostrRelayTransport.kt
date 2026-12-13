@@ -38,6 +38,10 @@ import javax.net.ssl.SSLSocketFactory
 
 private const val TAG = "NostrRelayTransport"
 private const val TIMEOUT_MS = 10_000
+private const val MAX_PAGINAS_CONSULTA = 25
+private const val LIMITE_DESEMPATE_SEGUNDO = 500
+private const val LIMITE_DESEMPATE_EXTENDIDO = 2000
+private const val MARGEN_AGRUPAMIENTO_CURSOR_SEG = 120L
 
 /**
  * Implementación de RelayTransport sobre la red global federada de Nostr (NIP-01).
@@ -51,10 +55,23 @@ private const val TIMEOUT_MS = 10_000
  *    - El contenido del evento es el sobre E2EE con padding PKCS7 en Base64.
  *    - El servidor relay NUNCA conoce quién es el remitente ni el receptor ni el contenido.
  */
-class NostrRelayTransport(
+class NostrRelayTransport private constructor(
     private val relaysProvider: () -> List<String>,
-    private val redProveedor: (() -> Network?)? = null
+    private val redProveedor: (() -> Network?)?,
+    private val consultarEventosOverride: ((uri: URI, reqMensaje: String, subId: String) -> List<JsonObject>)?,
+    @Suppress("UNUSED_PARAMETER") marker: Boolean
 ) : RelayTransport {
+
+    constructor(
+        relaysProvider: () -> List<String>,
+        redProveedor: (() -> Network?)? = null
+    ) : this(relaysProvider, redProveedor, null, true)
+
+    internal constructor(
+        relaysProvider: () -> List<String>,
+        redProveedor: (() -> Network?)? = null,
+        consultarEventosOverride: (uri: URI, reqMensaje: String, subId: String) -> List<JsonObject>
+    ) : this(relaysProvider, redProveedor, consultarEventosOverride, true)
 
     private val indiceActivo = AtomicInteger(0)
     private val keyPairCache = object : LinkedHashMap<String, NostrCrypto.KeyPairSecp256k1>(64, 0.75f, true) {
@@ -139,6 +156,8 @@ class NostrRelayTransport(
         confirmados > 0
     }
 
+    override fun relaysActivosIds(): List<String> = obtenerRelaysUris().map { it.toString() }
+
     override suspend fun fetch(
         mailboxTagHex: String,
         afterTimestampMs: Long
@@ -149,46 +168,71 @@ class NostrRelayTransport(
 
     override suspend fun fetchMany(
         tagsSinceMs: Map<String, Long>
-    ): Pair<Map<String, List<RelayEnvelope>>, Boolean> = withContext(Dispatchers.IO) {
-        if (tagsSinceMs.isEmpty()) return@withContext emptyMap<String, List<RelayEnvelope>>() to true
+    ): Pair<Map<String, List<RelayEnvelope>>, Boolean> {
+        if (tagsSinceMs.isEmpty()) return emptyMap<String, List<RelayEnvelope>>() to true
         val uris = obtenerRelaysUris()
-        if (uris.isEmpty()) return@withContext emptyMap<String, List<RelayEnvelope>>() to false
-
-        val tags = tagsSinceMs.keys.toList()
-        val pubkeysPorTag = tags.associateWith { obtenerOGenerarKeyPair(it).pubKeyHex }
-        val tagPorPubkey = pubkeysPorTag.entries.associate { (k, v) -> v to k }
-        val minSinceSec = (tagsSinceMs.values.minOrNull() ?: 0L) / 1000L
-        val limite = (tags.size * 50).coerceIn(50, 200)
-        val filterObj = buildJsonObject {
-            putJsonArray("#t") { tags.forEach { add(it) } }
-            putJsonArray("#p") { pubkeysPorTag.values.forEach { add(it) } }
-            putJsonArray("kinds") { add(1059) }
-            if (minSinceSec > 0) put("since", minSinceSec)
-            put("limit", limite)
+        if (uris.isEmpty()) return emptyMap<String, List<RelayEnvelope>>() to false
+        val resultados = fetchManyPorRelay(uris.associate { it.toString() to tagsSinceMs })
+        val idsVistos = ConcurrentHashMap.newKeySet<String>()
+        val porTag = LinkedHashMap<String, MutableList<RelayEnvelope>>()
+        for (res in resultados) {
+            for ((tag, sobres) in res.sobresPorTag) {
+                for (sobre in sobres) {
+                    if (idsVistos.add(sobre.id)) {
+                        porTag.getOrPut(tag) { mutableListOf() }.add(sobre)
+                    }
+                }
+            }
         }
-        val exitos = AtomicInteger(0)
-        val listasPorRelay = coroutineScope {
+        return porTag to (resultados.size == uris.size && resultados.all { it.completo })
+    }
+
+    override suspend fun fetchManyPorRelay(
+        tagsSincePorRelayMs: Map<String, Map<String, Long>>
+    ): List<ResultadoConsultaRelay> = withContext(Dispatchers.IO) {
+        if (tagsSincePorRelayMs.isEmpty()) return@withContext emptyList()
+        val uris = obtenerRelaysUris()
+        if (uris.isEmpty()) return@withContext emptyList()
+
+        coroutineScope {
             uris.map { uri ->
+                val relayUrl = uri.toString()
+                val tagsSinceEstaRelay = tagsSincePorRelayMs[relayUrl].orEmpty()
                 async(Dispatchers.IO) {
+                    if (tagsSinceEstaRelay.isEmpty()) {
+                        return@async ResultadoConsultaRelay(relayUrl, emptyMap(), true)
+                    }
                     semaforoConexiones.withPermit {
                         try {
-                            val (eventos, completo) = consultarPaginas(uri, filterObj, limite)
-                            if (completo) exitos.incrementAndGet()
-                            eventos
+                            consultarRelayPorTags(uri, relayUrl, tagsSinceEstaRelay)
                         } catch (e: Exception) {
                             Log.d(TAG, "Error consultando relay ${uri.host}: ${e.message}")
-                            emptyList<JsonObject>()
+                            ResultadoConsultaRelay(relayUrl, emptyMap(), false)
                         }
                     }
                 }
             }.awaitAll()
         }
+    }
 
-        val idsVistos = ConcurrentHashMap.newKeySet<String>()
+    private fun consultarRelayPorTags(
+        uri: URI,
+        relayUrl: String,
+        tagsSinceMs: Map<String, Long>
+    ): ResultadoConsultaRelay {
+        val grupos = agruparTagsPorCursor(tagsSinceMs)
+        val pubkeysPorTag = tagsSinceMs.keys.associateWith { obtenerOGenerarKeyPair(it).pubKeyHex }
+        val tagPorPubkey = pubkeysPorTag.entries.associate { (k, v) -> v to k }
+        val tagSet = tagsSinceMs.keys.toSet()
+        val idsVistos = LinkedHashSet<String>()
         val porTag = LinkedHashMap<String, MutableList<RelayEnvelope>>()
-        val tagSet = tags.toSet()
+        var relayCompleto = true
 
-        for (eventos in listasPorRelay) {
+        for ((bucketTags, minSinceSec) in grupos) {
+            val limite = (bucketTags.size * 50).coerceIn(50, 200)
+            val (eventos, bucketCompleto) = consultarPaginas(uri, bucketTags, pubkeysPorTag, minSinceSec, limite)
+            if (!bucketCompleto) relayCompleto = false
+
             for (ev in eventos) {
                 try {
                     val id = ev["id"]?.jsonPrimitive?.content ?: ""
@@ -231,44 +275,176 @@ class NostrRelayTransport(
                 }
             }
         }
-        porTag to (exitos.get() == uris.size)
+        return ResultadoConsultaRelay(
+            relayUrl = relayUrl,
+            sobresPorTag = porTag,
+            completo = relayCompleto
+        )
     }
 
-    private fun consultarPaginas(uri: URI, filtro: JsonObject, limite: Int): Pair<List<JsonObject>, Boolean> {
+    private fun agruparTagsPorCursor(tagsSinceMs: Map<String, Long>): List<Pair<List<String>, Long>> {
+        val ordenados = tagsSinceMs.entries
+            .map { (tag, ms) -> tag to (ms.coerceAtLeast(0L) / 1000L) }
+            .sortedBy { it.second }
+        if (ordenados.isEmpty()) return emptyList()
+        val grupos = mutableListOf<Pair<List<String>, Long>>()
+        var actualTags = mutableListOf<String>()
+        var minGrupoSec = ordenados.first().second
+        for ((tag, sec) in ordenados) {
+            if (actualTags.isNotEmpty() && sec - minGrupoSec > MARGEN_AGRUPAMIENTO_CURSOR_SEG) {
+                grupos += actualTags to minGrupoSec
+                actualTags = mutableListOf()
+                minGrupoSec = sec
+            }
+            actualTags += tag
+        }
+        if (actualTags.isNotEmpty()) {
+            grupos += actualTags to minGrupoSec
+        }
+        return grupos
+    }
+
+    private fun construirFiltro(
+        tags: List<String>,
+        pubkeysPorTag: Map<String, String>,
+        sinceSec: Long?,
+        untilSec: Long?,
+        limite: Int
+    ): JsonObject = buildJsonObject {
+        putJsonArray("#t") { tags.forEach { add(it) } }
+        putJsonArray("#p") { tags.mapNotNull(pubkeysPorTag::get).forEach { add(it) } }
+        putJsonArray("kinds") { add(1059) }
+        if (sinceSec != null && sinceSec > 0L) put("since", sinceSec)
+        if (untilSec != null && untilSec > 0L) put("until", untilSec)
+        put("limit", limite)
+    }
+
+    private fun ejecutarSolicitudNostr(uri: URI, filtro: JsonObject): List<JsonObject> {
+        val subId = "sub_${java.util.UUID.randomUUID().toString().take(8)}"
+        val solicitud = buildJsonArray {
+            add("REQ")
+            add(subId)
+            add(filtro)
+        }.toString()
+        return consultarEventosOverride?.invoke(uri, solicitud, subId)
+            ?: consultarEventosNostr(uri, solicitud, subId)
+    }
+
+    private fun agregarEventosValidos(
+        pagina: List<JsonObject>,
+        reunidos: LinkedHashMap<String, JsonObject>
+    ) {
+        for (evento in pagina) {
+            val id = evento["id"]?.jsonPrimitive?.content ?: continue
+            if (id !in reunidos && runCatching { eventoValido(evento, id) }.getOrDefault(false)) {
+                reunidos[id] = evento
+            }
+        }
+    }
+
+    private fun consultarPaginas(
+        uri: URI,
+        tags: List<String>,
+        pubkeysPorTag: Map<String, String>,
+        minSinceSec: Long,
+        limite: Int
+    ): Pair<List<JsonObject>, Boolean> {
         val reunidos = LinkedHashMap<String, JsonObject>()
         var hasta: Long? = null
-        repeat(5) {
-            val subId = "sub_${java.util.UUID.randomUUID().toString().take(8)}"
-            val filtroPagina = buildJsonObject {
-                filtro.forEach { (clave, valor) -> put(clave, valor) }
-                hasta?.let { put("until", it) }
-            }
-            val solicitud = buildJsonArray {
-                add("REQ")
-                add(subId)
-                add(filtroPagina)
-            }.toString()
+        var completo = true
+        repeat(MAX_PAGINAS_CONSULTA) {
+            val filtro = construirFiltro(
+                tags = tags,
+                pubkeysPorTag = pubkeysPorTag,
+                sinceSec = minSinceSec,
+                untilSec = hasta,
+                limite = limite
+            )
             val pagina = try {
-                consultarEventosNostr(uri, solicitud, subId)
+                ejecutarSolicitudNostr(uri, filtro)
             } catch (e: java.io.IOException) {
                 if (reunidos.isEmpty()) throw e
                 return reunidos.values.toList() to false
             }
-            for (evento in pagina) {
-                val id = evento["id"]?.jsonPrimitive?.content ?: continue
-                if (id !in reunidos && runCatching { eventoValido(evento, id) }.getOrDefault(false)) {
-                    reunidos[id] = evento
-                }
-            }
-            if (pagina.size < limite) return reunidos.values.toList() to true
+            agregarEventosValidos(pagina, reunidos)
+            if (pagina.size < limite) return reunidos.values.toList() to completo
+
             val masAntiguo = pagina.minOfOrNull { it["created_at"]?.jsonPrimitive?.longOrNull ?: 0L }
-            // Solapar el segundo de corte; si todo el límite cae en un solo segundo no avanzar a ciegas.
-            if (masAntiguo == null || masAntiguo <= 0L || (hasta?.let { masAntiguo >= it } == true)) {
+            if (masAntiguo == null || masAntiguo <= 0L) {
                 return reunidos.values.toList() to false
             }
-            hasta = masAntiguo
+            val todosMismoSegundo = pagina.all { (it["created_at"]?.jsonPrimitive?.longOrNull ?: 0L) == masAntiguo }
+            val estancado = hasta != null && masAntiguo >= hasta
+            if (estancado || todosMismoSegundo) {
+                val desempateOk = desempatarSegundo(
+                    uri = uri,
+                    tags = tags,
+                    pubkeysPorTag = pubkeysPorTag,
+                    segundo = masAntiguo,
+                    limitePagina = limite,
+                    reunidos = reunidos
+                )
+                if (!desempateOk) completo = false
+                val siguienteHasta = masAntiguo - 1L
+                if (siguienteHasta <= 0L || (minSinceSec > 0L && siguienteHasta < minSinceSec)) {
+                    return reunidos.values.toList() to completo
+                }
+                hasta = siguienteHasta
+            } else {
+                hasta = masAntiguo
+            }
         }
         return reunidos.values.toList() to false
+    }
+
+    private fun desempatarSegundo(
+        uri: URI,
+        tags: List<String>,
+        pubkeysPorTag: Map<String, String>,
+        segundo: Long,
+        limitePagina: Int,
+        reunidos: LinkedHashMap<String, JsonObject>
+    ): Boolean {
+        fun consultarVentana(tagsVentana: List<String>, lim: Int): Int {
+            val filtro = construirFiltro(
+                tags = tagsVentana,
+                pubkeysPorTag = pubkeysPorTag,
+                sinceSec = segundo,
+                untilSec = segundo,
+                limite = lim
+            )
+            return try {
+                val pagina = ejecutarSolicitudNostr(uri, filtro)
+                agregarEventosValidos(pagina, reunidos)
+                pagina.size
+            } catch (_: java.io.IOException) {
+                -1
+            }
+        }
+
+        val n1 = consultarVentana(tags, LIMITE_DESEMPATE_SEGUNDO)
+        if (n1 < 0) return false
+        if (tags.size == 1) {
+            if (n1 < LIMITE_DESEMPATE_SEGUNDO) return true
+            val nExt = consultarVentana(tags, LIMITE_DESEMPATE_EXTENDIDO)
+            return nExt in 0 until LIMITE_DESEMPATE_EXTENDIDO
+        }
+        if (n1 >= LIMITE_DESEMPATE_SEGUNDO || n1 >= limitePagina) {
+            var ok = true
+            for (tag in tags) {
+                val nt = consultarVentana(listOf(tag), LIMITE_DESEMPATE_SEGUNDO)
+                if (nt < 0) {
+                    ok = false
+                    continue
+                }
+                if (nt >= LIMITE_DESEMPATE_SEGUNDO) {
+                    val nExt = consultarVentana(listOf(tag), LIMITE_DESEMPATE_EXTENDIDO)
+                    if (nExt < 0 || nExt >= LIMITE_DESEMPATE_EXTENDIDO) ok = false
+                }
+            }
+            return ok
+        }
+        return true
     }
 
     private fun eventoValido(evento: JsonObject, id: String): Boolean {

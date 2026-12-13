@@ -6,7 +6,6 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.util.Log
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -19,7 +18,12 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.Locale
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -34,23 +38,21 @@ class WifiLanTransport(
     private val onPeerFound: (WifiLanPeer) -> Unit,
     private val onPayload: (peer: WifiLanPeer, payload: ByteArray) -> Boolean,
     private val onState: (String) -> Unit = {},
-    private val firmarHandshake: ((ByteArray) -> String)? = null,
-    private val miClavePublica: (() -> String)? = null,
-    private val verificarFirma: ((datos: ByteArray, firmaBase64: String, clavePublicaBase64: String) -> Boolean)? = null,
+    private val firmarHandshake: (ByteArray) -> String,
+    private val miClavePublica: () -> String,
+    private val verificarFirma: (datos: ByteArray, firmaBase64: String, clavePublicaBase64: String) -> Boolean,
     // S-02: Validar que la clave pública del handshake coincida con el pin TOFU del peer.
     // Si devuelve null = peer desconocido (aceptar provisionalmente); false = conflicto TOFU (rechazar).
     private val validarClavePeer: ((peerId: String, clavePublicaBase64: String) -> Boolean?)? = null,
-    private val onPeerLost: ((peerId: String) -> Unit)? = null,
+    private val onPeerLost: ((WifiLanPeer) -> Unit)? = null,
     private val onFalloLocal: () -> Unit = {},
     private val anunciar: Boolean = true
 ) : AutoCloseable {
-    data class WifiLanPeer(val id: String, val host: InetAddress, val port: Int)
+    data class WifiLanPeer(val id: String, val host: InetAddress, val port: Int, val clave: String)
 
-    private val autenticacion = if (miClavePublica != null && firmarHandshake != null && verificarFirma != null) {
-        AutenticacionWifiLan(peerId, miClavePublica, firmarHandshake, verificarFirma) { id, clave ->
-            validarClavePeer?.invoke(id, clave)
-        }
-    } else null
+    private val autenticacion = AutenticacionWifiLan(peerId, miClavePublica, firmarHandshake, verificarFirma) { id, clave ->
+        validarClavePeer?.invoke(id, clave)
+    }
 
     private val appContext = context.applicationContext
     private val nsd = appContext.getSystemService(Context.NSD_SERVICE) as NsdManager
@@ -58,11 +60,19 @@ class WifiLanTransport(
     @Volatile private var multicastLock: WifiManager.MulticastLock? = null
     private val running = AtomicBoolean(false)
     private val peers = ConcurrentHashMap<String, WifiLanPeer>()
-    private val idPorServicio = ConcurrentHashMap<String, String>()
     @Volatile private var watchdog: java.util.concurrent.ScheduledExecutorService? = null
 
-    private val colaResolucionNsd = java.util.concurrent.ConcurrentLinkedQueue<NsdServiceInfo>()
+    private data class DireccionNsd(val id: String, val host: InetAddress, val puerto: Int)
+    private class ServicioNsd(val nombre: String, val info: NsdServiceInfo) {
+        @Volatile var direccion: DireccionNsd? = null
+        @Volatile var confirmado: WifiLanPeer? = null
+        val verificando = AtomicBoolean(false)
+    }
+    private val serviciosNsd = ConcurrentHashMap<String, ServicioNsd>()
+    private val colaResolucionNsd = ArrayBlockingQueue<ServicioNsd>(MAX_SERVICIOS_NSD)
     private val resolviendoNsd = AtomicBoolean(false)
+    private val socketsSondeo = ConcurrentHashMap.newKeySet<Socket>()
+    @Volatile private var sondeos: ThreadPoolExecutor? = null
 
     private fun esDireccionLocal(a: InetAddress): Boolean {
         // H-08: Rechazar loopback para que otras aplicaciones locales del mismo terminal no inyecten frames
@@ -93,6 +103,10 @@ class WifiLanTransport(
             { runnable -> Thread(runnable, "antired-wifi-peer").apply { isDaemon = true } },
             java.util.concurrent.ThreadPoolExecutor.AbortPolicy()
         )
+        sondeos = ThreadPoolExecutor(
+            2, 2, 30L, TimeUnit.SECONDS, ArrayBlockingQueue(MAX_SERVICIOS_NSD),
+            { tarea -> Thread(tarea, "antired-wifi-sondeo").apply { isDaemon = true } }
+        ).apply { allowCoreThreadTimeOut(true) }
         runCatching {
             multicastLock = wifiManager?.createMulticastLock("antired_multicast_lock")?.apply {
                 setReferenceCounted(false)
@@ -105,8 +119,10 @@ class WifiLanTransport(
             val listo = portReadyLatch.await(3000, java.util.concurrent.TimeUnit.MILLISECONDS)
             val port = server?.localPort
             if (listo && port != null && running.get()) {
-                if (anunciar) registerService(port)
-                startDiscovery()
+                if (anunciar) {
+                    registerService(port)
+                    startDiscovery()
+                }
             } else if (running.get()) {
                 onState("No se pudo iniciar el servidor TCP local")
                 onFalloLocal()
@@ -152,8 +168,8 @@ class WifiLanTransport(
             serviceName = safeServiceName(peerId)
             serviceType = SERVICE_TYPE
             setPort(port)
-            setAttribute("peer", peerId.take(120))
-            setAttribute("protocol", if (autenticacion == null) "1" else "2")
+            setAttribute("peer", peerId)
+            setAttribute("protocol", "2")
         }
         val listener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {
@@ -182,21 +198,25 @@ class WifiLanTransport(
             override fun onDiscoveryStarted(serviceType: String) = onState("Buscando pares en la Wi-Fi local")
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 if (!running.get() || serviceInfo.serviceType.trimEnd('.') != SERVICE_TYPE.trimEnd('.')) return
-                colaResolucionNsd.add(serviceInfo)
+                if (serviciosNsd.size >= MAX_SERVICIOS_NSD) return
+                val nombre = nombreServicio(serviceInfo)
+                val servicio = ServicioNsd(nombre, serviceInfo)
+                if (serviciosNsd.putIfAbsent(nombre, servicio) != null) return
+                if (!colaResolucionNsd.offer(servicio)) {
+                    serviciosNsd.remove(nombre, servicio)
+                    return
+                }
                 procesarColaResolucionNsd()
             }
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
-                val sName = serviceInfo.serviceName
-                val id = idPorServicio.remove(sName)
-                    ?: idPorServicio.entries.firstOrNull { it.key.trimEnd('.').equals(sName.trimEnd('.'), ignoreCase = true) }?.let {
-                        idPorServicio.remove(it.key)
-                        it.value
+                val servicio = serviciosNsd.remove(nombreServicio(serviceInfo)) ?: return
+                colaResolucionNsd.remove(servicio)
+                synchronized(servicio) {
+                    val peer = servicio.confirmado ?: return
+                    if (serviciosNsd.values.none { it.confirmado == peer } && retirarPeer(peer)) {
+                        onPeerLost?.invoke(peer)
                     }
-                    ?: peers.entries.firstOrNull { it.key == sName || it.value.id == sName }?.key
-                    ?: sName
-                peers.remove(id)
-                cerrarSocket(id)
-                onPeerLost?.invoke(id)
+                }
             }
             override fun onDiscoveryStopped(serviceType: String) = Unit
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
@@ -216,10 +236,14 @@ class WifiLanTransport(
         }
     }
 
+    private fun nombreServicio(info: NsdServiceInfo): String =
+        info.serviceName.trimEnd('.').lowercase(Locale.ROOT)
+
     private fun procesarColaResolucionNsd() {
         if (!running.get()) return
         if (!resolviendoNsd.compareAndSet(false, true)) return
-        val siguiente = colaResolucionNsd.poll()
+        val siguiente = generateSequence { colaResolucionNsd.poll() }
+            .firstOrNull { serviciosNsd[it.nombre] === it }
         if (siguiente == null) {
             resolviendoNsd.set(false)
             return
@@ -229,15 +253,17 @@ class WifiLanTransport(
         try {
             timeoutResolve = watchdog?.schedule({
                 if (finalizado.compareAndSet(false, true)) {
-                    Log.w(TAG, "Timeout resolviendo NSD para ${siguiente.serviceName}; continuando cola")
+                    serviciosNsd.remove(siguiente.nombre, siguiente)
+                    Log.w(TAG, "Timeout resolviendo NSD; continuando cola")
                     resolviendoNsd.set(false)
                     procesarColaResolucionNsd()
                 }
             }, 5, java.util.concurrent.TimeUnit.SECONDS)
-            nsd.resolveService(siguiente, object : NsdManager.ResolveListener {
+            nsd.resolveService(siguiente.info, object : NsdManager.ResolveListener {
                 override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
                     if (!finalizado.compareAndSet(false, true) || !running.get()) return
                     timeoutResolve?.cancel(false)
+                    serviciosNsd.remove(siguiente.nombre, siguiente)
                     Log.d(TAG, "NSD resolve falló: $errorCode")
                     resolviendoNsd.set(false)
                     procesarColaResolucionNsd()
@@ -245,17 +271,15 @@ class WifiLanTransport(
                 override fun onServiceResolved(info: NsdServiceInfo) {
                     if (!finalizado.compareAndSet(false, true) || !running.get()) return
                     timeoutResolve?.cancel(false)
-                    val id = info.attributes["peer"]?.toString(Charsets.UTF_8) ?: info.serviceName
+                    val id = info.attributes["peer"]?.toString(Charsets.UTF_8)
                     val host = info.host
-                    if (host != null && id != peerId && info.port in 1..65535) {
-                        idPorServicio[info.serviceName] = id
-                        val oldPeer = peers[id]
-                        val peer = WifiLanPeer(id, host, info.port)
-                        peers[id] = peer
-                        if (oldPeer != null && (oldPeer.host != host || oldPeer.port != info.port)) {
-                            cerrarSocket(id)
-                        }
-                        onPeerFound(peer)
+                    if (host != null && esDireccionLocal(host) && id != null && id.isNotBlank() &&
+                        id.length <= 132 && id != peerId && info.port in 1..65535
+                    ) {
+                        siguiente.direccion = DireccionNsd(id, host, info.port)
+                        programarSondeo(siguiente)
+                    } else {
+                        serviciosNsd.remove(siguiente.nombre, siguiente)
                     }
                     resolviendoNsd.set(false)
                     procesarColaResolucionNsd()
@@ -264,9 +288,91 @@ class WifiLanTransport(
         } catch (e: Exception) {
             if (!finalizado.compareAndSet(false, true) || !running.get()) return
             timeoutResolve?.cancel(false)
+            serviciosNsd.remove(siguiente.nombre, siguiente)
             Log.d(TAG, "No se pudo resolver NSD: ${e.message}")
             resolviendoNsd.set(false)
             procesarColaResolucionNsd()
+        }
+    }
+
+    internal fun comprobarCandidatosNsd() {
+        serviciosNsd.values.forEach(::programarSondeo)
+    }
+
+    private fun programarSondeo(servicio: ServicioNsd) {
+        val ejecutor = sondeos ?: return
+        val direccion = servicio.direccion ?: return
+        if (!running.get() || serviciosNsd[servicio.nombre] !== servicio || servicio.confirmado != null ||
+            !servicio.verificando.compareAndSet(false, true)
+        ) return
+        try {
+            ejecutor.execute {
+                try {
+                    if (serviciosNsd[servicio.nombre] !== servicio) return@execute
+                    val peer = sondear(direccion) ?: return@execute
+                    synchronized(servicio) {
+                        if (serviciosNsd[servicio.nombre] === servicio && registrarPeer(peer)) servicio.confirmado = peer
+                    }
+                } finally {
+                    servicio.verificando.set(false)
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            servicio.verificando.set(false)
+        }
+    }
+
+    private fun registrarPeer(peer: WifiLanPeer): Boolean {
+        if (!running.get()) return false
+        val anterior = peers[peer.id]
+        if (anterior == peer) return true
+        if (anterior != null && anterior.clave != peer.clave && validarClavePeer?.invoke(peer.id, peer.clave) != true) {
+            return false
+        }
+        val registrado = if (anterior == null) peers.putIfAbsent(peer.id, peer) == null
+            else peers.replace(peer.id, anterior, peer)
+        if (registrado) {
+            if (anterior != null) cerrarSocket(peer.id)
+            onPeerFound(peer)
+        }
+        return registrado
+    }
+
+    internal fun peerVigente(peer: WifiLanPeer): Boolean = running.get() && peers[peer.id] == peer
+
+    private fun retirarPeer(peer: WifiLanPeer): Boolean {
+        if (!peers.remove(peer.id, peer)) return false
+        cerrarSocket(peer.id)
+        return true
+    }
+
+    internal fun olvidarPeer(peer: WifiLanPeer) {
+        retirarPeer(peer)
+        serviciosNsd.values.forEach { servicio ->
+            if (servicio.confirmado == peer) servicio.confirmado = null
+        }
+    }
+
+    private fun sondear(direccion: DireccionNsd): WifiLanPeer? {
+        val socket = Socket()
+        socketsSondeo.add(socket)
+        return try {
+            socket.connect(InetSocketAddress(direccion.host, direccion.puerto), CONNECT_TIMEOUT_MS)
+            socket.soTimeout = IO_TIMEOUT_MS
+            socket.tcpNoDelay = true
+            val out = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
+            val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
+            val clave = autenticacion.conectar(input, out, direccion.id, server?.localPort ?: 0)
+            out.writeUTF("__PING__")
+            out.flush()
+            check(input.readBoolean()) { "El par LAN no respondió al sondeo" }
+            WifiLanPeer(direccion.id, direccion.host, direccion.puerto, clave)
+        } catch (e: Exception) {
+            Log.d(TAG, "Sondeo LAN fallido para ${direccion.id.take(8)}: ${e.message}")
+            null
+        } finally {
+            socketsSondeo.remove(socket)
+            runCatching { socket.close() }
         }
     }
 
@@ -298,11 +404,11 @@ class WifiLanTransport(
                         break
                     }
                     if (primerToken == AutenticacionWifiLan.SALUDO) {
-                        if (parAutenticado != null || autenticacion == null) break
+                        if (parAutenticado != null) break
                         parAutenticado = autenticacion.aceptar(input, output)
                         continue
                     }
-                    if (autenticacion != null && parAutenticado == null) break
+                    if (parAutenticado == null) break
                     if (primerToken == "__PING__") {
                         output.writeBoolean(true)
                         output.flush()
@@ -321,7 +427,7 @@ class WifiLanTransport(
                     val sig = input.readUTF()
                     if (sig.length > 512) break
                     val remoteServerPort = input.readInt()
-                    if (parAutenticado != null && parAutenticado != AutenticacionWifiLan.Par(remoteId, remoteServerPort, pubKey)) break
+                    if (parAutenticado != AutenticacionWifiLan.Par(remoteId, remoteServerPort, pubKey)) break
 
                     val ahora = System.currentTimeMillis()
                     if (kotlin.math.abs(ahora - timestamp) > 300_000L) {
@@ -329,21 +435,19 @@ class WifiLanTransport(
                         break
                     }
 
-                    // M-01: Handshake fail-closed. Exigir firma y clave pública obligatorias si verificarFirma está configurado
-                    if (verificarFirma != null) {
-                        if (pubKey.isBlank() || sig.isBlank()) {
-                            Log.w(TAG, "Rechazado frame LAN de $remoteId: handshake sin firma o clave")
-                            break
-                        }
-                        val datos = "$remoteId|$timestamp".toByteArray(Charsets.UTF_8)
-                        if (!verificarFirma.invoke(datos, sig, pubKey)) {
-                            Log.w(TAG, "Rechazado frame LAN de $remoteId: firma criptográfica inválida")
-                            break
-                        }
+                    // M-01: Handshake fail-closed. Exigir firma y clave pública obligatorias
+                    if (pubKey.isBlank() || sig.isBlank()) {
+                        Log.w(TAG, "Rechazado frame LAN de $remoteId: handshake sin firma o clave")
+                        break
+                    }
+                    val datos = "$remoteId|$timestamp".toByteArray(Charsets.UTF_8)
+                    if (!verificarFirma.invoke(datos, sig, pubKey)) {
+                        Log.w(TAG, "Rechazado frame LAN de $remoteId: firma criptográfica inválida")
+                        break
                     }
 
                     // S-02: TOFU — verificar que la clave pública del peer no difiere de la pinada.
-                    if (validarClavePeer != null && pubKey.isNotBlank()) {
+                    if (validarClavePeer != null) {
                         val valido = validarClavePeer.invoke(remoteId, pubKey)
                         if (valido == false) {
                             Log.w(TAG, "Rechazado frame LAN de $remoteId: clave pública no coincide con pin TOFU guardado")
@@ -356,12 +460,8 @@ class WifiLanTransport(
                     val payload = ByteArray(length)
                     input.readFully(payload)
                     val peerPort = if (remoteServerPort in 1..65535) remoteServerPort else s.port
-                    val peer = WifiLanPeer(remoteId, s.inetAddress, peerPort)
-                    if (remoteServerPort in 1..65535) {
-                        if (peers.putIfAbsent(remoteId, peer) == null) {
-                            onPeerFound(peer)
-                        }
-                    }
+                    val peer = WifiLanPeer(remoteId, s.inetAddress, peerPort, parAutenticado.clave)
+                    if (remoteServerPort in 1..65535 && !registrarPeer(peer)) break
                     output.writeBoolean(onPayload(peer, payload))
                     output.flush()
                 }
@@ -378,7 +478,7 @@ class WifiLanTransport(
         s: Socket,
         input: DataInputStream,
         output: DataOutputStream,
-        parAutenticado: AutenticacionWifiLan.Par?,
+        parAutenticado: AutenticacionWifiLan.Par,
         reprogramarWatchdog: (Long) -> Unit
     ) {
         val remoteId = input.readUTF()
@@ -389,24 +489,18 @@ class WifiLanTransport(
         val sig = input.readUTF()
         if (sig.length > 512) return
         val remoteServerPort = input.readInt()
-        if (parAutenticado != null && parAutenticado != AutenticacionWifiLan.Par(remoteId, remoteServerPort, pubKey)) return
+        if (parAutenticado != AutenticacionWifiLan.Par(remoteId, remoteServerPort, pubKey)) return
 
         val ahora = System.currentTimeMillis()
         if (kotlin.math.abs(ahora - timestamp) > 300_000L) return
-        if (verificarFirma != null) {
-            if (pubKey.isBlank() || sig.isBlank()) return
-            val datos = "$remoteId|$timestamp".toByteArray(Charsets.UTF_8)
-            if (!verificarFirma.invoke(datos, sig, pubKey)) return
-        }
-        if (validarClavePeer != null && pubKey.isNotBlank()) {
-            if (validarClavePeer.invoke(remoteId, pubKey) == false) return
-        }
+        if (pubKey.isBlank() || sig.isBlank()) return
+        val datos = "$remoteId|$timestamp".toByteArray(Charsets.UTF_8)
+        if (!verificarFirma.invoke(datos, sig, pubKey)) return
+        if (validarClavePeer?.invoke(remoteId, pubKey) == false) return
 
         val peerPort = if (remoteServerPort in 1..65535) remoteServerPort else s.port
-        val peer = WifiLanPeer(remoteId, s.inetAddress, peerPort)
-        if (remoteServerPort in 1..65535 && peers.putIfAbsent(remoteId, peer) == null) {
-            onPeerFound(peer)
-        }
+        val peer = WifiLanPeer(remoteId, s.inetAddress, peerPort, parAutenticado.clave)
+        if (remoteServerPort in 1..65535 && !registrarPeer(peer)) return
         s.tcpNoDelay = true
         s.soTimeout = FAST_STREAM_IDLE_MS
         output.writeBoolean(true)
@@ -469,10 +563,10 @@ class WifiLanTransport(
             tcpNoDelay = true
         }
         try {
-            autenticacion?.conectar(
+            autenticacion.conectar(
                 DataInputStream(BufferedInputStream(nuevo.getInputStream())),
                 DataOutputStream(BufferedOutputStream(nuevo.getOutputStream())),
-                peer.id, server?.localPort ?: 0
+                peer.id, server?.localPort ?: 0, peer.clave
             )
             socketsPersistentes[peer.id] = nuevo
             return nuevo
@@ -496,9 +590,9 @@ class WifiLanTransport(
             sig = cacheHandshakeSig
         } else {
             timestamp = ahora
-            pub = miClavePublica?.invoke() ?: ""
+            pub = miClavePublica.invoke()
             val datos = "$peerId|$timestamp".toByteArray(Charsets.UTF_8)
-            sig = firmarHandshake?.invoke(datos) ?: ""
+            sig = firmarHandshake.invoke(datos)
             if (sig.isNotBlank()) {
                 cacheHandshakeTs = timestamp
                 cacheHandshakePub = pub
@@ -573,11 +667,11 @@ class WifiLanTransport(
         return try {
             val out = DataOutputStream(BufferedOutputStream(nuevo.getOutputStream()))
             val input = DataInputStream(BufferedInputStream(nuevo.getInputStream()))
-            autenticacion?.conectar(input, out, peer.id, server?.localPort ?: 0)
+            autenticacion.conectar(input, out, peer.id, server?.localPort ?: 0, peer.clave)
             val timestamp = System.currentTimeMillis()
-            val pub = miClavePublica?.invoke() ?: ""
+            val pub = miClavePublica.invoke()
             val datos = "$peerId|$timestamp".toByteArray(Charsets.UTF_8)
-            val sig = firmarHandshake?.invoke(datos) ?: ""
+            val sig = firmarHandshake.invoke(datos)
             val sPort = server?.localPort ?: 0
             out.writeUTF("__FAST_STREAM__")
             out.writeUTF(peerId)
@@ -614,7 +708,7 @@ class WifiLanTransport(
                 socket.soTimeout = 1500
                 val out = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
                 val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
-                autenticacion?.conectar(input, out, peer.id, server?.localPort ?: 0)
+                autenticacion.conectar(input, out, peer.id, server?.localPort ?: 0, peer.clave)
                 out.writeUTF("__PING__")
                 out.flush()
                 check(input.readBoolean())
@@ -628,6 +722,8 @@ class WifiLanTransport(
         runCatching { registrationListener?.let { nsd.unregisterService(it) } }
         runCatching { server?.close() }
         runCatching {
+            socketsSondeo.forEach { runCatching { it.close() } }
+            socketsSondeo.clear()
             socketsPersistentes.values.forEach { runCatching { it.close() } }
             socketsPersistentes.clear()
             socketLocks.clear()
@@ -637,13 +733,15 @@ class WifiLanTransport(
             fastSocketLocks.clear()
             fastUnsupportedPeersUntil.clear()
         }
+        runCatching { sondeos?.shutdownNow() }
         runCatching { peerExecutor?.shutdownNow() }
         runCatching { watchdog?.shutdownNow() }
+        sondeos = null
         peerExecutor = null
         watchdog = null
         colaResolucionNsd.clear()
         resolviendoNsd.set(false)
-        idPorServicio.clear()
+        serviciosNsd.clear()
         runCatching {
             if (multicastLock?.isHeld == true) {
                 multicastLock?.release()
@@ -661,6 +759,7 @@ class WifiLanTransport(
     companion object {
         private const val TAG = "AntiRedWifiLAN"
         private const val SERVICE_TYPE = "_antired._tcp."
+        private const val MAX_SERVICIOS_NSD = 64
         private const val MAX_FRAME_BYTES = 1024 * 1024
         private const val CONNECT_TIMEOUT_MS = 5_000
         private const val IO_TIMEOUT_MS = 10_000

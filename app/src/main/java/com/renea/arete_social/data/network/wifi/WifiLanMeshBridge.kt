@@ -35,9 +35,9 @@ class WifiLanMeshBridge(
     private val peerIdProvider: () -> String?,
     private val router: MessageRouter,
     private val onState: (String) -> Unit = {},
-    private val firmarHandshake: ((ByteArray) -> String)? = null,
-    private val miClavePublica: (() -> String)? = null,
-    private val verificarFirma: ((datos: ByteArray, firmaBase64: String, clavePublicaBase64: String) -> Boolean)? = null,
+    private val firmarHandshake: (ByteArray) -> String,
+    private val miClavePublica: () -> String,
+    private val verificarFirma: (datos: ByteArray, firmaBase64: String, clavePublicaBase64: String) -> Boolean,
     // S-02: TOFU — compara la clave pública del handshake con el pin almacenado del peer.
     private val validarClavePeer: ((peerId: String, clavePublicaBase64: String) -> Boolean?)? = null,
     private val puedeAnunciar: () -> Boolean = { true }
@@ -148,6 +148,7 @@ class WifiLanMeshBridge(
                     peers.keys.toList().forEach(::remove)
                     continue
                 }
+                transport?.comprobarCandidatosNsd()
                 val ahora = System.currentTimeMillis()
                 for ((peerId, peerInfo) in peers) {
                     if (ahora - peerInfo.lastSeen > 20_000L) {
@@ -170,7 +171,7 @@ class WifiLanMeshBridge(
             context = appContext,
             peerId = id,
             onPeerFound = par@{ peer ->
-                if (generacion != vigente) return@par
+                if (generacion != vigente || transport?.peerVigente(peer) != true) return@par
                 peers[peer.id] = PeerLanInfo(peer, System.currentTimeMillis())
                 actualizarDispositivos()
                 val flow = flows.getOrPut(peer.id) { MutableSharedFlow(extraBufferCapacity = 128) }
@@ -205,8 +206,8 @@ class WifiLanMeshBridge(
             miClavePublica = miClavePublica,
             verificarFirma = verificarFirma,
             validarClavePeer = validarClavePeer,
-            onPeerLost = { peerId ->
-                if (generacion == vigente) remove(peerId)
+            onPeerLost = { peer ->
+                if (generacion == vigente && peers[peer.id]?.peer == peer) remove(peer.id)
             },
             onFalloLocal = { programarReinicio(vigente, 10_000L) },
             anunciar = anunciado
@@ -262,7 +263,7 @@ class WifiLanMeshBridge(
 
     private fun remove(peerId: String) {
         router.removerPeer("wifi:$peerId")
-        peers.remove(peerId)
+        peers.remove(peerId)?.let { info -> transport?.olvidarPeer(info.peer) }
         consecutiveSendFailures.remove(peerId)
         flows.remove(peerId)
         actualizarDispositivos()

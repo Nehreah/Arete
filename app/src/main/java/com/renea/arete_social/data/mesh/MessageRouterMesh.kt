@@ -112,6 +112,62 @@ class MessageRouterMesh(
         return entrada.usuarioId
     }
 
+    internal fun coincidenIdsPublic(id1: String?, id2: String?): Boolean = coincidenIds(id1, id2)
+
+    internal fun miClavePublicaEcdsa(): String? = gestorIdentidad?.obtenerClavePublicaBase64()
+
+    internal fun firmarDatosSesionGatt(datos: ByteArray): String? =
+        gestorIdentidad?.firmar(String(datos, Charsets.UTF_8))
+
+    internal fun verificarFirmaSesionGatt(datos: ByteArray, firma: String, clavePublica: String): Boolean =
+        gestorIdentidad?.verificarFirma(String(datos, Charsets.UTF_8), firma, clavePublica) ?: false
+
+    internal fun validarPinSesionGatt(usuarioId: String, clavePublica: String): Boolean {
+        val pinActual = pinesIdentidad.obtener(usuarioId)
+        val estadoPin = pinesIdentidad.obtenerEstado(usuarioId)
+        if (estadoPin == EstadoVerificacionIdentidad.ALERTA_CONFLICTO) return false
+        if (pinActual != null && pinActual != clavePublica) {
+            clavesSospechosasRecientes[usuarioId] = clavePublica
+            if (estadoPin != EstadoVerificacionIdentidad.VERIFICADO) {
+                pinesIdentidad.actualizarEstado(usuarioId, EstadoVerificacionIdentidad.ALERTA_CONFLICTO)
+            }
+            scope.launch { _alertaClaveTofu.emit(usuarioId) }
+            return false
+        }
+        return true
+    }
+
+    internal suspend fun registrarSesionGattAutenticada(mac: String, usuarioId: String, clavePublica: String): Boolean {
+        if (!validarPinSesionGatt(usuarioId, clavePublica)) return false
+        if (pinesIdentidad.obtener(usuarioId) == null) {
+            val remota = resolverClaveRemota?.invoke(usuarioId)
+            if (remota != null && remota != clavePublica) {
+                pinesIdentidad.fijar(usuarioId, remota, EstadoVerificacionIdentidad.VERIFICADO)
+                clavesSospechosasRecientes[usuarioId] = clavePublica
+                scope.launch { _alertaClaveTofu.emit(usuarioId) }
+                return false
+            }
+            val estado = if (remota == clavePublica) {
+                EstadoVerificacionIdentidad.VERIFICADO
+            } else {
+                EstadoVerificacionIdentidad.NO_VERIFICADO
+            }
+            pinesIdentidad.fijar(usuarioId, clavePublica, estado)
+        }
+        macParaUsuario[mac] = EntradaMacUsuario(usuarioId, System.currentTimeMillis() + TTL_MAC_MS)
+        return true
+    }
+
+    internal fun renovarSesionGatt(mac: String, usuarioId: String) {
+        if (usuarioAutenticadoDe(mac) == usuarioId) {
+            macParaUsuario[mac] = EntradaMacUsuario(usuarioId, System.currentTimeMillis() + TTL_MAC_MS)
+        }
+    }
+
+    internal fun limpiarSesionGatt(mac: String) {
+        macParaUsuario.remove(mac)
+    }
+
     private val _paquetesEntrantes = MutableSharedFlow<PaqueteMesh>(
         replay              = 0,
         extraBufferCapacity = 256
@@ -290,6 +346,7 @@ class MessageRouterMesh(
         enrutarInterno(paquete, mac)
 
     private suspend fun enrutarInterno(paquete: PaqueteMesh, origenMac: String?): Boolean {
+        if (paquete.chatId == ProtocoloCanalesMesh.CANAL_GATT_AUTH) return false
         if (paquete.chatId == MichiPrivateChannel.ID) {
             recibirMichiPrivado(paquete, origenMac)
             return false // Transport receipt is NOT a confirmed social encounter.
@@ -467,9 +524,13 @@ class MessageRouterMesh(
                 paquetesVistos.putIfAbsent(claveDedupe, System.currentTimeMillis()) == null
         }
 
-        // 1c. Los chats grupales restringidos no se entregan ni se convierten en historial.
+        // 1c. Los chats grupales restringidos nunca aceptan difusión en claro ni paquetes sin sobre protegido.
         val esDifusionAjena = !esPropio && paqueteProcesado.destinatarioId == null
-        if (esDifusionAjena && chatGrupalRestringido(paqueteProcesado.chatId)) return false
+        if (!esPropio && chatGrupalRestringido(paqueteProcesado.chatId) &&
+            (paqueteProcesado.destinatarioId == null || (proteccion != null && !proteccion.tieneSobre(paqueteProcesado)))
+        ) {
+            return false
+        }
 
         // 1d. Entrega local: para mí, o difusión (grupal/lugar/evento).
         val esParaMi = paqueteProcesado.destinatarioId == null || coincidenIds(paqueteProcesado.destinatarioId, miId)
@@ -696,9 +757,11 @@ class MessageRouterMesh(
 
     private suspend fun reenviarConConteo(paquete: PaqueteMesh, origenPeerId: String? = null): Int {
         if (paquete.chatId == MichiPrivateChannel.ID) return 0
-        // Los chats grupales restringidos nunca se publican en la malla.
-        if (chatGrupalRestringido(paquete.chatId)) return 0
         val paqueteAEnviar = prepararSalida(paquete) ?: return 0
+        // Los chats grupales restringidos nunca salen como difusión ni sin sobre dirigido PRIV:1:.
+        if (chatGrupalRestringido(paqueteAEnviar.chatId) &&
+            (paqueteAEnviar.destinatarioId == null || (proteccion != null && !proteccion.tieneSobre(paqueteAEnviar)))
+        ) return 0
 
         // Relay probabilístico por densidad de red
         val probabilidad = when (peers.size) {

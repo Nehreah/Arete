@@ -22,7 +22,8 @@ class SnakeNoTocaLaMascotaTest {
     @Test fun `Jugar sigue siendo vm play y Snake esta en Comer sin tocar el repositorio`() {
         val t = src("gui/tamagotchi/PetScreen.kt").readText()
         assertTrue(t.contains("onClick = vm::play"))
-        assertTrue(t.contains("onSelectSnake = { dialogoComida = false; snakeAbierto = true }"))
+        assertTrue(t.contains("onSelectSnake = { dialogoComida = false; abrirJuego(PetGame.SNAKE) }"))
+        assertTrue(t.contains("val snakeAbierto = activeGame == PetGame.SNAKE"))
         assertTrue(!t.contains("repository.play("))
         assertTrue(!t.contains("repository.feed("))
     }

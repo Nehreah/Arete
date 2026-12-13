@@ -209,39 +209,24 @@ class SesionViewModel(
         }
     }
 
-    /**
-     * Elimina permanentemente la cuenta y todos los datos del usuario localmente.
-     */
+    private var borradoSolicitado = false
+
+    /** Mientras Android procesa el borrado no se cambia la sesión ni se anuncia éxito. */
     fun eliminarCuenta(
-        contexto: android.content.Context? = null,
-        gestorOutboxLocal: com.renea.arete_social.data.local.outbox.GestorOutboxLocal? = null,
-        cacheUsuariosLocal: com.renea.arete_social.data.local.perfil.CacheUsuariosLocal? = null,
-        onLimpiarDatosApp: (suspend () -> Unit)? = null,
-        onCompletado: (() -> Unit)? = null
+        solicitarBorrado: suspend () -> Unit,
+        onError: (String) -> Unit
     ) {
+        if (borradoSolicitado) return
+        borradoSolicitado = true
         viewModelScope.launch {
-            _estado.value = SesionUiState.Cargando
             try {
-                if (onLimpiarDatosApp != null) {
-                    onLimpiarDatosApp()
-                } else {
-                    cacheUsuariosLocal?.limpiar()
-                    gestorOutboxLocal?.purgarTodo()
-                }
-                repositorioAutenticacion?.eliminarCuenta()
+                solicitarBorrado()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
-                _estado.value = SesionUiState.Error("No se pudo completar el borrado de los datos locales.")
-                return@launch
+                borradoSolicitado = false
+                onError("No se pudo solicitar el borrado a Android. Puedes volver a intentarlo.")
             }
-
-            GestorSesionLocal.limpiar()
-            GestorAmistades.limpiar()
-            GestorPerfilEfemero.limpiar()
-            GestorPerfilDatosTemporales.limpiar()
-            _estado.value = SesionUiState.Inactivo
-            onCompletado?.invoke()
         }
     }
 }

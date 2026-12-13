@@ -9,6 +9,7 @@ enum class EstadoEnvioOutbox {
     ENVIADO,
     ACEPTADO_POR_ENLACE,
     PUBLICADO_POR_ENLACE,
+    REPLICADO,
     ENTREGADO,
     REQUIERE_ATENCION
 }
@@ -37,8 +38,9 @@ data class MensajeOutbox(
         destinatarioId = destinatarioId,
         estadoEntrega = when (estado) {
             EstadoEnvioOutbox.PENDIENTE, EstadoEnvioOutbox.ENVIANDO -> EstadoEntregaMensaje.PENDIENTE
-            EstadoEnvioOutbox.ACEPTADO_POR_ENLACE, EstadoEnvioOutbox.PUBLICADO_POR_ENLACE ->
-                EstadoEntregaMensaje.ACEPTADO_POR_ENLACE
+            EstadoEnvioOutbox.ACEPTADO_POR_ENLACE -> EstadoEntregaMensaje.ACEPTADO_POR_ENLACE
+            EstadoEnvioOutbox.PUBLICADO_POR_ENLACE -> EstadoEntregaMensaje.PUBLICADO
+            EstadoEnvioOutbox.REPLICADO -> EstadoEntregaMensaje.REPLICADO
             EstadoEnvioOutbox.ENVIADO -> EstadoEntregaMensaje.SIN_CONFIRMACION
             EstadoEnvioOutbox.ENTREGADO -> EstadoEntregaMensaje.ENTREGADO
             EstadoEnvioOutbox.REQUIERE_ATENCION -> EstadoEntregaMensaje.REQUIERE_ATENCION

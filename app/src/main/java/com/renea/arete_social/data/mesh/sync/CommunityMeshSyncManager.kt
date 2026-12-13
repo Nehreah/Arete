@@ -6,10 +6,12 @@ import android.util.Log
 import androidx.room.withTransaction
 import kotlin.time.Duration.Companion.milliseconds
 import com.renea.arete_social.data.community.CommunityAuthority
+import com.renea.arete_social.data.community.CommunityJoinRequests
 import com.renea.arete_social.data.community.CommunityLedger
 import com.renea.arete_social.data.community.CommunityMemberState
 import com.renea.arete_social.data.community.CommunityRepositoryLocal
 import com.renea.arete_social.data.community.EpochKeyManager
+import com.renea.arete_social.data.identity.DeviceKeyManager
 import com.renea.arete_social.data.identity.IdentityManager
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.data.local.room.AppLocalDatabase
@@ -37,10 +39,14 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.builtins.ListSerializer
 import com.renea.arete_social.feature.comunidades.PublicacionMuro
 import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
+import java.security.KeyFactory
+import java.security.MessageDigest
+import java.security.spec.X509EncodedKeySpec
 import java.util.UUID
 
 /**
@@ -59,7 +65,10 @@ class CommunityMeshSyncManager(
     private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
     private val signatureManager: com.renea.arete_social.data.identity.SignatureManager? = null,
     private val clavesEpoca: EpochKeyManager? = null,
-    identidadMuro: IdentityManager? = null
+    private val identidadMuro: IdentityManager? = null,
+    private val deviceKeyManager: DeviceKeyManager? = null,
+    private val deviceIdProvider: (() -> UUID)? = null,
+    private val context: android.content.Context? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val json = Json { ignoreUnknownKeys = true }
@@ -70,6 +79,38 @@ class CommunityMeshSyncManager(
 
     // G-01: Cola de operaciones pendientes cuando se detecta un salto de secuencia (Gap Repair)
     private val colaPendientePorComunidad = java.util.concurrent.ConcurrentHashMap<String, MutableList<String>>()
+    private val adminTargetsPorComunidad = java.util.concurrent.ConcurrentHashMap<String, MutableSet<String>>()
+    private val usuarioPorIk = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val dkaPorIk = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val routingPrefs by lazy {
+        context?.applicationContext?.getSharedPreferences("arete_comm_private_routing", android.content.Context.MODE_PRIVATE)
+    }
+
+    @Serializable
+    internal data class PrivateInvitePayload(
+        val communityIdHex: String,
+        val genesisOpHex: String,
+        val opsHex: List<String> = emptyList(),
+        val ownerUsuarioId: String = "",
+        val adminUsuarioIds: List<String> = emptyList(),
+        val inviterIkHex: String = "",
+        val inviterDkaPublicKeyDerHex: String = ""
+    )
+
+    @Serializable
+    internal data class EpochKeySharePayload(
+        val communityIdHex: String,
+        val epochIdHex: String,
+        val recipientIkHex: String,
+        val ephemeralPublicKeyBase64: String = "",
+        val ivBase64: String = "",
+        val encryptedKeBase64: String = "",
+        val directKeBase64: String? = null,
+        val opsHex: List<String> = emptyList(),
+        val senderIkHex: String = "",
+        val senderUsuarioId: String = "",
+        val senderDkaPublicKeyDerHex: String = ""
+    )
 
     sealed class SyncEvent {
         data class ResumenEnviado(val communityIdHex: String, val ownerHeadSeq: Long) : SyncEvent()
@@ -95,12 +136,95 @@ class CommunityMeshSyncManager(
         private const val PREFIX_POSTS_REQ = "COMM_SYNC_POSTS_REQ"
         const val PREFIX_POST_LIKE = "COMM_SYNC_LIKE:"
         const val PREFIX_CIFRADO = "COMM_CIFRADO:"
+        const val PREFIX_PRIVATE_INVITE = "COMM_SYNC_INVITE:"
+        const val PREFIX_PRIVATE_JOIN_REQ = "COMM_SYNC_JOIN_REQ:"
+        const val PREFIX_EPOCH_KEY_SHARE = "COMM_SYNC_KEY_SHARE:"
+        const val PREFIX_PRIVATE_REVOCATION = "COMM_SYNC_REVOKE:"
         private const val CHUNK_SIZE_OPERACIONES = 5
         private val ID_SAFE_REGEX = Regex("^[a-zA-Z0-9_\\-]{2,130}$")
     }
 
     private fun esPublica(comunidad: CommunityEntity): Boolean =
         comunidad.tipo.esTipoComunidadAbierta()
+
+    private fun esOnboardingPrivadoDirigido(paquete: PaqueteMesh): Boolean {
+        if (paquete.destinatarioId == null) return false
+        return paquete.contenido.startsWith(PREFIX_PRIVATE_INVITE) ||
+            paquete.contenido.startsWith(PREFIX_PRIVATE_JOIN_REQ) ||
+            paquete.contenido.startsWith(PREFIX_EPOCH_KEY_SHARE) ||
+            paquete.contenido.startsWith(PREFIX_PRIVATE_REVOCATION)
+    }
+
+    private fun miDkaPublicaHex(): String {
+        val dkm = deviceKeyManager ?: return ""
+        val devId = deviceIdProvider?.invoke() ?: identidadMuro?.getOrLoadDeviceId(context) ?: return ""
+        return runCatching { dkm.getOrCreateDkaKeyPair(devId.toString()).public.encoded.toHex() }.getOrDefault("")
+    }
+
+    private fun miIkHexSeguro(): String =
+        runCatching {
+            resolverIdentidad?.miIkHex()
+                ?: identidadMuro?.takeIf { it.isLoaded }?.ikPublicBytes?.let(::bytesToHex)
+                ?: ""
+        }.getOrDefault("")
+
+    private fun registrarUsuarioParaIk(ikHex: String, usuarioId: String) {
+        if (ikHex.isBlank() || usuarioId.isBlank()) return
+        val cleanIk = ikHex.lowercase()
+        usuarioPorIk[cleanIk] = usuarioId
+        resolverIdentidad?.registrarVinculo(usuarioId, cleanIk)
+        routingPrefs?.edit()?.putString("ik_user_$cleanIk", usuarioId)?.apply()
+    }
+
+    private fun usuarioConocidoDeIk(ikHex: String): String? {
+        val cleanIk = ikHex.lowercase()
+        usuarioPorIk[cleanIk]?.let { return it }
+        routingPrefs?.getString("ik_user_$cleanIk", null)?.takeIf { it.isNotBlank() }?.let {
+            usuarioPorIk[cleanIk] = it
+            return it
+        }
+        val resuelto = resolverIdentidad?.usuarioDe(cleanIk)?.takeIf { !it.equals(cleanIk, ignoreCase = true) }
+        return resuelto
+    }
+
+    private fun registrarDkaParaIk(ikHex: String, dkaHex: String) {
+        if (ikHex.isBlank() || dkaHex.isBlank()) return
+        val cleanIk = ikHex.lowercase()
+        dkaPorIk[cleanIk] = dkaHex
+        routingPrefs?.edit()?.putString("ik_dka_$cleanIk", dkaHex)?.apply()
+    }
+
+    private suspend fun dkaConocidaDeIk(communityIdHex: String, ikHex: String): String? {
+        val cleanIk = ikHex.lowercase()
+        dkaPorIk[cleanIk]?.let { return it }
+        routingPrefs?.getString("ik_dka_$cleanIk", null)?.takeIf { it.isNotBlank() }?.let {
+            dkaPorIk[cleanIk] = it
+            return it
+        }
+        return communityRepositoryLocal?.findLatestJoinRequestDkaHex(communityIdHex, cleanIk)?.also {
+            registrarDkaParaIk(cleanIk, it)
+        }
+    }
+
+    private fun registrarDestinosAdmin(communityIdHex: String, targets: List<String>) {
+        val limpios = targets.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (limpios.isEmpty()) return
+        val set = adminTargetsPorComunidad.computeIfAbsent(communityIdHex) {
+            java.util.Collections.synchronizedSet(linkedSetOf())
+        }
+        set.addAll(limpios)
+        routingPrefs?.edit()?.putStringSet("admins_$communityIdHex", set.toSet())?.apply()
+    }
+
+    private fun destinosAdminConocidos(communityIdHex: String, comunidad: CommunityEntity): List<String> {
+        val set = linkedSetOf<String>()
+        adminTargetsPorComunidad[communityIdHex]?.let { synchronized(it) { set.addAll(it) } }
+        routingPrefs?.getStringSet("admins_$communityIdHex", null)?.let { set.addAll(it) }
+        usuarioConocidoDeIk(comunidad.ownerIkHex)?.let { set.add(it) }
+        comunidad.leaderIkHex?.let(::usuarioConocidoDeIk)?.let { set.add(it) }
+        val miId = miUsuarioIdProveedor()
+        return set.filter { it.isNotBlank() && it != miId && resolverIdentidad?.esMio(it) != true }
+    }
 
     internal suspend fun esMiembroConAcceso(comunidadId: String, usuarioId: String): Boolean {
         val comunidad = database.communityDao().getCommunity(comunidadId) ?: return false
@@ -138,6 +262,210 @@ class CommunityMeshSyncManager(
             if (cuerpo.length <= PaqueteMesh.MAX_CONTENIDO_MESH_CHARS) {
                 enviarPorMalla(dirigido.copy(contenido = cuerpo))
             }
+        }
+    }
+
+    suspend fun invitarMiembroPrivado(communityIdHex: String, destinoUsuarioId: String): Boolean {
+        val remitenteId = miUsuarioIdProveedor() ?: return false
+        if (destinoUsuarioId.isBlank() || destinoUsuarioId == remitenteId) return false
+        return withContext(ioDispatcher) {
+            runCatching {
+                val comunidad = database.communityDao().getCommunity(communityIdHex) ?: return@withContext false
+                if (comunidad.isDissolved || !esMiembroAutorizado(communityIdHex, remitenteId, comunidad, soloAdmin = true)) {
+                    return@withContext false
+                }
+                val ops = database.ledgerDao().getOperationsForCommunity(communityIdHex)
+                val genesis = ops.firstOrNull { it.operationType == OperationEnvelope.TYPE_GENESIS.toInt() }
+                    ?: return@withContext false
+                val genesisHex = bytesToHex(entityToEnvelope(genesis).encodeFullOperation())
+                val soporteOps = ops.filter {
+                    it.operationType in setOf(
+                        OperationEnvelope.TYPE_RULE_CHANGE.toInt(),
+                        OperationEnvelope.TYPE_LEADER_DESIGNATE.toInt(),
+                        OperationEnvelope.TYPE_ADMIN_DESIGNATE.toInt()
+                    )
+                }.takeLast(6).map { bytesToHex(entityToEnvelope(it).encodeFullOperation()) }
+
+                val ownerUsuarioId = usuarioConocidoDeIk(comunidad.ownerIkHex)
+                    ?: if (resolverIdentidad?.esMio(comunidad.ownerIkHex) == true) remitenteId else ""
+                val admins = database.communityDao().getActiveMembers(communityIdHex)
+                    .filter { it.role in setOf("OWNER", "LEADER", "ADMIN") }
+                    .mapNotNull { usuarioConocidoDeIk(it.authorIkHex) }
+                    .distinct()
+                val payload = PrivateInvitePayload(
+                    communityIdHex = communityIdHex,
+                    genesisOpHex = genesisHex,
+                    opsHex = soporteOps,
+                    ownerUsuarioId = ownerUsuarioId,
+                    adminUsuarioIds = (admins + remitenteId).distinct(),
+                    inviterIkHex = miIkHexSeguro(),
+                    inviterDkaPublicKeyDerHex = miDkaPublicaHex()
+                )
+                val contenido = "$PREFIX_PRIVATE_INVITE${json.encodeToString(PrivateInvitePayload.serializer(), payload)}"
+                if (contenido.length > PaqueteMesh.MAX_CONTENIDO_MESH_CHARS) return@withContext false
+                enviarPorMalla(
+                    PaqueteMesh(
+                        id = UUID.randomUUID().toString(),
+                        chatId = "$CHAT_PREFIX$communityIdHex",
+                        remitenteId = remitenteId,
+                        destinatarioId = destinoUsuarioId,
+                        contenido = contenido
+                    )
+                )
+                true
+            }.getOrDefault(false)
+        }
+    }
+
+    suspend fun enviarSolicitudIngresoPrivada(
+        communityIdHex: String,
+        joinRequestOp: OperationEnvelope
+    ): Boolean {
+        val remitenteId = miUsuarioIdProveedor() ?: return false
+        return withContext(ioDispatcher) {
+            runCatching {
+                val comunidad = database.communityDao().getCommunity(communityIdHex) ?: return@withContext false
+                if (comunidad.isDissolved) return@withContext false
+                val destinos = destinosAdminConocidos(communityIdHex, comunidad)
+                if (destinos.isEmpty()) return@withContext false
+                val opHex = bytesToHex(joinRequestOp.encodeFullOperation())
+                val contenido = "$PREFIX_PRIVATE_JOIN_REQ$opHex"
+                if (contenido.length > PaqueteMesh.MAX_CONTENIDO_MESH_CHARS) return@withContext false
+                for (destino in destinos) {
+                    enviarPorMalla(
+                        PaqueteMesh(
+                            id = UUID.randomUUID().toString(),
+                            chatId = "$CHAT_PREFIX$communityIdHex",
+                            remitenteId = remitenteId,
+                            destinatarioId = destino,
+                            contenido = contenido
+                        )
+                    )
+                }
+                true
+            }.getOrDefault(false)
+        }
+    }
+
+    suspend fun entregarClaveEpocaAMiembro(
+        communityIdHex: String,
+        epochIdBytes: ByteArray,
+        ke: ByteArray,
+        targetIkHex: String,
+        targetDkaPubHex: String? = null,
+        targetUsuarioId: String? = null,
+        opsIncluidas: List<OperationEnvelope> = emptyList()
+    ): Boolean {
+        val remitenteId = miUsuarioIdProveedor() ?: return false
+        val gestionClaves = clavesEpoca ?: return false
+        return withContext(ioDispatcher) {
+            runCatching {
+                val destino = targetUsuarioId?.takeIf {
+                    it.isNotBlank() && !it.equals(targetIkHex, ignoreCase = true)
+                } ?: usuarioConocidoDeIk(targetIkHex) ?: return@withContext false
+                if (resolverIdentidad?.esMio(destino) == true || destino == remitenteId) return@withContext false
+                val cleanTargetIk = targetIkHex.lowercase()
+                val dkaHex = targetDkaPubHex?.takeIf { it.isNotBlank() }
+                    ?: dkaConocidaDeIk(communityIdHex, cleanTargetIk)
+                val dkaPub = dkaHex?.let {
+                    runCatching {
+                        KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(hexToBytes(it)))
+                    }.getOrNull()
+                }
+                val opsHex = opsIncluidas.map { bytesToHex(it.encodeFullOperation()) }
+                val payload = if (dkaPub != null) {
+                    val share = gestionClaves.createEpochKeyShare(
+                        communityId = hexToBytes(communityIdHex),
+                        epochId = epochIdBytes,
+                        ke = ke,
+                        recipientIk = hexToBytes(cleanTargetIk),
+                        recipientDkaPublic = dkaPub
+                    )
+                    EpochKeySharePayload(
+                        communityIdHex = communityIdHex,
+                        epochIdHex = bytesToHex(epochIdBytes),
+                        recipientIkHex = cleanTargetIk,
+                        ephemeralPublicKeyBase64 = Base64.encodeToString(share.ephemeralPublicKey, Base64.NO_WRAP),
+                        ivBase64 = Base64.encodeToString(share.iv, Base64.NO_WRAP),
+                        encryptedKeBase64 = Base64.encodeToString(share.encryptedKe, Base64.NO_WRAP),
+                        opsHex = opsHex,
+                        senderIkHex = miIkHexSeguro(),
+                        senderUsuarioId = remitenteId,
+                        senderDkaPublicKeyDerHex = miDkaPublicaHex()
+                    )
+                } else {
+                    EpochKeySharePayload(
+                        communityIdHex = communityIdHex,
+                        epochIdHex = bytesToHex(epochIdBytes),
+                        recipientIkHex = cleanTargetIk,
+                        directKeBase64 = Base64.encodeToString(ke, Base64.NO_WRAP),
+                        opsHex = opsHex,
+                        senderIkHex = miIkHexSeguro(),
+                        senderUsuarioId = remitenteId,
+                        senderDkaPublicKeyDerHex = miDkaPublicaHex()
+                    )
+                }
+                val contenido = "$PREFIX_EPOCH_KEY_SHARE${json.encodeToString(EpochKeySharePayload.serializer(), payload)}"
+                if (contenido.length > PaqueteMesh.MAX_CONTENIDO_MESH_CHARS) return@withContext false
+                enviarPorMalla(
+                    PaqueteMesh(
+                        id = UUID.randomUUID().toString(),
+                        chatId = "$CHAT_PREFIX$communityIdHex",
+                        remitenteId = remitenteId,
+                        destinatarioId = destino,
+                        contenido = contenido
+                    )
+                )
+                true
+            }.getOrDefault(false)
+        }
+    }
+
+    suspend fun distribuirNuevaEpocaTrasExpulsion(
+        communityIdHex: String,
+        newEpochIdBytes: ByteArray,
+        newKe: ByteArray,
+        opsIncluidas: List<OperationEnvelope>,
+        expelledIkHex: String
+    ): Boolean {
+        return withContext(ioDispatcher) {
+            runCatching {
+                val miembrosActivos = database.communityDao().getActiveMembers(communityIdHex)
+                    .filter {
+                        !it.authorIkHex.equals(expelledIkHex, ignoreCase = true) &&
+                            resolverIdentidad?.esMio(it.authorIkHex) != true
+                    }
+                var entregados = 0
+                for (miembro in miembrosActivos) {
+                    val ok = entregarClaveEpocaAMiembro(
+                        communityIdHex = communityIdHex,
+                        epochIdBytes = newEpochIdBytes,
+                        ke = newKe,
+                        targetIkHex = miembro.authorIkHex,
+                        opsIncluidas = opsIncluidas
+                    )
+                    if (ok) entregados++
+                }
+                val destinoExpulsado = usuarioConocidoDeIk(expelledIkHex)
+                val expelOp = opsIncluidas.firstOrNull { it.operationType == OperationEnvelope.TYPE_EXPEL }
+                val remitenteId = miUsuarioIdProveedor()
+                if (destinoExpulsado != null && expelOp != null && remitenteId != null) {
+                    val opHex = bytesToHex(expelOp.encodeFullOperation())
+                    val contenido = "$PREFIX_PRIVATE_REVOCATION$opHex"
+                    if (contenido.length <= PaqueteMesh.MAX_CONTENIDO_MESH_CHARS) {
+                        enviarPorMalla(
+                            PaqueteMesh(
+                                id = UUID.randomUUID().toString(),
+                                chatId = "$CHAT_PREFIX$communityIdHex",
+                                remitenteId = remitenteId,
+                                destinatarioId = destinoExpulsado,
+                                contenido = contenido
+                            )
+                        )
+                    }
+                }
+                entregados > 0
+            }.getOrDefault(false)
         }
     }
 
@@ -441,7 +769,7 @@ class CommunityMeshSyncManager(
                 ) as? BuzonCiegoCripto.ResultadoDesenvolverSobre.Ok ?: return false
                 original.copy(contenido = abierto.payloadBytes.toString(Charsets.UTF_8))
             } else {
-                if (comunidad != null && !esPublica(comunidad)) return false
+                if (comunidad != null && !esPublica(comunidad) && !esOnboardingPrivadoDirigido(original)) return false
                 original
             }
         } else original
@@ -548,12 +876,15 @@ class CommunityMeshSyncManager(
                             SyncEvent.OperacionesRecibidas(communityIdHex, opsInsertadas)
                         )
                         val comunidad = database.communityDao().getCommunity(communityIdHex)
-                        if (opsInsertadas > 0 && comunidad != null && esPublica(comunidad) && !comunidad.isDissolved) {
-                            enviarPorMalla(PaqueteMesh(
+                        if (opsInsertadas > 0 && comunidad != null && !comunidad.isDissolved &&
+                            (esPublica(comunidad) || esMiembroAutorizado(communityIdHex, remitenteId, comunidad, soloAdmin = false))
+                        ) {
+                            val reqPosts = PaqueteMesh(
                                 id = UUID.randomUUID().toString(), chatId = paquete.chatId,
                                 remitenteId = remitenteId, destinatarioId = paquete.remitenteId,
                                 contenido = PREFIX_POSTS_REQ
-                            ))
+                            )
+                            if (esPublica(comunidad)) enviarPorMalla(reqPosts) else enviarComunidad(reqPosts)
                         }
                         true
                     }
@@ -715,10 +1046,36 @@ class CommunityMeshSyncManager(
 
                     paquete.contenido == PREFIX_POSTS_REQ -> {
                         val comunidad = database.communityDao().getCommunity(communityIdHex)
-                        if (paquete.destinatarioId != null && comunidad != null && esPublica(comunidad) && !comunidad.isDissolved) {
+                        val autorizado = comunidad != null && !comunidad.isDissolved &&
+                            (esPublica(comunidad) || esMiembroAutorizado(communityIdHex, paquete.remitenteId, comunidad, soloAdmin = false))
+                        if (paquete.destinatarioId != null && autorizado) {
+                            if (comunidad != null && !esPublica(comunidad)) {
+                                emitirTodosLosMiembros(communityIdHex, destinatarioId = paquete.remitenteId)
+                            }
                             emitirTodasLasPublicaciones(communityIdHex, destinatarioId = paquete.remitenteId)
                         }
                         true
+                    }
+
+                    paquete.contenido.startsWith(PREFIX_PRIVATE_INVITE) -> {
+                        procesarInvitacionPrivada(communityIdHex, paquete, remitenteId)
+                    }
+
+                    paquete.contenido.startsWith(PREFIX_PRIVATE_JOIN_REQ) -> {
+                        procesarSolicitudIngresoPrivada(communityIdHex, paquete, remitenteId)
+                    }
+
+                    paquete.contenido.startsWith(PREFIX_EPOCH_KEY_SHARE) -> {
+                        procesarEpochKeyShare(communityIdHex, paquete, remitenteId)
+                    }
+
+                    paquete.contenido.startsWith(PREFIX_PRIVATE_REVOCATION) -> {
+                        val destino = paquete.destinatarioId ?: return@withContext false
+                        if (destino != remitenteId && resolverIdentidad?.esMio(destino) != true) return@withContext false
+                        val opHex = paquete.contenido.removePrefix(PREFIX_PRIVATE_REVOCATION)
+                        val aplicada = procesarOperacionEntrante(communityIdHex, opHex)
+                        if (aplicada) _eventosSincronizacion.emit(SyncEvent.MiembrosActualizados(communityIdHex))
+                        aplicada
                     }
 
                     paquete.contenido.startsWith(PREFIX_POST_NEW) || paquete.contenido.startsWith(PREFIX_POSTS_SYNC) -> {
@@ -801,10 +1158,272 @@ class CommunityMeshSyncManager(
         }
     }
 
+    private fun verificarFirmaOperacion(envelope: OperationEnvelope): Boolean {
+        if (envelope.signatureBytes.isEmpty()) {
+            SyncLogger.w(TAG, "Operación mesh rechazada: firma ausente (tipo=${envelope.operationType})")
+            return false
+        }
+        val authorKey = OperationValidator.reconstructPublicKey(envelope.authorIk)
+        val signatureValid = if (authorKey != null && OperationValidator.verifySignature(envelope, authorKey)) {
+            true
+        } else {
+            val dksKey = OperationValidator.decodePublicKeyX509(envelope.authorIk)
+            (dksKey != null && OperationValidator.verifySignature(envelope, dksKey)) ||
+                (signatureManager?.verifyOperation(envelope) == true)
+        }
+        if (!signatureValid) {
+            SyncLogger.w(TAG, "Operación mesh rechazada: firma criptográfica inválida (tipo=${envelope.operationType})")
+        }
+        return signatureValid
+    }
+
+    private suspend fun procesarInvitacionPrivada(
+        communityIdHex: String,
+        paquete: PaqueteMesh,
+        miUsuarioId: String
+    ): Boolean {
+        val destino = paquete.destinatarioId ?: return false
+        if (destino != miUsuarioId && resolverIdentidad?.esMio(destino) != true) return false
+        val payload = json.decodeFromString(
+            PrivateInvitePayload.serializer(),
+            paquete.contenido.removePrefix(PREFIX_PRIVATE_INVITE)
+        )
+        if (!payload.communityIdHex.equals(communityIdHex, ignoreCase = true)) return false
+        val genesisBytes = hexToBytes(payload.genesisOpHex)
+        if (!OperationValidator.validateBasicEnvelope(genesisBytes).isValid) return false
+        val genesisEnv = OperationEnvelope.decode(genesisBytes)
+        if (genesisEnv.operationType != OperationEnvelope.TYPE_GENESIS ||
+            !genesisEnv.calculateOpIdHex().equals(communityIdHex, ignoreCase = true) ||
+            !verificarFirmaOperacion(genesisEnv)
+        ) return false
+        val genesisBody = runCatching {
+            json.decodeFromString<CommunityLedger.GenesisBody>(String(genesisEnv.bodyBytes, Charsets.UTF_8))
+        }.getOrNull() ?: return false
+
+        val ownerIkHex = bytesToHex(genesisEnv.authorIk)
+        val inviterIkClean = payload.inviterIkHex.trim().lowercase()
+        if (inviterIkClean.isNotBlank() && inviterIkClean != ownerIkHex.lowercase() && payload.opsHex.isEmpty()) {
+            return false
+        }
+
+        val guardada = procesarOperacionEntrante(
+            channelCommunityIdHex = communityIdHex,
+            opHex = payload.genesisOpHex,
+            drenarPendientes = false,
+            permitirGenesisPrivado = true
+        )
+        for (opHex in payload.opsHex) {
+            procesarOperacionEntrante(communityIdHex, opHex, drenarPendientes = false)
+        }
+        val comunidad = database.communityDao().getCommunity(communityIdHex) ?: return false
+        if (inviterIkClean.isNotBlank()) {
+            if (!esMiembroAutorizado(communityIdHex, inviterIkClean, comunidad, soloAdmin = true)) {
+                return false
+            }
+            registrarUsuarioParaIk(inviterIkClean, paquete.remitenteId)
+            if (payload.inviterDkaPublicKeyDerHex.isNotBlank()) {
+                registrarDkaParaIk(inviterIkClean, payload.inviterDkaPublicKeyDerHex)
+            }
+        } else {
+            registrarUsuarioParaIk(ownerIkHex, paquete.remitenteId)
+        }
+        if (payload.ownerUsuarioId.isNotBlank()) {
+            registrarUsuarioParaIk(ownerIkHex, payload.ownerUsuarioId)
+        }
+        registrarDestinosAdmin(
+            communityIdHex,
+            listOf(paquete.remitenteId, payload.ownerUsuarioId) + payload.adminUsuarioIds
+        )
+        if (guardada || payload.opsHex.isNotEmpty()) {
+            _eventosSincronizacion.emit(SyncEvent.OperacionesRecibidas(communityIdHex, 1))
+        }
+        return true
+    }
+
+    private suspend fun procesarSolicitudIngresoPrivada(
+        communityIdHex: String,
+        paquete: PaqueteMesh,
+        miUsuarioId: String
+    ): Boolean {
+        val destino = paquete.destinatarioId ?: return false
+        if (destino != miUsuarioId && resolverIdentidad?.esMio(destino) != true) return false
+        val comunidad = database.communityDao().getCommunity(communityIdHex) ?: return false
+        if (comunidad.isDissolved || !esMiembroAutorizado(communityIdHex, miUsuarioId, comunidad, soloAdmin = true)) {
+            return false
+        }
+        val opHex = paquete.contenido.removePrefix(PREFIX_PRIVATE_JOIN_REQ)
+        val opBytes = hexToBytes(opHex)
+        if (!OperationValidator.validateBasicEnvelope(opBytes).isValid) return false
+        val envelope = OperationEnvelope.decode(opBytes)
+        if (envelope.operationType != OperationEnvelope.TYPE_JOIN_REQUEST ||
+            !bytesToHex(envelope.communityId).equals(communityIdHex, ignoreCase = true) ||
+            !verificarFirmaOperacion(envelope)
+        ) return false
+        val applicantIkHex = bytesToHex(envelope.authorIk).lowercase()
+        val body = runCatching {
+            json.decodeFromString(
+                CommunityJoinRequests.JoinRequestPayload.serializer(),
+                String(envelope.bodyBytes, Charsets.UTF_8)
+            )
+        }.getOrNull() ?: return false
+        if (!body.applicantIkHex.equals(applicantIkHex, ignoreCase = true)) return false
+        val dkaValida = runCatching {
+            KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(hexToBytes(body.applicantDkaPublicKeyDerHex)))
+        }.isSuccess
+        if (!dkaValida) return false
+
+        val miembroActual = database.communityDao().getMember(communityIdHex, applicantIkHex)
+        if (miembroActual?.status in setOf("ACTIVE", "BANNED", "EXPELLED")) {
+            return true
+        }
+        val aplicado = communityRepositoryLocal?.applyOperation(communityIdHex, envelope)
+        if (aplicado != null && aplicado != OwnerSpine.EvaluationStatus.CONFIRMED) {
+            return false
+        }
+        if (communityRepositoryLocal == null) {
+            database.ledgerDao().insertOperation(envelopeToEntity(communityIdHex, envelope))
+        }
+        database.communityDao().upsertMember(
+            CommunityMemberEntity(
+                communityIdHex = communityIdHex,
+                authorIkHex = applicantIkHex,
+                role = "MEMBER",
+                status = "REQUESTED",
+                joinedAtOwnerSeq = 0L
+            )
+        )
+        registrarUsuarioParaIk(applicantIkHex, paquete.remitenteId)
+        registrarDkaParaIk(applicantIkHex, body.applicantDkaPublicKeyDerHex)
+        val cleanNombre = body.displayName.trim().take(64)
+        if (cleanNombre.isNotBlank()) {
+            runCatching {
+                val peerExistente = database.peerProfileDao().getPeer(applicantIkHex)
+                database.peerProfileDao().insertOrUpdate(
+                    (peerExistente ?: PeerProfileEntity(
+                        usuarioId = applicantIkHex,
+                        nombre = cleanNombre
+                    )).copy(
+                        nombre = cleanNombre,
+                        ultimaVezVisto = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+        _eventosSincronizacion.emit(SyncEvent.MiembrosActualizados(communityIdHex))
+        return true
+    }
+
+    private suspend fun procesarEpochKeyShare(
+        communityIdHex: String,
+        paquete: PaqueteMesh,
+        miUsuarioId: String
+    ): Boolean {
+        val destino = paquete.destinatarioId ?: return false
+        if (destino != miUsuarioId && resolverIdentidad?.esMio(destino) != true) return false
+        val gestionClaves = clavesEpoca ?: return false
+        val comunidad = database.communityDao().getCommunity(communityIdHex) ?: return false
+        if (comunidad.isDissolved) return false
+
+        val payload = json.decodeFromString(
+            EpochKeySharePayload.serializer(),
+            paquete.contenido.removePrefix(PREFIX_EPOCH_KEY_SHARE)
+        )
+        if (!payload.communityIdHex.equals(communityIdHex, ignoreCase = true)) return false
+        val miIk = miIkHexSeguro()
+        if (miIk.isNotBlank() && !miIk.equals(payload.recipientIkHex, ignoreCase = true)) return false
+
+        val senderAutorizado = (payload.senderIkHex.isNotBlank() &&
+            esMiembroAutorizado(communityIdHex, payload.senderIkHex, comunidad, soloAdmin = true)) ||
+            esMiembroAutorizado(communityIdHex, paquete.remitenteId, comunidad, soloAdmin = true)
+        if (!senderAutorizado) return false
+
+        val epochIdBytes = hexToBytes(payload.epochIdHex)
+        val communityIdBytes = hexToBytes(communityIdHex)
+        val ke = if (payload.ephemeralPublicKeyBase64.isNotBlank()) {
+            val dkm = deviceKeyManager ?: return false
+            val devId = deviceIdProvider?.invoke() ?: identidadMuro?.getOrLoadDeviceId(context) ?: return false
+            val dkaPriv = dkm.getOrCreateDkaKeyPair(devId.toString()).private
+            val share = EpochKeyManager.EpochKeyShare(
+                communityId = communityIdBytes,
+                epochId = epochIdBytes,
+                recipientIk = hexToBytes(payload.recipientIkHex),
+                ephemeralPublicKey = Base64.decode(payload.ephemeralPublicKeyBase64, Base64.NO_WRAP),
+                iv = Base64.decode(payload.ivBase64, Base64.NO_WRAP),
+                encryptedKe = Base64.decode(payload.encryptedKeBase64, Base64.NO_WRAP)
+            )
+            gestionClaves.decryptEpochKeyShare(share, dkaPriv)
+        } else {
+            val directB64 = payload.directKeBase64?.takeIf { it.isNotBlank() } ?: return false
+            Base64.decode(directB64, Base64.NO_WRAP)
+        }
+        if (ke.size != 32 || !MessageDigest.getInstance("SHA-256").digest(ke).contentEquals(epochIdBytes)) {
+            return false
+        }
+
+        if (communityRepositoryLocal != null) {
+            communityRepositoryLocal.storeEpochKey(communityIdHex, payload.epochIdHex, ke, isCanonical = true)
+        } else {
+            gestionClaves.storeEpochKey(communityIdBytes, epochIdBytes, ke, isCanonical = true)
+        }
+        database.communityDao().updateEpoch(communityIdHex, payload.epochIdHex)
+
+        if (payload.senderIkHex.isNotBlank()) {
+            registrarUsuarioParaIk(payload.senderIkHex, paquete.remitenteId)
+            if (payload.senderDkaPublicKeyDerHex.isNotBlank()) {
+                registrarDkaParaIk(payload.senderIkHex, payload.senderDkaPublicKeyDerHex)
+            }
+        }
+        registrarDestinosAdmin(communityIdHex, listOfNotNull(paquete.remitenteId, payload.senderUsuarioId.takeIf { it.isNotBlank() }))
+
+        var opsAplicadas = 0
+        for (opHex in payload.opsHex) {
+            if (procesarOperacionEntrante(communityIdHex, opHex)) opsAplicadas++
+        }
+        val miembroLocal = database.communityDao().getMember(communityIdHex, payload.recipientIkHex.lowercase())
+        if (miembroLocal?.status in setOf("EXPELLED", "LEFT", "BANNED")) {
+            if (communityRepositoryLocal != null) {
+                communityRepositoryLocal.clearEpochKeysForCommunity(communityIdHex)
+            } else {
+                gestionClaves.removeCommunityKeys(communityIdBytes)
+            }
+            return true
+        }
+
+        _eventosSincronizacion.emit(SyncEvent.OperacionesRecibidas(communityIdHex, opsAplicadas.coerceAtLeast(1)))
+        _eventosSincronizacion.emit(SyncEvent.MiembrosActualizados(communityIdHex))
+
+        val localHead = database.ledgerDao().getOwnerHead(communityIdHex)
+        val req = CommunitySyncProtocol.InventoryRequest(
+            communityIdHex = communityIdHex,
+            fromOwnerSeq = (localHead?.ownerHeadSeq ?: 0L) + 1L
+        )
+        val reqBase64 = Base64.encodeToString(CommunitySyncProtocol.serializeRequest(req), Base64.NO_WRAP)
+        enviarComunidad(
+            PaqueteMesh(
+                id = UUID.randomUUID().toString(),
+                chatId = "$CHAT_PREFIX$communityIdHex",
+                remitenteId = miUsuarioId,
+                destinatarioId = paquete.remitenteId,
+                contenido = "$PREFIX_REQ$reqBase64"
+            )
+        )
+        enviarComunidad(
+            PaqueteMesh(
+                id = UUID.randomUUID().toString(),
+                chatId = "$CHAT_PREFIX$communityIdHex",
+                remitenteId = miUsuarioId,
+                destinatarioId = paquete.remitenteId,
+                contenido = PREFIX_POSTS_REQ
+            )
+        )
+        return true
+    }
+
     private suspend fun procesarOperacionEntrante(
         channelCommunityIdHex: String,
         opHex: String,
-        drenarPendientes: Boolean = true
+        drenarPendientes: Boolean = true,
+        permitirGenesisPrivado: Boolean = false
     ): Boolean {
         return runCatching {
             val opBytes = hexToBytes(opHex)
@@ -818,22 +1437,7 @@ class CommunityMeshSyncManager(
             if (database.ledgerDao().getOperation(opIdHex) != null) return false
 
             // Validación estricta de firma criptográfica para TODAS las operaciones (incluido TYPE_GENESIS)
-            if (envelope.signatureBytes.isEmpty()) {
-                SyncLogger.w(TAG, "Operación mesh rechazada: firma ausente (tipo=${envelope.operationType})")
-                return false
-            }
-            val authorKey = OperationValidator.reconstructPublicKey(envelope.authorIk)
-            val signatureValid = if (authorKey != null && OperationValidator.verifySignature(envelope, authorKey)) {
-                true
-            } else {
-                val dksKey = OperationValidator.decodePublicKeyX509(envelope.authorIk)
-                (dksKey != null && OperationValidator.verifySignature(envelope, dksKey)) ||
-                    (signatureManager?.verifyOperation(envelope) == true)
-            }
-            if (!signatureValid) {
-                SyncLogger.w(TAG, "Operación mesh rechazada: firma criptográfica inválida (tipo=${envelope.operationType})")
-                return false
-            }
+            if (!verificarFirmaOperacion(envelope)) return false
 
             val opCommunityIdHex = bytesToHex(envelope.communityId)
 
@@ -846,7 +1450,9 @@ class CommunityMeshSyncManager(
                         val genesisBody = runCatching {
                             json.decodeFromString<CommunityLedger.GenesisBody>(bodyString)
                         }.getOrNull()
-                        if (clavesEpoca != null && genesisBody?.tipo?.esTipoComunidadAbierta() != true) {
+                        if (!permitirGenesisPrivado && clavesEpoca != null &&
+                            genesisBody?.tipo?.esTipoComunidadAbierta() != true
+                        ) {
                             return@withTransaction false
                         }
 
@@ -898,6 +1504,14 @@ class CommunityMeshSyncManager(
                     if (aplicado != OwnerSpine.EvaluationStatus.CONFIRMED) {
                         SyncLogger.w(TAG, "Operación rechazada por CommunityRepositoryLocal (status=$aplicado, tipo=${envelope.operationType})")
                         return false
+                    }
+                    if (envelope.operationType == OperationEnvelope.TYPE_EXPEL) {
+                        val targetIk = runCatching {
+                            json.decodeFromString<CommunityLedger.ExpelBody>(String(envelope.bodyBytes, Charsets.UTF_8)).targetIkHex
+                        }.getOrNull()
+                        if (targetIk != null && resolverIdentidad?.esMio(targetIk) == true) {
+                            repoLocal.clearEpochKeysForCommunity(targetCommunityIdHex)
+                        }
                     }
                 } else {
                     val entity = envelopeToEntity(targetCommunityIdHex, envelope)

@@ -135,6 +135,8 @@ internal fun BurbujaMensaje(
                         val entrega = when (mensaje.estadoEntrega) {
                             com.renea.arete_social.domain.model.EstadoEntregaMensaje.PENDIENTE -> "Pendiente"
                             com.renea.arete_social.domain.model.EstadoEntregaMensaje.ACEPTADO_POR_ENLACE -> "Esperando recibo"
+                            com.renea.arete_social.domain.model.EstadoEntregaMensaje.PUBLICADO -> "Publicado"
+                            com.renea.arete_social.domain.model.EstadoEntregaMensaje.REPLICADO -> "Replicado en grupo"
                             com.renea.arete_social.domain.model.EstadoEntregaMensaje.ENTREGADO -> "Entregado"
                             com.renea.arete_social.domain.model.EstadoEntregaMensaje.SIN_CONFIRMACION -> "Sin confirmación"
                             com.renea.arete_social.domain.model.EstadoEntregaMensaje.REQUIERE_ATENCION -> "No confirmado"

@@ -48,6 +48,10 @@ object AlmacenMediaPerfil {
         return directorioBase ?: File("/tmp/antired_media_fallback").apply { mkdirs() }
     }
 
+    private fun obtenerDirectorioRecibidos(): File {
+        return File(obtenerDirectorio(), "recibidos").apply { mkdirs() }
+    }
+
     /**
      * Calcula el hash SHA-256 de [bytes] devolviendo la cadena hexadecimal.
      */
@@ -98,10 +102,11 @@ object AlmacenMediaPerfil {
     private val EXT_SAFE_REGEX = Regex("^[a-zA-Z0-9]{1,10}$")
 
     /**
-     * Guarda directamente los bytes asociados a un hash recibido por la red (BLE o Wi-Fi).
+     * Guarda directamente los bytes recibidos por red (BLE o Wi-Fi) en el subdirectorio aislado de
+     * recibidos, evitando mezclar medios de terceros con medios propios servibles.
      */
     fun guardarBytesConHash(bytes: ByteArray, hashSha256: String, esMiniatura: Boolean = false, extension: String = "jpg"): File {
-        val dir = obtenerDirectorio()
+        val dir = obtenerDirectorioRecibidos()
         val hashReal = calcularHashSha256(bytes)
         val safeHash = if (HASH_SAFE_REGEX.matches(hashSha256) && hashReal.equals(hashSha256, ignoreCase = true)) {
             hashSha256
@@ -117,29 +122,51 @@ object AlmacenMediaPerfil {
     }
 
     /**
-     * Busca en disco un archivo existente cuyo nombre coincida con el hash dado.
+     * Busca en disco un archivo existente cuyo nombre o contenido SHA-256 coincida con [hashSha256].
+     * Si recibe un SHA-256 completo (64 hex), verifica el hash real del contenido.
      */
     fun obtenerArchivoPorHash(hashSha256: String): File? {
         val dir = obtenerDirectorio()
+        val dirRecibidos = File(dir, "recibidos")
         val safeHash = hashSha256.filter { it.isLetterOrDigit() }.take(12)
         if (safeHash.isBlank()) return null
-        return dir.listFiles { _, name -> name.contains(safeHash) }?.firstOrNull()
+        val completo = hashSha256.length == 64 && HASH_SAFE_REGEX.matches(hashSha256)
+        val candidatos = listOfNotNull(
+            dir.listFiles { file -> file.isFile && file.name.contains(safeHash, ignoreCase = true) },
+            dirRecibidos.takeIf { it.isDirectory }
+                ?.listFiles { file -> file.isFile && file.name.contains(safeHash, ignoreCase = true) }
+        ).flatMap { it.asList() }
+        if (!completo) return candidatos.firstOrNull()
+        return candidatos.firstOrNull { archivo ->
+            val bytes = runCatching { archivo.readBytes() }.getOrNull() ?: return@firstOrNull false
+            calcularHashSha256(bytes).equals(hashSha256, ignoreCase = true)
+        }
+    }
+
+    /** Verifica un archivo existente en disco que coincida con el SHA-256 completo (64 hex). */
+    fun obtenerArchivoPorHashExacto(hashSha256: String): File? {
+        if (hashSha256.length != 64 || !HASH_SAFE_REGEX.matches(hashSha256)) return null
+        return obtenerArchivoPorHash(hashSha256)
     }
 
     /**
-     * Busca en disco un archivo de miniatura seguro para envío por Bluetooth (<= 50 KB).
-     * Prioriza archivos con prefijo "thumb_".
+     * Busca exclusivamente en medios PROPIOS (nunca en caché recibida de terceros) un archivo de
+     * miniatura seguro para envío por Bluetooth (<= 50 KB) con SHA-256 verificado.
      */
-    fun obtenerMediaSeguraBle(hashSha256: String): File? {
+    fun obtenerMediaPropiaSeguraBle(hashSha256: String): File? {
         val dir = obtenerDirectorio()
         if (hashSha256.length != 64 || !HASH_SAFE_REGEX.matches(hashSha256)) return null
-        val candidatos = dir.listFiles { _, name -> name.contains(hashSha256.take(12), ignoreCase = true) }
-            ?: return null
+        val candidatos = dir.listFiles { file ->
+            file.isFile && file.name.contains(hashSha256.take(12), ignoreCase = true)
+        } ?: return null
         return candidatos.firstOrNull { archivo ->
             val bytes = leerImagenLocal(archivo.path, 50 * 1024) ?: return@firstOrNull false
             calcularHashSha256(bytes).equals(hashSha256, ignoreCase = true)
         }
     }
+
+    /** Alias compatible: solo expone medios propios para evitar re-servir cachés de terceros. */
+    fun obtenerMediaSeguraBle(hashSha256: String): File? = obtenerMediaPropiaSeguraBle(hashSha256)
 
     /** Abre exclusivamente imágenes de nuestro almacén, nunca ubicaciones indicadas por otro nodo. */
     internal fun leerImagenLocal(ruta: String, maxBytes: Int): ByteArray? = runCatching {
@@ -150,7 +177,10 @@ object AlmacenMediaPerfil {
 
     internal fun archivoImagenLocal(ruta: String): File? = runCatching {
         val base = directorioBase?.canonicalFile ?: return null
-        File(ruta.removePrefix("file://")).canonicalFile.takeIf { it.parentFile == base && it.isFile }
+        val recibidos = File(base, "recibidos").canonicalFile
+        File(ruta.removePrefix("file://")).canonicalFile.takeIf {
+            (it.parentFile == base || it.parentFile == recibidos) && it.isFile
+        }
     }.getOrNull()
 
     internal fun esImagenValida(bytes: ByteArray): Boolean {
@@ -166,7 +196,8 @@ object AlmacenMediaPerfil {
      */
     fun obtenerOGenerarHashMiniatura(rutaArchivo: String, esAvatar: Boolean): String? {
         return runCatching {
-            val f = archivoImagenLocal(rutaArchivo) ?: return@runCatching null
+            val base = directorioBase?.canonicalFile ?: return@runCatching null
+            val f = archivoImagenLocal(rutaArchivo)?.takeIf { it.parentFile == base } ?: return@runCatching null
             val bytesOriginal = leerImagenLocal(f.path, maxBytes = MAX_BYTES_IMAGEN_LEGADA) ?: return@runCatching null
             val dir = obtenerDirectorio()
 

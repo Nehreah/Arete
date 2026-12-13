@@ -15,8 +15,20 @@ internal class ProteccionMesh(private val cifrador: CifradorE2ee) {
             canal == ProtocoloCanalesMesh.CANAL_PERFIL_MEDIA ||
             canal == ProtocoloCanalesMesh.CANAL_PERFIL_SEC ||
             canal.startsWith(ProtocoloCanalesMesh.CANAL_ARCHIVOS_LAN_PREFIX) ||
+            (paquete.destinatarioId != null && (
+                paquete.contenido.startsWith(RepositorioMensajesHibrido.PREFIX_GRP_MSG) ||
+                    paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_CIFRADO) ||
+                    tieneSobre(paquete)
+                )) ||
             (canal.startsWith(CommunityMeshSyncManager.CHAT_PREFIX) &&
-                (paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_CIFRADO) || tieneSobre(paquete))) ||
+                (paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_CIFRADO) ||
+                    (paquete.destinatarioId != null && (
+                        paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_PRIVATE_INVITE) ||
+                            paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_PRIVATE_JOIN_REQ) ||
+                            paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_EPOCH_KEY_SHARE) ||
+                            paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_PRIVATE_REVOCATION)
+                        )) ||
+                    tieneSobre(paquete))) ||
             (paquete.destinatarioId != null &&
                 (canal == ProtocoloCanalesMesh.CANAL_PERFIL_SYNC || canal == ProtocoloCanalesMesh.CANAL_EVENT_SYNC))
     }

@@ -62,6 +62,8 @@ object GestorEncuentros {
     private const val PAUSA_REINTENTO_RESPALDO_MS = 30_000L
     /** Tras crear/aceptar un encuentro, un sondeo que ya iba en curso puede no verlo todavía. */
     private const val GRACIA_SESION_NUEVA_MS = 8_000L
+    @Volatile internal var timeoutConfirmacionMs: Long = 12_000L
+    @Volatile internal var reintentoRespuestaMs: Long = 3_500L
 
     private class Dependencias(
         val repositorio: RepositorioEncuentros,
@@ -85,6 +87,7 @@ object GestorEncuentros {
     private var scope: CoroutineScope? = null
     private var sondeo: Job? = null
     private var observadorMeshJob: Job? = null
+    private var confirmacionPendienteJob: Job? = null
     private val mutex = Mutex()
 
     @Volatile private var miUbicacion: Ubicacion? = null
@@ -162,9 +165,13 @@ object GestorEncuentros {
         sondeo = null
         observadorMeshJob?.cancel()
         observadorMeshJob = null
+        confirmacionPendienteJob?.cancel()
+        confirmacionPendienteJob = null
     }
 
     private fun limpiarEstado() {
+        confirmacionPendienteJob?.cancel()
+        confirmacionPendienteJob = null
         _sesionActiva.value = null
         _solicitudesRecibidas.value = emptyList()
         _aviso.value = null
@@ -251,7 +258,7 @@ object GestorEncuentros {
         // Notificar respuesta por mesh local.
         alcance.launch {
             val miNombre = d.miNombreProveedor?.invoke() ?: "Tu amistad"
-            val enviado = emitirPaqueteLocal(d, solicitud.remitenteId) {
+            suspend fun enviarRespuesta(): Boolean = emitirPaqueteLocal(d, solicitud.remitenteId) {
                 put("type", "ENCUENTRO_RESPUESTA")
                 put("encuentroId", solicitud.id)
                 put("remitenteId", d.miId)
@@ -259,6 +266,7 @@ object GestorEncuentros {
                 put("targetId", solicitud.remitenteId)
                 put("acepta", acepta)
             }
+            val enviado = enviarRespuesta()
 
             if (!enviado && d.router != null) {
                 enRespuesta -= solicitud.id
@@ -270,22 +278,54 @@ object GestorEncuentros {
             }
             if (acepta) {
                 nombres[solicitud.remitenteId] = solicitud.remitenteNombre
-                _sesionActiva.value = SesionEncuentro(
-                    id = solicitud.id,
-                    amigoId = solicitud.remitenteId,
-                    amigoNombre = solicitud.remitenteNombre,
-                    estado = EstadoEncuentro.ACTIVO,
-                    soySolicitante = false
-                )
-                ultimoCalculo = null
-                miUbicacion?.let { ubi ->
-                    transmitirUbicacionMesh(d, solicitud.id, solicitud.remitenteId, ubi)
+                if (d.router == null) {
+                    // Sin router local (solo repositorio), activar directamente.
+                    _sesionActiva.value = SesionEncuentro(
+                        id = solicitud.id,
+                        amigoId = solicitud.remitenteId,
+                        amigoNombre = solicitud.remitenteNombre,
+                        estado = EstadoEncuentro.ACTIVO,
+                        soySolicitante = false
+                    )
+                    ultimoCalculo = null
+                    capturar { d.repositorio.responder(solicitud.id, true) }
+                } else {
+                    // Esperar confirmación explícita de extremo a extremo antes de marcar ACTIVO y compartir GPS.
+                    _sesionActiva.value = SesionEncuentro(
+                        id = solicitud.id,
+                        amigoId = solicitud.remitenteId,
+                        amigoNombre = solicitud.remitenteNombre,
+                        estado = EstadoEncuentro.PENDIENTE,
+                        soySolicitante = false
+                    )
+                    ultimoCalculo = null
+                    confirmacionPendienteJob?.cancel()
+                    confirmacionPendienteJob = alcance.launch {
+                        val esperaReintento = reintentoRespuestaMs.coerceAtLeast(20L)
+                        val esperaTotal = timeoutConfirmacionMs.coerceAtLeast(esperaReintento + 20L)
+                        delay(esperaReintento)
+                        val aunPendiente = _sesionActiva.value?.let {
+                            it.id == solicitud.id && !it.soySolicitante && it.estado == EstadoEncuentro.PENDIENTE
+                        } == true
+                        if (aunPendiente) enviarRespuesta()
+                        delay(esperaTotal - esperaReintento)
+                        val expiro = _sesionActiva.value?.let {
+                            it.id == solicitud.id && !it.soySolicitante && it.estado == EstadoEncuentro.PENDIENTE
+                        } == true
+                        if (expiro) {
+                            cerrados += solicitud.id
+                            _sesionActiva.update { if (it?.id == solicitud.id) null else it }
+                            ultimoCalculo = null
+                            _aviso.value = "No llegó confirmación de ${solicitud.remitenteNombre}."
+                        }
+                    }
                 }
+            } else {
+                capturar { d.repositorio.responder(solicitud.id, false) }
+                    .onFailure {
+                        Log.w("Encuentros", "Respuesta omitida (operando offline/Bluetooth): ${it.message}")
+                    }
             }
-            capturar { d.repositorio.responder(solicitud.id, acepta) }
-                .onFailure {
-                    Log.w("Encuentros", "Respuesta omitida (operando offline/Bluetooth): ${it.message}")
-                }
             enRespuesta -= solicitud.id
             mutex.withLock { sincronizar() }
         }
@@ -295,6 +335,8 @@ object GestorEncuentros {
     fun terminarEncuentro() {
         val sesion = _sesionActiva.value ?: return
         val d = dependencias
+        confirmacionPendienteJob?.cancel()
+        confirmacionPendienteJob = null
         cerrados += sesion.id
         _sesionActiva.value = null
         ultimoCalculo = null
@@ -406,26 +448,59 @@ object GestorEncuentros {
                     val acepta = json["acepta"]?.jsonPrimitive?.booleanOrNull ?: return@capturar
 
                     val actual = _sesionActiva.value
-                    if (actual?.id == encuentroId && actual.amigoId.mismoId(remitenteId) &&
-                        actual.soySolicitante && actual.estado == EstadoEncuentro.PENDIENTE
-                    ) {
-                        if (acepta) {
-                            nombres[remitenteId] = remitenteNombre
-                            _sesionActiva.value = actual.copy(
-                                amigoNombre = remitenteNombre,
-                                estado = EstadoEncuentro.ACTIVO
-                            )
-                            _aviso.value = "$remitenteNombre aceptó. Ya se comparten las ubicaciones."
-                            miUbicacion?.let { ubi ->
-                                transmitirUbicacionMesh(d, encuentroId, remitenteId, ubi)
+                    if (actual?.id == encuentroId && actual.amigoId.mismoId(remitenteId) && actual.soySolicitante) {
+                        if (acepta && actual.estado in listOf(EstadoEncuentro.PENDIENTE, EstadoEncuentro.ACTIVO)) {
+                            val confirmado = emitirPaqueteLocal(d, remitenteId) {
+                                put("type", "ENCUENTRO_CONFIRMACION")
+                                put("encuentroId", encuentroId)
+                                put("remitenteId", d.miId)
+                                put("remitenteNombre", d.miNombreProveedor?.invoke() ?: "Tu amistad")
+                                put("targetId", remitenteId)
                             }
-                        } else {
+                            if (confirmado || d.router == null) {
+                                nombres[remitenteId] = remitenteNombre
+                                val recienActivado = actual.estado == EstadoEncuentro.PENDIENTE
+                                _sesionActiva.value = actual.copy(
+                                    amigoNombre = remitenteNombre,
+                                    estado = EstadoEncuentro.ACTIVO
+                                )
+                                if (recienActivado) {
+                                    _aviso.value = "$remitenteNombre aceptó. Ya se comparten las ubicaciones."
+                                }
+                                miUbicacion?.let { ubi ->
+                                    transmitirUbicacionMesh(d, encuentroId, remitenteId, ubi)
+                                }
+                                capturar { d.repositorio.responder(encuentroId, true) }
+                            } else if (actual.estado == EstadoEncuentro.PENDIENTE) {
+                                _aviso.value = "No se pudo confirmar el encuentro con $remitenteNombre."
+                            }
+                        } else if (!acepta && actual.estado == EstadoEncuentro.PENDIENTE) {
                             cerrados += encuentroId
                             _sesionActiva.value = null
                             ultimoCalculo = null
                             _aviso.value = "$remitenteNombre rechazó el encuentro."
+                            capturar { d.repositorio.responder(encuentroId, false) }
                         }
-                        capturar { d.repositorio.responder(encuentroId, acepta) }
+                    }
+                }
+                "ENCUENTRO_CONFIRMACION" -> {
+                    val remitenteNombre = json["remitenteNombre"]?.jsonPrimitive?.contentOrNull ?: "Tu amistad"
+                    val actual = _sesionActiva.value
+                    if (actual != null && actual.id == encuentroId && actual.amigoId.mismoId(remitenteId) &&
+                        !actual.soySolicitante && actual.estado == EstadoEncuentro.PENDIENTE
+                    ) {
+                        confirmacionPendienteJob?.cancel()
+                        confirmacionPendienteJob = null
+                        nombres[remitenteId] = remitenteNombre
+                        _sesionActiva.value = actual.copy(
+                            amigoNombre = remitenteNombre,
+                            estado = EstadoEncuentro.ACTIVO
+                        )
+                        _aviso.value = "Encuentro confirmado con $remitenteNombre. Ya se comparten las ubicaciones."
+                        miUbicacion?.let { ubi ->
+                            transmitirUbicacionMesh(d, encuentroId, remitenteId, ubi)
+                        }
+                        capturar { d.repositorio.responder(encuentroId, true) }
                     }
                 }
                 "ENCUENTRO_UBICACION" -> {
@@ -448,6 +523,8 @@ object GestorEncuentros {
                 "ENCUENTRO_TERMINAR" -> {
                     val actual = _sesionActiva.value
                     if (actual != null && actual.id == encuentroId && actual.amigoId.mismoId(remitenteId)) {
+                        confirmacionPendienteJob?.cancel()
+                        confirmacionPendienteJob = null
                         cerrados += encuentroId
                         val nombre = actual.amigoNombre
                         _sesionActiva.value = null
@@ -465,6 +542,11 @@ object GestorEncuentros {
     private suspend fun sincronizar() {
         val d = dependencias ?: return
         val sesionActual = _sesionActiva.value
+
+        if (sesionActual != null && !capturar { d.puedeEncontrarseCon(sesionActual.amigoId) }.getOrDefault(false)) {
+            terminarEncuentro()
+            return
+        }
 
         // Si la sesión está activa, transmitir periódicamente la posición por BLE Mesh
         if (sesionActual?.estado == EstadoEncuentro.ACTIVO && miUbicacion != null) {
@@ -532,7 +614,8 @@ object GestorEncuentros {
         val mias = vigentes.filter {
             it.id !in cerrados && (
                 it.estado == EstadoEncuentro.ACTIVO ||
-                    (it.estado == EstadoEncuentro.PENDIENTE && it.solicitanteId.mismoId(d.miId))
+                    (it.estado == EstadoEncuentro.PENDIENTE &&
+                        (it.solicitanteId.mismoId(d.miId) || (local?.id == it.id && local.estado == EstadoEncuentro.PENDIENTE)))
                 )
         }
         val propia = mias.firstOrNull { it.id == local?.id }

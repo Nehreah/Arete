@@ -396,11 +396,11 @@ class GestorEventosBle(
         if (!directo) router.reenviar(paquete)
     }
 
-    private fun esOrganizador(evento: EventEntity, usuario: String): Boolean =
+    internal fun esOrganizador(evento: EventEntity, usuario: String): Boolean =
         evento.organizerIkHex.equals(usuario, ignoreCase = true) ||
             resolverIdentidad?.mismoUsuario(evento.organizerIkHex, usuario) == true
 
-    private fun esOrganizadorLocal(evento: EventEntity): Boolean =
+    internal fun esOrganizadorLocal(evento: EventEntity): Boolean =
         resolverIdentidad?.esMio(evento.organizerIkHex) == true ||
             miIdProveedor()?.let { esOrganizador(evento, it) } == true
 

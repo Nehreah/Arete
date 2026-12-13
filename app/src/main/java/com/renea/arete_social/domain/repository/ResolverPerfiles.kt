@@ -26,5 +26,7 @@ interface ResolverPerfiles {
     suspend fun registrarPerfilRecibido(snapshot: SnapshotPerfil)
     suspend fun registrarInteraccionMensaje(remitenteId: String, remitenteNombre: String? = null, remitenteFoto: String? = null)
     suspend fun actualizarRutaMediaPar(usuarioId: String, hashSha256: String, rutaArchivo: String)
+    suspend fun revocarAccesoPerfil(usuarioId: String, mantenerNombre: Boolean = true) {}
+    suspend fun limpiarAlCerrarSesion() {}
     suspend fun podarDesconocidos(limiteTimestamp: Long)
 }

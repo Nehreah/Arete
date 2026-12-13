@@ -172,6 +172,7 @@ fun ComunidadDetalleScreen(
                     eventos = actual.eventos,
                     archivos = actual.archivos,
                     solicitudesPendientes = actual.solicitudesPendientes,
+                    contactosInvitables = actual.contactosInvitables,
                     usuarioIdActual = viewModel.usuarioId,
                     puedeGestionar = actual.puedeGestionar,
                     repositorioMurales = repositorioMurales,
@@ -211,6 +212,12 @@ fun ComunidadDetalleScreen(
                     onAprobarSolicitud = { id -> viewModel.aprobarSolicitud(id) },
                     onRechazarSolicitud = { id -> viewModel.rechazarSolicitud(id) },
                     onExpulsarMiembro = { id -> viewModel.expulsarMiembro(id) },
+                    onInvitarMiembro = { id ->
+                        viewModel.invitarMiembro(id) { ok ->
+                            val msg = if (ok) "Invitación privada enviada" else "No se pudo enviar la invitación"
+                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    },
                     onDescargarArchivo = { archivoId, peerId -> viewModel.descargarArchivoLan(archivoId, peerId) },
                     onSincronizarArchivos = { peerId -> viewModel.solicitarArchivosLan(peerId) }
                 )
@@ -235,6 +242,7 @@ private fun ComunidadDetalleContenido(
     eventos: List<EventoComunidad>,
     archivos: List<ArchivoComunidad>,
     solicitudesPendientes: List<String> = emptyList(),
+    contactosInvitables: List<MiembroComunidad> = emptyList(),
     usuarioIdActual: String = "",
     repositorioMurales: com.renea.arete_social.data.local.mural.RepositorioMuralesLocal? = null,
     repositorioModeracion: com.renea.arete_social.domain.repository.RepositorioModeracion? = null,
@@ -258,6 +266,7 @@ private fun ComunidadDetalleContenido(
     onAprobarSolicitud: (String) -> Unit = {},
     onRechazarSolicitud: (String) -> Unit = {},
     onExpulsarMiembro: (String) -> Unit = {},
+    onInvitarMiembro: (String) -> Unit = {},
     onDescargarArchivo: (String, String) -> Unit = { _, _ -> },
     onSincronizarArchivos: (String) -> Unit = {}
 ) {
@@ -270,6 +279,7 @@ private fun ComunidadDetalleContenido(
     var mostrarDialogoEditar by remember { mutableStateOf(false) }
     var mostrarDialogoEliminar by remember { mutableStateOf(false) }
     var mostrarDialogoMiembros by remember { mutableStateOf(false) }
+    var mostrarDialogoInvitar by remember { mutableStateOf(false) }
     var miembroParaGestionar by remember { mutableStateOf<MiembroComunidad?>(null) }
 
     val selectorAvatar = rememberLauncherForActivityResult(
@@ -463,7 +473,7 @@ private fun ComunidadDetalleContenido(
         // BOTONES DE ACCIÓN: CHAT + ESTADO DE MIEMBRO REAL
         // ====================================================
         item {
-            val chatDisponible = comunidad.tipo.esTipoComunidadAbierta()
+            val chatDisponible = comunidad.tipo.esTipoComunidadAbierta() || esMiembro
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -481,7 +491,7 @@ private fun ComunidadDetalleContenido(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (chatDisponible) "💬 CHAT DE COMUNIDAD" else "CHAT PRIVADO NO DISPONIBLE",
+                        text = if (chatDisponible) "💬 CHAT DE COMUNIDAD" else "🔒 SOLO PARA MIEMBROS",
                         color = MaterialTheme.colorScheme.primary,
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
@@ -912,8 +922,74 @@ private fun ComunidadDetalleContenido(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { mostrarDialogoMiembros = false }) {
-                    Text("Cerrar", fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (puedeGestionar && !comunidad.tipo.esTipoComunidadAbierta()) {
+                        TextButton(onClick = { mostrarDialogoInvitar = true }) {
+                            Text("Invitar", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    TextButton(onClick = { mostrarDialogoMiembros = false }) {
+                        Text("Cerrar", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        )
+    }
+
+    if (mostrarDialogoInvitar) {
+        AlertDialog(
+            onDismissRequest = { mostrarDialogoInvitar = false },
+            title = { Text("Invitar a comunidad privada", fontWeight = FontWeight.Bold) },
+            text = {
+                if (contactosInvitables.isEmpty()) {
+                    Text(
+                        text = "No hay amistades disponibles para invitar.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(contactosInvitables, key = { it.id }) { contacto ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                                    .clickable {
+                                        mostrarDialogoInvitar = false
+                                        onInvitarMiembro(contacto.id)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${contacto.avatarEmoji} ${contacto.nombre}",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "INVITAR",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { mostrarDialogoInvitar = false }) {
+                    Text("Cerrar")
                 }
             }
         )

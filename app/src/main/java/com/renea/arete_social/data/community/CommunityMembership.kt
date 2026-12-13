@@ -75,6 +75,7 @@ data class CommunityMemberState(
 ) {
     enum class MemberStatus {
         ACTIVE,
+        REQUESTED,
         EXPELLED,
         LEFT
     }

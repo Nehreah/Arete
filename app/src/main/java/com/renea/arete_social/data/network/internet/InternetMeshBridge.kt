@@ -1,6 +1,7 @@
 package com.renea.arete_social.data.network.internet
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -9,6 +10,7 @@ import android.util.Log
 import com.renea.arete_social.data.local.ajustes.AjustesRed
 import com.renea.arete_social.data.remote.BuzonCiegoCripto
 import com.renea.arete_social.data.remote.NostrRelayTransport
+import com.renea.arete_social.data.remote.RelayTransport
 import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.mesh.PeerConnection
@@ -56,7 +58,7 @@ private const val TAG = "InternetMeshBridge"
  * 4. **Protección de datos móviles**: Permite configurar si los datos pesados se transmiten
  *    solo en Wi-Fi para no agotar el saldo del usuario.
  */
-class InternetMeshBridge(
+class InternetMeshBridge private constructor(
     context: Context,
     private val peerIdProvider: () -> String?,
     private val router: MessageRouter,
@@ -70,8 +72,70 @@ class InternetMeshBridge(
     private val cifradorE2ee: com.renea.arete_social.domain.crypto.CifradorE2ee? = null,
     private val epochKeyManager: com.renea.arete_social.data.community.EpochKeyManager? = null,
     private val comunidadesActivasProveedor: (() -> List<String>)? = null,
-    private val onCompatibilidadAlerta: ((titulo: String, subtitulo: String) -> Unit)? = null
+    private val onCompatibilidadAlerta: ((titulo: String, subtitulo: String) -> Unit)? = null,
+    relayTransportOverride: RelayTransport? = null,
+    private val prefsRelayOverride: SharedPreferences? = null
 ) : AutoCloseable {
+
+    constructor(
+        context: Context,
+        peerIdProvider: () -> String?,
+        router: MessageRouter,
+        esAmigo: (String) -> Boolean,
+        onState: (String) -> Unit = {},
+        permitirEnDatosMoviles: () -> Boolean = { true },
+        maxRadioCercanosMetros: Double = RADIO_CERCANOS_METROS,
+        firmarHandshake: ((ByteArray) -> String)? = null,
+        verificarFirma: ((datos: ByteArray, firmaBase64: String, clavePublicaBase64: String) -> Boolean)? = null,
+        aliasesProveedor: (() -> List<String>)? = null,
+        cifradorE2ee: com.renea.arete_social.domain.crypto.CifradorE2ee? = null,
+        epochKeyManager: com.renea.arete_social.data.community.EpochKeyManager? = null,
+        comunidadesActivasProveedor: (() -> List<String>)? = null,
+        onCompatibilidadAlerta: ((titulo: String, subtitulo: String) -> Unit)? = null
+    ) : this(
+        context = context,
+        peerIdProvider = peerIdProvider,
+        router = router,
+        esAmigo = esAmigo,
+        onState = onState,
+        permitirEnDatosMoviles = permitirEnDatosMoviles,
+        maxRadioCercanosMetros = maxRadioCercanosMetros,
+        firmarHandshake = firmarHandshake,
+        verificarFirma = verificarFirma,
+        aliasesProveedor = aliasesProveedor,
+        cifradorE2ee = cifradorE2ee,
+        epochKeyManager = epochKeyManager,
+        comunidadesActivasProveedor = comunidadesActivasProveedor,
+        onCompatibilidadAlerta = onCompatibilidadAlerta,
+        relayTransportOverride = null,
+        prefsRelayOverride = null
+    )
+
+    internal constructor(
+        context: Context,
+        peerIdProvider: () -> String?,
+        router: MessageRouter,
+        esAmigo: (String) -> Boolean,
+        relayTransport: RelayTransport,
+        prefsRelay: SharedPreferences,
+        aliasesProveedor: (() -> List<String>)? = null,
+        cifradorE2ee: com.renea.arete_social.domain.crypto.CifradorE2ee? = null,
+        epochKeyManager: com.renea.arete_social.data.community.EpochKeyManager? = null,
+        comunidadesActivasProveedor: (() -> List<String>)? = null,
+        onCompatibilidadAlerta: ((titulo: String, subtitulo: String) -> Unit)? = null
+    ) : this(
+        context = context,
+        peerIdProvider = peerIdProvider,
+        router = router,
+        esAmigo = esAmigo,
+        aliasesProveedor = aliasesProveedor,
+        cifradorE2ee = cifradorE2ee,
+        epochKeyManager = epochKeyManager,
+        comunidadesActivasProveedor = comunidadesActivasProveedor,
+        onCompatibilidadAlerta = onCompatibilidadAlerta,
+        relayTransportOverride = relayTransport,
+        prefsRelayOverride = prefsRelay
+    )
 
     private val ultimasAlertasCompatibilidadMs = ConcurrentHashMap<String, Long>()
     private val sobresIncompatiblesVistos = java.util.Collections.synchronizedSet(
@@ -118,17 +182,28 @@ class InternetMeshBridge(
     private val INTERVALO_RELAY_DATOS_S = 12.seconds
     private val senalFetchInmediato = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
 
-    private val relayTransport = NostrRelayTransport(::relaysPermitidos) { redRelay }
+    private val relayTransport: RelayTransport =
+        relayTransportOverride ?: NostrRelayTransport(::relaysPermitidos) { redRelay }
 
     private fun relaysPermitidos(): List<String> =
         if (AjustesRed.relayActivo(appContext)) {
             AjustesRed.obtenerRelaysConfigurados(appContext).filter { it.startsWith("wss://") }
         } else emptyList()
 
-    /** Registro de marca temporal del último sobre por tag (persistido en SharedPreferences). */
-    private val ultimoFetchPorTag = ConcurrentHashMap<String, Long>()
+    /** Registro de marca temporal del último sobre por relay y tag (persistido en SharedPreferences). */
+    private val ultimoFetchPorRelayYTag = ConcurrentHashMap<String, ConcurrentHashMap<String, Long>>()
+    private val intentosSobreFallido = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, Int>(128, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>?): Boolean = size > 500
+        }
+    )
+    private val sobresIgnorados = java.util.Collections.synchronizedSet(
+        object : LinkedHashMap<String, Boolean>(128, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > 500
+        }.let { java.util.Collections.newSetFromMap(it) }
+    )
     private val prefsRelay by lazy {
-        appContext.getSharedPreferences("arete_relay_fetch_state", Context.MODE_PRIVATE)
+        prefsRelayOverride ?: appContext.getSharedPreferences("arete_relay_fetch_state", Context.MODE_PRIVATE)
     }
     @Volatile
     private var ultimaLimpiezaPrefsMs: Long = 0L
@@ -174,7 +249,7 @@ class InternetMeshBridge(
         return when {
             canal.startsWith("local-dm-") -> paquete.destinatarioId != null && cifradorE2ee?.esCifrado(paquete.contenido) == true
             canal == ProtocoloCanalesMesh.CANAL_RECIBO_DM -> paquete.destinatarioId != null &&
-                paquete.contenido.length in 1..64
+                paquete.contenido.length in 1..256
             canal.startsWith("community:sync:") -> paquete.destinatarioId != null &&
                 paquete.contenido.startsWith(com.renea.arete_social.data.mesh.ProteccionMesh.PREFIJO)
             else -> false
@@ -374,6 +449,44 @@ class InternetMeshBridge(
 
     private var ultimoUsuarioBucle: String? = null
 
+    private fun claveRelay(relayUrl: String): String {
+        val hash = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(relayUrl.toByteArray(Charsets.UTF_8))
+        return hash.joinToString("") { "%02x".format(it) }.take(16)
+    }
+
+    private fun clavePrefRelay(relayUrl: String, tag: String): String =
+        "fetch_relay_${claveRelay(relayUrl)}_$tag"
+
+    internal fun obtenerCursorRelayTag(relayUrl: String, tag: String, seedPorDefecto: Long = 0L): Long {
+        val porTag = ultimoFetchPorRelayYTag[relayUrl]
+        porTag?.get(tag)?.let { return it }
+        val clave = clavePrefRelay(relayUrl, tag)
+        val persistido = prefsRelay.getLong(clave, -1L)
+        val valor = if (persistido >= 0L) persistido else prefsRelay.getLong("fetch_tag_$tag", seedPorDefecto)
+        ultimoFetchPorRelayYTag.getOrPut(relayUrl) { ConcurrentHashMap() }[tag] = valor
+        return valor
+    }
+
+    private fun guardarCursorRelayTag(relayUrl: String, tag: String, timestampMs: Long) {
+        ultimoFetchPorRelayYTag.getOrPut(relayUrl) { ConcurrentHashMap() }[tag] = timestampMs
+        prefsRelay.edit().putLong(clavePrefRelay(relayUrl, tag), timestampMs).apply()
+    }
+
+    private fun registrarFalloRecuperableSobre(sobreId: String): Boolean {
+        val intentos = synchronized(intentosSobreFallido) {
+            val nuevo = (intentosSobreFallido[sobreId] ?: 0) + 1
+            intentosSobreFallido[sobreId] = nuevo
+            nuevo
+        }
+        if (intentos >= MAX_REINTENTOS_SOBRE) {
+            sobresIgnorados.add(sobreId)
+            synchronized(intentosSobreFallido) { intentosSobreFallido.remove(sobreId) }
+            return true // Se libera el cursor tras agotar reintentos
+        }
+        return false // Aún pendiente de reintento
+    }
+
     /**
      * Bucle periódico de consulta de buzones propios y de comunidades activas en el relay.
      * Exige sobres cifrados v2 (corte limpio) y notifica incompatibilidades de versión.
@@ -385,94 +498,7 @@ class InternetMeshBridge(
         jobBucleRelay = scope.launch {
             while (isActive) {
                 try {
-                    val todosMisIds = (aliasesProveedor?.invoke() ?: emptyList()).plus(usuarioId).filter { it.isNotBlank() }.distinct()
-                    val comunidadesActivas = (comunidadesActivasProveedor?.invoke() ?: emptyList()).filter { it.isNotBlank() }.distinct()
-                    val tagsUsuario = todosMisIds.flatMap { BuzonCiegoCripto.tagsActivosParaUsuario(it) }
-                    val tagsComunidad = comunidadesActivas.flatMap { BuzonCiegoCripto.tagsActivosParaComunidad(it) }
-                    val tagsAConsultar = (tagsUsuario + tagsComunidad).distinct()
-                    val ahora = System.currentTimeMillis()
-                    val tagsConDesde = LinkedHashMap<String, Long>(tagsAConsultar.size)
-                    for (tag in tagsAConsultar) {
-                        val ultimoTagMs = ultimoFetchPorTag.getOrPut(tag) {
-                            prefsRelay.getLong("fetch_tag_$tag", ahora - BuzonCiegoCripto.VENTANA_ROTACION_MS)
-                        }
-                        tagsConDesde[tag] = maxOf(0L, minOf(ultimoTagMs - 30_000L, ahora - 300_000L))
-                    }
-                    val (sobresPorTag, consultaExitosa) = relayTransport.fetchMany(tagsConDesde)
-                    for (tag in tagsAConsultar) {
-                        val sobres = sobresPorTag[tag].orEmpty()
-                        var todosProcesados = true
-                        if (sobres.isNotEmpty()) {
-                            val ids = mutableListOf<String>()
-                            for (sobre in sobres) {
-                                val sinPadding = BuzonCiegoCripto.removerPadding(sobre.payloadBytes)
-                                when (
-                                    val res = BuzonCiegoCripto.desenvolverSobreV2(
-                                        payloadSinPadding = sinPadding,
-                                        tagHex = tag,
-                                        misUsuarioIds = todosMisIds,
-                                        comunidadesActivas = comunidadesActivas,
-                                        cifradorE2ee = cifradorE2ee,
-                                        epochKeyManager = epochKeyManager
-                                    )
-                                ) {
-                                    is BuzonCiegoCripto.ResultadoDesenvolverSobre.Ok -> {
-                                        try {
-                                            val jsonStr = String(res.payloadBytes, Charsets.UTF_8)
-                                            val paquete = json.decodeFromString<PaqueteMesh>(jsonStr)
-                                            if (ingerirDesdeRelay(paquete)) ids.add(sobre.id)
-                                            else todosProcesados = false
-                                        } catch (e: Exception) {
-                                            todosProcesados = false
-                                            Log.w(TAG, "Error procesando un sobre v2")
-                                        }
-                                    }
-                                    is BuzonCiegoCripto.ResultadoDesenvolverSobre.VersionAntiguaSinCifrar -> {
-                                        if (sobresIncompatiblesVistos.add(sobre.id)) {
-                                            Log.w(TAG, "Sobre v1 sin cifrar rechazado por corte limpio: ${sobre.id.take(8)}")
-                                            emitirAlertaCompatibilidad(
-                                                clave = "v1_contacto",
-                                                titulo = "Tu amigo debe actualizar Aréte",
-                                                subtitulo = "Recibimos un mensaje de una versión anterior incompatible. Pídele a tu amigo que actualice la app para poder recibir sus mensajes."
-                                            )
-                                        }
-                                    }
-                                    is BuzonCiegoCripto.ResultadoDesenvolverSobre.AppPropiaDesactualizada -> {
-                                        todosProcesados = false
-                                        if (sobresIncompatiblesVistos.add(sobre.id)) {
-                                            Log.w(TAG, "Sobre de versión más reciente detectado: ${sobre.id.take(8)}")
-                                            emitirAlertaCompatibilidad(
-                                                clave = "app_propia",
-                                                titulo = "Actualiza Aréte para recibir mensajes",
-                                                subtitulo = "Tienes un mensaje de una versión más nueva de Aréte. Debes actualizar la app para poder recibir mensajes."
-                                            )
-                                        }
-                                    }
-                                    is BuzonCiegoCripto.ResultadoDesenvolverSobre.FalloDescifradoContacto -> {
-                                        todosProcesados = false
-                                        if (sobresIncompatiblesVistos.add(sobre.id)) {
-                                            Log.w(TAG, "No se pudo descifrar sobre v2 ${sobre.id.take(8)} en buzón ${tag.take(12)}")
-                                            emitirAlertaCompatibilidad(
-                                                clave = "fallo_contacto",
-                                                titulo = "No se pudo abrir un mensaje del relay",
-                                                subtitulo = "Un mensaje entrante no pudo descifrarse. Tu amigo debe actualizar la app o resincronizar su clave contigo para recibir mensajes."
-                                            )
-                                        }
-                                    }
-                                    is BuzonCiegoCripto.ResultadoDesenvolverSobre.Invalido -> {
-                                        Log.d(TAG, "Sobre inválido ignorado: ${sobre.id.take(8)}")
-                                    }
-                                }
-                            }
-                            if (ids.isNotEmpty()) relayTransport.ack(tag, ids)
-                        }
-                        val ultimoConfirmado = sobres.maxOfOrNull { it.timestampMs }?.coerceAtMost(ahora)
-                        if (consultaExitosa && todosProcesados && ultimoConfirmado != null) {
-                            ultimoFetchPorTag[tag] = ultimoConfirmado
-                            prefsRelay.edit().putLong("fetch_tag_$tag", ultimoConfirmado).apply()
-                        }
-                    }
-                    podarPrefsRelayObsoletas(System.currentTimeMillis())
+                    ejecutarCicloRelay(usuarioId = usuarioId)
                 } catch (e: Exception) {
                     Log.d(TAG, "Error en bucle relay: ${e.message}")
                 }
@@ -482,6 +508,152 @@ class InternetMeshBridge(
                 }
             }
         }
+    }
+
+    internal suspend fun ejecutarCicloRelay(
+        usuarioId: String? = null,
+        ahoraMs: Long = System.currentTimeMillis()
+    ) {
+        val uid = usuarioId ?: peerIdProvider() ?: return
+        val todosMisIds = (aliasesProveedor?.invoke() ?: emptyList()).plus(uid).filter { it.isNotBlank() }.distinct()
+        val comunidadesActivas = (comunidadesActivasProveedor?.invoke() ?: emptyList()).filter { it.isNotBlank() }.distinct()
+        val tagsUsuario = todosMisIds.flatMap { BuzonCiegoCripto.tagsActivosParaUsuario(it, ahoraMs) }
+        val tagsComunidad = comunidadesActivas.flatMap { BuzonCiegoCripto.tagsActivosParaComunidad(it, ahoraMs) }
+        val tagsAConsultar = (tagsUsuario + tagsComunidad).distinct()
+        if (tagsAConsultar.isEmpty()) return
+
+        val relaysActivos = relayTransport.relaysActivosIds()
+        if (relaysActivos.isEmpty()) return
+
+        val seedInicial = (ahoraMs - BuzonCiegoCripto.VENTANA_ROTACION_MS).coerceAtLeast(0L)
+        val cursorsPorRelay = LinkedHashMap<String, Map<String, Long>>(relaysActivos.size)
+        for (relayUrl in relaysActivos) {
+            val porTag = LinkedHashMap<String, Long>(tagsAConsultar.size)
+            for (tag in tagsAConsultar) {
+                val ultimoMs = obtenerCursorRelayTag(relayUrl, tag, seedInicial)
+                porTag[tag] = maxOf(0L, minOf(ultimoMs, ahoraMs) - SOLAPAMIENTO_CURSOR_MS)
+            }
+            cursorsPorRelay[relayUrl] = porTag
+        }
+
+        val resultadosPorRelay = relayTransport.fetchManyPorRelay(cursorsPorRelay)
+        val evaluadosCiclo = HashMap<String, Boolean>()
+
+        for (resRelay in resultadosPorRelay) {
+            for (tag in tagsAConsultar) {
+                val sobres = resRelay.sobresPorTag[tag].orEmpty()
+                val idsAck = mutableListOf<String>()
+                var minTimestampFalloRecuperableMs: Long? = null
+
+                for (sobre in sobres) {
+                    if (sobre.id in sobresIgnorados) continue
+                    val yaEvaluado = evaluadosCiclo[sobre.id]
+                    val resuelto = if (yaEvaluado != null) {
+                        yaEvaluado
+                    } else {
+                        val sinPadding = BuzonCiegoCripto.removerPadding(sobre.payloadBytes)
+                        val resultadoSobre = when (
+                            val res = BuzonCiegoCripto.desenvolverSobreV2(
+                                payloadSinPadding = sinPadding,
+                                tagHex = tag,
+                                misUsuarioIds = todosMisIds,
+                                comunidadesActivas = comunidadesActivas,
+                                cifradorE2ee = cifradorE2ee,
+                                epochKeyManager = epochKeyManager
+                            )
+                        ) {
+                            is BuzonCiegoCripto.ResultadoDesenvolverSobre.Ok -> {
+                                try {
+                                    val jsonStr = String(res.payloadBytes, Charsets.UTF_8)
+                                    val paquete = json.decodeFromString<PaqueteMesh>(jsonStr)
+                                    if (ingerirDesdeRelay(paquete)) {
+                                        synchronized(intentosSobreFallido) { intentosSobreFallido.remove(sobre.id) }
+                                        true
+                                    } else {
+                                        registrarFalloRecuperableSobre(sobre.id)
+                                    }
+                                } catch (e: Exception) {
+                                    Log.w(TAG, "Error procesando un sobre v2")
+                                    registrarFalloRecuperableSobre(sobre.id)
+                                }
+                            }
+                            is BuzonCiegoCripto.ResultadoDesenvolverSobre.VersionAntiguaSinCifrar -> {
+                                if (sobresIncompatiblesVistos.add(sobre.id)) {
+                                    Log.w(TAG, "Sobre v1 sin cifrar rechazado por corte limpio: ${sobre.id.take(8)}")
+                                    emitirAlertaCompatibilidad(
+                                        clave = "v1_contacto",
+                                        titulo = "Tu amigo debe actualizar Aréte",
+                                        subtitulo = "Recibimos un mensaje de una versión anterior incompatible. Pídele a tu amigo que actualice la app para poder recibir sus mensajes."
+                                    )
+                                }
+                                sobresIgnorados.add(sobre.id)
+                                true
+                            }
+                            is BuzonCiegoCripto.ResultadoDesenvolverSobre.AppPropiaDesactualizada -> {
+                                if (sobresIncompatiblesVistos.add(sobre.id)) {
+                                    Log.w(TAG, "Sobre de versión más reciente detectado: ${sobre.id.take(8)}")
+                                    emitirAlertaCompatibilidad(
+                                        clave = "app_propia",
+                                        titulo = "Actualiza Aréte para recibir mensajes",
+                                        subtitulo = "Tienes un mensaje de una versión más nueva de Aréte. Debes actualizar la app para poder recibir mensajes."
+                                    )
+                                }
+                                sobresIgnorados.add(sobre.id)
+                                true
+                            }
+                            is BuzonCiegoCripto.ResultadoDesenvolverSobre.FalloDescifradoContacto -> {
+                                if (sobresIncompatiblesVistos.add(sobre.id)) {
+                                    Log.w(TAG, "No se pudo descifrar sobre v2 ${sobre.id.take(8)} en buzón ${tag.take(12)}")
+                                    emitirAlertaCompatibilidad(
+                                        clave = "fallo_contacto",
+                                        titulo = "No se pudo abrir un mensaje del relay",
+                                        subtitulo = "Un mensaje entrante no pudo descifrarse. Tu amigo debe actualizar la app o resincronizar su clave contigo para recibir mensajes."
+                                    )
+                                }
+                                registrarFalloRecuperableSobre(sobre.id)
+                            }
+                            is BuzonCiegoCripto.ResultadoDesenvolverSobre.Invalido -> {
+                                Log.d(TAG, "Sobre inválido ignorado: ${sobre.id.take(8)}")
+                                sobresIgnorados.add(sobre.id)
+                                true
+                            }
+                        }
+                        evaluadosCiclo[sobre.id] = resultadoSobre
+                        resultadoSobre
+                    }
+                    if (resuelto) {
+                        if (sobre.id !in sobresIgnorados) idsAck.add(sobre.id)
+                    } else if (sobre.timestampMs > 0L) {
+                        val previoMin = minTimestampFalloRecuperableMs
+                        if (previoMin == null || sobre.timestampMs < previoMin) {
+                            minTimestampFalloRecuperableMs = sobre.timestampMs
+                        }
+                    }
+                }
+                if (idsAck.isNotEmpty()) relayTransport.ack(tag, idsAck)
+
+                if (resRelay.completo) {
+                    val prevCursor = obtenerCursorRelayTag(resRelay.relayUrl, tag, seedInicial)
+                    val nuevoCursor = when {
+                        minTimestampFalloRecuperableMs != null ->
+                            (minTimestampFalloRecuperableMs - 1_000L).coerceAtLeast(0L)
+                        sobres.isNotEmpty() ->
+                            sobres.maxOf { it.timestampMs }.coerceAtMost(ahoraMs)
+                        else ->
+                            (ahoraMs - 60_000L).coerceAtLeast(0L)
+                    }
+                    if (nuevoCursor > prevCursor) {
+                        guardarCursorRelayTag(resRelay.relayUrl, tag, nuevoCursor)
+                    }
+                }
+            }
+        }
+        podarPrefsRelayObsoletas(ahoraMs)
+    }
+
+    private companion object {
+        const val SOLAPAMIENTO_CURSOR_MS = 30_000L
+        const val MAX_REINTENTOS_SOBRE = 3
     }
 
     private fun detenerBucleRelay() {
@@ -509,9 +681,18 @@ class InternetMeshBridge(
         val editor = prefsRelay.edit()
         var huboCambios = false
         for ((k, v) in prefsRelay.all) {
-            if (k.startsWith("fetch_tag_") && (v as? Long ?: Long.MAX_VALUE) < limiteMs) {
+            if ((k.startsWith("fetch_tag_") || k.startsWith("fetch_relay_")) &&
+                (v as? Long ?: Long.MAX_VALUE) < limiteMs
+            ) {
                 editor.remove(k)
-                ultimoFetchPorTag.remove(k.removePrefix("fetch_tag_"))
+                if (k.startsWith("fetch_relay_")) {
+                    val resto = k.removePrefix("fetch_relay_")
+                    val idx = resto.indexOf('_')
+                    if (idx > 0) {
+                        val tag = resto.substring(idx + 1)
+                        ultimoFetchPorRelayYTag.values.forEach { it.remove(tag) }
+                    }
+                }
                 huboCambios = true
             }
         }
@@ -532,6 +713,8 @@ class InternetMeshBridge(
         }
         _conectadoAInternet.value = false
         redRelay = null
-        ultimoFetchPorTag.clear()
+        ultimoFetchPorRelayYTag.clear()
+        synchronized(intentosSobreFallido) { intentosSobreFallido.clear() }
+        sobresIgnorados.clear()
     }
 }

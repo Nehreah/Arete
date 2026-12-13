@@ -59,4 +59,7 @@ interface LedgerDao {
 
     @Query("UPDATE epoch_key SET is_canonical = 0 WHERE community_id_hex = :communityIdHex AND epoch_id_hex != :canonicalEpochIdHex")
     suspend fun demoteNonCanonicalEpochs(communityIdHex: String, canonicalEpochIdHex: String)
+
+    @Query("DELETE FROM epoch_key WHERE community_id_hex = :communityIdHex")
+    suspend fun deleteEpochKeysForCommunity(communityIdHex: String)
 }

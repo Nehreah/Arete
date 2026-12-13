@@ -13,7 +13,13 @@ internal class AutenticacionWifiLan(
 ) {
     data class Par(val id: String, val puerto: Int, val clave: String)
 
-    fun conectar(input: DataInputStream, output: DataOutputStream, destino: String, miPuerto: Int) {
+    fun conectar(
+        input: DataInputStream,
+        output: DataOutputStream,
+        destino: String,
+        miPuerto: Int,
+        claveEsperada: String? = null
+    ): String {
         val retoCliente = nuevoReto()
         output.writeUTF(SALUDO)
         output.writeUTF(miId)
@@ -25,9 +31,11 @@ internal class AutenticacionWifiLan(
         check(idServidor == destino) { "La identidad del servidor LAN no coincide" }
         val retoServidor = leerReto(input)
         val datos = datos(miId, idServidor, miPuerto, retoCliente, retoServidor)
-        verificarPar(input, idServidor, "servidor", datos)
+        val clave = verificarPar(input, idServidor, "servidor", datos)
+        check(claveEsperada == null || clave == claveEsperada) { "Cambió la clave del par LAN" }
         escribirPrueba(output, "cliente", datos)
         check(input.readBoolean()) { "El servidor LAN no autenticó al cliente" }
+        return clave
     }
 
     fun aceptar(input: DataInputStream, output: DataOutputStream): Par {

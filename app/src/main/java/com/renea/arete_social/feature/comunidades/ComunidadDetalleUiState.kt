@@ -79,7 +79,9 @@ sealed interface ComunidadDetalleUiState {
         /** IDs (IK hex) de personas que solicitaron unirse y esperan aprobación. Solo visible para líder/admin. */
         val solicitudesPendientes: List<String> = emptyList(),
         /** true cuando el propio usuario envió solicitud de membresía pero aún no fue aprobado. */
-        val solicitudEnviada: Boolean = false
+        val solicitudEnviada: Boolean = false,
+        /** Amistades elegibles para invitar a esta comunidad privada. */
+        val contactosInvitables: List<MiembroComunidad> = emptyList()
     ) : ComunidadDetalleUiState {
         val esLider: Boolean get() = RolComunidad.desdeCodigo(miRol).esLiderODueno()
         val esModerador: Boolean get() = RolComunidad.desdeCodigo(miRol) == RolComunidad.MODERATOR || RolComunidad.desdeCodigo(miRol) == RolComunidad.ADMIN

@@ -52,8 +52,8 @@ Tu teléfono ya tiene antenas potentes para Bluetooth y Wi-Fi. Aréte aprovecha 
 
 1. **De celular a celular (Sin gastar tus datos):** Si tú y tus amigos están cerca, sus teléfonos conversan directamente. No consumes tu plan de datos móviles ni necesitas tener Wi-Fi con internet.
 2. **Como pasarse una cartica en el colegio:** Si la persona a la que le escribes está a varias cuadras de distancia, los teléfonos de otras personas con Aréte que estén en el camino ayudan a transportar el mensaje de mano en mano hasta entregarlo.
-3. **Privacidad absoluta:** ¡Nadie en el camino puede ver lo que dice el mensaje! Tus conversaciones privadas van selladas con **cifrado matemático de punta a punta**; solo tú y la persona que recibe la carta pueden leerla.
-4. **Tus datos son solo tuyos:** No te pedimos tu número telefónico, ni tu correo, ni fotos de tus documentos. No hay empresas guardando tus datos para venderte anuncios. Todo vive seguro en la memoria de tu propio teléfono.
+3. **Privacidad por diseño (y sus límites transparentes):** Los mensajes directos, comunidades privadas y chats restringidos van sellados con **cifrado de extremo a punta**; nadie que retransmita un sobre puede leer su contenido. Las salas generales abiertas son espacios públicos firmados por su autor. Si activas opcionalmente relays por Internet (`wss://`) o descargas mapas en línea (OpenStreetMap), esos servicios ven metadatos de conexión (IP, horarios, etiquetas cifradas y zona visible del mapa), no tus mensajes privados.
+4. **Tus datos son solo tuyos:** No te pedimos tu número telefónico, ni tu correo, ni fotos de tus documentos. No hay empresas guardando tus datos para venderte anuncios. Todo vive en la memoria privada de tu teléfono, protegido por el bloqueo de tu dispositivo.
 
 ---
 

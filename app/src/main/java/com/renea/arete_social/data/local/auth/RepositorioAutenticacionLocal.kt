@@ -7,24 +7,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
+@Deprecated("Flujo legado sin verificación de contraseña; la sesión soberana usa identidad local protegida por el bloqueo del dispositivo.")
 class RepositorioAutenticacionLocal : RepositorioAutenticacion {
 
     private val _sesion = MutableStateFlow(GestorSesionLocal.obtenerUltimoUsuario())
 
     override suspend fun registrar(usuario: String, password: String): String {
-        val id = "usuario-local-${UUID.randomUUID()}"
-        GestorSesionLocal.guardarUltimoUsuario(id)
-        GestorSesionLocal.guardarUltimoNombre(usuario)
-        _sesion.value = id
-        return id
+        throw UnsupportedOperationException("No se admite registro por contraseña sin almacén criptográfico verificado.")
     }
 
     override suspend fun iniciarSesion(usuario: String, password: String): String {
-        val id = GestorSesionLocal.obtenerUltimoUsuario() ?: "usuario-local-${UUID.randomUUID()}"
-        GestorSesionLocal.guardarUltimoUsuario(id)
-        GestorSesionLocal.guardarUltimoNombre(usuario)
-        _sesion.value = id
-        return id
+        throw UnsupportedOperationException("No se admite inicio por contraseña sin verificación criptográfica.")
     }
 
     override suspend fun iniciarComoInvitado(): String {

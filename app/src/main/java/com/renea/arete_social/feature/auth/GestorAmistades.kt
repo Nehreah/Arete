@@ -290,11 +290,14 @@ object GestorAmistades {
         guardarEnPrefs()
     }
 
+    @Volatile var onAmigoEliminado: ((String) -> Unit)? = null
+
     fun eliminarAmigo(usuarioId: String) {
         _amigosIds.value = _amigosIds.value.filterNot { coincidenIds(it, usuarioId) }.toSet()
         _solicitudesEnviadasIds.value = _solicitudesEnviadasIds.value.filterNot { coincidenIds(it, usuarioId) }.toSet()
         _solicitudesEntregadasIds.value = _solicitudesEntregadasIds.value.filterNot { coincidenIds(it, usuarioId) }.toSet()
         guardarEnPrefs()
+        onAmigoEliminado?.invoke(usuarioId)
     }
 
     fun agregarSolicitud(solicitud: SolicitudAmistad) {

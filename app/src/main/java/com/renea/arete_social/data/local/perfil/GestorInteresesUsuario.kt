@@ -20,6 +20,7 @@ object GestorInteresesUsuario {
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private var prefs: SharedPreferences? = null
+    @Volatile private var usuarioActual: String? = null
 
     private val _intereses = MutableStateFlow(PerfilIntereses())
     val intereses: StateFlow<PerfilIntereses> = _intereses.asStateFlow()
@@ -31,13 +32,28 @@ object GestorInteresesUsuario {
         }
     }
 
+    internal fun establecerUsuario(usuarioId: String?) {
+        val limpio = usuarioId?.trim()?.takeIf { it.isNotEmpty() }
+        if (usuarioActual == limpio) return
+        usuarioActual = limpio
+        cargar()
+    }
+
+    internal fun limpiarSesion() {
+        usuarioActual = null
+        _intereses.value = PerfilIntereses()
+    }
+
+    private fun claveActiva(): String =
+        usuarioActual?.let { "${KEY_INTERESES}_$it" } ?: KEY_INTERESES
+
     private fun cargar() {
-        val raw = prefs?.getString(KEY_INTERESES, null)
+        val raw = prefs?.getString(claveActiva(), null)
         if (!raw.isNullOrBlank()) {
-            runCatching {
-                val guardado = json.decodeFromString<PerfilIntereses>(raw)
-                _intereses.value = guardado
-            }
+            val guardado = runCatching { json.decodeFromString<PerfilIntereses>(raw) }.getOrNull()
+            _intereses.value = guardado ?: PerfilIntereses()
+        } else {
+            _intereses.value = PerfilIntereses()
         }
     }
 
@@ -81,7 +97,7 @@ object GestorInteresesUsuario {
         _intereses.value = nuevoPerfil
         runCatching {
             val raw = json.encodeToString(nuevoPerfil)
-            prefs?.edit()?.putString(KEY_INTERESES, raw)?.apply()
+            prefs?.edit()?.putString(claveActiva(), raw)?.apply()
         }
     }
 }

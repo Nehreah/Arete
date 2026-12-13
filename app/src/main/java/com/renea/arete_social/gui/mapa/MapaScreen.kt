@@ -283,7 +283,7 @@ fun MapaScreen(
         ContextCompat.registerReceiver(
             contexto, receiver,
             IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
-            ContextCompat.RECEIVER_NOT_EXPORTED
+            ContextCompat.RECEIVER_EXPORTED
         )
         onDispose { runCatching { contexto.unregisterReceiver(receiver) } }
     }

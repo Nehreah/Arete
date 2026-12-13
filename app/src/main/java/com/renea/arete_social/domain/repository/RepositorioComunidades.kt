@@ -77,4 +77,7 @@ interface RepositorioComunidades {
      * firmada en el ledger de la comunidad.
      */
     suspend fun aprobarMiembro(comunidadId: String, solicitanteId: String)
+
+    /** Invita a [usuarioId] enviándole de forma privada el génesis verificado de la comunidad. */
+    suspend fun invitarMiembro(comunidadId: String, usuarioId: String): Boolean = false
 }

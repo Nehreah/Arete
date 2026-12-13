@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.renea.arete_social.domain.model.RolComunidad
 import com.renea.arete_social.domain.model.Visibilidad
+import com.renea.arete_social.domain.model.esTipoComunidadAbierta
 import com.renea.arete_social.domain.repository.RepositorioComunidades
 import com.renea.arete_social.domain.repository.RepositorioEventos
 import com.renea.arete_social.domain.repository.RepositorioUsuarios
@@ -167,8 +168,29 @@ class ComunidadDetalleViewModel(
             val listaArchivos = runCatching { repositorioComunidades.listarArchivosComunidad(comunidadId) }.getOrDefault(emptyList())
 
             // Carga de solicitudes pendientes (solo relevante para líder/admin de comunidad privada)
-            val solicitudes = if (comunidad.tipo == "PRIVADA" && RolComunidad.desdeCodigo(miRol).puedeGestionar()) {
+            val solicitudes = if (!comunidad.tipo.esTipoComunidadAbierta() && RolComunidad.desdeCodigo(miRol).puedeGestionar()) {
                 runCatching { repositorioComunidades.listarSolicitudesPendientes(comunidadId) }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+
+            val invitables = if (!comunidad.tipo.esTipoComunidadAbierta() && RolComunidad.desdeCodigo(miRol).puedeGestionar()) {
+                val idsExistentes = (miembrosIds + solicitudes + listOf(usuarioId)).toSet()
+                com.renea.arete_social.feature.auth.GestorAmistades.amigosIds.value
+                    .filter { amigoId -> idsExistentes.none { mismoId(it, amigoId) } }
+                    .map { amigoId ->
+                        val usuario = runCatching {
+                            withTimeoutOrNull(400L) { repositorioUsuarios.obtenerPorId(amigoId) }
+                        }.getOrNull()
+                        MiembroComunidad(
+                            id = amigoId,
+                            nombre = usuario?.nombre?.ifBlank { null } ?: "Amistad (${amigoId.take(6)})",
+                            rol = "Amistad",
+                            online = usuario?.estadoVisibilidad != Visibilidad.INVISIBLE,
+                            avatarEmoji = "🤝",
+                            fotoUrl = usuario?.foto
+                        )
+                    }
             } else {
                 emptyList()
             }
@@ -187,7 +209,8 @@ class ComunidadDetalleViewModel(
                 eventos = listaEventos,
                 archivos = listaArchivos,
                 solicitudesPendientes = solicitudes,
-                solicitudEnviada = solicitudEnviada
+                solicitudEnviada = solicitudEnviada,
+                contactosInvitables = invitables
             )
 
         }
@@ -481,6 +504,20 @@ class ComunidadDetalleViewModel(
      * Expulsa a un miembro de la comunidad.
      * Solo disponible para el líder o administradores autorizados.
      */
+    fun invitarMiembro(amigoId: String, onResultado: (Boolean) -> Unit = {}) {
+        val actual = _estado.value
+        if (actual !is ComunidadDetalleUiState.Listo || !actual.puedeGestionar) {
+            onResultado(false)
+            return
+        }
+        viewModelScope.launch {
+            val ok = runCatching {
+                repositorioComunidades.invitarMiembro(comunidadId, amigoId)
+            }.getOrDefault(false)
+            onResultado(ok)
+        }
+    }
+
     fun expulsarMiembro(miembroId: String) {
         val actual = _estado.value
         if (actual !is ComunidadDetalleUiState.Listo) return

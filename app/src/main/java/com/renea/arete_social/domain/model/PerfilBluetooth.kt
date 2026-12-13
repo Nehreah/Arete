@@ -59,7 +59,8 @@ data class SnapshotPerfil(
     val ritmoMusical: String? = null,
     val serieFavorita: String? = null,
     val libroFavorito: String? = null,
-    val signoZodiacal: String? = null
+    val signoZodiacal: String? = null,
+    val seccionesAplicadas: Map<String, SeccionHeader> = emptyMap()
 )
 
 /**

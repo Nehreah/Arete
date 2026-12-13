@@ -110,8 +110,24 @@ class GattMensajeriaManager(
     private val notifAck = ConcurrentHashMap<String, CompletableDeferred<Int>>()
     private val notifMutex = ConcurrentHashMap<String, Mutex>()
     private val ultimoLiveStateServidor = ConcurrentHashMap<String, String>()
-    private val inboundChannel = Channel<Pair<PaqueteMesh, String?>>(capacity = 512)
+    private data class SesionServidorGatt(val generacion: Long, val usuarioId: String)
+    private val sesionesServidorAutenticadas = ConcurrentHashMap<String, SesionServidorGatt>()
+    private val sesionesServidorPendientes = ConcurrentHashMap<String, AutenticacionSesionGatt.SesionPendienteServidor>()
+    private val authInboundChannel = Channel<Triple<PaqueteMesh, BluetoothDevice, Long>>(capacity = 64)
+    private var jobAuthInbound: Job? = null
+    private val authSesionGatt: AutenticacionSesionGatt? by lazy {
+        val router = messageRouter as? MessageRouterMesh ?: return@lazy null
+        AutenticacionSesionGatt(
+            clavePublica = { router.miClavePublicaEcdsa() },
+            firmar = { router.firmarDatosSesionGatt(it) },
+            verificar = { datos, firma, clave -> router.verificarFirmaSesionGatt(datos, firma, clave) },
+            validarPin = { id, clave -> router.validarPinSesionGatt(id, clave) },
+            coincidenIds = { a, b -> router.coincidenIdsPublic(a, b) }
+        )
+    }
+    private val inboundChannel = Channel<Pair<PaqueteMesh, String?>>(capacity = 1024)
     private var jobInbound: Job? = null
+    private var jobConector: Job? = null
     @Volatile var onModoTiempoRealCambiado: ((Boolean) -> Unit)? = null
 
     private fun esJuegoLiveState(p: PaqueteMesh): Boolean =
@@ -122,11 +138,55 @@ class GattMensajeriaManager(
         p.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH &&
             p.contenido.contains("|LT|")
 
-    private fun encolarEntrante(paquete: PaqueteMesh, origenMac: String): Boolean {
+    internal fun encolarEntrante(paquete: PaqueteMesh, origenMac: String): Boolean {
         if (!iniciado.get() || jobInbound?.isActive != true) return false
         val encolado = inboundChannel.trySend(paquete to origenMac).isSuccess
-        if (!encolado) Log.w(TAG, "Cola de entrada GATT llena")
+        if (!encolado) Log.w(TAG, "Cola de entrada GATT llena (capacidad 1024)")
         return encolado
+    }
+
+    private fun encolarAuthServidor(paquete: PaqueteMesh, device: BluetoothDevice, generacion: Long): Boolean {
+        if (!iniciado.get() || jobAuthInbound?.isActive != true) return false
+        return authInboundChannel.trySend(Triple(paquete, device, generacion)).isSuccess
+    }
+
+    private suspend fun procesarAuthServidor(paquete: PaqueteMesh, device: BluetoothDevice, generacion: Long) {
+        if (generacion != generacionServidor.get()) return
+        val auth = authSesionGatt ?: return
+        val router = messageRouter as? MessageRouterMesh ?: return
+        val miId = usuarioIdProveedor() ?: return
+        val mac = device.address
+        if (!centralesSuscritas.containsKey(mac)) return
+
+        if (auth.esHello(paquete.contenido)) {
+            val (pendiente, challengeJson) = auth.procesarHelloServidor(mac, miId, paquete.contenido) ?: return
+            sesionesServidorPendientes[mac] = pendiente
+            val pktChallenge = PaqueteMesh(
+                id = "gauth-${UUID.randomUUID()}",
+                chatId = com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_GATT_AUTH,
+                remitenteId = miId,
+                destinatarioId = pendiente.idCliente,
+                contenido = challengeJson,
+                ttl = 1
+            )
+            enviarNotificacionAlCliente(device, pktChallenge)
+        } else {
+            val pendiente = sesionesServidorPendientes.remove(mac) ?: return
+            val par = auth.procesarResponseServidor(pendiente, miId, paquete.contenido) ?: return
+            if (!router.registrarSesionGattAutenticada(mac, par.idCliente, par.claveCliente)) return
+            sesionesServidorAutenticadas[mac] = SesionServidorGatt(generacion, par.idCliente)
+            val pktOk = PaqueteMesh(
+                id = "gauth-${UUID.randomUUID()}",
+                chatId = com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_GATT_AUTH,
+                remitenteId = miId,
+                destinatarioId = par.idCliente,
+                contenido = par.okJson,
+                ttl = 1
+            )
+            enviarNotificacionAlCliente(device, pktOk)
+            registrarClienteComoPeer(device, par.idCliente)
+            if (par.visible) onPresenciaVerificada?.invoke(par.idCliente, device)
+        }
     }
 
     private fun tienePermisoConnect(): Boolean =
@@ -139,15 +199,33 @@ class GattMensajeriaManager(
 
     // ── Ciclo de vida ────────────────────────────────────────────────────────
 
-    /** Idempotente. El reintento de apertura del servidor tras conceder permisos va en el colector. */
+    /** Idempotente. Reanuda servidor, conector y colas si permisos o Bluetooth cambiaron después. */
     fun iniciar() {
-        if (!iniciado.compareAndSet(false, true)) {
-            iniciarServidor()   // por si los permisos se concedieron después del primer intento
-            return
-        }
+        val primerInicio = iniciado.compareAndSet(false, true)
         if (!managerJob.isActive) {
             managerJob = SupervisorJob()
             scope = CoroutineScope(Dispatchers.IO + managerJob)
+        }
+        asegurarTrabajosActivos()
+        if (primerInicio) {
+            ContextCompat.registerReceiver(
+                context,
+                receptorBluetooth,
+                IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+                ContextCompat.RECEIVER_EXPORTED
+            )
+        }
+        iniciarServidor()
+        iniciarConector()
+    }
+
+    private fun asegurarTrabajosActivos() {
+        if (jobAuthInbound?.isActive != true) {
+            jobAuthInbound = scope.launch {
+                for ((pkt, device, gen) in authInboundChannel) {
+                    runCatching { procesarAuthServidor(pkt, device, gen) }
+                }
+            }
         }
         if (jobInbound?.isActive != true) {
             jobInbound = scope.launch {
@@ -162,26 +240,28 @@ class GattMensajeriaManager(
                                 if (pkt.contenido == "[PING_DIRECTO:VISIBLE]") onPresenciaVerificada?.invoke(pkt.remitenteId, device)
                             }
                         } else {
+                            if (router != null && mac != null) {
+                                sesionesServidorAutenticadas[mac]?.let { ses ->
+                                    router.renovarSesionGatt(mac, ses.usuarioId)
+                                }
+                            }
                             messageRouter.enrutar(pkt, origenMac = mac)
                         }
                     }
                 }
             }
         }
-        ContextCompat.registerReceiver(
-            context,
-            receptorBluetooth,
-            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
-            ContextCompat.RECEIVER_EXPORTED
-        )
-        iniciarServidor()
-        iniciarConector()
     }
 
     fun detener() {
         if (!iniciado.compareAndSet(true, false)) return
         Log.d(TAG, "Deteniendo GattMensajeriaManager")
         runCatching { context.unregisterReceiver(receptorBluetooth) }
+        jobConector?.cancel()
+        jobConector = null
+        jobAuthInbound?.cancel()
+        jobAuthInbound = null
+        while (authInboundChannel.tryReceive().isSuccess) {}
         jobInbound?.cancel()
         jobInbound = null
         while (inboundChannel.tryReceive().isSuccess) {}
@@ -277,6 +357,11 @@ class GattMensajeriaManager(
         }
         servidoresPeers.clear()
         centralesSuscritas.clear()
+        sesionesServidorPendientes.clear()
+        sesionesServidorAutenticadas.keys.forEach { mac ->
+            (messageRouter as? MessageRouterMesh)?.limpiarSesionGatt(mac)
+        }
+        sesionesServidorAutenticadas.clear()
         mtuPorCentral.clear()
         notifAck.values.forEach { it.complete(-1) }
         notifAck.clear()
@@ -317,6 +402,9 @@ class GattMensajeriaManager(
                 centralesSuscritas[device.address] = device
             } else if (valido) {
                 centralesSuscritas.remove(device.address)
+                sesionesServidorPendientes.remove(device.address)
+                sesionesServidorAutenticadas.remove(device.address)
+                (messageRouter as? MessageRouterMesh)?.limpiarSesionGatt(device.address)
                 val id = "srv-${device.address}"
                 if (servidoresPeers.remove(id) != null) messageRouter.removerPeer(id)
             }
@@ -394,24 +482,49 @@ class GattMensajeriaManager(
             // protocolo: se rechazan (cualquier dispositivo BLE puede escribir en esta característica).
             var aceptable = characteristic.uuid == ANTIRED_GATT_MSG_UUID && !preparedWrite &&
                 offset == 0 && value.size in 1..MAX_TRAMA_BYTES
+            var colaLlena = false
             if (aceptable) {
                 val payloadCompleto = GattFramer.ensamblar(device.address, value)
                 if (payloadCompleto != null) {
                     val paquete = runCatching {
                         json.decodeFromString<PaqueteMesh>(String(payloadCompleto, Charsets.UTF_8))
                     }.getOrNull()
-                    aceptable = paquete != null && encolarEntrante(paquete, device.address)
+                    aceptable = if (paquete == null) {
+                        false
+                    } else if (paquete.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_GATT_AUTH) {
+                        val encolado = centralesSuscritas.containsKey(device.address) &&
+                            encolarAuthServidor(paquete, device, generacion)
+                        if (!encolado && centralesSuscritas.containsKey(device.address)) colaLlena = true
+                        encolado
+                    } else if (authSesionGatt != null) {
+                        val ses = sesionesServidorAutenticadas[device.address]
+                        val sesionValida = ses != null && ses.generacion == generacion
+                        val directoValido = paquete.chatId != "DIRECTO" ||
+                            (messageRouter as? MessageRouterMesh)?.coincidenIdsPublic(paquete.remitenteId, ses?.usuarioId) == true
+                        if (!sesionValida || !directoValido) {
+                            false
+                        } else {
+                            val encolado = encolarEntrante(paquete, device.address)
+                            if (!encolado) colaLlena = true
+                            encolado
+                        }
+                    } else {
+                        val encolado = encolarEntrante(paquete, device.address)
+                        if (!encolado) colaLlena = true
+                        encolado
+                    }
                 }
             } else {
                 Log.w(TAG, "[${device.address}] Escritura rechazada (prep=$preparedWrite off=$offset len=${value.size})")
             }
             if (responseNeeded) {
+                val statusResp = when {
+                    aceptable -> BluetoothGatt.GATT_SUCCESS
+                    colaLlena -> BluetoothGatt.GATT_FAILURE
+                    else -> BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED
+                }
                 runCatching {
-                    gattServer?.sendResponse(
-                        device, requestId,
-                        if (aceptable) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED,
-                        0, null
-                    )
+                    gattServer?.sendResponse(device, requestId, statusResp, 0, null)
                 }
             }
         }
@@ -434,6 +547,9 @@ class GattMensajeriaManager(
             if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 val peerId = "srv-${device.address}"
                 centralesSuscritas.remove(device.address)
+                sesionesServidorPendientes.remove(device.address)
+                sesionesServidorAutenticadas.remove(device.address)
+                (messageRouter as? MessageRouterMesh)?.limpiarSesionGatt(device.address)
                 GattFramer.limpiarSesion(device.address)
                 mtuPorCentral.remove(device.address)
                 notifAck.remove(device.address)?.complete(-1)
@@ -624,7 +740,8 @@ class GattMensajeriaManager(
     }
 
     private fun iniciarConector() {
-        scope.launch {
+        if (jobConector?.isActive == true) return
+        jobConector = scope.launch {
             detectorProximidad.descubrir().collect { dispositivos ->
                 if (gattServer == null) iniciarServidor()
                 dispositivos.forEach { dispositivo ->
@@ -724,6 +841,54 @@ class GattMensajeriaManager(
         private var jobEnvio: Job? = null
         private var jobLecturaUbicacion: Job? = null
         private var fallosSeguidos = 0
+        private val canalAuthCliente = Channel<String>(capacity = 8)
+        @Volatile private var sesionAutenticada = false
+
+        private suspend fun autenticarSesionCliente(
+            g: BluetoothGatt,
+            char: BluetoothGattCharacteristic
+        ): Pair<Boolean, String?> {
+            while (canalAuthCliente.tryReceive().isSuccess) {}
+            val auth = authSesionGatt ?: return true to dispositivo.usuarioId
+            val router = messageRouter as? MessageRouterMesh ?: return true to dispositivo.usuarioId
+            val miId = usuarioIdProveedor() ?: return false to null
+            val esperadoId = dispositivo.usuarioId?.takeUnless { it == mac || it.isBlank() }
+            val (desafio, helloJson) = auth.iniciarHandshakeCliente(
+                idCliente = miId,
+                visible = puedeCompartirEstadoPublico(),
+                esperadoId = esperadoId
+            ) ?: return false to null
+
+            val pktHello = PaqueteMesh(
+                id = "gauth-${UUID.randomUUID()}",
+                chatId = com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_GATT_AUTH,
+                remitenteId = miId,
+                destinatarioId = esperadoId,
+                contenido = helloJson,
+                ttl = 1
+            )
+            if (!enviarPaquete(g, char, pktHello)) return false to null
+
+            val challengeJson = withTimeoutOrNull(4_000L) { canalAuthCliente.receive() } ?: return false to null
+            val resChallenge = auth.procesarChallengeCliente(desafio, challengeJson) ?: return false to null
+            if (!router.registrarSesionGattAutenticada(mac, resChallenge.idServidor, resChallenge.claveServidor)) {
+                return false to null
+            }
+
+            val pktResponse = PaqueteMesh(
+                id = "gauth-${UUID.randomUUID()}",
+                chatId = com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_GATT_AUTH,
+                remitenteId = miId,
+                destinatarioId = resChallenge.idServidor,
+                contenido = resChallenge.responseJson,
+                ttl = 1
+            )
+            if (!enviarPaquete(g, char, pktResponse)) return false to null
+
+            val okJson = withTimeoutOrNull(4_000L) { canalAuthCliente.receive() } ?: return false to null
+            if (!auth.confirmarOkCliente(desafio, resChallenge.retoServidor, okJson)) return false to null
+            return true to resChallenge.idServidor
+        }
 
         private suspend fun habilitarCccd(g: BluetoothGatt, char: BluetoothGattCharacteristic): Boolean =
             gattOpMutex.withLock {
@@ -861,10 +1026,19 @@ class GattMensajeriaManager(
                             alDesconectar(g, BluetoothGatt.GATT_FAILURE, intentoId)
                             return@launch
                         }
+                        val (authOk, peerVerificadoId) = autenticarSesionCliente(g, char)
+                        if (!isActive || cerrado || intentoId != secuenciaConexion.get()) return@launch
+                        if (!authOk) {
+                            Log.w(TAG, "[$mac] Falló autenticación mutua de sesión GATT")
+                            (messageRouter as? MessageRouterMesh)?.limpiarSesionGatt(mac)
+                            alDesconectar(g, BluetoothGatt.GATT_FAILURE, intentoId)
+                            return@launch
+                        }
+                        sesionAutenticada = true
                         jobConexionTimeout?.cancel()
                         if (com.renea.arete_social.BuildConfig.DEBUG) {
                             val duracion = android.os.SystemClock.elapsedRealtime() - inicioConexion
-                            Log.d(TAG, "GATT listo para ida y vuelta: ${duracion} ms, ATT MTU=$mtu")
+                            Log.d(TAG, "GATT autenticado para ida y vuelta: ${duracion} ms, ATT MTU=$mtu")
                         }
                         fallosSeguidos = 0
                         listo.set(true)
@@ -873,7 +1047,8 @@ class GattMensajeriaManager(
                             solicitarPrioridadTiempoReal(true)
                         }
                         val self = this@ClienteGatt
-                        val dispCli = self.dispositivo.copy(id = "cli-$mac")
+                        val peerUid = peerVerificadoId ?: self.dispositivo.usuarioId
+                        val dispCli = self.dispositivo.copy(id = "cli-$mac", usuarioId = peerUid)
                         messageRouter.registrarPeer(object : PeerConnection {
                             override val dispositivo = dispCli
                             override fun estaConectado() = self.estaListo()
@@ -886,8 +1061,7 @@ class GattMensajeriaManager(
                         // 2. Iniciar transmisión serial
                         iniciarEnvio(g, char)
 
-                        // 3. Autenticar enlace punto a punto emitiendo un PING directo firmado
-                        val peerUid = self.dispositivo.usuarioId
+                        // 3. Keepalive de presencia sobre sesión ya autenticada
                         fun enviarPresencia() {
                             val miId = usuarioIdProveedor() ?: return
                             if (peerUid.isNullOrBlank()) return
@@ -900,7 +1074,6 @@ class GattMensajeriaManager(
                                 ttl = 1
                             )))
                         }
-                        enviarPresencia()
                         onPeerConectado?.invoke(peerUid, mac)
 
                         // 4. Iniciar keepalive y lectura de ubicación/estado
@@ -908,7 +1081,6 @@ class GattMensajeriaManager(
                         val charEstado = srv.getCharacteristic(ANTIRED_GATT_ESTADO_UUID)
                         jobLecturaUbicacion?.cancel()
                         jobLecturaUbicacion = scope.launch {
-                            delay(700L) // Dar margen a que el PING_DIRECTO registre la sesión del par antes del 1er readCharacteristic
                             var paso = 0
                             while (isActive && estaListo() && intentoId == secuenciaConexion.get()) {
                                 if (paso > 0 && paso % 4 == 0 && !modoTiempoRealActivo) enviarPresencia()
@@ -1057,7 +1229,13 @@ class GattMensajeriaManager(
                     json.decodeFromString<PaqueteMesh>(String(payloadCompleto, Charsets.UTF_8))
                 }.getOrNull()
                 if (paquete != null) {
-                    encolarEntrante(paquete, origenMac)
+                    if (paquete.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_GATT_AUTH) {
+                        canalAuthCliente.trySend(paquete.contenido)
+                    } else if (sesionAutenticada || authSesionGatt == null) {
+                        if (!encolarEntrante(paquete, origenMac)) {
+                            Log.w(TAG, "[$origenMac] Notificación entrante descartada: cola llena")
+                        }
+                    }
                 }
             }
         }
@@ -1070,6 +1248,8 @@ class GattMensajeriaManager(
                 return
             }
             Log.d(TAG, "[$mac] Desconectado (status=$status)")
+            sesionAutenticada = false
+            while (canalAuthCliente.tryReceive().isSuccess) {}
             conectando.set(false)
             listo.set(false)
             jobConexionTimeout?.cancel()
@@ -1084,6 +1264,7 @@ class GattMensajeriaManager(
             readAckPendiente?.complete(Unit)
             readAckPendiente = null
             messageRouter.removerPeer("cli-$mac")
+            (messageRouter as? MessageRouterMesh)?.limpiarSesionGatt(mac)
             GattFramer.limpiarSesion(mac)
             runCatching { g.close() }
             gatt = null
@@ -1105,6 +1286,8 @@ class GattMensajeriaManager(
 
         fun cerrar() {
             cerrado = true
+            sesionAutenticada = false
+            while (canalAuthCliente.tryReceive().isSuccess) {}
             secuenciaConexion.incrementAndGet()
             conectando.set(false)
             listo.set(false)
@@ -1120,6 +1303,7 @@ class GattMensajeriaManager(
             readAckPendiente?.complete(Unit)
             readAckPendiente = null
             messageRouter.removerPeer("cli-$mac")
+            (messageRouter as? MessageRouterMesh)?.limpiarSesionGatt(mac)
             runCatching { gatt?.disconnect() }
             runCatching { gatt?.close() }
             gatt = null

@@ -42,6 +42,7 @@ class CommunityRepositoryLocal(
 ) {
     private val communityDao = database.communityDao()
     private val ledgerDao = database.ledgerDao()
+    private val jsonParser = Json { ignoreUnknownKeys = true }
 
     private val activeLedgers = ConcurrentHashMap<String, CommunityLedger>()
     private val cachedCommunityIds = ConcurrentHashMap.newKeySet<String>()
@@ -210,8 +211,19 @@ class CommunityRepositoryLocal(
         rehydrateEpochKeysLocked(communityIdHex)
     }
 
+    /** Rehidrata en memoria las claves de época de todas las comunidades activas persistidas en Room. */
+    suspend fun rehydrateAllEpochKeys() = mutex.withLock {
+        val comunidades = communityDao.getAllCommunities()
+        for (comunidad in comunidades) {
+            cachedCommunityIds.add(comunidad.communityIdHex)
+            if (!comunidad.isDissolved) {
+                rehydrateEpochKeysLocked(comunidad.communityIdHex)
+            }
+        }
+    }
+
     /**
-     * Almacena de forma segura y cifrada una clave de época recibida (ARETE-SEC-001).
+     * Almacena de forma segura, atómica y cifrada una clave de época recibida (ARETE-SEC-001).
      */
     suspend fun storeEpochKey(
         communityIdHex: String,
@@ -226,13 +238,100 @@ class CommunityRepositoryLocal(
             keHex = encryptedKe,
             isCanonical = isCanonical
         )
-        ledgerDao.upsertEpochKey(entity)
+        database.withTransaction {
+            ledgerDao.upsertEpochKey(entity)
+            if (isCanonical) {
+                ledgerDao.demoteNonCanonicalEpochs(communityIdHex, epochIdHex)
+            }
+        }
         epochKeyManager.storeEpochKey(
             communityId = hexToBytes(communityIdHex),
             epochId = hexToBytes(epochIdHex),
             ke = ke,
             isCanonical = isCanonical
         )
+    }
+
+    suspend fun clearEpochKeysForCommunity(communityIdHex: String) = mutex.withLock {
+        ledgerDao.deleteEpochKeysForCommunity(communityIdHex)
+        epochKeyManager.removeCommunityKeys(hexToBytes(communityIdHex))
+    }
+
+    suspend fun getCurrentEpochKeyPair(communityIdHex: String): Pair<ByteArray, ByteArray>? = mutex.withLock {
+        val communityIdBytes = hexToBytes(communityIdHex)
+        var epochId = epochKeyManager.getCurrentEpochId(communityIdBytes)
+        var ke = epochId?.let { epochKeyManager.getEpochKey(communityIdBytes, it) }
+        if (epochId == null || ke == null) {
+            rehydrateEpochKeysLocked(communityIdHex)
+            epochId = epochKeyManager.getCurrentEpochId(communityIdBytes)
+            ke = epochId?.let { epochKeyManager.getEpochKey(communityIdBytes, it) }
+        }
+        if (epochId == null || ke == null) null else epochId to ke.clone()
+    }
+
+    suspend fun findLatestJoinRequestDkaHex(communityIdHex: String, authorIkHex: String): String? {
+        val ops = ledgerDao.getOperationsByType(communityIdHex, OperationEnvelope.TYPE_JOIN_REQUEST.toInt())
+        val op = ops.firstOrNull { it.authorIkHex.equals(authorIkHex, ignoreCase = true) } ?: return null
+        return runCatching {
+            val payload = jsonParser.decodeFromString(
+                CommunityJoinRequests.JoinRequestPayload.serializer(),
+                String(hexToBytes(op.bodyHex), Charsets.UTF_8)
+            )
+            payload.applicantDkaPublicKeyDerHex.takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    suspend fun rotateEpochKey(
+        communityIdHex: String,
+        authorIk: ByteArray,
+        deviceId: UUID,
+        authorPrivateKey: PrivateKey
+    ): Triple<ByteArray, ByteArray, OperationEnvelope>? = mutex.withLock {
+        val newKe = epochKeyManager.generateEpochKey()
+        val newEpochId = MessageDigest.getInstance("SHA-256").digest(newKe)
+        val newEpochIdHex = bytesToHex(newEpochId)
+        val communityIdBytes = hexToBytes(communityIdHex)
+
+        val (ledger, status, signed) = database.withTransaction {
+            val candidate = loadLedger(communityIdHex)
+            val state = candidate.getState()
+            val op = OperationEnvelope(
+                version = 1,
+                operationType = OperationEnvelope.TYPE_EPOCH_ROTATE,
+                communityId = communityIdBytes,
+                authorIk = authorIk,
+                deviceId = deviceId,
+                deviceEpoch = 1,
+                deviceSeq = state.currentHeadSeq + 1,
+                prevOpHash = state.currentHeadHash,
+                ownerHeadSeq = state.currentHeadSeq,
+                ownerHeadHash = state.currentHeadHash,
+                epochId = newEpochId,
+                timestamp = System.currentTimeMillis(),
+                bodyBytes = ByteArray(0),
+                signatureBytes = ByteArray(0)
+            )
+            val signedOp = signatureManager.signOperation(op, authorPrivateKey)
+            val res = candidate.applyOperation(signedOp)
+            if (res == OwnerSpine.EvaluationStatus.CONFIRMED) {
+                persistAppliedOperation(communityIdHex, signedOp, candidate, localPhotoUrl = null)
+                val encryptedKe = epochKeyStorageProtector.encryptKe(newKe)
+                ledgerDao.demoteNonCanonicalEpochs(communityIdHex, newEpochIdHex)
+                ledgerDao.upsertEpochKey(
+                    EpochKeyEntity(
+                        communityIdHex = communityIdHex,
+                        epochIdHex = newEpochIdHex,
+                        keHex = encryptedKe,
+                        isCanonical = true
+                    )
+                )
+            }
+            Triple(candidate, res, signedOp)
+        }
+        if (status != OwnerSpine.EvaluationStatus.CONFIRMED) return@withLock null
+        epochKeyManager.storeEpochKey(communityIdBytes, newEpochId, newKe, isCanonical = true)
+        activeLedgers[communityIdHex] = ledger
+        Triple(newEpochId, newKe, signed)
     }
 
     /**
@@ -388,10 +487,14 @@ class CommunityRepositoryLocal(
         val latestState = ledger.getState()
         val actualEntity = checkNotNull(communityDao.getCommunity(communityIdHex))
         val ruleBody = if (envelope.operationType == OperationEnvelope.TYPE_RULE_CHANGE) {
-            Json { ignoreUnknownKeys = true }.decodeFromString<CommunityLedger.RuleChangeBody>(
+            jsonParser.decodeFromString<CommunityLedger.RuleChangeBody>(
                 String(envelope.bodyBytes, Charsets.UTF_8)
             )
         } else null
+        val epochActualizado = latestState.currentEpochId
+            .takeIf { it.any { b -> b != 0.toByte() } }
+            ?.let(::bytesToHex)
+            ?: actualEntity.currentEpochIdHex
         communityDao.updateCommunity(
             actualEntity.copy(
                 name = latestState.name.ifBlank { actualEntity.name },
@@ -399,6 +502,7 @@ class CommunityRepositoryLocal(
                 leaderIkHex = latestState.leaderIk?.let(::bytesToHex),
                 currentHeadSeq = latestState.currentHeadSeq,
                 currentHeadHashHex = bytesToHex(latestState.currentHeadHash),
+                currentEpochIdHex = epochActualizado,
                 rulesVersion = latestState.rulesVersion,
                 isDissolved = latestState.isDissolved,
                 tipo = ruleBody?.tipo?.takeIf {

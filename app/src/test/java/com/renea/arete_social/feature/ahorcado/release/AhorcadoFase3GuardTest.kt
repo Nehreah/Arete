@@ -71,7 +71,8 @@ class AhorcadoFase3GuardTest {
         assertTrue(dialogo.contains("verticalScroll"))
         val pet = File(dir, "PetScreen.kt").readText()
         assertTrue(pet.contains("desinfectar = vm::clean"))
-        assertTrue(pet.contains("desfragmentar = { ahorcadoAbierto = true }"))
+        assertTrue(pet.contains("desfragmentar = { abrirJuego(PetGame.HANGMAN) }"))
+        assertTrue(pet.contains("val ahorcadoAbierto = activeGame == PetGame.HANGMAN"))
     }
 
     @Test fun `abandonar y cerrar pasan siempre por el puente`() {

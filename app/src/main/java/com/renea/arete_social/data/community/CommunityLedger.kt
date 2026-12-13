@@ -310,6 +310,24 @@ class CommunityLedger(
                     }
                 }
             }
+            OperationEnvelope.TYPE_JOIN_REQUEST -> {
+                runCatching {
+                    val payload = json.decodeFromString<CommunityJoinRequests.JoinRequestPayload>(bodyString)
+                    val targetKey = payload.applicantIkHex.lowercase()
+                    val existing = state.members[targetKey]
+                    if (existing == null || existing.status == CommunityMemberState.MemberStatus.LEFT) {
+                        val updatedMembers = state.members.toMutableMap()
+                        updatedMembers[targetKey] = CommunityMemberState(
+                            authorIk = payload.applicantIkHex.hexToByteArray(),
+                            role = CommunityAuthority.Role.MEMBER,
+                            joinedAtOwnerSeq = envelope.ownerHeadSeq,
+                            designatedByIk = null,
+                            status = CommunityMemberState.MemberStatus.REQUESTED
+                        )
+                        state = state.copy(members = updatedMembers)
+                    }
+                }
+            }
             OperationEnvelope.TYPE_JOIN_ACCEPT -> {
                 runCatching {
                     val body = json.decodeFromString<RoleDesignateBody>(bodyString)
@@ -351,13 +369,19 @@ class CommunityLedger(
             OperationEnvelope.TYPE_EXPEL -> {
                 runCatching {
                     val body = json.decodeFromString<ExpelBody>(bodyString)
+                    val targetIkBytes = body.targetIkHex.hexToByteArray()
                     val targetKey = body.targetIkHex.lowercase()
                     val currentMember = state.members[targetKey]
-                    if (currentMember != null && currentMember.role != CommunityAuthority.Role.OWNER) {
+                    if (currentMember?.role != CommunityAuthority.Role.OWNER &&
+                        !targetIkBytes.contentEquals(state.ownerIk)
+                    ) {
                         val updatedMembers = state.members.toMutableMap()
-                        updatedMembers[targetKey] = currentMember.copy(
-                            status = CommunityMemberState.MemberStatus.EXPELLED
-                        )
+                        updatedMembers[targetKey] = (currentMember ?: CommunityMemberState(
+                            authorIk = targetIkBytes,
+                            role = CommunityAuthority.Role.MEMBER,
+                            joinedAtOwnerSeq = envelope.ownerHeadSeq,
+                            designatedByIk = envelope.authorIk
+                        )).copy(status = CommunityMemberState.MemberStatus.EXPELLED)
                         state = state.copy(members = updatedMembers)
                     }
                 }

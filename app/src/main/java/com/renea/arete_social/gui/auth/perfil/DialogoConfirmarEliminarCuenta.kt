@@ -56,8 +56,7 @@ fun DialogoConfirmarEliminarCuenta(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "ESTA ACCIÓN ES PERMANENTE E IRREVERSIBLE.\n" +
-                            "No podrás recuperar tu cuenta, perfil ni mensajes una vez confirmes.",
+                        text = "Se eliminarán de forma permanente los datos que Aréte guarda en este dispositivo.",
                         color = MaterialTheme.colorScheme.error,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
@@ -67,11 +66,9 @@ fun DialogoConfirmarEliminarCuenta(
                 }
 
                 Text(
-                    text = "Al eliminar tu cuenta, se borrarán de forma inmediata y definitiva:\n" +
-                        "• Tu perfil de usuario y configuraciones.\n" +
-                        "• Todos tus mensajes directos y publicaciones.\n" +
-                        "• Tus cartas, amistades y membresías a comunidades.\n" +
-                        "• Tu historial y datos locales almacenados en este dispositivo.",
+                    text = "Esto incluye todas las cuentas locales, perfiles, mensajes, archivos y ajustes de Aréte. " +
+                        "Android cerrará la app y restablecerá sus permisos. " +
+                        "Los archivos exportados y las copias en otros dispositivos quedan fuera del borrado.",
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
