@@ -53,12 +53,15 @@ class MessageRouterMesh(
     private val gestorOutboxLocal: GestorOutboxLocal? = null,
     private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
     cifradorE2ee: com.renea.arete_social.domain.crypto.CifradorE2ee? = null,
-    private val puedeAnunciarIdentidad: () -> Boolean = { true }
+    private val puedeAnunciarIdentidad: () -> Boolean = { true },
+    private val chatGrupalRestringido: suspend (String) -> Boolean = { false }
 ) : MessageRouter {
 
     private val cifradorMichi = cifradorE2ee
     private val proteccion = cifradorE2ee?.let(::ProteccionMesh)
     internal var recibirDirecto: (suspend (PaqueteMesh) -> Boolean)? = null
+    /** Persistencia local de difusiones (grupal/lugar/evento) delegada al repositorio de mensajes. */
+    internal var guardarDifusionLocal: (suspend (PaqueteMesh, String) -> Unit)? = null
     private val paquetesVistos     = ConcurrentHashMap<String, Long>()
     private val mensajesPendientes = ConcurrentHashMap<String, PaqueteMesh>()
     private val peers              = ConcurrentHashMap<String, PeerConnection>()
@@ -464,7 +467,44 @@ class MessageRouterMesh(
                 paquetesVistos.putIfAbsent(claveDedupe, System.currentTimeMillis()) == null
         }
 
-        // 1c. Marcar visto atómicamente en memoria y persistir en SQLite
+        // 1c. Los chats grupales restringidos no se entregan ni se convierten en historial.
+        val esDifusionAjena = !esPropio && paqueteProcesado.destinatarioId == null
+        if (esDifusionAjena && chatGrupalRestringido(paqueteProcesado.chatId)) return false
+
+        // 1d. Entrega local: para mí, o difusión (grupal/lugar/evento).
+        val esParaMi = paqueteProcesado.destinatarioId == null || coincidenIds(paqueteProcesado.destinatarioId, miId)
+        val entrega = if (esParaMi && !paqueteProcesado.contenido.startsWith("[PING_DIRECTO")) {
+            if (!esPropio && proteccion != null && miId != null) {
+                proteccion.abrir(paqueteProcesado, miId)
+            } else {
+                paqueteProcesado
+            }
+        } else {
+            null
+        }
+
+        // 1e. Persistir la difusión antes de marcarla como vista: si falla el disco, el próximo
+        // arribo del mismo paquete puede reintentar en vez de perderse definitivamente.
+        if (entrega != null && esDifusionAjena) {
+            val almacen = guardarDifusionLocal
+            if (almacen != null && miId != null) {
+                val guardado = try {
+                    almacen(entrega, miId)
+                    true
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Fallo al persistir difusión ${paqueteProcesado.id.take(8)}: ${e.message}")
+                    false
+                }
+                if (!guardado) {
+                    Log.w(TAG, "No se pudo persistir la difusión ${paqueteProcesado.id.take(8)}; se reintentará")
+                    return false
+                }
+            }
+        }
+
+        // 1f. Marcar visto atómicamente en memoria y persistir en SQLite
         if (paquetesVistos.size > 10_000) {
             // Evicción de emergencia contra ráfagas de flood DoS
             val lim = System.currentTimeMillis() - (VENTANA_EXPIRACION_DEDUP_MS / 2)
@@ -489,16 +529,7 @@ class MessageRouterMesh(
             ecoMulaVentana[claveEco] = ahoraMsActual
         }
 
-        // 2. Entrega local: para mí, o difusión (grupal/lugar/evento).
-        val esParaMi = paqueteProcesado.destinatarioId == null || coincidenIds(paqueteProcesado.destinatarioId, miId)
-        if (esParaMi && !paqueteProcesado.contenido.startsWith("[PING_DIRECTO")) {
-            val entrega = if (!esPropio && proteccion != null && miId != null) {
-                proteccion.abrir(paqueteProcesado, miId)
-            } else {
-                paqueteProcesado
-            }
-            if (entrega != null) _paquetesEntrantes.emit(entrega)
-        }
+        if (entrega != null) _paquetesEntrantes.emit(entrega)
 
         // 3. Retransmitir si quedan saltos (TTL adaptativo)
         // R-01: Para canales hiperlocales de radar (<= 2 km), limitar TTL a 3 saltos para no inundar la red.
@@ -665,6 +696,8 @@ class MessageRouterMesh(
 
     private suspend fun reenviarConConteo(paquete: PaqueteMesh, origenPeerId: String? = null): Int {
         if (paquete.chatId == MichiPrivateChannel.ID) return 0
+        // Los chats grupales restringidos nunca se publican en la malla.
+        if (chatGrupalRestringido(paquete.chatId)) return 0
         val paqueteAEnviar = prepararSalida(paquete) ?: return 0
 
         // Relay probabilístico por densidad de red
