@@ -19,7 +19,7 @@
 
 ## 📥 Descargar la Aplicación (Para tu Celular Android)
 
-La descarga directa de la versión 1 está disponible en la [página del proyecto](docs/index.html#descarga) o desde [`docs/arete.apk`](docs/arete.apk). Este APK tiene una firma de prueba y no se puede instalar como actualización sobre la versión 4. Desinstalar borra los datos locales; la frase de recuperación restaura la identidad, no el historial.
+La descarga directa está disponible en la [página del proyecto](docs/index.html#descarga) o desde el archivo [`docs/arete.apk`](docs/arete.apk) (compilación release firmada con el certificado de distribución, `versionCode 5`). Android permite actualizar en el sitio desde la versión 4 firmada con la misma clave. Si la firma difiere, Android no permite la actualización directa; desinstalar borra los datos locales y la frase de recuperación restaura la identidad, no el historial.
 
 > ⚠️ **Aviso de Estado del Proyecto**: Esta versión es **Alpha** y **no ha sido lanzada oficialmente**. Se encuentra en desarrollo activo y pruebas comunitarias experimentales.
 

@@ -11,6 +11,10 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 - Pruebas de regresión para rutas locales antes del relay, recibos y deduplicación de mensajes directos y cancelación de encuentros.
 - Documentación técnica centralizada en `docs/`, con [guía de pruebas](PRUEBAS.md) y [resultados de campo](PLAN_IMPLEMENTACION_AUDITORIA.md#matriz-de-validación-y-medición).
 
+## Genesis (versionCode 5) — 2026-12-14
+
+- APK de descarga recompilado como release firmado con el certificado de distribución. La actualización desde la versión 4 conserva los datos locales al mantener la misma firma.
+
 ## Genesis (versionCode 4) — 2026-12-13
 
 - APK de descarga firmado con el certificado de distribución. La actualización de código 2 a 4 conservó el historial visible en el Moto G86.
