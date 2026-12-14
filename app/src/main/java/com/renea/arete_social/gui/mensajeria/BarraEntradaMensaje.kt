@@ -1,5 +1,7 @@
 package com.renea.arete_social.gui.mensajeria
 
+import androidx.compose.foundation.layout.heightIn
+import com.renea.arete_social.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -57,8 +59,9 @@ internal fun BarraEntradaMensaje(
         modifier = modifier
             .fillMaxWidth()
             .imePadding()
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+            .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -66,21 +69,21 @@ internal fun BarraEntradaMensaje(
         // Botón Clip / Adjuntar
         Box(
             modifier = Modifier
-                .size(42.dp)
+                .size(48.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surface)
                 .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), CircleShape)
                 .clickable { onAdjuntarClick() },
             contentAlignment = Alignment.Center
         ) {
-            Text("📎", fontSize = 16.sp)
+            ChatIcon(R.drawable.ic_arete_chat_attach, "Adjuntar")
         }
 
         // Campo de Texto estilo píldora
         Box(
             modifier = Modifier
                 .weight(1f)
-                .height(44.dp)
+                .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(24.dp))
                 .background(MaterialTheme.colorScheme.surface)
                 .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(24.dp))
@@ -113,18 +116,13 @@ internal fun BarraEntradaMensaje(
         // Botón Enviar Circular Verde Neón
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(48.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primary)
                 .clickable { onEnviarClick() },
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = "➤",
-                color = MaterialTheme.colorScheme.surface,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Black
-            )
+            ChatIcon(R.drawable.ic_arete_chat_send, "Enviar", tint = MaterialTheme.colorScheme.onPrimary)
         }
     }
 }

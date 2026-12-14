@@ -10,13 +10,13 @@ import com.renea.arete_social.R
 object AmbienteAssets {
     @DrawableRes
     fun plazoletaComunidad(ciclo: CicloDia): Int = when (ciclo) {
-        CicloDia.DIA -> R.drawable.img_campus_plazoleta_dia
-        CicloDia.NOCHE -> R.drawable.img_campus_plazoleta_noche
+        CicloDia.DIA -> R.drawable.ui_campus_day
+        CicloDia.NOCHE -> R.drawable.ui_campus_night
     }
 
     @DrawableRes
     fun bannerPerfil(ciclo: CicloDia): Int = when (ciclo) {
-        CicloDia.DIA -> R.drawable.img_campus_plazoleta_dia
-        CicloDia.NOCHE -> R.drawable.img_campus_plazoleta_noche
+        CicloDia.DIA -> R.drawable.ui_rooftop_day
+        CicloDia.NOCHE -> R.drawable.ui_rooftop_night
 }
 }

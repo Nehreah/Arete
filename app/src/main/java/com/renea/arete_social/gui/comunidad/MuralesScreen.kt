@@ -1,5 +1,8 @@
 package com.renea.arete_social.gui.comunidad
 
+import com.renea.arete_social.gui.theme.pixelCorners
+import com.renea.arete_social.gui.theme.AreteIllustratedEmptyState
+import com.renea.arete_social.R
 import android.Manifest
 import android.content.ContentValues
 import android.content.pm.PackageManager
@@ -206,10 +209,9 @@ fun MuralesScreen(
             Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
         if (!muralAbierto) {
-            Text("MURALES", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Black, fontSize = 23.sp)
-            Text("Elige un espacio para ver y compartir publicaciones", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-            Spacer(Modifier.height(14.dp))
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
+                item { ParcheInfoCard(R.drawable.ui_parche_wall, "Murales",
+                    "Elige un espacio para ver y compartir publicaciones.") }
                 item {
                     MuralSelectorCard(
                         icono = "🏛️", titulo = "Mural Aréte", subtitulo = "Publicaciones visibles para toda la red de Aréte",
@@ -249,17 +251,8 @@ fun MuralesScreen(
                     }
                 } else {
                     item {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                "Cuando formes parte de una comunidad, su mural aparecerá aquí.",
-                                modifier = Modifier.padding(16.dp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 13.sp
-                            )
-                        }
+                        AreteIllustratedEmptyState(R.drawable.ui_profile_book, "Murales de tus comunidades",
+                            "Cuando formes parte de una comunidad, su mural aparecerá aquí.")
                     }
                 }
             }
@@ -335,13 +328,8 @@ fun MuralesScreen(
             if (cargando) CircularProgressIndicator(Modifier.size(26.dp).align(Alignment.CenterHorizontally))
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
                 if (!cargando && publicaciones.isEmpty()) item {
-                    Surface(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f), shape = RoundedCornerShape(18.dp)) {
-                        Text(
-                            "Todavía no hay publicaciones aquí. ¡Sé la primera persona en dejar algo!",
-                            modifier = Modifier.fillMaxWidth().padding(18.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    AreteIllustratedEmptyState(R.drawable.ui_parche_wall, "Todavía no hay publicaciones",
+                        "Comparte algo en este mural.")
                 }
                 items(publicaciones, key = { it.id }) { post ->
                     PublicacionMuralCard(
@@ -381,7 +369,7 @@ private fun MuralSelectorCard(
     Surface(
         color = if (seleccionado) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(20.dp),
-        modifier = Modifier.fillMaxWidth().border(
+        modifier = Modifier.fillMaxWidth().pixelCorners(MaterialTheme.colorScheme.primary.copy(alpha = .25f)).border(
             1.dp,
             if (seleccionado) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
             RoundedCornerShape(20.dp)
@@ -429,7 +417,7 @@ private fun PublicacionMuralCard(
                 if (!esPropia && onReportar != null) {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(48.dp)
                             .clip(androidx.compose.foundation.shape.CircleShape)
                             .clickable { mostrarDialogoReportar = true },
                         contentAlignment = Alignment.Center

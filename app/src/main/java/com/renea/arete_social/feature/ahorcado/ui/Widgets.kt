@@ -1,5 +1,6 @@
 package com.renea.arete_social.feature.ahorcado.ui
 
+import com.renea.arete_social.gui.theme.pixelCorners
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -144,6 +145,7 @@ internal fun TarjetaAhorcado(
             .clip(shape)
             .background(fondo)
             .border(if (destacada) 1.5.dp else 1.dp, borde, shape)
+            .pixelCorners(esquema.primary.copy(alpha = 0.26f))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         content = content

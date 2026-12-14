@@ -1,5 +1,7 @@
 package com.renea.arete_social.gui.auth.perfil
 
+import com.renea.arete_social.R
+import com.renea.arete_social.gui.theme.AreteIllustratedEmptyState
 import androidx.compose.material3.MaterialTheme
 import com.renea.arete_social.gui.theme.ModoTema
 import com.renea.arete_social.gui.theme.PreferenciaTemaApp
@@ -562,56 +564,12 @@ fun PerfilScreen(
 }
 
 @Composable
-private fun EstadoVacioPerfil(
-    icono: String,
-    titulo: String,
-    descripcion: String
-) {
-    androidx.compose.material3.Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        shadowElevation = 1.dp,
-        border = androidx.compose.foundation.BorderStroke(
-            0.8.dp,
-            MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 22.dp, vertical = 26.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = icono,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontSize = 22.sp
-                )
-            }
-            Text(
-                text = titulo,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = descripcion,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
-                textAlign = TextAlign.Center
-            )
-        }
+private fun EstadoVacioPerfil(icono: String, titulo: String, descripcion: String) {
+    val illustration = when (icono) {
+        "👥" -> R.drawable.ui_profile_friends
+        "📩" -> R.drawable.ui_profile_mail
+        "✧" -> R.drawable.ui_profile_note
+        else -> R.drawable.ui_profile_chat
     }
+    AreteIllustratedEmptyState(illustration, titulo, descripcion)
 }

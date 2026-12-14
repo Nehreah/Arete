@@ -1,5 +1,8 @@
 package com.renea.arete_social.gui.auth.perfil
 
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.heightIn
+import com.renea.arete_social.gui.theme.pixelCorners
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -86,7 +89,7 @@ fun TarjetaFotoMatrix(
 
     val colorBorde = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().pixelCorners(MaterialTheme.colorScheme.primary.copy(alpha = .32f)),
         shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
@@ -304,10 +307,10 @@ private fun BotonLikePildora(
 private fun BotonEliminarCircular(onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(30.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f))
-            .clickable(onClick = onClick),
+            .clickable(onClickLabel = "Eliminar publicación", onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         IconoCerrarVectorial(
@@ -327,7 +330,7 @@ internal fun CajaEscribirNotaRetro(
 ) {
     var texto by remember { mutableStateOf("") }
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().pixelCorners(MaterialTheme.colorScheme.primary.copy(alpha = .32f)),
         shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
@@ -355,7 +358,7 @@ internal fun CajaEscribirNotaRetro(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    modifier = Modifier.clickable(onClick = onSubirImagen),
+                    modifier = Modifier.heightIn(min = 48.dp).clickable(onClick = onSubirImagen),
                     shape = RoundedCornerShape(999.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                     border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
@@ -380,7 +383,7 @@ internal fun CajaEscribirNotaRetro(
 
                 val habilitado = texto.isNotBlank()
                 Surface(
-                    modifier = Modifier.clickable(enabled = habilitado) {
+                    modifier = Modifier.heightIn(min = 48.dp).clickable(enabled = habilitado) {
                         onPublicar(texto)
                         texto = ""
                     },
@@ -392,7 +395,7 @@ internal fun CajaEscribirNotaRetro(
                         color = if (habilitado) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp)
+                        modifier = Modifier.wrapContentHeight(Alignment.CenterVertically).padding(horizontal = 18.dp, vertical = 9.dp)
                     )
                 }
             }

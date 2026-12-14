@@ -4,25 +4,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,20 +39,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.luminance
-import com.renea.arete_social.gui.theme.TabChatColor
-import com.renea.arete_social.gui.theme.TabComunidadColor
-import com.renea.arete_social.gui.theme.TabMapaColor
-import com.renea.arete_social.gui.theme.TabMascotaColor
-import com.renea.arete_social.gui.theme.TabPerfilColor
 
 /**
- * Pestañas principales de navegación inferior para el rediseño completo de AntiRed.
+ * Destinos internos: conservar orden y ordinales para el pager y la orientación de Michi.
  */
 enum class TabNavegacion(val etiqueta: String) {
     PERFIL("PERFIL"),
@@ -63,121 +55,81 @@ enum class TabNavegacion(val etiqueta: String) {
     CHAT("CHAT")
 }
 
-/**
- * Barra de navegación inferior moderna tipo cyber-táctica, idéntica a los mockups del rediseño.
- */
+/** Destinos visibles; Michi sigue siendo un destino interno del mismo pager. */
+internal val TabsPrincipales = listOf(
+    TabNavegacion.PERFIL,
+    TabNavegacion.MAPA,
+    TabNavegacion.COMUNIDAD,
+    TabNavegacion.CHAT
+)
+
+/** Barra inferior del sistema visual Aréte; no cambia el historial de navegación. */
 @Composable
 fun AreteBottomBar(
     tabActual: TabNavegacion,
     onTabSeleccionado: (TabNavegacion) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val esOscuro = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val colorFondo = MaterialTheme.colorScheme.surface
-    val colorBorde = MaterialTheme.colorScheme.outline.copy(alpha = if (esOscuro) 0.18f else 0.12f)
+    val scheme = MaterialTheme.colorScheme
+    val esOscuro = scheme.background.luminance() < 0.5f
+    val colorBorde = scheme.outline.copy(alpha = if (esOscuro) 0.28f else 0.20f)
     val formaBarra = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(elevation = 10.dp, shape = formaBarra, spotColor = Color.Black.copy(alpha = 0.15f))
+            .shadow(elevation = 6.dp, shape = formaBarra)
             .clip(formaBarra)
-            .background(colorFondo)
+            .background(scheme.surface)
             .border(1.dp, colorBorde, formaBarra)
             .navigationBarsPadding()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(68.dp)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .heightIn(min = 68.dp)
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            TabNavegacion.values().forEach { tab ->
+            TabsPrincipales.forEach { tab ->
                 val seleccionado = tab == tabActual
-                val colorMarca = colorDeMarca(tab)
-
                 val colorIcono by animateColorAsState(
-                    targetValue = if (seleccionado) colorMarca else (if (esOscuro) Color.White.copy(alpha = 0.45f) else Color.Black.copy(alpha = 0.42f)),
-                    animationSpec = tween(220),
+                    targetValue = if (seleccionado) scheme.onPrimaryContainer else scheme.onSurface,
+                    animationSpec = tween(180),
                     label = "tab_color"
                 )
-
-                val escalaIcono by animateFloatAsState(
-                    targetValue = if (seleccionado) 1.08f else 1.0f,
-                    animationSpec = tween(220),
-                    label = "tab_scale"
+                val fondo by animateColorAsState(
+                    targetValue = if (seleccionado) scheme.primaryContainer else scheme.surface,
+                    animationSpec = tween(180),
+                    label = "tab_background"
                 )
-
-                val fondoPillAlpha by animateFloatAsState(
-                    targetValue = if (seleccionado) (if (esOscuro) 0.15f else 0.10f) else 0f,
-                    animationSpec = tween(220),
-                    label = "pill_alpha"
-                )
-
-                val formaPill = RoundedCornerShape(16.dp)
-
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight()
-                        .clip(formaPill)
-                        .background(colorMarca.copy(alpha = fondoPillAlpha))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            onTabSeleccionado(tab)
-                        }
-                        .padding(vertical = 4.dp),
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(fondo)
+                        .selectable(selected = seleccionado, role = Role.Tab, onClick = { onTabSeleccionado(tab) })
+                        .padding(horizontal = 2.dp, vertical = 5.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        BottomBarIcon(
-                            tab = tab,
-                            color = colorIcono,
-                            modifier = Modifier
-                                .size(22.dp)
-                                .scale(escalaIcono)
-                        )
-
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        BottomBarIcon(tab = tab, color = colorIcono, modifier = Modifier.size(24.dp))
                         Spacer(modifier = Modifier.height(3.dp))
-
                         Text(
-                            text = tab.etiqueta,
+                            text = tab.etiqueta.lowercase().replaceFirstChar { it.titlecase() },
                             color = colorIcono,
-                            fontSize = 9.5.sp,
-                            fontWeight = if (seleccionado) FontWeight.ExtraBold else FontWeight.Medium,
-                            letterSpacing = 0.5.sp
-                        )
-
-                        Spacer(modifier = Modifier.height(3.dp))
-
-                        // Indicador de pestaña activa sutil y con aire
-                        Box(
-                            modifier = Modifier
-                                .width(16.dp)
-                                .height(2.dp)
-                                .clip(RoundedCornerShape(1.dp))
-                                .background(if (seleccionado) colorMarca else Color.Transparent)
+                            fontSize = 12.sp,
+                            fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Medium,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
                     }
                 }
             }
         }
     }
-}
-
-/** Color de marca fijo por pestaña (Plan de Fidelidad Visual v2, sección 2.1). */
-private fun colorDeMarca(tab: TabNavegacion): Color = when (tab) {
-    TabNavegacion.PERFIL -> TabPerfilColor
-    TabNavegacion.MASCOTA -> TabMascotaColor
-    TabNavegacion.MAPA -> TabMapaColor
-    TabNavegacion.COMUNIDAD -> TabComunidadColor
-    TabNavegacion.CHAT -> TabChatColor
 }
 
 /**

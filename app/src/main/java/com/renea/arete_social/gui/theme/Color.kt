@@ -27,55 +27,44 @@ val AntiredVerde = Color(0xFF2E7D32)   // Visibilidad.VISIBLE
 val AntiredAmbar = Color(0xFFF9A825)   // Visibilidad.APROXIMADA
 val AntiredRojo = Color(0xFFC62828)    // Visibilidad.INVISIBLE
 
-// ============================================================
-// PALETA M3 — Tokens semánticos del sistema de diseño moderno
-//
-// Modo oscuro: fondo grafito, texto blanco y acento rojo coral.
-// Modo claro: fondo blanco, texto negro y acento rojo de marca.
-//
-// Nota de accesibilidad: los colores de borde aquí definidos (#D6D6D6 / #3A3A3A)
-// son demasiado sutiles para usarse solos en campos de formulario (ratio ~1.35:1).
-// En inputs usa siempre onSurfaceVariant / outline junto a etiqueta de texto visible.
-// ============================================================
+// Compatibilidad: los nombres históricos Antired* ahora leen los tokens de marca.
+// Los colores de error, visibilidad, presencia y pines conservan su significado.
+val AntiredDarkBackground = PixelUiTokens.DarkBackground
+val AntiredDarkSurface = PixelUiTokens.DarkSurface
+val AntiredDarkSurfaceBorder = PixelUiTokens.DarkOutline
+val AntiredDarkPrimary = PixelUiTokens.DarkPrimary
+val AntiredDarkPrimaryStrong = PixelUiTokens.DarkStrong
+val AntiredDarkOnBackground = PixelUiTokens.DarkText
+val AntiredDarkOnSurfaceMuted = PixelUiTokens.DarkMuted
+val AntiredDarkOnPrimary = PixelUiTokens.DarkOnPrimary
+val AntiredDarkError = Color(0xFFFFB4AB)
+val AntiredOnlineDot = Color(0xFFFF646E)
 
-// Modo Oscuro (dark) — tokens nuevos
-val AntiredDarkBackground    = Color(0xFF111111)
-val AntiredDarkSurface       = Color(0xFF1C1C1C)
-val AntiredDarkSurfaceBorder = Color(0xFF3A3A3A)
-val AntiredDarkPrimary       = Color(0xFFFF646E)
-val AntiredDarkPrimaryStrong = Color(0xFFD92332)
-val AntiredDarkOnBackground  = Color(0xFFF5F7F5)
-val AntiredDarkOnSurfaceMuted = Color(0xFFBDBDBD)
-val AntiredDarkOnPrimary     = Color(0xFFFFFFFF)
-val AntiredDarkError         = Color(0xFFFFB4AB)
-val AntiredOnlineDot         = Color(0xFFFF646E)
+val AntiredLightBackground = PixelUiTokens.LightBackground
+val AntiredLightSurface = PixelUiTokens.LightSurface
+val AntiredLightSurfaceBorder = PixelUiTokens.LightOutline
+val AntiredLightPrimary = PixelUiTokens.LightPrimary
+val AntiredLightPrimaryStrong = PixelUiTokens.LightStrong
+val AntiredLightOnBackground = PixelUiTokens.LightText
+val AntiredLightOnSurfaceMuted = PixelUiTokens.LightMuted
+val AntiredLightOnPrimary = PixelUiTokens.LightOnPrimary
+val AntiredLightError = Color(0xFFB3261E)
 
-// Modo Día / Claro (light) — blanco, texto negro y acento rojo
-val AntiredLightBackground    = Color(0xFFFFFFFF)
-val AntiredLightSurface       = Color(0xFFFFFFFF)
-val AntiredLightSurfaceBorder = Color(0xFFD6D6D6)
-val AntiredLightPrimary       = Color(0xFFD92332)
-val AntiredLightPrimaryStrong = Color(0xFFB51D2A)
-val AntiredLightOnBackground  = Color(0xFF171717)
-val AntiredLightOnSurfaceMuted = Color(0xFF555555)
-val AntiredLightOnPrimary     = Color(0xFFFFFFFF)
-val AntiredLightError         = Color(0xFFB3261E)
-
-// Alias de retrocompatibilidad (para componentes que aún usen los nombres anteriores)
-val AntiredGreenAccent         = AntiredDarkPrimary // Alias heredado; el valor actual es el acento rojo.
-val AntiredGreenStrong         = AntiredDarkPrimaryStrong // Alias heredado; el valor actual es rojo.
-val AntiredNightBackground     = AntiredDarkBackground
-val AntiredNightSurface        = AntiredDarkSurface
-val AntiredNightSurfaceBorder  = AntiredDarkSurfaceBorder
-val AntiredNightOnBackground   = AntiredDarkOnBackground
+// Usados por indicadores de actividad heredados: no cambiar en una migración de marca.
+val AntiredGreenAccent = Color(0xFFFF646E)
+val AntiredGreenStrong = Color(0xFFD92332)
+val AntiredNightBackground = AntiredDarkBackground
+val AntiredNightSurface = AntiredDarkSurface
+val AntiredNightSurfaceBorder = AntiredDarkSurfaceBorder
+val AntiredNightOnBackground = AntiredDarkOnBackground
 val AntiredNightOnSurfaceMuted = AntiredDarkOnSurfaceMuted
-val AntiredDayBackground       = AntiredLightBackground
-val AntiredDaySurface          = AntiredLightSurface
-val AntiredDaySurfaceBorder    = AntiredLightSurfaceBorder
-val AntiredDayPrimary          = AntiredLightPrimary
-val AntiredDayPrimaryStrong    = AntiredLightPrimaryStrong
-val AntiredDayOnBackground     = AntiredLightOnBackground
-val AntiredDayOnSurfaceMuted   = AntiredLightOnSurfaceMuted
+val AntiredDayBackground = AntiredLightBackground
+val AntiredDaySurface = AntiredLightSurface
+val AntiredDaySurfaceBorder = AntiredLightSurfaceBorder
+val AntiredDayPrimary = AntiredLightPrimary
+val AntiredDayPrimaryStrong = AntiredLightPrimaryStrong
+val AntiredDayOnBackground = AntiredLightOnBackground
+val AntiredDayOnSurfaceMuted = AntiredLightOnSurfaceMuted
 
 // Pines semánticos de mapa (fijos, no dependen del tema ni del ciclo)
 val PinAvistamientoColor = Color(0xFFF2A649)
@@ -84,16 +73,16 @@ val PinEventoColor       = Color(0xFF7C6FD9)
 // Colores de categoría de Comunidad: monocromía de marca.
 // Se conservan los nombres públicos para compatibilidad con pantallas antiguas.
 // Los componentes nuevos deben preferir MaterialTheme.colorScheme para adaptarse al tema.
-val CategoriaPsicologiaBg        = Color(0xFFF5F5F5)
-val CategoriaPsicologiaIcono     = Color(0xFFD92332)
-val CategoriaBibliotecaBg        = Color(0xFFF5F5F5)
-val CategoriaBibliotecaIcono     = Color(0xFFD92332)
-val CategoriaUniversidadBg       = Color(0xFFF5F5F5)
-val CategoriaUniversidadIcono    = Color(0xFFD92332)
-val CategoriaSostenibilidadBg    = Color(0xFFF5F5F5)
-val CategoriaSostenibilidadIcono = Color(0xFFD92332)
-val CategoriaTecnologiaBg        = Color(0xFFF5F5F5)
-val CategoriaTecnologiaIcono     = Color(0xFFD92332)
+val CategoriaPsicologiaBg        = PixelUiTokens.LightSelection
+val CategoriaPsicologiaIcono     = PixelUiTokens.LightPrimary
+val CategoriaBibliotecaBg        = PixelUiTokens.LightSelection
+val CategoriaBibliotecaIcono     = PixelUiTokens.LightPrimary
+val CategoriaUniversidadBg       = PixelUiTokens.LightSelection
+val CategoriaUniversidadIcono    = PixelUiTokens.LightPrimary
+val CategoriaSostenibilidadBg    = PixelUiTokens.LightSelection
+val CategoriaSostenibilidadIcono = PixelUiTokens.LightPrimary
+val CategoriaTecnologiaBg        = PixelUiTokens.LightSelection
+val CategoriaTecnologiaIcono     = PixelUiTokens.LightPrimary
 
 // Colores de marca de la barra de navegación inferior (fijos, no dependen del tema)
 val TabPerfilColor    = Color(0xFFD92332)

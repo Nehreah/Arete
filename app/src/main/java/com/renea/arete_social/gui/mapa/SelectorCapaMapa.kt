@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -94,7 +97,7 @@ fun SelectorCapaMapa(
 }
 
 /**
- * Menú desplegable flotante de capas de mapa, capa decorativa estacional (en diciembre) y descarga offline.
+ * Menú desplegable de capas, orientación, decoración estacional y descarga offline.
  */
 @Composable
 fun MenuCapasPopup(
@@ -106,7 +109,9 @@ fun MenuCapasPopup(
     offsetY: androidx.compose.ui.unit.Dp = 52.dp,
     mostrarOpcionDiciembre: Boolean = false,
     decoracionDiciembreActiva: Boolean = true,
-    onAlternarDecoracionDiciembre: () -> Unit = {}
+    onAlternarDecoracionDiciembre: () -> Unit = {},
+    giroConBrujula: Boolean = false,
+    onCambiarGiroConBrujula: ((Boolean) -> Unit)? = null
 ) {
     val separacionPx = with(LocalDensity.current) { offsetY.roundToPx() }
 
@@ -185,6 +190,31 @@ fun MenuCapasPopup(
                                         }
                                     }
                                 }
+                            }
+                        }
+
+                        if (onCambiarGiroConBrujula != null) {
+                            HorizontalDivider(color = colorBorde)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .toggleable(
+                                        value = giroConBrujula,
+                                        role = Role.Switch,
+                                        onValueChange = onCambiarGiroConBrujula
+                                    )
+                                    .padding(horizontal = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Girar con la brújula",
+                                    modifier = Modifier.weight(1f),
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Switch(checked = giroConBrujula, onCheckedChange = null)
                             }
                         }
 

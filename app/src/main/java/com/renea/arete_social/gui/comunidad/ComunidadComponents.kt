@@ -1,5 +1,13 @@
 package com.renea.arete_social.gui.comunidad
 
+import com.renea.arete_social.gui.theme.PixelUiArt
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
@@ -8,7 +16,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
-import coil.compose.AsyncImage
 import com.renea.arete_social.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -90,6 +97,8 @@ import com.renea.arete_social.gui.theme.CategoriaUniversidadIcono
  */
 
 import com.renea.arete_social.gui.theme.AmbienteAssets
+import com.renea.arete_social.gui.theme.PixelArtImage
+import com.renea.arete_social.gui.theme.PixelUiTokens
 import com.renea.arete_social.gui.theme.LocalCicloDia
 
 private class TarjetaConEsquinaCortada(private val cortePx: Float) : Shape {
@@ -134,13 +143,9 @@ fun HeroCreateCommunityCard(
                 contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().fillMaxHeight()
             )
         } else {
-            Image(
-                painter = painterResource(id = resId),
-                contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().fillMaxHeight()
-            )
+            PixelArtImage(resource = resId, modifier = Modifier.fillMaxWidth().fillMaxHeight())
         }
-        Box(Modifier.fillMaxWidth().fillMaxHeight().background(Color(0x990A211D)))
+        Box(Modifier.fillMaxWidth().fillMaxHeight().background(if (imagenCampusUrl.isNullOrBlank()) PixelUiTokens.HeaderShade.copy(alpha = 0.66f) else Color(0x990A211D)))
         Column(
             modifier = Modifier.align(Alignment.CenterStart).padding(start = 22.dp, end = 16.dp),
             verticalArrangement = Arrangement.Center
@@ -177,113 +182,54 @@ fun HeroParcheIntegradoCard(
     val cicloActual = LocalCicloDia.current
     val resId = AmbienteAssets.plazoletaComunidad(cicloActual)
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(Color(0xFF132D28))
-    ) {
-        if (!imagenCampusUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = imagenCampusUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize()
-            )
-        } else {
-            Image(
-                painter = painterResource(id = resId),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize()
-            )
-        }
-
-        // Overlay oscuro para contraste del texto y controles
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(Color(0xB30A1C18))
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            // Cabecera superior: botón de regreso opcional + Título y Subtítulo dinámico
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (onAtras != null) {
-                    Surface(
-                        onClick = onAtras,
-                        shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.2f),
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = "‹",
-                                color = Color.White,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = titulo,
-                        color = Color.White,
-                        fontSize = if (titulo.length > 20) 19.sp else 23.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.3).sp,
-                        maxLines = 1
-                    )
-                    if (!subtitulo.isNullOrBlank()) {
-                        Text(
-                            text = subtitulo,
-                            color = Color.White.copy(alpha = 0.85f),
-                            fontSize = 11.5.sp,
-                            maxLines = 1
-                        )
-                    }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.fillMaxWidth().heightIn(min = if (onAtras == null) 132.dp else 70.dp)
+            .clip(RoundedCornerShape(22.dp)).background(PixelUiTokens.HeaderShade)) {
+            if (!imagenCampusUrl.isNullOrBlank()) {
+                AsyncImage(model = imagenCampusUrl, contentDescription = null,
+                    contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+            } else {
+                PixelArtImage(resId, Modifier.matchParentSize())
+                if (onAtras == null) {
+                    PixelArtImage(PixelUiArt.michiBack, Modifier.align(Alignment.BottomEnd)
+                        .padding(end = 12.dp, bottom = 4.dp).size(88.dp), ContentScale.Fit)
                 }
             }
-
-            // Pestañas integradas con tipografía optimizada (Comunidades, Salas, Murales)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.Black.copy(alpha = 0.35f))
-                    .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(16.dp))
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
+            Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
+                0f to PixelUiTokens.HeaderShade.copy(alpha = .88f),
+                .65f to PixelUiTokens.HeaderShade.copy(alpha = .72f),
+                1f to PixelUiTokens.HeaderShade.copy(alpha = .12f)
+            )))
+            Row(Modifier.align(Alignment.CenterStart).fillMaxWidth().padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (onAtras != null) {
+                    Surface(onClick = onAtras, shape = CircleShape,
+                        color = Color.White.copy(alpha = .2f), modifier = Modifier.size(48.dp)) {
+                        Box(contentAlignment = Alignment.Center) { Text("‹", color = Color.White, fontSize = 28.sp) }
+                    }
+                }
+                Column(Modifier.weight(1f).padding(end = if (onAtras == null && imagenCampusUrl.isNullOrBlank()) 72.dp else 0.dp)) {
+                    Text(titulo, color = Color.White, style = if (onAtras == null) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (!subtitulo.isNullOrBlank()) Text(subtitulo, color = Color.White,
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+            Row(Modifier.fillMaxWidth().selectableGroup().padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 listOf("Comunidades", "Eventos", "Salas", "Murales").forEachIndexed { index, nombre ->
                     val activa = pestanaActiva == index
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(13.dp))
-                            .background(if (activa) MaterialTheme.colorScheme.primary else Color.Transparent)
-                            .clickable { onPestanaSeleccionada(index) }
-                            .padding(vertical = 6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = nombre,
-                            color = if (activa) MaterialTheme.colorScheme.onPrimary else Color.White.copy(alpha = 0.75f),
-                            fontWeight = if (activa) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 11.sp,
-                            maxLines = 1
-                        )
+                    Box(Modifier.weight(if (index == 0) 1.35f else 1f).heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (activa) MaterialTheme.colorScheme.primary else Color.Transparent)
+                        .selectable(selected = activa, role = Role.Tab, onClick = { onPestanaSeleccionada(index) })
+                        .padding(horizontal = 2.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                        Text(nombre, color = if (activa) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                     }
                 }
             }

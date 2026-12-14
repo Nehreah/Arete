@@ -1,5 +1,8 @@
 package com.renea.arete_social.gui.mensajeria
 
+import com.renea.arete_social.gui.theme.pixelCorners
+import com.renea.arete_social.gui.theme.AreteIllustratedEmptyState
+import com.renea.arete_social.R
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -215,23 +218,11 @@ fun ChatScreen(
                                             .padding(24.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Text("💬", fontSize = 36.sp)
-                                            Spacer(modifier = Modifier.height(8.dp))
-                                            Text(
-                                                text = "Sin mensajes activos",
-                                                color = MaterialTheme.colorScheme.onBackground,
-                                                fontSize = 15.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            Text(
-                                                text = "Toca 'Amigos' o 'Cercanos' para iniciar un chat.",
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                fontSize = 12.sp,
-                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                            )
-                                        }
+                                        AreteIllustratedEmptyState(
+                                            illustration = R.drawable.ui_chat_active,
+                                            title = "Sin mensajes activos",
+                                            description = "Toca 'Amigos' o 'Cercanos' para iniciar un chat."
+                                        )
                                     }
                                 } else {
                                     LazyColumn(
@@ -269,23 +260,11 @@ fun ChatScreen(
                                             .padding(24.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Text("👥", fontSize = 36.sp)
-                                            Spacer(modifier = Modifier.height(8.dp))
-                                            Text(
-                                                text = "Sin amigos agregados todavía",
-                                                color = MaterialTheme.colorScheme.onBackground,
-                                                fontSize = 15.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            Text(
-                                                text = "Agrega contactos desde la sección Comunidad o el Radar para enviarles mensajes.",
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                fontSize = 12.sp,
-                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                            )
-                                        }
+                                        AreteIllustratedEmptyState(
+                                            illustration = R.drawable.ui_chat_friends,
+                                            title = "Sin amigos agregados todavía",
+                                            description = "Agrega contactos desde la sección Comunidad o el Radar para enviarles mensajes."
+                                        )
                                     }
                                 } else {
                                     LazyColumn(
@@ -316,23 +295,11 @@ fun ChatScreen(
                                             .padding(24.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Text("📍", fontSize = 36.sp)
-                                            Spacer(modifier = Modifier.height(8.dp))
-                                            Text(
-                                                text = "No hay personas cercanas detectadas",
-                                                color = MaterialTheme.colorScheme.onBackground,
-                                                fontSize = 15.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            Text(
-                                                text = "Cuando otros dispositivos Aréte entren en tu alcance de radar, aparecerán aquí.",
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                fontSize = 12.sp,
-                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                            )
-                                        }
+                                        AreteIllustratedEmptyState(
+                                            illustration = R.drawable.ui_chat_near,
+                                            title = "No hay personas cercanas detectadas",
+                                            description = "Cuando otros dispositivos Aréte entren en tu alcance de radar, aparecerán aquí."
+                                        )
                                     }
                                 } else {
                                     LazyColumn(
@@ -538,6 +505,7 @@ fun ChatScreen(
                             titulo = tituloChat.ifBlank { "Chat" },
                             mostrarBotonSalas = esChatIndividual,
                             onAtras = { onVolverAlMapa() },
+                            mostrarMichi = true,
                             onAccionDerecha = if (esChatIndividual) {
                                 { mostrarMenuModeración = true }
                             } else null
@@ -599,9 +567,11 @@ fun ChatScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .padding(horizontal = 12.dp, vertical = 3.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -702,16 +672,17 @@ fun ChatScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f))
-                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                                .pixelCorners(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
                             Text(
                                 text = "🔒 CANAL CIFRADO DE EXTREMO A EXTREMO (E2EE)",
-                                color = MaterialTheme.colorScheme.primary,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Black,
                                 letterSpacing = 1.sp

@@ -1,5 +1,8 @@
 package com.renea.arete_social.gui.cartas
 
+import com.renea.arete_social.R
+import com.renea.arete_social.gui.theme.AreteIllustratedEmptyState
+import com.renea.arete_social.gui.theme.pixelCorners
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -88,10 +91,10 @@ fun CartasContenido(
 
         val lista = if (subpestana == 0) estado.recibidas else estado.enviadas
         if (lista.isEmpty() && !estado.cargando) {
-            EstadoVacioSocial(
-                icono = if (subpestana == 0) "📮" else "🕊",
-                titulo = if (subpestana == 0) "Tu buzón está vacío" else "Aún no has enviado cartas",
-                subtitulo = if (subpestana == 0) "Cuando una amistad te escriba, su carta aparecerá aquí." else "Entra al perfil de una amistad para escribirle: una carta se guarda, no se pierde en el chat."
+            AreteIllustratedEmptyState(
+                illustration = R.drawable.ui_profile_mail,
+                title = if (subpestana == 0) "Tu buzón está vacío" else "Aún no has enviado cartas",
+                description = if (subpestana == 0) "Cuando una amistad te escriba, su carta aparecerá aquí." else "Entra al perfil de una amistad para escribirle: una carta se guarda, no se pierde en el chat."
             )
         } else {
             lista.forEach { carta ->
@@ -125,6 +128,7 @@ private fun TarjetaCarta(carta: Carta, esRecibida: Boolean, onClick: () -> Unit)
             .clip(forma)
             .background(colores.surface)
             .border(1.dp, if (sinLeer) colores.primary.copy(alpha = 0.55f) else colores.outline.copy(alpha = 0.2f), forma)
+            .pixelCorners(colores.primary.copy(alpha = .30f))
             .clickable(onClick = onClick)
     ) {
         Box(Modifier.width(5.dp).fillMaxHeight().background(if (sinLeer) colores.primary else colores.outlineVariant))

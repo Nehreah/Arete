@@ -1,5 +1,9 @@
 package com.renea.arete_social.gui.comunidad
 
+import androidx.compose.foundation.layout.heightIn
+import com.renea.arete_social.gui.theme.PixelArtImage
+import com.renea.arete_social.gui.theme.AreteIllustratedEmptyState
+import com.renea.arete_social.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -365,27 +369,23 @@ private fun ComunidadesContenido(
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         item {
-                            CommunityChipRow(
-                                comunidades = comunidades,
-                                onComunidadSeleccionada = onComunidadSeleccionada,
-                                onCrearComunidad = onCrearComunidad,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            ParcheInfoCard(R.drawable.ui_parche_community, "Tus espacios de parche",
+                                "Crea o únete a comunidades, descubre eventos, entra a salas y comparte en los murales.")
                         }
                         if (comunidades.isEmpty()) {
                             item {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                    shape = RoundedCornerShape(14.dp),
+                                AreteIllustratedEmptyState(R.drawable.ui_parche_box, "Aún no hay comunidades",
+                                    "Crea la primera comunidad para compartir con otras personas.",
+                                    actionLabel = "Crear comunidad", onAction = onCrearComunidad)
+                            }
+                        } else {
+                            item {
+                                CommunityChipRow(
+                                    comunidades = comunidades,
+                                    onComunidadSeleccionada = onComunidadSeleccionada,
+                                    onCrearComunidad = onCrearComunidad,
                                     modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = "Todavía no hay comunidades creadas. ¡Toca el botón + para crear la primera!",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 12.sp,
-                                        modifier = Modifier.padding(16.dp)
-                                    )
-                                }
+                                )
                             }
                         }
                     }
@@ -450,36 +450,19 @@ private fun ComunidadesContenido(
                             )
                         }
                     } else if (misEventos.isEmpty()) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(18.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "NO TIENES EVENTOS ACTIVOS",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    letterSpacing = 0.8.sp,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = "Explora los eventos en el radar o únete a uno para participar en su chat grupal y coordinar con los asistentes.",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 12.sp
-                                )
-                            }
+                        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            item { ParcheInfoCard(R.drawable.ui_parche_event, "Tus eventos de parche",
+                                "Explora eventos, únete a planes y coordina desde el chat grupal.") }
+                            item { AreteIllustratedEmptyState(R.drawable.ui_parche_calendar, "Aún no tienes eventos activos",
+                                "Explora los eventos en el radar o únete a uno para participar en su chat grupal.") }
                         }
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            item { ParcheInfoCard(R.drawable.ui_parche_event, "Tus eventos de parche",
+                                "Coordina con otras personas desde el chat grupal.") }
                             item {
                                 Text(
                                     text = "CHATS DE TUS EVENTOS",
@@ -600,7 +583,7 @@ private fun ComunidadesContenido(
                                                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                Text("📻", fontSize = 20.sp)
+                                                PixelArtImage(R.drawable.ui_parche_chat, Modifier.size(34.dp), ContentScale.Fit)
                                             }
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
@@ -651,7 +634,7 @@ private fun ComunidadesContenido(
                                                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                Text("🌎", fontSize = 20.sp)
+                                                PixelArtImage(R.drawable.ui_parche_room, Modifier.size(34.dp), ContentScale.Fit)
                                             }
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
@@ -680,6 +663,9 @@ private fun ComunidadesContenido(
                                 }
                             }
 
+                            item { ParcheInfoCard(R.drawable.ui_parche_room, "Tus salas de parche",
+                                "Conversa, comparte recursos y organiza actividades en tus salas.") }
+
                             // 2. CHATS DE TUS COMUNIDADES (Bolitas idénticas a las de comunidades)
                             item {
                                 Text(
@@ -693,18 +679,9 @@ private fun ComunidadesContenido(
                             }
                             if (salasComunidades.isEmpty()) {
                                 item {
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                        shape = RoundedCornerShape(14.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = "Aún no perteneces a comunidades con chat. ¡Únete a una para participar!",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontSize = 12.sp,
-                                            modifier = Modifier.padding(14.dp)
-                                        )
-                                    }
+                                    AreteIllustratedEmptyState(R.drawable.ui_parche_chat,
+                                        "Aún no tienes chats de comunidad",
+                                        "Únete a una comunidad para participar en su sala.")
                                 }
                             } else {
                                 item {
@@ -1260,10 +1237,10 @@ private fun ItemEventoParche(
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.clickable(onClick = onVerDetalle)
+                    modifier = Modifier.heightIn(min = 48.dp).clickable(onClick = onVerDetalle)
                 ) {
                     Text(
-                        text = "VER EVENTO",
+                        text = "Ver evento",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -1298,7 +1275,7 @@ private fun ItemEventoParche(
                 shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
                 Row(
                     modifier = Modifier.padding(vertical = 9.dp),
@@ -1306,7 +1283,7 @@ private fun ItemEventoParche(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "💬 ENTRAR AL CHAT DEL EVENTO",
+                        text = "Entrar al chat del evento",
                         color = MaterialTheme.colorScheme.primary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Black,

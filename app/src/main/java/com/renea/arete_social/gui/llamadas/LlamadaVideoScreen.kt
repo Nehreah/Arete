@@ -1,5 +1,6 @@
 package com.renea.arete_social.gui.llamadas
 
+import com.renea.arete_social.gui.theme.pixelCorners
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -114,7 +115,8 @@ fun LlamadaAudioScreen(
                         listOf(MaterialTheme.colorScheme.background.copy(alpha = 0.90f), Color.Transparent)
                     )
                 )
-                .padding(horizontal = 16.dp, vertical = 24.dp),
+                .padding(horizontal = 16.dp, vertical = 24.dp)
+                .pixelCorners(MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(

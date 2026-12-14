@@ -1,0 +1,19 @@
+{
+  "phase": 0,
+  "modified_files": [],
+  "removed_files": [],
+  "added_files": [
+    "docs/redesign-pixel-ui/FASE_00.md",
+    "docs/redesign-pixel-ui/PLAN_MAESTRO.md",
+    "docs/redesign-pixel-ui/alcance_fase_0.json",
+    "docs/redesign-pixel-ui/arete-phase7_check.py.log",
+    "docs/redesign-pixel-ui/arete-test_pixel_asset_gate.py.log",
+    "docs/redesign-pixel-ui/arete-validar-descentralizacion-soberana.py.log",
+    "docs/redesign-pixel-ui/arete-validar-integridad-entrega.py.log",
+    "docs/redesign-pixel-ui/baseline.json",
+    "docs/redesign-pixel-ui/inventario.tsv",
+    "docs/redesign-pixel-ui/inventario_ui.md",
+    "docs/redesign-pixel-ui/test_verificador.py",
+    "docs/redesign-pixel-ui/verificar_integridad.py"
+  ]
+}

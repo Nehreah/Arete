@@ -1,5 +1,6 @@
 package com.renea.arete_social.feature.miausnake.ui.play
 
+import com.renea.arete_social.gui.theme.pixelCorners
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -133,6 +134,7 @@ fun SnakeCard(
             .clip(shape)
             .border(if (highlight) 1.5.dp else 1.dp, borderCol, shape)
             .background(palette.panel)
+            .then(if (palette === GamePalette.HighContrast) Modifier else Modifier.pixelCorners(borderCol.copy(alpha = 0.30f)))
             .then(clickModifier)
             .padding(16.dp)
     ) {

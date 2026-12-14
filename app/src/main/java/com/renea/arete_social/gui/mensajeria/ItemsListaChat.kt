@@ -1,5 +1,13 @@
 package com.renea.arete_social.gui.mensajeria
 
+import com.renea.arete_social.gui.theme.PixelArtImage
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.heightIn
+import androidx.annotation.DrawableRes
+import com.renea.arete_social.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,35 +49,33 @@ internal fun BarraSuperiorChat(
     titulo: String = "Chat",
     mostrarBotonSalas: Boolean = true,
     onAtras: () -> Unit,
-    onAccionDerecha: (() -> Unit)? = null
+    onAccionDerecha: (() -> Unit)? = null,
+    mostrarMichi: Boolean = false
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
+            modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .clickable { onAtras() },
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "‹",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Light
-                )
+                ChatIcon(R.drawable.ic_arete_chat_back, "Volver")
             }
 
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -80,28 +86,33 @@ internal fun BarraSuperiorChat(
                         .background(MaterialTheme.colorScheme.surface),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("💬", fontSize = 14.sp)
+                    ChatIcon(R.drawable.ic_arete_chat_chat)
                 }
                 Text(
                     text = titulo,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
 
+        if (mostrarMichi) {
+            PixelArtImage(R.drawable.ui_michi_nav_face, Modifier.size(40.dp), ContentScale.Fit)
+        }
         if (mostrarBotonSalas && onAccionDerecha != null) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surface)
                     .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), CircleShape)
                     .clickable { onAccionDerecha() },
                 contentAlignment = Alignment.Center
             ) {
-                Text("⋮", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                ChatIcon(R.drawable.ic_arete_chat_more, "Opciones de conversación")
             }
         }
     }
@@ -122,26 +133,27 @@ internal fun BarraPestanasChats(
             .clip(RoundedCornerShape(30.dp))
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(30.dp))
-            .padding(4.dp),
+            .padding(4.dp)
+            .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         ItemPestanaChat(
-            icono = "💬",
+            icono = R.drawable.ic_arete_chat_chat,
             etiqueta = "Activos",
             activo = pestanaActiva == 0,
             onClick = { onPestanaCambia(0) },
             modifier = Modifier.weight(1f)
         )
         ItemPestanaChat(
-            icono = "👥",
+            icono = R.drawable.ic_arete_chat_friends,
             etiqueta = "Amigos",
             activo = pestanaActiva == 1,
             onClick = { onPestanaCambia(1) },
             modifier = Modifier.weight(1f)
         )
         ItemPestanaChat(
-            icono = "📍",
+            icono = R.drawable.ic_arete_chat_near,
             etiqueta = "Cercanos",
             activo = pestanaActiva == 2,
             onClick = { onPestanaCambia(2) },
@@ -152,7 +164,7 @@ internal fun BarraPestanasChats(
 
 @Composable
 internal fun ItemPestanaChat(
-    icono: String,
+    @DrawableRes icono: Int,
     etiqueta: String,
     activo: Boolean,
     onClick: () -> Unit,
@@ -160,28 +172,26 @@ internal fun ItemPestanaChat(
 ) {
     Box(
         modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(24.dp))
-            .background(if (activo) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else Color.Transparent)
+            .background(if (activo) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
             .border(
                 1.dp,
                 if (activo) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else Color.Transparent,
                 RoundedCornerShape(24.dp)
             )
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
+            .selectable(selected = activo, role = Role.Tab, onClick = onClick)
+            .padding(vertical = 8.dp, horizontal = 2.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = icono,
-                fontSize = 13.sp
-            )
+            ChatIcon(icono, modifier = Modifier.size(17.dp), tint = if (activo) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
                 text = etiqueta,
-                color = if (activo) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (activo) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp,
                 fontWeight = if (activo) FontWeight.Bold else FontWeight.Medium
             )
@@ -201,7 +211,10 @@ internal fun CabeceraInterlocutor(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -269,9 +282,11 @@ internal fun ItemChatActivo(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -336,15 +351,12 @@ internal fun ItemChatActivo(
             Spacer(modifier = Modifier.width(4.dp))
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .clickable { onEliminar() },
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "🗑️",
-                    fontSize = 14.sp
-                )
+                ChatIcon(R.drawable.ic_arete_chat_delete, "Eliminar conversación", tint = MaterialTheme.colorScheme.error)
             }
         }
 
@@ -374,9 +386,11 @@ internal fun ItemPersonaCercana(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
             .then(if (listo) Modifier.clickable(onClick = onChatClick) else Modifier)
-            .padding(vertical = 4.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -455,7 +469,7 @@ internal fun ItemPersonaCercana(
         ) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(
                         if (listo) MaterialTheme.colorScheme.surface
@@ -470,20 +484,20 @@ internal fun ItemPersonaCercana(
                     .then(if (listo) Modifier.clickable(onClick = onChatClick) else Modifier),
                 contentAlignment = Alignment.Center
             ) {
-                Text(if (listo) "💬" else "⏳", fontSize = 13.sp)
+                if (listo) ChatIcon(R.drawable.ic_arete_chat_chat, "Escribir") else Text("⏳", fontSize = 13.sp)
             }
 
             if (listo) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surface)
                         .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), CircleShape)
                         .clickable(onClick = onLlamadaClick),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("📹", fontSize = 13.sp)
+                    ChatIcon(R.drawable.ic_arete_chat_video, "Llamar")
                 }
             }
         }
@@ -506,9 +520,11 @@ internal fun ItemSalaChat(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -643,13 +659,15 @@ internal fun ItemAmigoChat(
 
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(14.dp))
                 .background(MaterialTheme.colorScheme.primary)
                 .clickable(onClick = onClickChat)
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "💬 MENSAJE",
+                text = "Mensaje",
                 color = MaterialTheme.colorScheme.onPrimary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold

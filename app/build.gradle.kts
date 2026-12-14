@@ -1,5 +1,6 @@
 import java.util.Properties
 import java.io.FileInputStream
+import org.gradle.process.CommandLineArgumentProvider
 
 plugins {
     alias(libs.plugins.android.application)
@@ -24,8 +25,8 @@ android {
         applicationId = "com.renea.arete_social"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "Genesis"
+        versionCode = 1
+        versionName = "1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -98,6 +99,12 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+// Resuelve el SDK de Robolectric con Gradle sin añadirlo al classpath de las pruebas.
+val robolectricSdk by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+
 dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.foundation.layout)
@@ -145,6 +152,7 @@ dependencies {
     testImplementation(libs.mockk)
     testImplementation(libs.turbine)
     testImplementation(libs.robolectric)
+    robolectricSdk(libs.android.all.instrumented)
 
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
@@ -162,6 +170,16 @@ kotlin {
 tasks.withType<Test>().configureEach {
     inputs.file(rootProject.file("scripts/miausnake/arte_aprobado.txt"))
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    jvmArgumentProviders.add(RobolectricSdkArguments(robolectricSdk))
+}
+
+class RobolectricSdkArguments(
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    val sdkJars: FileCollection,
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> =
+        listOf("-Drobolectric.dependency.dir=${sdkJars.singleFile.parentFile.absolutePath}")
 }
 
 // Compilación reproducible: neutralizar marcas de tiempo en empaquetado y forzar ordenación determinista

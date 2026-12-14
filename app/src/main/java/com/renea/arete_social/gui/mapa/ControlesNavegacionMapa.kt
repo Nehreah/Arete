@@ -209,7 +209,7 @@ private fun BotonZoomVectorial(
 
 /**
  * Brújula y botón de centrado unificado:
- * La aguja rota en tiempo real hacia el Norte magnético y el anillo se ilumina suavemente
+ * La aguja indica dónde queda el norte del mapa y el anillo se ilumina suavemente
  * mientras la cámara sigue al usuario. Al pulsarla, centra la posición en el usuario.
  */
 @Composable
@@ -218,11 +218,6 @@ private fun BotonBrujulaCentrar(
     siguiendoUsuario: Boolean,
     onClick: () -> Unit
 ) {
-    val rotacionAguja by animateFloatAsState(
-        targetValue = -bearing,
-        animationSpec = spring(stiffness = 300f),
-        label = "rotacion_brujula_centrar"
-    )
     val colorPrimario = MaterialTheme.colorScheme.primary
     val colorPivote = MaterialTheme.colorScheme.onSurface
     val colorSecundario = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
@@ -246,7 +241,7 @@ private fun BotonBrujulaCentrar(
         Canvas(
             modifier = Modifier
                 .size(22.dp)
-                .rotate(rotacionAguja)
+                .rotate(-bearing)
         ) {
             val cx = size.width / 2f
             val cy = size.height / 2f

@@ -1,5 +1,6 @@
 package com.renea.arete_social.gui.tamagotchi
 
+import com.renea.arete_social.gui.theme.pixelCorners
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -186,7 +187,7 @@ internal fun MichiImmersiveScene(
     }
     val night = LocalCicloDia.current == CicloDia.NOCHE
     val panel = Color(0xE61B132B)
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(18.dp)
     Box(modifier.fillMaxSize().background(Color(0xFF21182F))) {
         PixelHabitatBackground(
             habitat = initialRoom,
@@ -275,7 +276,8 @@ internal fun MichiImmersiveScene(
         Row(
             Modifier.align(Alignment.TopCenter).fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
-                .padding(8.dp).background(panel, shape).padding(horizontal = 4.dp, vertical = 2.dp),
+                .padding(8.dp).background(panel, shape)
+                .pixelCorners(Color(0xFFB58AE7).copy(alpha = 0.25f)).padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -332,23 +334,41 @@ internal fun MichiImmersiveScene(
                 else -> ui.mood.label
             }
         }
-        Text(status, color = Color.White, fontSize = 12.sp, maxLines = 2,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.BottomStart)
+        Surface(
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-                .padding(12.dp).widthIn(max = 260.dp).background(panel, shape).padding(8.dp))
-        Box(Modifier.align(Alignment.BottomEnd)
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-            .padding(12.dp)) {
-            if (pet.isCorrupted) {
-                Button(onClick = vm::reboot) { Text("Reiniciar") }
-            } else {
-                FilledTonalButton(onClick = { games = true }, enabled = free && awake) {
-                    PetIcons.Play(Modifier.size(18.dp), LocalContentColor.current)
-                    Spacer(Modifier.width(8.dp)); Text("Minijuegos")
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            shape = RoundedCornerShape(18.dp),
+            color = panel,
+            contentColor = Color.White,
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF9170C2))
+        ) {
+            Row(
+                Modifier.pixelCorners(Color(0xFFB58AE7).copy(alpha = 0.30f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Cuidados de Michi", color = Color(0xFFD5C3ED), fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold)
+                    Text(status, color = Color.White, fontSize = 12.sp, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis)
                 }
-                DropdownMenu(expanded = games, onDismissRequest = { games = false }) {
-                    DropdownMenuItem(text = { Text("Snake · Alimentación activa") }, enabled = free && feed, onClick = { games = false; onSnake() })
-                    DropdownMenuItem(text = { Text("Hangman · Desfragmentación") }, enabled = free && analyze, onClick = { games = false; onHangman() })
+                Box {
+                    if (pet.isCorrupted) {
+                        Button(onClick = vm::reboot) { Text("Reiniciar") }
+                    } else {
+                        FilledTonalButton(onClick = { games = true }, enabled = free && awake) {
+                            PetIcons.Play(Modifier.size(18.dp), LocalContentColor.current)
+                            Spacer(Modifier.width(8.dp)); Text("Minijuegos")
+                        }
+                        DropdownMenu(expanded = games, onDismissRequest = { games = false }) {
+                            DropdownMenuItem(text = { Text("Snake · Alimentación activa") }, enabled = free && feed, onClick = { games = false; onSnake() })
+                            DropdownMenuItem(text = { Text("Hangman · Desfragmentación") }, enabled = free && analyze, onClick = { games = false; onHangman() })
+                        }
+                    }
                 }
             }
         }
@@ -356,7 +376,7 @@ internal fun MichiImmersiveScene(
             Surface(
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-                    .padding(bottom = 70.dp, start = 12.dp, end = 12.dp).widthIn(max = 280.dp),
+                    .padding(bottom = 90.dp, start = 12.dp, end = 12.dp).widthIn(max = 280.dp),
                 shape = shape, color = panel, contentColor = Color.White
             ) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {

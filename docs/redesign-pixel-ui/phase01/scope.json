@@ -1,0 +1,38 @@
+{
+  "phase": 1,
+  "modified_files": [
+    "app/src/main/java/com/renea/arete_social/gui/auth/perfil/CabeceraSocialPerfil.kt",
+    "app/src/main/java/com/renea/arete_social/gui/comunidad/ComunidadComponents.kt",
+    "app/src/main/java/com/renea/arete_social/gui/theme/AmbienteAssets.kt"
+  ],
+  "added_files": [
+    "app/src/main/java/com/renea/arete_social/gui/theme/PixelUiArt.kt",
+    "app/src/main/res/drawable-nodpi/ui_campus_day.png",
+    "app/src/main/res/drawable-nodpi/ui_campus_night.png",
+    "app/src/main/res/drawable-nodpi/ui_rooftop_day.png",
+    "app/src/main/res/drawable-nodpi/ui_rooftop_night.png",
+    "docs/redesign-pixel-ui/phase01/FASE_01.md",
+    "docs/redesign-pixel-ui/phase01/assets_manifest.json",
+    "docs/redesign-pixel-ui/phase01/generate_art.py",
+    "docs/redesign-pixel-ui/phase01/piloto.html",
+    "docs/redesign-pixel-ui/phase01/scope.json",
+    "docs/redesign-pixel-ui/phase01/test_art.py",
+    "docs/redesign-pixel-ui/phase01/tests.log",
+    "docs/redesign-pixel-ui/phase01/verify_phase01.py"
+  ],
+  "removed_files": [],
+  "phase00_added_hashes": {
+    "docs/redesign-pixel-ui/FASE_00.md": "415721945b3b18b817794c141802f6c1ce04e0fa5ae29f1e1bd4ddf756b65ab4",
+    "docs/redesign-pixel-ui/PLAN_MAESTRO.md": "fd9f3c858d24aad7e39084bcefd2addcbd560c0bdd9a526f3a05570e7b63350e",
+    "docs/redesign-pixel-ui/alcance_fase_0.json": "e50a4a2776227e29bd2d14b3256bd7435f851ece2644fecc35ff1ff6bb2a0511",
+    "docs/redesign-pixel-ui/arete-phase7_check.py.log": "91b62ef1f3ba76cae565d38c00b5340816d876a9ee9567069c5bc96a11c27e94",
+    "docs/redesign-pixel-ui/arete-test_pixel_asset_gate.py.log": "5e0fcef88b168593684bc9f5f280863d0a029075c537d383ce836175a010860f",
+    "docs/redesign-pixel-ui/arete-validar-descentralizacion-soberana.py.log": "7856e61bb25d144ca1619a2f8a8d95bb8d55ca03b962145e9d5b014b3615fa55",
+    "docs/redesign-pixel-ui/arete-validar-integridad-entrega.py.log": "d79acd155ca14be22d35d621bf46fa1f505d3cc4d1f8b671726dd814cda2cc6c",
+    "docs/redesign-pixel-ui/baseline.json": "f9e76c6125548c40eab9bd4bb40e501a981c115121916f950cc39ba44afaa8b2",
+    "docs/redesign-pixel-ui/inventario.tsv": "790f4384fa20c796ab48234f964a21a1e12b5cc8a11453bf49186c762a99d05d",
+    "docs/redesign-pixel-ui/inventario_ui.md": "83eb0ecd673ae46f69a32b123cc55533c1f14319dedf2af2583080f34abc34d4",
+    "docs/redesign-pixel-ui/test_verificador.py": "5a8c73e8087748c10261b0d1e0f05573757005511b17a6120b4047d59238e682",
+    "docs/redesign-pixel-ui/verificar_integridad.py": "bfbdff215f58b98222c7053d12e6f46b9e0a2ef18460c56b1835f435a88844a5"
+  }
+}

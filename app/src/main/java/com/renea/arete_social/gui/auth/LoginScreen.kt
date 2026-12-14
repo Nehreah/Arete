@@ -62,10 +62,10 @@ fun LoginScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(modifier = Modifier.height(24.dp))
+        AreteAuthArt()
 
         Text(
-            text = "arete",
+            text = "Aréte",
             color = MaterialTheme.colorScheme.primary,
             fontSize = 28.sp,
             fontWeight = FontWeight.Black,

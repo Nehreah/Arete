@@ -1,5 +1,7 @@
 package com.renea.arete_social.gui.lugar.nuevo
 
+import com.renea.arete_social.gui.theme.pixelCorners
+import com.renea.arete_social.gui.theme.RadarCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
@@ -41,11 +43,13 @@ fun CrearLugarScreen(
     }
 
     RadarScreenColumn(modifier = modifier) {
-        com.renea.arete_social.gui.theme.RadarSectionTitle("Crear un lugar")
-        Text(
-            text = "Añade un punto de interés para que otras personas puedan encontrarlo.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        RadarCard(modifier = Modifier.pixelCorners(MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))) {
+            com.renea.arete_social.gui.theme.RadarSectionTitle("Crear un lugar")
+            Text(
+                text = "Añade un punto de interés para que otras personas puedan encontrarlo.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         RadarTextField(
             valor = nombre,
             onValorCambia = { nombre = it },

@@ -14,6 +14,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -122,11 +127,12 @@ fun RadarTopBar(
         if (onAtras != null) {
             Box(
                 modifier = Modifier
-                    .size(if (esNuevoDiseno) AreteDimens.controlModern else AreteDimens.controlSmall)
+                    .size(AreteDimens.touchMinimum)
                     .clip(CircleShape)
                     .background(primary.copy(alpha = if (esNuevoDiseno) 0.12f else 0.18f))
                     .border(1.dp, primary.copy(alpha = if (esNuevoDiseno) 0.3f else 0.5f), CircleShape)
-                    .clickable(onClick = onAtras),
+                    .clickable(role = Role.Button, onClick = onAtras)
+                    .semantics { contentDescription = "Volver" },
                 contentAlignment = Alignment.Center
             ) {
                 Text("←", color = primary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -212,14 +218,14 @@ fun RadarButton(
     Button(
         onClick = onClick,
         enabled = habilitado,
-        shape = RoundedCornerShape(if (esNuevo) 12.dp else 14.dp),
+        shape = MaterialTheme.shapes.large,
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
-            disabledContainerColor = MaterialTheme.colorScheme.outline,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
             disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
         ),
-        modifier = modifier
+        modifier = modifier.heightIn(min = AreteDimens.touchMinimum)
     ) {
         Text(
             text = if (esNuevo) texto else texto.uppercase(),
@@ -241,7 +247,7 @@ fun RadarOutlinedButton(
     OutlinedButton(
         onClick = onClick,
         enabled = habilitado,
-        shape = RoundedCornerShape(if (esNuevo) 12.dp else 14.dp),
+        shape = MaterialTheme.shapes.large,
         border = androidx.compose.foundation.BorderStroke(
             if (esNuevo) 1.dp else 1.dp,
             MaterialTheme.colorScheme.primary.copy(alpha = if (habilitado) 0.55f else 0.2f)
@@ -250,7 +256,7 @@ fun RadarOutlinedButton(
             contentColor = MaterialTheme.colorScheme.primary,
             disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
         ),
-        modifier = modifier
+        modifier = modifier.heightIn(min = AreteDimens.touchMinimum)
     ) {
         Text(
             text = if (esNuevo) texto else texto.uppercase(),
@@ -273,7 +279,6 @@ fun RadarTextField(
     estiloTexto: androidx.compose.ui.text.TextStyle? = null,
     tamanoEtiqueta: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified
 ) {
-    val esNuevo = DisenoConfig.NUEVO_DISENO
     OutlinedTextField(
         value = valor,
         onValueChange = onValorCambia,
@@ -283,10 +288,10 @@ fun RadarTextField(
         minLines = lineasMinimas,
         maxLines = lineasMaximas,
         visualTransformation = transformacionVisual,
-        shape = RoundedCornerShape(if (esNuevo) 12.dp else 14.dp),
+        shape = MaterialTheme.shapes.medium,
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = if (esNuevo) 0.35f else 0.5f),
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
             focusedLabelColor = MaterialTheme.colorScheme.primary,
             unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
             cursorColor = MaterialTheme.colorScheme.primary,
@@ -306,16 +311,15 @@ fun RadarCard(
     padding: PaddingValues = PaddingValues(16.dp),
     contenido: @Composable ColumnScope.() -> Unit
 ) {
-    val esNuevo = DisenoConfig.NUEVO_DISENO
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(if (esNuevo) 16.dp else 18.dp))
+            .clip(MaterialTheme.shapes.large)
             .background(MaterialTheme.colorScheme.surface)
             .border(
-                width = if (esNuevo) 0.8.dp else 1.dp,
-                color = MaterialTheme.colorScheme.outline.copy(alpha = if (esNuevo) 0.2f else 0.35f),
-                shape = RoundedCornerShape(if (esNuevo) 16.dp else 18.dp)
+                width = AreteDimens.borderDefault,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                shape = MaterialTheme.shapes.large
             )
             .padding(padding),
         content = contenido
@@ -344,12 +348,14 @@ fun RadarChip(
                         else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
                 shape = RoundedCornerShape(12.dp)
             )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .heightIn(min = AreteDimens.touchMinimum)
+            .selectable(selected = seleccionado, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = texto,
-            color = if (seleccionado) colorActivo else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (seleccionado) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 13.sp,
             fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Normal
         )

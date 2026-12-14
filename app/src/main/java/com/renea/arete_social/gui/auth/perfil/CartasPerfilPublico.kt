@@ -1,5 +1,8 @@
 package com.renea.arete_social.gui.auth.perfil
 
+import com.renea.arete_social.R
+import com.renea.arete_social.gui.theme.AreteIllustratedEmptyState
+import com.renea.arete_social.gui.theme.pixelCorners
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -106,10 +109,10 @@ fun CartasPerfilPublico(
         }
 
         if (estado.cartas.isEmpty() && !estado.cargando && !estado.errorCarga) {
-            EstadoVacioSocial(
-                icono = "🕊",
-                titulo = "Aún no hay cartas con $nombreOtro",
-                subtitulo = "Las cartas que se escriban entre ustedes aparecerán aquí. Solo ustedes dos pueden verlas."
+            AreteIllustratedEmptyState(
+                illustration = R.drawable.ui_profile_mail,
+                title = "Aún no hay cartas con $nombreOtro",
+                description = "Las cartas que se escriban entre ustedes aparecerán aquí. Solo ustedes dos pueden verlas."
             )
         } else {
             estado.cartas.forEach { carta ->
@@ -131,6 +134,7 @@ private fun TarjetaCartaPerfil(carta: Carta, esRecibida: Boolean, onClick: () ->
             .clip(forma)
             .background(colores.surface)
             .border(1.dp, if (sinLeer) colores.primary.copy(alpha = 0.55f) else colores.outline.copy(alpha = 0.2f), forma)
+            .pixelCorners(colores.primary.copy(alpha = .30f))
             .clickable(onClick = onClick)
     ) {
         Box(Modifier.width(5.dp).fillMaxHeight().background(if (sinLeer) colores.primary else colores.outlineVariant))

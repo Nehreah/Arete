@@ -14,16 +14,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
-// ============================================================
-// ANTIRED THEME — Blanco/Negro/Rojo Día/Noche
-//
-// Arete_SocialTheme selecciona automáticamente entre el
-// esquema oscuro (grafito, texto claro y rojo coral) y el
-// esquema claro (blanco, texto negro y rojo de marca), según
-// el tema del sistema o el parámetro [modoTema].
-//
-// Todos los colores viven en Color.kt (tokens Antired*).
-// ============================================================
+// Tema Aréte: modo claro/oscuro independiente del ciclo ambiental.
+// La preferencia de sesión y la configuración de ventanas se conservan.
 
 /**
  * Modo día/noche explícito. Cuando se pasa como argumento a [Arete_SocialTheme],
@@ -47,32 +39,64 @@ object PreferenciaTemaApp {
     }
 }
 
-private val AntiredDarkColorScheme = darkColorScheme(
+internal val AntiredDarkColorScheme = darkColorScheme(
     primary          = AntiredDarkPrimary,
     onPrimary        = AntiredDarkOnPrimary,
-    secondary        = AntiredDarkPrimaryStrong,
-    onSecondary      = AntiredDarkOnPrimary,
+    primaryContainer = PixelUiTokens.DarkSelection,
+    onPrimaryContainer = PixelUiTokens.DarkOnSelection,
+    secondary        = PixelUiTokens.DarkSelection,
+    onSecondary      = PixelUiTokens.DarkOnSelection,
+    secondaryContainer = PixelUiTokens.DarkSelection,
+    onSecondaryContainer = PixelUiTokens.DarkOnSelection,
+    tertiary = AntiredDarkPrimaryStrong,
+    onTertiary = AntiredDarkOnPrimary,
+    tertiaryContainer = PixelUiTokens.DarkSurfaceVariant,
+    onTertiaryContainer = AntiredDarkOnBackground,
     background       = AntiredDarkBackground,
     onBackground     = AntiredDarkOnBackground,
     surface          = AntiredDarkSurface,
     onSurface        = AntiredDarkOnBackground,
     onSurfaceVariant = AntiredDarkOnSurfaceMuted,
+    surfaceVariant   = PixelUiTokens.DarkSurfaceVariant,
+    surfaceTint      = AntiredDarkPrimary,
     outline          = AntiredDarkSurfaceBorder,
+    outlineVariant   = PixelUiTokens.DarkOutlineVariant,
+    inverseSurface   = PixelUiTokens.LightSurface,
+    inverseOnSurface = PixelUiTokens.LightText,
+    inversePrimary   = PixelUiTokens.LightPrimary,
+    errorContainer   = Color(0xFF4A171B),
+    onErrorContainer = AntiredDarkError,
     error            = AntiredDarkError,
     onError          = Color(0xFF690005),
 )
 
-private val AntiredLightColorScheme = lightColorScheme(
+internal val AntiredLightColorScheme = lightColorScheme(
     primary          = AntiredLightPrimary,
     onPrimary        = AntiredLightOnPrimary,
-    secondary        = AntiredLightPrimaryStrong,
-    onSecondary      = AntiredLightOnPrimary,
+    primaryContainer = PixelUiTokens.LightSelection,
+    onPrimaryContainer = PixelUiTokens.LightOnSelection,
+    secondary        = PixelUiTokens.LightSelection,
+    onSecondary      = PixelUiTokens.LightOnSelection,
+    secondaryContainer = PixelUiTokens.LightSelection,
+    onSecondaryContainer = PixelUiTokens.LightOnSelection,
+    tertiary = AntiredLightPrimaryStrong,
+    onTertiary = AntiredLightOnPrimary,
+    tertiaryContainer = PixelUiTokens.LightSurfaceVariant,
+    onTertiaryContainer = AntiredLightOnBackground,
     background       = AntiredLightBackground,
     onBackground     = AntiredLightOnBackground,
     surface          = AntiredLightSurface,
     onSurface        = AntiredLightOnBackground,
     onSurfaceVariant = AntiredLightOnSurfaceMuted,
+    surfaceVariant   = PixelUiTokens.LightSurfaceVariant,
+    surfaceTint      = AntiredLightPrimary,
     outline          = AntiredLightSurfaceBorder,
+    outlineVariant   = PixelUiTokens.LightOutlineVariant,
+    inverseSurface   = PixelUiTokens.DarkSurface,
+    inverseOnSurface = PixelUiTokens.DarkText,
+    inversePrimary   = PixelUiTokens.DarkPrimary,
+    errorContainer   = Color(0xFFFDE8E7),
+    onErrorContainer = AntiredLightError,
     error            = AntiredLightError,
     onError          = Color.White,
 )
@@ -111,6 +135,7 @@ fun Arete_SocialTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = Typography,
+            shapes = AreteShapes,
             content = content
         )
     }

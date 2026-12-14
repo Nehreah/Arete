@@ -1,5 +1,8 @@
 package com.renea.arete_social.gui.mensajeria
 
+import com.renea.arete_social.gui.theme.pixelCorners
+import com.renea.arete_social.R
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import com.renea.arete_social.feature.mensajeria.MensajeUi
 import com.renea.arete_social.gui.theme.AvatarUsuario
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun BurbujaMensaje(
     mensaje: MensajeUi,
@@ -40,6 +44,10 @@ internal fun BurbujaMensaje(
     onEliminarMensaje: ((MensajeUi) -> Unit)? = null
 ) {
     val texto = mensaje.contenido
+    val scheme = MaterialTheme.colorScheme
+    val bubbleColor = if (mensaje.esPropio) scheme.primary else scheme.surface
+    val bubbleText = if (mensaje.esPropio) scheme.onPrimary else scheme.onSurface
+    val metadataColor = if (mensaje.esPropio) scheme.onPrimary else scheme.onSurfaceVariant
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -80,7 +88,7 @@ internal fun BurbujaMensaje(
                         )
                     } else Modifier
                 )
-                .background(if (mensaje.esPropio) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surface)
+                .background(bubbleColor)
                 .border(
                     width = 1.dp,
                     color = MaterialTheme.colorScheme.primary.copy(alpha = if (mensaje.esPropio) 0.4f else 0.15f),
@@ -91,7 +99,8 @@ internal fun BurbujaMensaje(
                         bottomEnd = if (mensaje.esPropio) 4.dp else 16.dp
                     )
                 )
-                .padding(10.dp)
+                .then(if (mensaje.esPropio) Modifier.pixelCorners(bubbleText.copy(alpha = 0.28f)) else Modifier)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             // Remitente interactivo (Click para abrir perfil y agregar a amigos)
             Row(
@@ -102,6 +111,7 @@ internal fun BurbujaMensaje(
                 if (!mensaje.esPropio && mostrarRemitente) {
                     Row(
                         modifier = Modifier
+                            .weight(1f, fill = false)
                             .clip(RoundedCornerShape(6.dp))
                             .clickable { onVerPerfil?.invoke(mensaje.remitenteId) }
                             .padding(horizontal = 4.dp, vertical = 2.dp),
@@ -116,18 +126,17 @@ internal fun BurbujaMensaje(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                } else if (mensaje.esPropio) {
-                    Spacer(modifier = Modifier.weight(1f))
                 }
                 Row(
+                    modifier = if (mensaje.esPropio) Modifier.fillMaxWidth() else Modifier,
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)
                 ) {
                     if (mensaje.esE2ee) {
                         Text(
                             text = "🔒 E2EE",
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
-                            fontSize = 9.sp,
+                            color = metadataColor,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -143,18 +152,18 @@ internal fun BurbujaMensaje(
                             null -> null
                         }
                         if (entrega != null) {
-                            Text(entrega, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(entrega, modifier = Modifier.weight(1f, fill = false), fontSize = 11.sp, color = metadataColor)
                         }
                     }
                     if (mensaje.esPropio && onEliminarMensaje != null) {
                         Box(
                             modifier = Modifier
-                                .size(20.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .clickable { onEliminarMensaje(mensaje) },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("🗑️", fontSize = 11.sp)
+                            ChatIcon(R.drawable.ic_arete_chat_delete, "Eliminar mensaje", tint = bubbleText)
                         }
                     }
                 }
@@ -175,7 +184,7 @@ internal fun BurbujaMensaje(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.6f))
+                            .background(scheme.surface)
                             .border(1.2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp))
                             .padding(8.dp)
                     ) {
@@ -201,7 +210,7 @@ internal fun BurbujaMensaje(
                                 .padding(vertical = 5.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("🏛️ VER COMUNIDAD / UNIRME", color = MaterialTheme.colorScheme.background, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                            Text("🏛️ VER COMUNIDAD / UNIRME", color = scheme.onPrimary, fontSize = 10.sp, fontWeight = FontWeight.Black)
                         }
                     }
                 }
@@ -216,7 +225,7 @@ internal fun BurbujaMensaje(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.6f))
+                            .background(scheme.surface)
                             .border(1.2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp))
                             .padding(8.dp)
                     ) {
@@ -242,7 +251,7 @@ internal fun BurbujaMensaje(
                                 .padding(vertical = 5.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("📅 VER EVENTO / ASISTIR", color = MaterialTheme.colorScheme.background, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                            Text("📅 VER EVENTO / ASISTIR", color = scheme.onPrimary, fontSize = 10.sp, fontWeight = FontWeight.Black)
                         }
                     }
                 }
@@ -252,7 +261,7 @@ internal fun BurbujaMensaje(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f))
+                            .background(scheme.surfaceVariant)
                             .padding(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -263,7 +272,7 @@ internal fun BurbujaMensaje(
                 }
 
                 else -> {
-                    Text(mensaje.contenido, color = MaterialTheme.colorScheme.onBackground, fontSize = 14.sp)
+                    Text(mensaje.contenido, color = bubbleText, fontSize = 14.sp)
                 }
             }
         }

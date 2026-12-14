@@ -25,7 +25,7 @@ val RadarNightColors = RadarColors(
     panel             = AntiredDarkSurface,
     verde             = AntiredDarkPrimary, // nombre heredado; ahora representa el acento de marca
     verdeBrillante    = AntiredDarkPrimaryStrong,
-    verdeOscuro       = Color(0xFF9F1723),
+    verdeOscuro       = AntiredDarkPrimaryStrong,
     texto             = AntiredDarkOnBackground,
     muted             = AntiredDarkOnSurfaceMuted,
     error             = AntiredDarkError,
@@ -34,7 +34,7 @@ val RadarNightColors = RadarColors(
     onSuccessContainer = Color(0xFF8BE0A7),
     dangerContainer   = Color(0xFF4A171B),
     onDangerContainer = AntiredDarkError,
-    scrimSubtle       = Color(0x24FF646E)
+    scrimSubtle       = AntiredDarkPrimary.copy(alpha = 0.14f)
 )
 
 val RadarDayColors = RadarColors(
@@ -42,7 +42,7 @@ val RadarDayColors = RadarColors(
     panel             = AntiredLightSurface,
     verde             = AntiredLightPrimary, // nombre heredado; ahora representa el acento de marca
     verdeBrillante    = AntiredLightPrimaryStrong,
-    verdeOscuro       = Color(0xFF9F1723),
+    verdeOscuro       = AntiredLightPrimaryStrong,
     texto             = AntiredLightOnBackground,
     muted             = AntiredLightOnSurfaceMuted,
     error             = AntiredLightError,
@@ -51,7 +51,7 @@ val RadarDayColors = RadarColors(
     onSuccessContainer = Color(0xFF185C32),
     dangerContainer   = AntiredLightError.copy(alpha = 0.12f),
     onDangerContainer = AntiredLightError,
-    scrimSubtle       = Color(0x18D92332)
+    scrimSubtle       = AntiredLightPrimary.copy(alpha = 0.09f)
 )
 
 val LocalRadarColors = staticCompositionLocalOf { RadarNightColors }

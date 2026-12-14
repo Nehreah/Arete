@@ -281,36 +281,7 @@ internal fun CabeceraSocialPerfil(
                         )
                 )
             } else {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    accent.copy(alpha = 0.92f),
-                                    accent.copy(alpha = 0.72f),
-                                    Color(0xFF19191E)
-                                )
-                            )
-                        )
-                )
-                Canvas(Modifier.fillMaxSize()) {
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.08f),
-                        radius = size.width * 0.42f,
-                        center = Offset(size.width * 0.85f, size.height * 0.15f)
-                    )
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.05f),
-                        radius = size.width * 0.30f,
-                        center = Offset(size.width * 0.12f, size.height * 0.75f)
-                    )
-                }
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.42f))))
-                )
+                PortadaAmbientalPerfil(Modifier.fillMaxSize())
             }
         }
 
@@ -332,7 +303,7 @@ internal fun CabeceraSocialPerfil(
             // Pill botón de Ajustes: claro, visible y ergonómico
             Surface(
                 modifier = Modifier
-                    .height(38.dp)
+                    .height(48.dp)
                     .clickable(onClick = onAjustesClick)
                     .semantics { contentDescription = "Configuración y ajustes del perfil" },
                 shape = CircleShape,

@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.layout.onSizeChanged
@@ -66,7 +67,7 @@ import kotlinx.coroutines.isActive
 import kotlin.math.sqrt
 
 private val AREA_TOQUE_MIMI = 44.dp
-private val TAMANO_MIMI = 34.dp
+private val TAMANO_MIMI = 40.dp // El sprite tiene margen transparente; área táctil original intacta.
 
 // ~30 cuadros por segundo bastan para un paseo suave y gastan menos batería que 60.
 private const val INTERVALO_MINIMO_SEGUNDOS = 1f / 30f - 0.002f
@@ -113,6 +114,8 @@ fun CapaMimisMapa(
     val context = LocalContext.current.applicationContext
     val repoPersonajes = remember(context) { RepositorioPersonajesLocal(context) }
 
+    val atlasMichi = rememberMichiMapaAtlas()
+    var paletas by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var visibles by remember { mutableStateOf<List<Dispositivo>>(emptyList()) }
     var seleccionadoId by remember { mutableStateOf<String?>(null) }
     var solicitarA by remember { mutableStateOf<Dispositivo?>(null) }
@@ -134,6 +137,7 @@ fun CapaMimisMapa(
         }
         val nuevos = selector.seleccionar(candidatos, visibles.map { it.id }, usuarioIdPropio)
         simulacion.sincronizar(nuevos.map { it.id })
+        paletas = MichiMapPalette.assign(nuevos.map { it.id } + listOfNotNull(amigoIdActivo), paletas)
         visibles = nuevos
         if (seleccionadoId != null && nuevos.none { it.id == seleccionadoId }) seleccionadoId = null
     }
@@ -190,8 +194,6 @@ fun CapaMimisMapa(
                 ) {
                     val obraActiva = persona.usuarioId?.let { obrasPorAutor[it] }
                     val tieneEstado = !persona.estadoMichi.isNullOrBlank() && (persona.estadoMichiHasta ?: 0L) > System.currentTimeMillis()
-                    val mimi = simulacion.mimi(persona.id)
-
                     // Distintivos superiores (libro 📖 y/o nube de estado •••)
                     if (obraActiva != null || tieneEstado) {
                         Row(
@@ -233,8 +235,8 @@ fun CapaMimisMapa(
                                     ) {
                                         estadoAbierto = persona
                                     },
-                                    color = Color(0xFFF5F5F5),
-                                    contentColor = Color(0xFF202020),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
                                     shape = RoundedCornerShape(10.dp),
                                     shadowElevation = 4.dp
                                 ) {
@@ -270,15 +272,14 @@ fun CapaMimisMapa(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        MimiMapaSprite(
+                        MichiMapaPixel(
+                            atlas = atlasMichi,
                             semilla = persona.id,
+                            paleta = paletas[persona.id] ?: MichiMapPalette.preferred(persona.id),
                             tiempoSegundos = { if (obraActiva != null) 0f else segundosDeAnimacion(cuadro) },
                             caminando = { obraActiva == null && simulacion.mimi(persona.id)?.caminando == true },
-                            modifier = Modifier
-                                .size(TAMANO_MIMI)
-                                .graphicsLayer {
-                                    scaleX = if (mimi?.mirandoDerecha == true) 1f else -1f
-                                }
+                            mirandoDerecha = { simulacion.mimi(persona.id)?.mirandoDerecha != false },
+                            modifier = Modifier.size(TAMANO_MIMI)
                         )
                     }
                 }
@@ -290,6 +291,8 @@ fun CapaMimisMapa(
         val amigoUbicacion = amigoEncuentro?.amigoUbicacion
         if (amigoEncuentro != null && amigoUbicacion != null) {
             MimiAmigoGps(
+                atlas = atlasMichi,
+                paleta = paletas[amigoEncuentro.amigoId] ?: MichiMapPalette.preferred(amigoEncuentro.amigoId),
                 semilla          = amigoEncuentro.amigoId,
                 nombre           = amigoEncuentro.amigoNombre,
                 latitud          = amigoUbicacion.latitud,
@@ -324,6 +327,8 @@ fun CapaMimisMapa(
         }
         estadoAbierto?.let { persona ->
             DialogoEstadoMichi(
+                atlas = atlasMichi,
+                paleta = paletas[persona.id] ?: MichiMapPalette.preferred(persona.id),
                 persona = persona,
                 onCerrar = { estadoAbierto = null },
                 onResponder = { respuesta ->
@@ -342,6 +347,8 @@ fun CapaMimisMapa(
             }
             val obraActiva = personaSeleccionada.usuarioId?.let { obrasPorAutor[it] }
             DialogoMimi(
+                atlas = atlasMichi,
+                paleta = paletas[personaSeleccionada.id] ?: MichiMapPalette.preferred(personaSeleccionada.id),
                 persona = personaSeleccionada,
                 estado = estadoVigente,
                 relacionSocial = relacionSocial,
@@ -395,7 +402,7 @@ private fun segundosDeAnimacion(nanos: Long): Float = ((nanos / 1_000_000L) % 10
  * Gatito del amigo anclado a su posición GPS real.
  *
  * A diferencia de los Mimis ficticios (que deambulan aleatoriamente), este Mimi:
- * - Siempre camina (animación continua, igual que un marcador vivo).
+ * - Se muestra en reposo: no se deduce movimiento físico a partir del marcador.
  * - Se posiciona en las coordenadas GPS reales del amigo usando [ProyeccionMapa].
  * - Muestra el nombre del amigo encima.
  * - Al tocarlo abre un diálogo con nombre, distancia aproximada y opción de escribir.
@@ -405,6 +412,8 @@ private fun segundosDeAnimacion(nanos: Long): Float = ((nanos / 1_000_000L) % 10
  */
 @Composable
 private fun MimiAmigoGps(
+    atlas: ImageBitmap,
+    paleta: Int,
     semilla: String,
     nombre: String,
     latitud: Double,
@@ -455,10 +464,13 @@ private fun MimiAmigoGps(
                 ) { dialogoAbierto = true },
             contentAlignment = Alignment.Center
         ) {
-            MimiMapaSprite(
+            MichiMapaPixel(
+                atlas = atlas,
+                paleta = paleta,
                 semilla = semilla,
                 tiempoSegundos = { segundosDeAnimacion(tiempoAnimacion) },
-                caminando = { true }, // siempre camina: está en movimiento real
+                caminando = { false }, // Marcador de encuentro: no inferimos si la persona camina.
+                frontal = true,
                 modifier = Modifier.size(TAMANO_MIMI)
             )
             // Nombre del amigo encima del gatito.
@@ -492,10 +504,13 @@ private fun MimiAmigoGps(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    MimiMapaSprite(
+                    MichiMapaPixel(
+                        atlas = atlas,
+                        paleta = paleta,
                         semilla = semilla,
                         tiempoSegundos = { 0f },
                         caminando = { false },
+                        frontal = true,
                         modifier = Modifier.size(32.dp)
                     )
                     Text(nombre.ifBlank { "Amigo" }, fontWeight = FontWeight.Bold)
@@ -527,6 +542,8 @@ private fun MimiAmigoGps(
  */
 @Composable
 private fun DialogoMimi(
+    atlas: ImageBitmap,
+    paleta: Int,
     persona: Dispositivo,
     estado: String?,
     relacionSocial: Relacion? = null,
@@ -579,10 +596,13 @@ private fun DialogoMimi(
                         contentAlignment = Alignment.Center
                     ) {
                         // Quieto y mirando al frente.
-                        MimiMapaSprite(
+                        MichiMapaPixel(
+                            atlas = atlas,
+                            paleta = paleta,
                             semilla = persona.id,
                             tiempoSegundos = { 0f },
                             caminando = { false },
+                            frontal = true,
                             modifier = Modifier.size(62.dp)
                         )
                     }
@@ -740,7 +760,7 @@ private fun AccionMimi(texto: String, onClick: () -> Unit, modifier: Modifier = 
     val radarColors = LocalRadarColors.current
     Box(
         modifier = modifier
-            .heightIn(min = 42.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(radarColors.verde.copy(alpha = 0.22f))
             .clickable(onClick = onClick)
@@ -761,6 +781,8 @@ private fun AccionMimi(texto: String, onClick: () -> Unit, modifier: Modifier = 
 /** Estado del Michi de otra persona, centrado y sobrepuesto, con opción de responderle a su dueño. */
 @Composable
 private fun DialogoEstadoMichi(
+    atlas: ImageBitmap,
+    paleta: Int,
     persona: Dispositivo,
     onCerrar: () -> Unit,
     onResponder: suspend (respuesta: String) -> Boolean
@@ -791,10 +813,13 @@ private fun DialogoEstadoMichi(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    MimiMapaSprite(
+                    MichiMapaPixel(
+                        atlas = atlas,
+                        paleta = paleta,
                         semilla = persona.id,
                         tiempoSegundos = { 0f },
                         caminando = { false },
+                        frontal = true,
                         modifier = Modifier.size(40.dp)
                     )
                     Text(

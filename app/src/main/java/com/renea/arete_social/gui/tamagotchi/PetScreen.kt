@@ -682,7 +682,7 @@ private fun PetScreenContent(
                                     text = if (parcheActivo) {
                                         "Parche activo · ${pet.name} comparte en red y sus necesidades bajan más rápido."
                                     } else {
-                                        "Desliza sobre ${pet.name} para hacerle mimos."
+                                        "Desliza en el escenario para caminar; toca a ${pet.name} para interactuar."
                                     },
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 11.5.sp,
@@ -908,8 +908,14 @@ private fun DockCuidados(
     val urgente = PetBalance.URGENT_THRESHOLD
     fun espera(s: Int) = if (s > 0) formatearEspera(s.toLong()) else null
 
+    val scheme = MaterialTheme.colorScheme
+    val dockShape = RoundedCornerShape(AreteDimens.radiusLarge)
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
+            .clip(dockShape)
+            .background(scheme.surface)
+            .border(1.dp, scheme.outlineVariant, dockShape)
+            .padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         PetDockAction(

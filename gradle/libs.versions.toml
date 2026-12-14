@@ -20,6 +20,8 @@ navigationCompose = "2.10.2"
 mockkVersion = "1.14.11"
 turbine = "1.2.1"
 robolectric = "4.17"
+# SDK 34 preinstrumentado que usa Robolectric 4.17 para @Config(sdk = [34]).
+androidAllInstrumented = "14-robolectric-10818077-i7"
 foundationLayout = "1.12.1"
 room = "2.8.4"
 
@@ -55,6 +57,7 @@ androidx-compose-foundation = { group = "androidx.compose.foundation", name = "f
 mockk = { group = "io.mockk", name = "mockk", version.ref = "mockkVersion" }
 turbine = { group = "app.cash.turbine", name = "turbine", version.ref = "turbine" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+android-all-instrumented = { group = "org.robolectric", name = "android-all-instrumented", version.ref = "androidAllInstrumented" }
 androidx-foundation-layout = { group = "androidx.compose.foundation", name = "foundation-layout", version.ref = "foundationLayout" }
 androidx-room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
 androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }

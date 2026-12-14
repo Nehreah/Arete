@@ -1,5 +1,8 @@
 package com.renea.arete_social.gui.lugar
 
+import com.renea.arete_social.gui.theme.pixelCorners
+import androidx.compose.material3.MaterialTheme
+import com.renea.arete_social.gui.theme.RadarCard
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -43,9 +46,11 @@ fun LugarDetalleScreen(
             is LugarDetalleUiState.Error -> RadarErrorScreen(mensaje = actual.mensaje)
 
             is LugarDetalleUiState.Listo -> RadarScreenColumn {
-                RadarSectionTitle(actual.lugar.nombre)
-                if (actual.lugar.descripcion.isNotBlank()) {
-                    RadarBody(actual.lugar.descripcion)
+                RadarCard(modifier = Modifier.pixelCorners(MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))) {
+                    RadarSectionTitle(actual.lugar.nombre)
+                    if (actual.lugar.descripcion.isNotBlank()) {
+                        RadarBody(actual.lugar.descripcion)
+                    }
                 }
                 // El chat del lugar (chatId) ya existe desde que se creó el Lugar
                 // (Etapa 2); la pantalla de chat en sí se conectó en la Etapa 8.

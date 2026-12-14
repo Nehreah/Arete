@@ -1,0 +1,15 @@
+# Fase 02 — Sistema de diseño reutilizable
+
+## Cambios
+- `PixelUiArt.kt`: tokens de marca para superficies, texto, selección, contornos y acento; se conserva el renderer y los sprites originales. Violeta claro #6824D0 para aumentar el contraste sobre lavanda.
+- `Color.kt`, `Theme.kt`, `RadarPalette.kt`: Material 3 y Radar conectados a la identidad. Los nombres históricos permanecen compatibles. No cambia la preferencia persistida, el ciclo ambiental ni los controladores de ventana. Los roles secundarios usan superficies de selección para conservar legibilidad en usos heredados. Indicadores de presencia, colores de privacidad, error y pines fijos se conservan; colores fijos de navegación pendientes de fase 03.
+- `Type.kt`, `Dimens.kt`: tipografía sans serif nativa, escalable; tipografía de lectura intacta. Formas y objetivos táctiles de 48 dp para controles compartidos, sujetos a restricciones de contenedor.
+- `RadarComponents.kt`, `ComponentesSociales.kt`: botones, campos, tarjetas, selectores y avatar adaptados. Se conservan firmas, estados, callbacks, formato de fechas, fotos y opciones. Chip conserva color semántico en borde y fondo, con texto de alto contraste.
+- `AreteDecorations.kt`: esquinas pixeladas sin área táctil propia; estado vacío ilustrado reutilizable. El llamador decide cuándo mostrarlo y conserva las acciones.
+- `AreteDesignPreviews.kt`: cuatro previews Compose (claro, oscuro, ambos a 200% de fuente y 320 dp); no leen sesión ni alteran preferencias.
+
+## Alcance y limitaciones
+Fase aplicada en código fuente; no modifica archivos de comunicación, persistencia, seguridad, juegos, mapa ni navegación. La modificación del tema es transversal y afecta pantallas que lo consumen, incluso las pendientes de migración. Las pantallas con colores propios pueden seguir mostrando el estilo anterior. Los rediseños específicos, nuevas ilustraciones, joystick, paletas individuales, barra de cuatro destinos y paneles/diálogos personalizados quedan para las fases respectivas. No se reemplazan fondos fase 01 ni se añaden dependencias. Sin SDK Android ni caché Gradle: no se ha compilado, ejecutado ni renderizado previews. No se garantiza accesibilidad completa; contraste matemático y sintaxis no equivalen a prueba de dispositivo. MiauSnake: aviso preexistente en modo CI; en ejecución estricta sin --ci se clasifica como bloqueo de distribución física. No se modifica el flag ni la prueba.
+
+## Validación
+`tests.log`: verificaciones de entrega, arquitectura, MiauSnake en modo CI, assets, seis nuevas pruebas estáticas y analizador PSI de Kotlin. El analizador verifica sintaxis, no resolución de símbolos ni tipos. Reproducir con `python3 docs/redesign-pixel-ui/phase02/test_design.py` y `python3 docs/redesign-pixel-ui/phase02/verify_phase02.py [ZIP o raíz]`. El analizador Java requiere distribución Kotlin local con kotlin-compiler.jar; ver `AreteKotlinParse.java`. Los verificadores previos se preservan y sus políticas exactas solo aceptan aquellas entregas. El de fase 02 compara con hashes de fase 01 y el original. Siguiente fase: navegación.

@@ -1,5 +1,6 @@
 package com.renea.arete_social.gui.tamagotchi
 
+import com.renea.arete_social.gui.theme.pixelCorners
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -223,6 +224,7 @@ internal fun PetDockAction(
             .clip(forma)
             .background(fondo)
             .border(if (resalta) 1.5.dp else 0.75.dp, borde, forma)
+            .pixelCorners(borde.copy(alpha = 0.25f))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -280,7 +282,8 @@ internal fun <T> PetSegmentedTabs(
         modifier = modifier
             .fillMaxWidth()
             .clip(formaContenedor)
-            .background(scheme.outline.copy(alpha = 0.14f))
+            .background(scheme.surfaceVariant)
+            .border(1.dp, scheme.outlineVariant, formaContenedor)
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -291,7 +294,7 @@ internal fun <T> PetSegmentedTabs(
                 modifier = Modifier
                     .weight(1f)
                     .clip(formaItem)
-                    .background(if (activo) scheme.surface else Color.Transparent)
+                    .background(if (activo) scheme.primaryContainer else Color.Transparent)
                     .then(
                         if (activo) Modifier.border(0.5.dp, scheme.outline.copy(alpha = 0.25f), formaItem)
                         else Modifier
@@ -302,7 +305,7 @@ internal fun <T> PetSegmentedTabs(
             ) {
                 Text(
                     text = titulo,
-                    color = if (activo) scheme.onSurface else scheme.onSurfaceVariant,
+                    color = if (activo) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
                     fontSize = 12.sp,
                     fontWeight = if (activo) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1,

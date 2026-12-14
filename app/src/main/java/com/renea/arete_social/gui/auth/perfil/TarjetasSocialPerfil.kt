@@ -1,5 +1,7 @@
 package com.renea.arete_social.gui.auth.perfil
 
+import androidx.compose.ui.semantics.Role
+import com.renea.arete_social.gui.theme.pixelCorners
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,6 +49,7 @@ internal fun TarjetaAmigoSocial(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .pixelCorners(MaterialTheme.colorScheme.primary.copy(alpha = .30f))
             .clickable { onVerPerfil() },
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -85,35 +89,35 @@ internal fun TarjetaAmigoSocial(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.11f))
-                        .clickable { onAbrirChat() },
+                        .clickable(onClickLabel = "Abrir chat", role = Role.Button) { onAbrirChat() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("💬", fontSize = 14.sp)
+                    IconoPestanaSocial("mensajes", "Mensajes", MaterialTheme.colorScheme.primary, Modifier.size(20.dp))
                 }
 
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                        .clickable { onIniciarVideollamada() },
+                        .clickable(onClickLabel = "Videollamada", role = Role.Button) { onIniciarVideollamada() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("📹", fontSize = 14.sp)
+                    IconoVideoPerfil(MaterialTheme.colorScheme.primary, Modifier.size(20.dp))
                 }
 
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f))
-                        .clickable { onEliminar() },
+                        .clickable(onClickLabel = "Eliminar amistad", role = Role.Button) { onEliminar() },
                     contentAlignment = Alignment.Center
                 ) {
                     IconoCerrarVectorial(
@@ -136,7 +140,7 @@ internal fun TarjetaSolicitudAmistad(
     onRechazar: () -> Unit
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().pixelCorners(MaterialTheme.colorScheme.primary.copy(alpha = .30f)),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
@@ -177,7 +181,7 @@ internal fun TarjetaSolicitudAmistad(
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Surface(
-                    modifier = Modifier.clickable { onAceptar() },
+                    modifier = Modifier.heightIn(min = 48.dp).clickable(onClickLabel = "Aceptar solicitud", role = Role.Button) { onAceptar() },
                     shape = RoundedCornerShape(999.dp),
                     color = MaterialTheme.colorScheme.primary
                 ) {
@@ -192,10 +196,10 @@ internal fun TarjetaSolicitudAmistad(
 
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                        .clickable { onRechazar() },
+                        .clickable(onClickLabel = "Rechazar solicitud", role = Role.Button) { onRechazar() },
                     contentAlignment = Alignment.Center
                 ) {
                     IconoCerrarVectorial(
@@ -219,6 +223,7 @@ internal fun TarjetaMensajeRecibido(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .pixelCorners(MaterialTheme.colorScheme.primary.copy(alpha = .30f))
             .clickable { onAbrirChat() },
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -302,5 +307,20 @@ private fun AvatarSocialPequeno(
                 fontWeight = FontWeight.Bold
             )
         }
+    }
+}
+
+@Composable
+private fun IconoVideoPerfil(color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+    androidx.compose.foundation.Canvas(modifier) {
+        val w = size.width; val h = size.height
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx())
+        drawRoundRect(color, topLeft = androidx.compose.ui.geometry.Offset(w*.08f,h*.24f),
+            size = androidx.compose.ui.geometry.Size(w*.58f,h*.52f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()), style = stroke)
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w*.66f,h*.40f); lineTo(w*.92f,h*.24f); lineTo(w*.92f,h*.76f); lineTo(w*.66f,h*.60f)
+        }
+        drawPath(path,color,style=stroke)
     }
 }

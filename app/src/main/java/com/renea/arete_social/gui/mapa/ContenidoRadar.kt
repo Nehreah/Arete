@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.hardware.GeomagneticField
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -44,6 +45,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -59,11 +62,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.layout.Spacer
 import com.renea.arete_social.gui.mapa.osm.AtribucionMapa
@@ -87,10 +90,12 @@ import com.renea.arete_social.feature.mensajeria.SalasViewModel
 import com.renea.arete_social.feature.mensajeria.ChatViewModel
 import com.renea.arete_social.feature.tamagotchi.regalos.TipoRegalo
 import com.renea.arete_social.gui.mensajeria.ChatScreen
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.renea.arete_social.gui.theme.LocalCicloDia
+import com.renea.arete_social.gui.navigation.AccesoMichiMapa
 import kotlin.math.abs
 
 /**
@@ -107,13 +112,14 @@ fun ContenidoRadar(
     contenedor: ContenedorApp,
     usuarioIdActual: String,
     onAbrirPantallaSecundaria: (PantallaSecundaria) -> Unit,
-    onIrMiPerfil: () -> Unit,
+    onIrMichi: () -> Unit,
     seleccionEvento: PantallaSecundaria.SeleccionarLugarEvento? = null,
     onConfirmarLugarEvento: (Ubicacion) -> Unit = {},
     onCancelarSeleccionEvento: () -> Unit = {},
     focoCoordenadas: PuntoMapa? = null,
     onConsumirFocoCoordenadas: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    mapaVisible: Boolean = true
 ) {
     val estadoPerfil by perfilViewModel.estado.collectAsState()
 
@@ -164,8 +170,6 @@ fun ContenidoRadar(
             }
         }
 
-    val fotoPerfilActual = (estadoPerfil as? PerfilUiState.Listo)?.usuario?.foto
-    val nombrePerfilActual = (estadoPerfil as? PerfilUiState.Listo)?.usuario?.nombre ?: ""
     val permitirTeselasEnLinea = (estadoPerfil as? PerfilUiState.Listo)?.usuario?.estadoVisibilidad
         ?.let { it != com.renea.arete_social.domain.model.Visibilidad.INVISIBLE } == true
 
@@ -200,6 +204,7 @@ fun ContenidoRadar(
     var chatAmpliado by remember { mutableStateOf(false) }
     var obraPergaminoSeleccionada by remember { mutableStateOf<com.renea.arete_social.domain.model.ObraLibreria?>(null) }
     var camaraCentradaEnUsuario by remember { mutableStateOf(true) }
+    var giroConBrujula by rememberSaveable { mutableStateOf(false) }
     var posicionInicialFijada by remember { mutableStateOf(false) }
 
     val contexto = LocalContext.current
@@ -216,6 +221,7 @@ fun ContenidoRadar(
     LaunchedEffect(focoCoordenadas) {
         if (focoCoordenadas != null) {
             camaraCentradaEnUsuario = false
+            giroConBrujula = false
             panelMapaActivo = null
             estadoCamara.animar(focoCoordenadas, EstadoCamaraOsm.ZOOM_POR_DEFECTO, 0f, 900L)
             onConsumirFocoCoordenadas()
@@ -340,6 +346,34 @@ fun ContenidoRadar(
         }
     }
 
+    val vista = LocalView.current
+    val brujula = remember(vista) { BrujulaDispositivo(vista) }
+    val giroActivo = giroConBrujula && brujula.disponible && mapaVisible && seleccionEvento == null
+    if (giroActivo) {
+        val latitud = ubicacionPropiaMapa?.latitud ?: ultimaGuardada?.latitud
+        val longitud = ubicacionPropiaMapa?.longitud ?: ultimaGuardada?.longitud
+        val declinacionActual = remember(latitud, longitud) {
+            if (latitud != null && longitud != null) {
+                GeomagneticField(
+                    latitud.toFloat(), longitud.toFloat(), 0f, System.currentTimeMillis()
+                ).declination
+            } else {
+                0f
+            }
+        }
+        val declinacion by rememberUpdatedState(declinacionActual)
+        LifecycleResumeEffect(brujula, estadoCamara) {
+            val dejarDeEscuchar = brujula.escuchar { rumbo ->
+                if (giroConBrujula) estadoCamara.orientar(rumbo + declinacion)
+            }
+            if (dejarDeEscuchar == null) {
+                giroConBrujula = false
+                Toast.makeText(contexto, "Brújula no disponible", Toast.LENGTH_SHORT).show()
+            }
+            onPauseOrDispose { dejarDeEscuchar?.invoke() }
+        }
+    }
+
     // ─── Sala general en el mapa ──────────────────────────────────────────────
     // El ViewModel se crea aquí (no dentro del panel) para que el chat flotante y el ampliado
     // compartan exactamente el mismo estado.
@@ -426,6 +460,7 @@ fun ContenidoRadar(
                 },
                 mostrarDialogoDescarga = mostrarDialogoDescarga && permitirTeselasEnLinea,
                 permitirTeselasEnLinea = permitirTeselasEnLinea,
+                permitirGiroManual = !giroActivo,
                 onCerrarDialogoDescarga = { mostrarDialogoDescarga = false }
             )
 
@@ -556,72 +591,13 @@ fun ContenidoRadar(
                 }
             }
 
-            // Cabecera minimalista a la izquierda: cápsula translúcida con avatar y marca.
-            Surface(
+            // Acceso independiente a Michi; el perfil sigue disponible en la barra inferior.
+            AccesoMichiMapa(
+                onClick = onIrMichi,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(start = 12.dp, top = if (!gpsHabilitado) 68.dp else 12.dp)
-                    .clickable { onIrMiPerfil() },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                shadowElevation = 6.dp,
-                border = androidx.compose.foundation.BorderStroke(
-                    0.8.dp,
-                    MaterialTheme.colorScheme.outline.copy(alpha = 0.18f)
-                )
-            ) {
-                Row(
-                    modifier = Modifier.padding(start = 4.dp, end = 11.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (fotoPerfilActual != null) {
-                            AsyncImage(
-                                model = fotoPerfilActual,
-                                contentDescription = "Mi perfil",
-                                modifier = Modifier.fillMaxSize().clip(CircleShape)
-                            )
-                        } else {
-                            Text(
-                                text = nombrePerfilActual.take(1).uppercase().ifBlank { "U" },
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "Aréte",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.3.sp
-                    )
-
-                    Surface(
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                        shape = RoundedCornerShape(999.dp)
-                    ) {
-                        Text(
-                            text = "ALPHA",
-                            color = MaterialTheme.colorScheme.primary,
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.5.sp,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                        )
-                    }
-                }
-            }
+            )
 
             // Panel compacto de personas cercanas.
             panelMapaActivo?.takeIf { it == "personas" }?.let { panel ->
@@ -923,7 +899,7 @@ fun ContenidoRadar(
             // Controles flotantes superiores:
             val coroutineScope = rememberCoroutineScope()
 
-            // 1. Cápsula central superior: Alejar · Brújula/Centrar · Acercar (a la misma altura que la foto de perfil)
+            // 1. Cápsula central superior: Alejar · Brújula/Centrar · Acercar (junto al acceso de Michi)
             BarraControlesCamara(
                 bearing = estadoCamara.bearing,
                 siguiendoUsuario = camaraCentradaEnUsuario,
@@ -941,7 +917,9 @@ fun ContenidoRadar(
                     estado.ubicacionPropia?.let { loc ->
                         camaraCentradaEnUsuario = true
                         coroutineScope.launch {
-                            if (abs(estadoCamara.bearing) > 1.5f && abs(estadoCamara.bearing - 360f) > 1.5f) {
+                            if (!giroConBrujula &&
+                                abs(estadoCamara.bearing) > 1.5f && abs(estadoCamara.bearing - 360f) > 1.5f
+                            ) {
                                 estadoCamara.orientarAlNorte()
                             }
                             estadoCamara.animar(PuntoMapa(loc.latitud, loc.longitud), duracionMs = 600L)
@@ -1000,6 +978,14 @@ fun ContenidoRadar(
                 decoracionDiciembreActiva = decoracionDiciembreActiva,
                 onAlternarDecoracionDiciembre = {
                     decoracionDiciembreActiva = !decoracionDiciembreActiva
+                },
+                giroConBrujula = giroConBrujula,
+                onCambiarGiroConBrujula = if (brujula.disponible) { activar ->
+                    giroConBrujula = activar
+                    if (!activar) estadoCamara.orientar(0f)
+                    panelMapaActivo = null
+                } else {
+                    null
                 }
             )
 

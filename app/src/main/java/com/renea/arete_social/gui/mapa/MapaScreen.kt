@@ -636,7 +636,7 @@ fun MapaScreen(
                                     salasViewModel = salasViewModel,
                                     contenedor = contenedor,
                                     usuarioIdActual = usuarioIdActual,
-                                    onIrMiPerfil = { navegar(TabNavegacion.PERFIL) },
+                                    onIrMichi = { navegar(TabNavegacion.MASCOTA) },
                                     onAbrirPantallaSecundaria = { p -> abrirPantalla(p) },
                                     seleccionEvento = seleccionEvento,
                                     onConfirmarLugarEvento = { ubicacion ->
@@ -652,7 +652,9 @@ fun MapaScreen(
                                     onCancelarSeleccionEvento = { cancelarSeleccionEvento() },
                                     focoCoordenadas = focoCoordenadasMapa,
                                     onConsumirFocoCoordenadas = { focoCoordenadasMapa = null },
-                                    modifier = Modifier.fillMaxSize()
+                                    modifier = Modifier.fillMaxSize(),
+                                    mapaVisible = destinoTab == TabNavegacion.MAPA &&
+                                        pagerState.settledPage == pagina && !secondaryOpen
                                 )
 
                                 TabNavegacion.COMUNIDAD -> {

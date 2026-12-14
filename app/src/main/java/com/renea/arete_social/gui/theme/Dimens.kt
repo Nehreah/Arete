@@ -1,5 +1,7 @@
 package com.renea.arete_social.gui.theme
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -20,6 +22,8 @@ object AreteDimens {
     val space6: Dp = 24.dp
     val space7: Dp = 32.dp
 
+    val touchMinimum: Dp = 48.dp
+    val pixelUnit: Dp = 3.dp
     val controlSmall: Dp = 34.dp
     val controlModern: Dp = 36.dp
     val borderHairline: Dp = 0.5.dp
@@ -30,3 +34,11 @@ object AreteDimens {
     val radiusLarge: Dp = 16.dp
     val radiusExtraLarge: Dp = 24.dp
 }
+
+val AreteShapes = Shapes(
+    extraSmall = RoundedCornerShape(AreteDimens.radiusSmall),
+    small = RoundedCornerShape(AreteDimens.radiusMedium),
+    medium = RoundedCornerShape(AreteDimens.radiusLarge),
+    large = RoundedCornerShape(AreteDimens.radiusExtraLarge),
+    extraLarge = RoundedCornerShape(28.dp)
+)

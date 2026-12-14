@@ -1,0 +1,86 @@
+[
+  {
+    "id": "ui_rooftop_day",
+    "path": "app/src/main/res/drawable-nodpi/ui_rooftop_day.png",
+    "origin": "arte procedural original; phase01/generate_art.py",
+    "size": [
+      640,
+      360
+    ],
+    "mode": "RGB",
+    "sha256": "88c9adeda5e1322a2387da177748190edad6fa54ecd64a6adc9ecc5c2b82e01f",
+    "layer": "fondo opaco sin texto ni personaje",
+    "status": "revisión visual estática; pendiente dispositivo",
+    "license": "conservar licencia del proyecto"
+  },
+  {
+    "id": "ui_rooftop_night",
+    "path": "app/src/main/res/drawable-nodpi/ui_rooftop_night.png",
+    "origin": "arte procedural original; phase01/generate_art.py",
+    "size": [
+      640,
+      360
+    ],
+    "mode": "RGB",
+    "sha256": "8e20c5af30db2b139cd71d4518ecc6f9f8a0d5b62bec9eb361d9068fc36608b4",
+    "layer": "fondo opaco sin texto ni personaje",
+    "status": "revisión visual estática; pendiente dispositivo",
+    "license": "conservar licencia del proyecto"
+  },
+  {
+    "id": "ui_campus_day",
+    "path": "app/src/main/res/drawable-nodpi/ui_campus_day.png",
+    "origin": "arte procedural original; phase01/generate_art.py",
+    "size": [
+      640,
+      360
+    ],
+    "mode": "RGB",
+    "sha256": "e1188356177af7a72801735409833654baaaaf99ecf6baa5375024d3f22bd46a",
+    "layer": "fondo opaco sin texto ni personaje",
+    "status": "revisión visual estática; pendiente dispositivo",
+    "license": "conservar licencia del proyecto"
+  },
+  {
+    "id": "ui_campus_night",
+    "path": "app/src/main/res/drawable-nodpi/ui_campus_night.png",
+    "origin": "arte procedural original; phase01/generate_art.py",
+    "size": [
+      640,
+      360
+    ],
+    "mode": "RGB",
+    "sha256": "a0e60334331474c4c15c5c15c2e0a46761efe4c607b7df718d714dc11c83a1c3",
+    "layer": "fondo opaco sin texto ni personaje",
+    "status": "revisión visual estática; pendiente dispositivo",
+    "license": "conservar licencia del proyecto"
+  },
+  {
+    "id": "michi_adult_idle_south",
+    "path": "app/src/main/res/drawable-nodpi/michi_adult_idle_south.png",
+    "origin": "original del repositorio, sin modificación",
+    "size": [
+      64,
+      64
+    ],
+    "mode": "RGBA",
+    "sha256": "5e70c70447d6bb80667b7d8d4a6c7d5b78830ddb783e27a6f03e65090b1a713e",
+    "layer": "sprite separado",
+    "status": "revisión visual estática; pendiente dispositivo",
+    "license": "conservar licencia del proyecto"
+  },
+  {
+    "id": "michi_adult_idle_north",
+    "path": "app/src/main/res/drawable-nodpi/michi_adult_idle_north.png",
+    "origin": "original del repositorio, sin modificación",
+    "size": [
+      64,
+      64
+    ],
+    "mode": "RGBA",
+    "sha256": "2dcd67ca02a786040b402e6d736f26c81d11c45c7d1d8b84b2b4a0c23d3fde5a",
+    "layer": "sprite separado",
+    "status": "revisión visual estática; pendiente dispositivo",
+    "license": "conservar licencia del proyecto"
+  }
+]

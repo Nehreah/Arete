@@ -1,5 +1,8 @@
 package com.renea.arete_social.gui.libreria
 
+import com.renea.arete_social.R
+import com.renea.arete_social.gui.theme.AreteIllustratedEmptyState
+import com.renea.arete_social.gui.theme.pixelCorners
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -101,10 +104,10 @@ fun LibreriaContenido(
 
         val obras = estado.deTipo(tipoActual)
         if (obras.isEmpty() && !estado.cargando) {
-            EstadoVacioSocial(
-                icono = if (tipoActual == TipoObra.CUENTO) "📖" else "🪶",
-                titulo = "Tus ${tipoActual.etiquetaPlural.lowercase()} vivirán aquí",
-                subtitulo = "Escríbelos directamente o sube el PDF. Puedes añadir un enlace discreto para una mejor lectura."
+            AreteIllustratedEmptyState(
+                illustration = if (tipoActual == TipoObra.CUENTO) R.drawable.ui_profile_book else R.drawable.ui_profile_poem,
+                title = "Tus ${tipoActual.etiquetaPlural.lowercase()} vivirán aquí",
+                description = "Escríbelos directamente o sube el PDF. Puedes añadir un enlace discreto para una mejor lectura."
             )
         } else {
             obras.forEach { obra ->
@@ -176,6 +179,7 @@ private fun TarjetaObra(
             .clip(forma)
             .background(colores.surface)
             .border(1.dp, colores.outline.copy(alpha = 0.2f), forma)
+            .pixelCorners(colores.primary.copy(alpha = .30f))
             .clickable(onClick = onClick)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -414,10 +418,10 @@ fun LibreriaSoloLectura(
             }
         }
         if (delTipo.isEmpty() && !cargando && !error) {
-            EstadoVacioSocial(
-                icono = if (tipoActual == TipoObra.CUENTO) "📖" else "🪶",
-                titulo = "Sin ${tipoActual.etiquetaPlural.lowercase()}",
-                subtitulo = "$nombreAutor aún no ha publicado ${tipoActual.etiquetaPlural.lowercase()} en su librería."
+            AreteIllustratedEmptyState(
+                illustration = if (tipoActual == TipoObra.CUENTO) R.drawable.ui_profile_book else R.drawable.ui_profile_poem,
+                title = "Sin ${tipoActual.etiquetaPlural.lowercase()}",
+                description = "$nombreAutor aún no ha publicado ${tipoActual.etiquetaPlural.lowercase()} en su librería."
             )
         } else {
             delTipo.forEach { obra -> TarjetaObra(obra) { leyendo = obra } }

@@ -129,6 +129,8 @@ fun BienvenidaScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 // ─── CABECERA ────────────────────────────────────────
+                AreteAuthArt()
+                Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = "ARÉTE",
                     fontSize = 15.sp,
@@ -346,7 +348,7 @@ fun BienvenidaScreen(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(46.dp)
+                        .height(48.dp)
                 ) {
                     Text(
                         text = if (procesando) "Preparando nodo…" else "Comenzar en Aréte",

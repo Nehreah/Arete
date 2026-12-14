@@ -1,5 +1,9 @@
 package com.renea.arete_social.gui.auth.perfil
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import com.renea.arete_social.gui.theme.pixelCorners
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -98,7 +102,7 @@ internal fun TarjetaTacticalBox(
 ) {
     val forma = RoundedCornerShape(20.dp)
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().pixelCorners(cornerColor.copy(alpha = .35f)),
         shape = forma,
         color = backgroundColor,
         tonalElevation = 1.dp,
@@ -138,7 +142,7 @@ internal fun PerfilIconButton(texto: String, descripcion: String, onClick: () ->
     val colorContenido = MaterialTheme.colorScheme.onSurface
     Box(
         modifier = Modifier
-            .size(38.dp)
+            .size(48.dp)
             .shadow(4.dp, CircleShape, spotColor = Color.Black.copy(alpha = 0.18f))
             .clip(CircleShape)
             .background(colorSuperficie)
@@ -254,7 +258,7 @@ fun BarraPestanasSocial(
     val colorBorde = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
 
     Surface(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().pixelCorners(colorPrimario.copy(alpha = .35f)),
         shape = formaDock,
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
         tonalElevation = 6.dp,
@@ -264,6 +268,7 @@ fun BarraPestanasSocial(
         Row(
             modifier = Modifier
                 .fillMaxSize()
+                .selectableGroup()
                 .padding(horizontal = 6.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -271,12 +276,12 @@ fun BarraPestanasSocial(
             items.forEachIndexed { index, item ->
                 val selected = pestanaActiva == index
                 val fondoTab by animateColorAsState(
-                    targetValue = if (selected) colorPrimario.copy(alpha = 0.13f) else Color.Transparent,
+                    targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                     animationSpec = tween(200),
                     label = "tab_bg"
                 )
                 val colorContenido by animateColorAsState(
-                    targetValue = if (selected) colorPrimario else MaterialTheme.colorScheme.onSurfaceVariant,
+                    targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                     animationSpec = tween(200),
                     label = "tab_fg"
                 )
@@ -287,7 +292,7 @@ fun BarraPestanasSocial(
                         .fillMaxHeight()
                         .clip(formaTab)
                         .background(fondoTab)
-                        .clickable { onPestanaCambia(index) },
+                        .selectable(selected = selected, role = Role.Tab) { onPestanaCambia(index) },
                     contentAlignment = Alignment.Center
                 ) {
                     Column(
@@ -347,7 +352,7 @@ fun BarraPestanasSocial(
 }
 
 @Composable
-private fun IconoPestanaSocial(
+internal fun IconoPestanaSocial(
     clave: String,
     titulo: String,
     color: Color,

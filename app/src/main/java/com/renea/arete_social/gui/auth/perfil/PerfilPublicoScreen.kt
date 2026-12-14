@@ -1,6 +1,7 @@
 package com.renea.arete_social.gui.auth.perfil
 
-import androidx.compose.foundation.Canvas
+import com.renea.arete_social.R
+import com.renea.arete_social.gui.theme.AreteIllustratedEmptyState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -12,7 +13,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -225,10 +225,10 @@ fun PerfilPublicoScreen(
                     when (pestanaActiva) {
                         TAB_PUB_BITACORA -> {
                             if (bitacora.isEmpty()) {
-                                EstadoVacioSocial(
-                                    icono = "📜",
-                                    titulo = "Bitácora vacía",
-                                    subtitulo = "${usuario.nombre} no ha publicado notas ni fotos esta semana."
+                                AreteIllustratedEmptyState(
+                                    illustration = R.drawable.ui_profile_note,
+                                    title = "Bitácora vacía",
+                                    description = "${usuario.nombre} no ha publicado notas ni fotos esta semana."
                                 )
                             } else {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -409,17 +409,7 @@ private fun CabeceraPerfil(
                 )
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .28f), Color.Black.copy(alpha = .72f)))))
             } else {
-                Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(accent, accent.copy(alpha = .78f), Color(0xFF17171B)))))
-                Canvas(Modifier.fillMaxSize()) {
-                    val path = Path().apply {
-                        moveTo(0f, size.height * .30f)
-                        cubicTo(size.width * .24f, size.height * .02f, size.width * .28f, size.height * .55f, size.width * .52f, size.height * .28f)
-                        cubicTo(size.width * .72f, size.height * .02f, size.width * .82f, size.height * .55f, size.width, size.height * .26f)
-                        lineTo(size.width, 0f); lineTo(0f, 0f); close()
-                    }
-                    drawPath(path, Color.White.copy(alpha = .10f))
-                }
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .50f)))))
+                PortadaAmbientalPerfil(Modifier.fillMaxSize())
             }
         }
 

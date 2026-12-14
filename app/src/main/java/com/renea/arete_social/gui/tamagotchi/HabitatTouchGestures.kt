@@ -13,13 +13,14 @@ internal suspend fun PointerInputScope.detectHabitatGesture(
     onStart: (Offset) -> Boolean = { true },
     onTap: (Offset) -> Unit,
     onDrag: (Offset, Long, Boolean) -> Unit = { _, _, _ -> },
-    onEnd: () -> Unit = {}
+    onEnd: () -> Unit = {},
+    dragSlopPx: Float? = null
 ) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = true)
         if (cancelled() || !onStart(down.position)) return@awaitEachGesture
         down.consume()
-        val slop = HabitatTouchSlop(down.position.x, down.position.y, viewConfiguration.touchSlop)
+        val slop = HabitatTouchSlop(down.position.x, down.position.y, dragSlopPx ?: viewConfiguration.touchSlop)
         try {
             while (true) {
                 val event = awaitPointerEvent()

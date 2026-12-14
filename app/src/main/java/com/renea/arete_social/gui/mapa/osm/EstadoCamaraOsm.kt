@@ -71,17 +71,35 @@ class EstadoCamaraOsm(
     /** Coloca la cámara de inmediato. Los parámetros nulos conservan el valor actual. */
     fun mover(punto: PuntoMapa, zoom: Double? = null, bearing: Float? = null) {
         val z = zoom ?: this.zoom
-        val b = AngulosMapa.normalizar360(bearing ?: this.bearing)
+        val b = bearing?.let(AngulosMapa::normalizar360)
         centro = punto
         this.zoom = z
-        this.bearing = b
+        if (b != null) this.bearing = b
         mapView?.let { aplicar(it, punto, z, b) }
+    }
+
+    /** Gira la cámara sin cambiar su centro ni su zoom. */
+    fun orientar(bearing: Float) {
+        val rumbo = AngulosMapa.normalizar360(bearing)
+        val vista = mapView
+        if (vista == null) {
+            this.bearing = rumbo
+            return
+        }
+        if (vista.width <= 0 || vista.height <= 0) this.bearing = rumbo
+        val orientacion = AngulosMapa.orientacionDesdeBearing(rumbo)
+        if (vista.mapOrientation == orientacion) return
+        // Las ventanas de información son vistas hijas. Sin ellas basta con redibujar el mapa.
+        val hayVistasHijas = vista.childCount > 0
+        vista.setMapOrientation(orientacion, hayVistasHijas)
+        if (!hayVistasHijas) vista.invalidate()
     }
 
     /**
      * Anima centro, zoom y bearing a la vez (equivale a `animate(newCameraPosition(...))`).
      * Si el usuario toca el mapa a mitad, la animación se detiene, como en Google Maps. También se
-     * detiene si la corrutina se cancela. Sin vista adjunta equivale a [mover].
+     * detiene si la corrutina se cancela. Sin vista adjunta equivale a [mover]. Si no se indica
+     * bearing, la animación no toca la orientación, para que la brújula pueda seguir actualizándola.
      */
     suspend fun animar(
         destino: PuntoMapa,
@@ -116,7 +134,7 @@ class EstadoCamaraOsm(
                         c0.longitud + (destino.longitud - c0.longitud) * e
                     ),
                     z0 + (z1 - z0) * e,
-                    AngulosMapa.normalizar360(b0 + giro * e.toFloat())
+                    bearing?.let { AngulosMapa.normalizar360(b0 + giro * e.toFloat()) }
                 )
                 if (t >= 1.0) return
             }
@@ -127,12 +145,12 @@ class EstadoCamaraOsm(
 
     suspend fun zoomIn(paso: Double = 1.0, duracionMs: Long = 250L) {
         val nuevoZoom = (zoom + paso).coerceIn(ZOOM_MINIMO, ZOOM_MAXIMO)
-        animar(destino = centro, zoom = nuevoZoom, bearing = bearing, duracionMs = duracionMs)
+        animar(destino = centro, zoom = nuevoZoom, duracionMs = duracionMs)
     }
 
     suspend fun zoomOut(paso: Double = 1.0, duracionMs: Long = 250L) {
         val nuevoZoom = (zoom - paso).coerceIn(ZOOM_MINIMO, ZOOM_MAXIMO)
-        animar(destino = centro, zoom = nuevoZoom, bearing = bearing, duracionMs = duracionMs)
+        animar(destino = centro, zoom = nuevoZoom, duracionMs = duracionMs)
     }
 
     suspend fun orientarAlNorte(duracionMs: Long = 350L) {
@@ -157,13 +175,14 @@ class EstadoCamaraOsm(
         if (vista.width <= 0 || vista.height <= 0) return
         val c = vista.mapCenter
         val z = vista.zoomLevelDouble
-        val b = AngulosMapa.bearingDesdeOrientacion(vista.mapOrientation)
+        val orientacion = vista.mapOrientation
+        val b = AngulosMapa.bearingDesdeOrientacion(orientacion)
 
         if (z != zoomCalibrado || pxPorGradoLng.isNaN()) calibrar(vista, c.latitude, c.longitude, z)
         val previa = proyeccion
         val sinCambios = previa != null &&
             previa.latCentro == c.latitude && previa.lngCentro == c.longitude &&
-            this.zoom == z && this.bearing == b &&
+            this.zoom == z && this.bearing == b && previa.orientacionGrados == orientacion &&
             previa.anchoPx == vista.width && previa.altoPx == vista.height
         if (sinCambios) return
 
@@ -174,7 +193,7 @@ class EstadoCamaraOsm(
             latCentro = c.latitude,
             lngCentro = c.longitude,
             pxPorGradoLng = pxPorGradoLng,
-            orientacionGrados = vista.mapOrientation,
+            orientacionGrados = orientacion,
             anchoPx = vista.width,
             altoPx = vista.height
         )
@@ -212,10 +231,10 @@ class EstadoCamaraOsm(
         inicioPorGesto = true
     }
 
-    private fun aplicar(vista: MapView, punto: PuntoMapa, zoom: Double, bearing: Float) {
+    private fun aplicar(vista: MapView, punto: PuntoMapa, zoom: Double, bearing: Float?) {
         vista.controller.setZoom(zoom)
         vista.controller.setCenter(GeoPoint(punto.latitud, punto.longitud))
-        vista.setMapOrientation(AngulosMapa.orientacionDesdeBearing(bearing))
+        if (bearing != null) vista.setMapOrientation(AngulosMapa.orientacionDesdeBearing(bearing))
         sincronizarDesdeMapa()
     }
 

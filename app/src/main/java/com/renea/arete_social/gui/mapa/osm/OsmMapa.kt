@@ -30,6 +30,7 @@ import org.osmdroid.views.overlay.gestures.RotationGestureOverlay
  */
 private class MapaVista(contexto: Context) : MapView(contexto) {
     var alDibujar: (() -> Unit)? = null
+    val rotacionManual = RotationGestureOverlay(this)
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
@@ -47,6 +48,7 @@ private class MapaVista(contexto: Context) : MapView(contexto) {
  * @param onClickMapa toque en una zona sin marcador.
  * @param onClickMarcador toque en un marcador con `abreInfo = false`; recibe su `id`.
  * @param bloquearPager impide que el `HorizontalPager` de pestañas robe los arrastres del mapa.
+ * @param permitirGiroManual permite girar con dos dedos cuando la brújula no controla el mapa.
  */
 @SuppressLint("ClickableViewAccessibility")
 @Composable
@@ -64,7 +66,8 @@ fun OsmMapa(
     mostrarDialogoDescarga: Boolean = false,
     onCerrarDialogoDescarga: () -> Unit = {},
     onMapViewReady: ((MapView) -> Unit)? = null,
-    permitirTeselasEnLinea: Boolean = true
+    permitirTeselasEnLinea: Boolean = true,
+    permitirGiroManual: Boolean = true
 ) {
     val contexto = LocalContext.current
     val densidad = contexto.resources.displayMetrics.density
@@ -90,7 +93,7 @@ fun OsmMapa(
 
                 override fun longPressHelper(p: GeoPoint): Boolean = false
             }))
-            overlays.add(RotationGestureOverlay(this).apply { isEnabled = true })
+            overlays.add(rotacionManual)
         }
     }
     val conciliador = remember(mapView) {
@@ -145,6 +148,7 @@ fun OsmMapa(
         factory = { mapView },
         onRelease = { mv -> mv.onDetach() },
         update = { mv ->
+            mv.rotacionManual.isEnabled = permitirGiroManual
             if (temaAplicado[0] != tema || proveedorAplicado[0] != proveedor) {
                 temaAplicado[0] = tema
                 proveedorAplicado[0] = proveedor

@@ -44,6 +44,7 @@ import com.renea.arete_social.feature.tamagotchi.model.HabitatCareKind
 import com.renea.arete_social.feature.tamagotchi.model.HabitatCareTicket
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
@@ -292,6 +293,24 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
     var manualGesture by remember(m) { mutableStateOf(false) }
     var multiTouch by remember(m) { mutableStateOf(false) }
     var activeTouches by remember(m) { mutableStateOf(0) }
+    val collision = remember(m) { MichiCollisionResolver(nav) }
+    val manualController = remember(m) { MichiMovementController(collision) }
+    var joystickActive by remember(m) { mutableStateOf(false) }
+    var joystickVector by remember(m) { mutableStateOf(MichiPoint.ZERO) }
+    var freePoint by remember(m) { mutableStateOf<MichiPoint?>(null) }
+    var aligning by remember(m) { mutableStateOf(false) }
+    var manualFrame by remember(m) { mutableStateOf<Int?>(null) }
+    var manualCooldown by remember(m) { mutableStateOf(false) }
+    fun renderedPoint(): MichiPoint {
+        val base = freePoint ?: MichiPoint.center(position)
+        return if (joystickActive || (freePoint != null && !aligning)) base
+        else base.toward(MichiPoint.center(next), progress.value)
+    }
+    fun endJoystick() {
+        joystickVector = MichiPoint.ZERO
+        manualFrame = null
+        joystickActive = false
+    }
     // Retarget without cancelling Animatable mid-cell. The route loop reads the latest goal
     // at the end of each 140 ms step. A stationary object still needs an explicit wake-up.
     fun requestMovement(goal: HabitatCell) {
@@ -349,6 +368,42 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
     fun floorAvailable() = movementAllowed && !wakeActive() && !switching && contextAction == null &&
         terminalChoice == null && tunnelProp == null && bedProp == null && !bedEntering
 
+    fun updateJoystick(vector: MichiPoint) {
+        if (!floorAvailable() || multiTouch) { endJoystick(); return }
+        if (!joystickActive && vector != MichiPoint.ZERO) {
+            val current = renderedPoint()
+            interruptApproach()
+            freePoint = if (collision.valid(current)) current else MichiPoint.center(position)
+            position = checkNotNull(freePoint).cell()
+            next = position
+            destination = position
+            aligning = false
+            joystickActive = true
+            manualCooldown = true
+            movementRevision++ // cancela el único ejecutor de rutas antes de entrar en modo manual
+        }
+        joystickVector = vector
+        if (vector == MichiPoint.ZERO) manualFrame = null
+    }
+    var cameraAnchor by remember(m) { mutableStateOf(MichiPoint.center(start)) }
+    LaunchedEffect(m, timedInteractions) {
+        if (!timedInteractions) return@LaunchedEffect
+        while (true) {
+            snapshotFlow { MichiCameraFollow.needsFollow(cameraAnchor, renderedPoint()) }.first { it }
+            var last = withFrameNanos { it }
+            while (MichiCameraFollow.needsFollow(cameraAnchor, renderedPoint())) {
+                val now = withFrameNanos { it }
+                cameraAnchor = MichiCameraFollow.step(cameraAnchor, renderedPoint(), (now-last)/1_000_000_000f)
+                last = now
+            }
+        }
+    }
+    LaunchedEffect(m, manualCooldown, joystickActive) {
+        if (manualCooldown && !joystickActive) {
+            kotlinx.coroutines.delay(900)
+            manualCooldown = false
+        }
+    }
     fun stopExploration() {
         followUpPending = false
         brainDecision = null
@@ -359,7 +414,7 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
         }
         thoughtVisible = null
     }
-    val busy = manualGesture || pending != null || pendingPortal != null || contextAction != null || terminalChoice != null || tunnelProp != null || switching || (!autonomousWalking && position != destination) || bedEntering || (wakeSequence.active && wakeSequence.phase != HabitatWakePhase.RESTING) || (bedProp != null && !sleeping)
+    val busy = joystickActive || manualGesture || pending != null || pendingPortal != null || contextAction != null || terminalChoice != null || tunnelProp != null || switching || (!autonomousWalking && position != destination) || bedEntering || (wakeSequence.active && wakeSequence.phase != HabitatWakePhase.RESTING) || (bedProp != null && !sleeping)
     SideEffect { busyCallback(busy); exploringCallback(autonomousWalking) }
     DisposableEffect(m) { onDispose { busyCallback(false); exploringCallback(false); emotionCallback(null) } }
     LaunchedEffect(m, autonomyEnabled, movable, autonomyPauseToken) {
@@ -367,12 +422,12 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
         stopExploration()
     }
     val suggestionIdleCallback by rememberUpdatedState(onSuggestionIdle)
-    val idleForAutonomy = !busy && !autonomousWalking && position == destination && !sleeping && bedProp == null && activeTouches == 0
+    val idleForAutonomy = !manualCooldown && !joystickActive && !busy && !autonomousWalking && position == destination && !sleeping && bedProp == null && activeTouches == 0
     SideEffect { suggestionIdleCallback(idleForAutonomy && movable && !wakeActive() && !movementRunning && thoughtVisible == null) }
     DisposableEffect(m) { onDispose { suggestionIdleCallback(false) } }
     LaunchedEffect(m, autonomyEnabled, movable, idleForAutonomy, autonomyPauseToken, movementRevision, brainRevision) {
         if (!autonomyEnabled || !movable || !idleForAutonomy) return@LaunchedEffect
-        fun ready() = latestAutonomy && floorAvailable() && !manualGesture && activeTouches == 0 &&
+        fun ready() = latestAutonomy && floorAvailable() && !manualCooldown && !joystickActive && !manualGesture && activeTouches == 0 &&
             position == destination && pending == null && pendingPortal == null
         fun now() = android.os.SystemClock.elapsedRealtime()
         val random = kotlin.random.Random.Default
@@ -486,18 +541,81 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
         )
     }
     LaunchedEffect(m, movable, movementRevision) {
+        val ownRevision = movementRevision
         progress.snapTo(0f)
         next = position
         if (!movable) {
+            endJoystick()
             autonomousWalking = false
             pending = null
             pendingPortal = null
             destination = position
             return@LaunchedEffect
         }
+        if (timedInteractions && joystickActive) {
+            var last: Long? = null
+            try {
+                while (joystickActive && floorAvailable() && !multiTouch) {
+                    if (joystickVector == MichiPoint.ZERO) {
+                        manualFrame = null
+                        last = null
+                        snapshotFlow { !joystickActive || !floorAvailable() || multiTouch || joystickVector != MichiPoint.ZERO }.first { it }
+                        continue
+                    }
+                    val time = withFrameNanos { it }
+                    val dt = last?.let { (time - it) / 1_000_000_000f } ?: 0f
+                    last = time
+                    if (!joystickActive || !floorAvailable() || multiTouch) break
+                    val current = checkNotNull(freePoint)
+                    val input = joystickVector
+                    val motion = manualController.step(current, input, dt, MichiHeading.valueOf(facing.name))
+                    freePoint = motion.point
+                    val cell = motion.point.cell()
+                    position = cell
+                    next = cell
+                    destination = cell
+                    facing = HabitatFacing.valueOf(motion.heading.name)
+                    manualFrame = motion.walkFrame
+                    // Solo al avanzar hacia una entrada existente; nunca por un toque de suelo.
+                    val portal = m.portals.firstOrNull { it.entry == cell && input.y < -.25f &&
+                        kotlin.math.abs(motion.point.x - (it.entry.x + .5f)) < .32f && motion.point.y < it.entry.y + .36f }
+                    if (portal != null) {
+                        endJoystick()
+                        pendingPortal = portal
+                        requestMovement(portal.entry)
+                        break
+                    }
+                    if (dt > 0f && motion.point == current) {
+                        // Bloqueado: esperar un cambio de vector sin gastar frames.
+                        last = null
+                        snapshotFlow { !joystickActive || !floorAvailable() || multiTouch || joystickVector != input }.first { it }
+                    }
+                }
+            } finally { manualFrame = null }
+            if (!floorAvailable() || multiTouch) endJoystick()
+            return@LaunchedEffect
+        }
         gait = 0
         movementRunning = true
         try {
+            // El joystick deja la posición exacta; solo una nueva ruta explícita o autónoma
+            // necesita alinear la huella al centro de su celda, sin salto visible al soltar.
+            if (freePoint != null && (position != destination || pending != null || pendingPortal != null)) {
+                val from = checkNotNull(freePoint)
+                val center = MichiPoint.center(position)
+                if ((center - from).length > .001f) {
+                    aligning = true
+                    val dx = center.x - from.x; val dy = center.y - from.y
+                    facing = if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
+                        if (dx > 0) HabitatFacing.EAST else HabitatFacing.WEST
+                    } else if (dy > 0) HabitatFacing.SOUTH else HabitatFacing.NORTH
+                    progress.animateTo(1f, tween(((center-from).length * 250).toInt().coerceAtLeast(40), easing = LinearEasing))
+                    if (joystickActive || movementRevision != ownRevision) return@LaunchedEffect
+                    aligning = false
+                }
+                freePoint = null
+                progress.snapTo(0f)
+            }
             val cursor = HabitatRouteCursor(nav)
             while (position != destination) {
                 val step = cursor.next(position, destination)
@@ -515,12 +633,17 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
                 }
                 next = step
                 progress.animateTo(1f, tween(140, easing = LinearEasing))
+                if (joystickActive || movementRevision != ownRevision) return@LaunchedEffect
                 position = step
                 next = step
                 gait = (gait + 2) % 4
                 progress.snapTo(0f)
             }
         } finally {
+            if (aligning) {
+                freePoint = renderedPoint()
+                aligning = false
+            }
             movementRunning = false
         }
         autonomousWalking = false
@@ -688,6 +811,9 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
             bedAccepted = true
             if (!wakeSequence.active || wakeSequence.showingWakePose) wakeSequence = HabitatWakeSequence.resting()
             if (bedProp == null && sleepStart != null && savedBed != null) {
+                endJoystick()
+                freePoint = null
+                aligning = false
                 position = sleepStart
                 destination = sleepStart
                 next = sleepStart
@@ -757,18 +883,21 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
                 if (before == 0 && after > 0) stopExploration()
                 if (before == 0 && after == 1) multiTouch = false
                 if (after > 1 || (before > 0 && event.changes.any { it.pressed && !it.previousPressed })) multiTouch = true
+                if (after == 0 || multiTouch) endJoystick()
                 // Mantener el latch hasta el próximo primer dedo: un último UP no es toque.
-            } } finally { activeTouches = 0 }
+            } } finally { activeTouches = 0; endJoystick() }
         }
     }) {
         val viewW = minOf(12f, m.width.toFloat())
         val viewH = minOf(m.height.toFloat(), viewW * maxHeight.value / maxWidth.value.coerceAtLeast(1f)).coerceAtLeast(1f)
-        val px = position.x + (next.x-position.x)*progress.value
-        val py = position.y + (next.y-position.y)*progress.value
+        val world = renderedPoint()
+        val px = world.x - .5f
+        val py = world.y - .5f
+        val cameraCenter = if (timedInteractions) cameraAnchor else world
         val camera = if (timedInteractions && maxWidth.value > maxHeight.value && maxHeight.value > 0f)
-            HabitatCamera.immersive(px+.5f, py+.5f, m.width, m.height, maxWidth.value, maxHeight.value)
-        else HabitatCamera((px+.5f-viewW/2).coerceIn(0f,m.width-viewW),
-            (py+.5f-viewH/2).coerceIn(0f,m.height-viewH), viewW, viewH)
+            HabitatCamera.immersive(cameraCenter.x, cameraCenter.y, m.width, m.height, maxWidth.value, maxHeight.value)
+        else HabitatCamera((cameraCenter.x-viewW/2).coerceIn(0f,m.width-viewW),
+            (cameraCenter.y-viewH/2).coerceIn(0f,m.height-viewH), viewW, viewH)
         val scale = minOf(maxWidth.value / camera.width, maxHeight.value / camera.height)
         val ox = (maxWidth.value-camera.width*scale)/2f-camera.x*scale
         val oy = (maxHeight.value-camera.height*scale)/2f-camera.y*scale
@@ -776,68 +905,57 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
         val tapTransform by rememberUpdatedState(HabitatTouchTransform(scale, ox, oy, density))
         // Screen-space coordinates use the current camera and density, not the transform
         // captured at pointer-down. The floor owns a drag even if the finger crosses a prop.
-        Canvas(Modifier.matchParentSize().pointerInput(m, if (timedInteractions) true else movable, timedInteractions, maxWidth, maxHeight) {
+        Canvas(Modifier.matchParentSize().pointerInput(m, movable, timedInteractions, maxWidth, maxHeight, density) {
             fun cell(tap: Offset) = tapTransform.cell(tap.x, tap.y, size.width, size.height)
             fun tapFloor(tap: Offset, startedDuringWake: Boolean = false) {
                 if (startedDuringWake || wakeActive()) {
                     val target = cell(tap) ?: return
-                    if (target.x in 0 until m.width && target.y in 0 until m.height) wakeFrom(target)
+                    if (target.x in 0 until m.width && target.y in 0 until m.height) wakeFrom(if (timedInteractions) null else target)
                     return
                 }
                 if (!floorAvailable()) return
                 val target = cell(tap) ?: return
-                interruptApproach()
+                if (!timedInteractions) interruptApproach()
                 val origin = if (movementRunning) next else position
                 val door = m.portals.firstOrNull { target.y == 0 && target.x in it.doorX..it.doorX+1 }
                 if (door != null && nav.route(origin, door.entry).isNotEmpty()) {
+                    if (timedInteractions) interruptApproach()
                     pendingPortal = door
                     requestMovement(door.entry)
-                } else if (nav.route(origin, target).isNotEmpty()) requestMovement(target)
+                } else if (!timedInteractions && nav.route(origin, target).isNotEmpty()) requestMovement(target)
             }
             if (!timedInteractions) {
                 detectTapGestures { tapFloor(it) }
             } else {
-                var dragFromFloor = false
+                var joystick: InvisibleJoystick? = null
                 var startedDuringWake = false
                 var wakeAttempted = false
-                var targets = HabitatDragTargets()
-                var lastSample: Offset? = null
                 detectHabitatGesture(
-                    cancelled = { multiTouch },
+                    cancelled = { multiTouch || (!floorAvailable() && !wakeInputAvailable()) },
                     onStart = { down ->
                         startedDuringWake = wakeActive()
                         wakeAttempted = false
                         if (!floorAvailable() && !wakeInputAvailable()) false else {
                             manualGesture = true
-                            dragFromFloor = cell(down)?.let(nav::walkable) == true
-                            targets = HabitatDragTargets()
-                            lastSample = null
-                            if (!startedDuringWake) {
-                                if (dragFromFloor) interruptApproach() else stopExploration()
-                            }
+                            joystick = InvisibleJoystick(MichiPoint(down.x, down.y), density)
+                            if (!startedDuringWake) stopExploration()
                             true
                         }
                     },
                     onTap = { tapFloor(it, startedDuringWake) },
-                    onDrag = { point, time, flush ->
-                        if (dragFromFloor && (floorAvailable() || wakeInputAvailable())) {
-                            // A stationary release must not remap the finger due to camera follow.
-                            if (point != lastSample) {
-                                targets.sample(cell(point)?.takeIf(nav::walkable))
-                                lastSample = point
-                            }
-                            val target = targets.poll(time, flush)
-                            val origin = if (movementRunning) next else position
-                            if (wakeActive()) {
-                                // Incluso una muestra inválida puede despertar si el gesto nació en suelo libre.
-                                wakeFrom(target, allowNewRequest = !wakeAttempted)
+                    onDrag = { point, _, flush ->
+                        if (flush) endJoystick() // UP no se convierte en un destino residual
+                        else if (startedDuringWake) {
+                            if (wakeInputAvailable() && !wakeAttempted) {
+                                wakeFrom()
                                 wakeAttempted = true
-                            } else if (target != null && target != destination && nav.route(origin, target).isNotEmpty()) {
-                                requestMovement(target)
                             }
+                        } else if (floorAvailable()) {
+                            joystick?.let { updateJoystick(it.vector(MichiPoint(point.x, point.y))) }
                         }
                     },
-                    onEnd = { manualGesture = false }
+                    onEnd = { endJoystick(); joystick = null; manualGesture = false },
+                    dragSlopPx = 8f * density
                 )
             }
         }) {
@@ -1066,7 +1184,8 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
             val pose = wakeSequence.phase == HabitatWakePhase.RISING
             val walkFrame = if (leavingBed) ((1f - bedProgress.value) * 8).toInt() % 4
                 else if (bedPose != null) bedPose.walkFrame
-                else if (next != position) (gait + if (progress.value >= .5f) 1 else 0) % 4 else null
+                else if (joystickActive) manualFrame
+                else if (aligning || next != position) (gait + if (progress.value >= .5f) 1 else 0) % 4 else null
             MichiHabitatAudio(audioSettings, audioVisible && timedInteractions && !switching && terminalChoice == null && tunnelProp == null,
                 activeHabitat, targetDarkness >= .5f,
                 MichiAudioFrame(walkFrame, if (pose) "bed_wake" else contextAction, if (pose) wakeFrame else contextFrame, audioPetting))
