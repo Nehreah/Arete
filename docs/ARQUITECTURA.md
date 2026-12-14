@@ -7,7 +7,7 @@ Documentación técnica consolidada de la arquitectura de **Aréte**, una plataf
 ## 1. Principios Fundamentales
 
 1. **Arquitectura 100% Local-First y Descentralizada:**
-   - La aplicación no requiere ni se conecta a ningún servidor central en la nube. Todas las funciones esenciales (descubrimiento de personas, intercambio de mensajes, llamadas de audio/video por Wi-Fi LAN / P2P, radar táctico, salas, comunidades y mascota Michi) operan autónomamente en el dispositivo y a través de redes locales o malla mesh.
+   - El descubrimiento y la malla local funcionan sin un servidor central obligatorio. Los relays Nostr por Internet son opcionales y el mapa puede solicitar teselas externas.
 2. **Clean Architecture e Inversión de Dependencias (SOLID):**
    - El **Dominio** (`domain/`) es estrictamente puro: contiene las entidades de negocio, contratos de repositorio y utilidades comunes, con **cero dependencias** directas hacia las capas de infraestructura o frameworks de datos (`data/`).
    - La **Capa de Datos** (`data/`) implementa los contratos del dominio mediante SQLite/Room, Android Keystore, Bluetooth Low Energy y Wi-Fi LAN.
@@ -95,27 +95,26 @@ com.renea.arete_social/
 - **Anuncios y Descubrimiento:**
   - `ProximityManagerBle` gestiona el ciclo de vida del escáner y anunciador BLE, adaptando la longitud del nombre en el paquete de anuncio (`ScanRecord`) para prevenir errores `ADVERTISE_FAILED_DATA_TOO_LARGE`.
 - **GattFramer:**
-  - Envío confiable sobre MTU acotado (típicamente 23 a 517 bytes).
-  - Estructura de trama canónica: `Header (7 bytes) = [msgId: Long (3B) | total: Short (2B) | index: Short (2B)] + [Payload]`.
-  - Reensamblado con sanitización estricta (`filterNotNull`), validación de cuota de memoria (`MAX_BYTES_MENSAJE = 64KB`) y limpieza automática de sesiones huérfanas tras 12 segundos.
+  - El cliente espera servicios y CCCD y autentica la sesión con retos mutuos antes de habilitar el flujo normal. El tamaño de trama depende del MTU negociado.
+  - Cabecera de 7 bytes: `[flags: 1B | messageId: U16 | fragmentIndex: U16 | totalFragments: U16]`, seguida de la carga.
+  - El reensamblado acota mensajes a 64.000 bytes, 2.048 fragmentos y un número limitado de sesiones, que caducan tras 12 s sin actividad.
 
-### 3.2 Wi-Fi LAN y Transporte UDP/TCP
+### 3.2 Wi-Fi LAN y Transporte TCP
 - **WifiLanTransport:**
-  - Descubrimiento local mediante Android Network Service Discovery (NSD / mDNS).
-  - Concurrencia controlada con `ThreadPoolExecutor` acotado a 16 hilos de trabajo para evitar agotamiento de recursos.
-  - Sockets de lectura protegidos con `soTimeout = 15000ms`.
-  - Sincronización del puerto de enlace mediante `CountDownLatch` sin esperas activas (`Thread.sleep`).
+  - Android NSD/mDNS detecta candidatos de la red local. Un reto mutuo firmado y el cotejo de claves autentican el enlace antes de registrar el candidato.
+  - Los sockets y ejecutores tienen límites. Un punto de acceso móvil puede servir de LAN si permite tráfico entre pares; un SSID compartido no garantiza conectividad.
+  - Wi‑Fi Direct y el UDP remoto no son rutas activas de mensajería.
 
 ### 3.3 Internet (Wi-Fi y Datos Móviles) y Nodos Pasarela (Gateway / Data Mule)
 - **InternetMeshBridge:**
   - Supervisión reactiva mediante `ConnectivityManager.NetworkCallback` diferenciando entre transporte Wi-Fi y Celular (Datos Móviles).
   - Integra un `PeerConnection` virtual en `MessageRouterMesh` que permite retransmitir paquetes de la red mallada hacia buzones relay remotos.
-  - **Sincronización Asimétrica:** Celulares con internet actúan como puentes de enlace (*Data Mules*), inyectando paquetes hacia la nube y derramando gacetas o mensajes recibidos hacia teléfonos cercanos que solo disponen de Bluetooth LE.
+  - Solo funcionan en una red validada con relays `wss://` habilitados. Son elegibles los canales y destinatarios autorizados; la presencia del radar y las ubicaciones de encuentros quedan fuera del puente.
 
 ### 3.4 Diferenciación de Ámbitos de Red
-- **Radar Hiperlocal ($\le 2\text{ km}$):** Presencia y eventos acotados estrictamente a un radio de 2.000 metros mediante fórmula de Haversine y celdas geográficas. Coordenadas difusas en modo `APROXIMADA`.
-- **Amigos (Global / Sin límite de distancia):** Mensajería E2EE directa enrutada por identidad criptográfica (`IK`), alternando fluidamente entre Internet y Bluetooth sin interrumpir la sesión.
-- **Comunidades y Gacetas a Distancia:** Publicaciones en libros mayores distribuidos (`communityId`) que viajan por internet y se retransmiten oportunistamente por la malla local.
+- **Radar:** El mapa aplica reglas de cercanía cuando dispone de coordenadas. La detección BLE depende del alcance de radio; LAN indica una red compartida, sin inferir distancia física.
+- **Mensajes directos:** El router intenta Wi‑Fi LAN y BLE antes del relay elegible. La aceptación del transporte no es una confirmación de entrega; la outbox espera el recibo del destinatario.
+- **Comunidades:** Se sincronizan por malla; las privadas requieren membresía válida y clave de época. Los archivos grandes se transfieren por LAN.
 - Para más detalles técnicos, consultar la [Guía Integral de Comunicaciones (COMUNICACION_MESH.md)](COMUNICACION_MESH.md).
 
 ---
@@ -131,16 +130,15 @@ com.renea.arete_social/
 - **Uso de Base64 Estándar:** Empleo exclusivo de `java.util.Base64` (API 26+), garantizando portabilidad y testabilidad completa en JVM pura.
 
 ### 4.2 Autenticidad en la Malla Local
-- **Paquetes UDP Firmados:** Cada paquete lleva una firma ECDSA secp256k1 sobre `(payload‖timestamp‖nonce)`. La firma se valida antes de registrar la dirección IP del emisor; paquetes inválidos se descartan silenciosamente sin contaminar la tabla TOFU.
-- **TCP LAN / Wi-Fi Directo:** Handshake ECDSA al abrir la sesión con ventana anti-replay de 60 s. Se rechaza cualquier `nonce_ts` ya visto en esa ventana.
-- **Identificadores de Pares:** Comparación exacta de 32 caracteres hexadecimales mediante `HexExtensions`.
-- **Protección TOFU:** Los estados verificados por PIN no se degradan ante intentos de suplantación en la malla.
+- **Paquetes firmados:** `PaqueteMesh.datosFirmados()` define la representación que verifica `MessageRouterMesh`. El cifrado de aplicación y la autenticación del enlace son controles separados.
+- **Identificadores de pares:** Se coteja la identidad canónica y, cuando corresponde, sus alias reconocidos. Una clave observada por primera vez puede quedar provisional; los pines verificados se conservan.
 
 ---
 
 ## 5. Persistencia y Almacenamiento Local
 
-- **Room (`AppLocalDatabase`):** Base de datos relacional local que almacena mensajes, conversaciones, registros de comunidades (`CommunityLedger`), eventos locales y cachés de pares.
+- **Room (`AppLocalDatabase`, v11):** Registros de comunidades, entregas de claves, eventos, RSVP y cachés de pares.
+- **SQLite (`GestorOutboxLocal`, v7):** Historial y cola de mensajería por cuenta. El receptor confirma la persistencia antes de emitir el recibo de un directo; el emisor conserva el pendiente hasta recibirlo.
 - **`ModuloLocal`:** Contenedor unificado de repositorios locales que provee acceso reactivo (`StateFlow` / `Flow`) y concurrente a todas las entidades.
 - **Gestor de Medios (`AlmacenMediaPerfil`):** Almacenamiento local aislado para avatares y fotos con sanitización y compresión previa para no saturar el almacenamiento del dispositivo.
 - **Señalización P2P para Llamadas:** La señalización de llamadas (oferta, respuesta y candidatos ICE) se transmite mediante paquetes serializables `SenalLlamada` sobre la malla BLE / LAN, prescindiendo totalmente de servidores intermedios de señalización.
@@ -149,7 +147,7 @@ com.renea.arete_social/
 
 ## 6. Pruebas Unitarias y Calidad
 
-El proyecto cuenta con una amplia suite de pruebas unitarias automatizadas que garantizan la estabilidad de los subsistemas críticos:
+La [guía de pruebas](PRUEBAS.md) distingue la cobertura JVM, las verificaciones instrumentadas y la matriz física. Entre las suites automatizadas:
 - `ResolutorCicloDiaTest`: Verificación matemática de los límites horarios y ciclo día/noche.
 - `GattFramerTest`: Reensamblado en orden, desorden, duplicados y descarte de corrupción.
 - `GestorSesionLocalTemaTest`: Persistencia local de preferencias de tema.

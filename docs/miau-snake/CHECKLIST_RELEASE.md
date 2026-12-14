@@ -1,25 +1,24 @@
 # Miau Snake 1.0 — Checklist de publicación
 
 ## Código
-- [ ] Paquete `levels/` de la Fase 4 en el repo y todo compila.
-- [ ] `./gradlew testDebugUnitTest` en verde (primera ejecución real de las Fases 0–7).
+- [x] Los mapas están en `app/src/main/assets/miausnake/levels/` y el validador reconoce los recursos Pixel Art.
+- [ ] `./gradlew :app:testDebugUnitTest` en verde para el candidato.
 - [ ] `python3 scripts/miausnake/phase7_check.py .` → 0 bloqueos.
-- [ ] `./gradlew assembleRelease` con R8: probar menús, retos y partida (revisar `proguard-rules.pro`).
+- [ ] `./gradlew :app:assembleRelease`: probar menús, retos y partida con el APK candidato.
 - [ ] Spike 16 vs 24 px **cerrado** y documentado (los mapas están a 20×28).
-- [ ] Decidir si `MiauSnakePlaytestScreen`, `CellSizeSpike`, `PlaytestLevels`, `TransportSpike` pasan a `src/debug`.
-- [ ] `MIAUSNAKE_CERCANIA = false` (solo se enciende con mediciones reales: ver `FASE_6_ESTADO`).
+- [x] `MiauSnakePlaytestScreen` se limita a `src/debug`, según el validador del proyecto.
+- [ ] Validar la cercanía en teléfonos y registrar métricas antes de habilitar la función. Mientras `MIAUSNAKE_CERCANIA` esté en `false`, la revisión de distribución mantiene el bloqueo.
 
 ## Calidad
-- [ ] `QA_MATRIZ.md` completa en ≥ 4 teléfonos.
+- [ ] [Matriz QA](QA_MATRIZ.md) completa en ≥ 4 teléfonos.
 - [ ] Pasada con TalkBack real (pruebas 27–29).
 - [ ] Sin cierres ni ANR en la consola de la build de prueba durante 7 días.
 
 ## Documentos y versión
-- [ ] `PRIVACIDAD.md` revisada; línea en la ficha de la tienda.
-- [ ] `CHANGELOG.md` actualizado.
-- [ ] `versionName = "1.0.0"` y `versionCode` incrementado.
-- [ ] `git tag v1.0.0` y rama de mantenimiento.
+- [ ] [Privacidad del juego](PRIVACIDAD.md) revisada; línea en la ficha de la tienda.
+- [ ] [Registro de cambios](../CHANGELOG.md) actualizado.
+- [ ] `versionCode` superior al distribuido y firma de distribución validada.
 
 ## Distribución de prueba
 - [ ] Build firmada a 5–10 personas (mezcla de modelos).
-- [ ] Recoger feedback con `FEEDBACK_BETA.md`; corregir lo bloqueante.
+- [ ] Recoger resultados por dispositivo con la [matriz QA](QA_MATRIZ.md) y corregir lo bloqueante.

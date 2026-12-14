@@ -64,16 +64,14 @@ El Modo Súper es una fuente temporal adicional de descubrimientos regionales:
 ## 5. Mensajería Directa (1-a-1) y Comunicación Híbrida
 
 - **Cifrado E2EE v4:** Todos los mensajes directos se cifran con AES-256-GCM y ECDH P-256. La clave nunca viaja por la red.
-- **Interacción con Amigos Sin Límite de Distancia:**
-  - Si un usuario está agregado en tu lista de amigos confirmados, puedes comunicarte con él a través de Internet (Wi-Fi o Datos Móviles) a cualquier distancia del planeta.
-  - Si ese mismo amigo está cerca físicamente, la conversación conmuta transparentemente a enlace directo Bluetooth LE / Wi-Fi LAN sin consumir datos móviles.
-- **Comunidades, Murales y Gacetas a Distancia vs. Hiperlocales:**
-  - **Comunidades Hiperlocales:** Sus eventos y conversaciones están acotados al radio físico local ($\le 2\text{ km}$).
-  - **Comunidades y Gacetas a Distancia:** Foros y boletines temáticos con alcance global. Se sincronizan por internet hacia los nodos conectados y se propagan oportunistamente por Bluetooth hacia los celulares sin conexión mediante nodos que actúan como «mulas de datos».
+- **Rutas disponibles:** Aréte intenta primero una conexión local Bluetooth LE o Wi‑Fi LAN. Si ambos tienen Internet validado y claves conocidas, pueden usar un relay comunitario al habilitarlo en «Radar y red». El radar de personas cercanas sigue siendo local.
+- **Estados del mensaje:** «Pendiente» indica que queda por enviar o reintentar; «Esperando recibo» indica que un enlace lo aceptó. «Entregado» confirma que el destinatario guardó el mensaje y devolvió un recibo firmado. Un cambio de red puede demorar esa confirmación.
+- **Comunidades y murales:** Se sincronizan con pares alcanzables. Los chats de audiencia restringida solo permiten participantes autorizados; las comunidades privadas usan claves de época. Los archivos grandes de comunidades requieren Wi‑Fi LAN.
 - **Indicador E2EE:** Icono `🔒 E2EE` visible cuando las claves están negociadas; `⚠️ Sin clave` si aún no se ha completado el intercambio de claves públicas.
-- **Mensajes de Voz (PTT):** Transmisión de notas de voz en tiempo real grabadas localmente.
+- **Audio:** Las llamadas privadas envían audio cifrado a un destinatario. El PTT en vivo corresponde al canal público; las notas de voz grabadas forman parte del historial.
 - **Tarjetas Interactivas Anexadas:** Posibilidad de adjuntar comunidades locales o eventos públicos dentro de la conversación para unirse con un solo toque.
 - **Eliminación Local Soberana:** Soporte para eliminar mensajes del almacenamiento local con confirmación explícita.
+- **Encuentros:** Desde el perfil de una amistad, «Encontrarnos en el mapa» envía una invitación. Una vez confirmada, ambas personas comparten su ubicación cifrada por BLE o Wi‑Fi local y ven una ruta estimada en línea recta. Cualquiera puede finalizar la sesión.
 
 ---
 
@@ -86,7 +84,7 @@ El Modo Súper es una fuente temporal adicional de descubrimientos regionales:
 - **Selector de Visibilidad en Radar:**
   - `VISIBLE`: Transmite baliza de presencia a pares en rango.
   - `APROXIMADA`: Difumina las coordenadas en el mapa (50-100 m de margen) para impedir localización milimétrica.
-  - `INVISIBLE`: Oculta completamente la presencia en el mapa táctico.
+  - `INVISIBLE`: Retira los anuncios de presencia BLE y LAN y pausa la descarga de teselas. Las personas con quienes decides comunicarte pueden identificarte.
 
 ---
 

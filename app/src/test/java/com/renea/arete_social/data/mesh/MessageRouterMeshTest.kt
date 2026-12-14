@@ -301,6 +301,8 @@ class MessageRouterMeshTest {
 
     private fun crearPeerFake(
         id: String = "peer-vecino-1",
+        usuario: String = "usuario-$id",
+        acepta: Boolean = true,
         onEnviar: (PaqueteMesh) -> Unit
     ): PeerConnection {
         return object : PeerConnection {
@@ -309,7 +311,7 @@ class MessageRouterMeshTest {
                 nombre = id,
                 señal = -50,
                 ultimaConexion = System.currentTimeMillis(),
-                usuarioId = "usuario-$id",
+                usuarioId = usuario,
                 distanciaMetros = 2.0,
                 macAddress = id
             )
@@ -317,11 +319,28 @@ class MessageRouterMeshTest {
             override suspend fun desconectar() {}
             override suspend fun enviar(paquete: PaqueteMesh): Boolean {
                 onEnviar(paquete)
-                return true
+                return acepta
             }
             override fun observarPaquetes(): Flow<PaqueteMesh> = emptyFlow()
             override fun estaConectado(): Boolean = true
         }
+    }
+
+    @Test
+    fun `envio dirigido agota rutas locales antes del relay y conserva el paquete`() = runTest {
+        val router = crearRouter()
+        val destino = "contacto"
+        val enviados = mutableListOf<Pair<String, PaqueteMesh>>()
+        router.registrarPeer(crearPeerFake("internet:relay", destino) { enviados.add("internet" to it) })
+        router.registrarPeer(crearPeerFake("ble", destino, acepta = false) { enviados.add("ble" to it) })
+        router.registrarPeer(crearPeerFake("wifi:local", destino, acepta = false) { enviados.add("wifi" to it) })
+        val paquete = crearPaquete(remitenteId = miUsuarioId, destinatarioId = destino)
+
+        assertFalse(router.enviarPorTransporte(destino, paquete, setOf("wifi", "ble")))
+        assertEquals(listOf("wifi" to paquete, "ble" to paquete), enviados)
+        enviados.clear()
+        assertTrue(router.enviarPorTransporte(destino, paquete, canalesPermitidos = null))
+        assertEquals(listOf("wifi" to paquete, "ble" to paquete, "internet" to paquete), enviados)
     }
 
     @Test

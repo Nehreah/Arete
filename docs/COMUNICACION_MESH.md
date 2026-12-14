@@ -2,20 +2,20 @@
 
 **Estado:** Canónico / Arquitectura v2  
 **Licencia:** GNU General Public License v3.0  
-**Stack de Red:** Kotlin puro (Dominio) + Android BLE GATT + Android NSD/mDNS + Sockets TCP/HTTP + Enlace Pasarela Internet (Wi-Fi / Datos Móviles)
+**Stack de red:** Android BLE GATT, Android NSD/mDNS con sockets TCP y relays Nostr opcionales por WebSocket seguro.
 
 ---
 
 ## 1. Visión General: La Red Mallada Híbrida (Hybrid Mesh Network)
 
-Aréte fue concebida bajo la filosofía **Local-First**, es decir, priorizando la soberanía de los datos, la ausencia de servidores centrales y la resiliencia absoluta ante apagones, censura o caída de infraestructura de telecomunicaciones.
+Aréte conserva el historial y la cola de salida en el teléfono y puede comunicarse por Bluetooth o Wi‑Fi local sin un servidor central.
 
-Sin embargo, para garantizar una experiencia de comunicación fluida y ubicua, Aréte no se limita a un único medio físico, sino que opera como una **Red Mallada Híbrida Multi-Portadora**. Cada teléfono celular con la aplicación instalada actúa como un **nodo autónomo** capaz de enrutar, retransmitir y sincronizar información utilizando cualquier medio disponible en tiempo real:
+Cada teléfono enruta, retransmite y sincroniza los paquetes según los enlaces disponibles y la política del canal:
 
 ```
                   ┌──────────────────────────────────────────────┐
                   │          SOBRE DE OPERACIÓN UNIFICADO        │
-                  │   (Firmado y cifrado E2EE: agnóstico a red)   │
+                  │       (Firma y cifrado según el canal)     │
                   └──────────────────────┬───────────────────────┘
                                          │
         ┌────────────────────────────────┼────────────────────────────────┐
@@ -23,14 +23,14 @@ Sin embargo, para garantizar una experiencia de comunicación fluida y ubicua, A
 ┌───────────────┐              ┌──────────────────┐             ┌──────────────────┐
 │ Bluetooth LE  │              │    Wi-Fi LAN     │             │     Internet     │
 │  (GATT Mesh)  │              │ (NSD / Sockets)  │             │ (Wi-Fi / Datos)  │
-│  10 a 80 m    │              │  Hasta cientos m │             │  Sin límite km   │
+│ Alcance radio │              │   Red compartida │             │  Relay opcional  │
 └───────┬───────┘              └────────┬─────────┘             └────────┬─────────┘
         │                               │                                │
         └───────────────────────┬───────┴────────────────────────────────┘
                                 ▼
                  ┌─────────────────────────────┐
                  │    MessageRouter Central    │
-                 │ (Deduplicación SHA-256/TTL) │
+                  │ (Deduplicación y saltos)    │
                  └─────────────────────────────┘
 ```
 
@@ -40,7 +40,7 @@ Sin embargo, para garantizar una experiencia de comunicación fluida y ubicua, A
 
 ### 2.1. Bluetooth Low Energy (BLE) y GATT Mesh
 
-El transporte por Bluetooth Low Energy es la columna vertebral offline de Aréte. Permite la comunicación directa de dispositivo a dispositivo sin necesidad de emparejamiento (*pairing*), sin router y sin consumir saldo ni batería excesiva.
+Bluetooth LE permite la comunicación local sin emparejamiento desde los ajustes del sistema y sin usar datos móviles. La autonomía y el alcance dependen del teléfono, la actividad y el entorno.
 
 #### A. Publicidad y Descubrimiento Pasivo (`ProximityManagerBle`)
 - **Balizas Efímeras (*Beacons*):** El dispositivo emite paquetes de anuncio BLE (`ScanRecord`) en los canales de publicidad estándar (37, 38 y 39).
@@ -48,12 +48,12 @@ El transporte por Bluetooth Low Energy es la columna vertebral offline de Aréte
 - **Escaneo Compartido:** Se utiliza un flujo frío compartido (`shareIn` / `WhileSubscribed`) para evitar el error `ADVERTISE_FAILED_TOO_MANY_ADVERTISERS` y los estrangulamientos de Android (máximo 5 reinicios de escaneo cada 30 segundos).
 
 #### B. Servidor y Cliente GATT (`GattMensajeriaManager`)
-- **Conexiones Punto a Punto:** Al detectar la presencia de otro dispositivo Aréte, se establece una conexión cliente-servidor GATT directa mediante su dirección MAC Bluetooth.
+- **Conexión autenticada:** El cliente GATT negocia el MTU y habilita notificaciones mediante CCCD. Después, un reto mutuo firmado vincula la identidad a la sesión.
 - **Fragmentación y Reensamblado (`GattFramer`):**
   - Dado que el MTU (Maximum Transmission Unit) en BLE varía típicamente entre 23 y 517 bytes, los mensajes más largos se fragmentan.
   - Cada fragmento lleva una cabecera binaria canónica de 7 bytes:
-    $$\text{Cabecera} = [\text{msgId} : 3\text{B} \mid \text{totalFragmentos} : 2\text{B} \mid \text{indiceFragmento} : 2\text{B}] + \text{Payload}$$
-  - El receptor valida la cuota de memoria ($\le 64\text{ KB}$ por mensaje), descarta fragmentos corruptos o duplicados, y limpia automáticamente sesiones incompletas tras 12 segundos sin actividad.
+    `[flags: 1B | messageId: U16 | fragmentIndex: U16 | totalFragments: U16] + carga`.
+  - Emisor y receptor comparten límites de 64.000 bytes y 2.048 fragmentos por mensaje. El receptor descarta fragmentos inconsistentes e ignora duplicados; la sesión parcial caduca tras 12 segundos sin actividad.
 
 ---
 
@@ -63,18 +63,16 @@ Cuando dos o más dispositivos se encuentran conectados a la misma red Wi-Fi (en
 
 #### A. Descubrimiento Zero-Config (`WifiLanTransport`)
 - **mDNS / DNS-SD:** Android NSD anuncia y resuelve `_antired._tcp.`. La detección indica una red compartida, sin estimar distancia física.
-- **TCP:** El receptor verifica la firma y la clave conocida del handshake entrante y el router valida por separado cada paquete mesh. La autenticación mutua de enlace con desafío está pendiente.
+- **TCP:** El sondeo firmado con reto mutuo autentica al candidato antes de registrarlo. El router valida por separado los paquetes de la malla. Ambos teléfonos tienen que soportar el saludo de enlace.
 
 #### B. Transferencia Rápida de Archivos (`GestorArchivosLan`)
-- Los archivos de comunidad se transfieren en tramas cifradas por Wi‑Fi LAN. El receptor verifica el SHA‑256 antes de sustituir el archivo local.
+- Los archivos de comunidad se transfieren por tramos cifrados de Wi‑Fi LAN. Se puede pedir el tramo que falta tras una interrupción; el receptor verifica el SHA‑256 antes de sustituir el archivo local.
 
 ---
 
-### 2.3. Wi-Fi Direct (P2P de Alta Velocidad)
+### 2.3. Punto de acceso local
 
-Para intercambios masivos de datos en el campo o en áreas sin router:
-- `WifiDirectController` permite negociar un grupo P2P Wi-Fi Direct.
-- Uno de los teléfonos asume el rol de *Group Owner* (punto de acceso virtual) y los demás se conectan como clientes, habilitando un ancho de banda de decenas de megabits por segundo sin infraestructura externa.
+Un punto de acceso creado en Android puede proporcionar una LAN si permite el descubrimiento y el tráfico entre pares. El controlador experimental de Wi‑Fi Direct no está integrado como ruta del cliente.
 
 ---
 
@@ -128,10 +126,10 @@ Para evitar la saturación de la malla y garantizar privacidad y orden, Aréte s
 ### 4.1. El Radar de Cercanos ($\le 2\text{ km}$)
 
 - **Propósito:** Conocer personas del entorno físico inmediato, interactuar con mascotas Michi vecinas y descubrir eventos hiperlocales.
-- **Filtro estricto de 2 km:**
+- **Distancia cuando se dispone de ubicación:**
   - Las posiciones conocidas en el dispositivo se pueden evaluar mediante la fórmula de la distancia ortodrómica (**Haversine**):
     $$d = 2R \arcsin\left(\sqrt{\sin^2\left(\frac{\Delta \varphi}{2}\right) + \cos(\varphi_1)\cos(\varphi_2)\sin^2\left(\frac{\Delta \lambda}{2}\right)}\right)$$
-  - Si $d > 2.000\text{ metros}$, el dispositivo, evento o lugar es **tajantemente ignorado** y no aparece en la pantalla de radar.
+  - La cercanía geográfica usa un radio de 2 km. El alcance BLE y la pertenencia a una LAN se determinan por el enlace; LAN no mide cercanía física.
 - **Protección contra rastreo:**
   - El usuario puede elegir su modo de visibilidad:
     * `VISIBLE`: Permite anunciar presencia local.
@@ -147,7 +145,7 @@ Para evitar la saturación de la malla y garantizar privacidad y orden, Aréte s
 - **Enrutamiento por Identidad:**
   - La conversación no está vinculada a una coordenada geográfica sino al par de identidades:
     $$\text{Canal} = \text{SHA-256}(\min(IK_A, IK_B) \mathbin{\Vert} \max(IK_A, IK_B))$$
-  - Si ambos amigos tienen internet, sus teléfonos se conectan a ese canal privado.
+  - Con Internet validado, relays habilitados y claves conocidas, el mensaje puede pasar por un buzón cifrado.
   - Si hay un enlace local disponible, el router lo intenta primero. Un cambio de red puede dejar un mensaje esperando recibo mientras la outbox vuelve a enviarlo.
 
 ---
@@ -167,17 +165,16 @@ Para evitar la saturación de la malla y garantizar privacidad y orden, Aréte s
 
 Para evitar bucles infinitos (*broadcast storms*) y proteger a los dispositivos de ataques de denegación de servicio (DoS):
 
-1. **Deduplicación por Hash Único (`opId`):**
-   - Todo paquete recibido tiene un identificador inmutable:
-     $$\text{opId} = \text{SHA-256}(\text{bytesDelSobre} \mathbin{\Vert} \text{bytesDeLaFirma})$$
-   - El enrutador (`MessageRouterMesh`) mantiene una caché de deduplicación en memoria (5 minutos) y un registro persistente en SQLite (24 horas). Paquetes ya vistos se descartan en $\mathcal{O}(1)$.
+1. **Deduplicación por remitente e ID de paquete:**
+   - `MessageRouterMesh` mantiene deduplicación temporal y valida la firma y antigüedad del paquete. El receptor de un DM compara con la copia almacenada y puede reenviar el recibo de un duplicado idéntico sin agregar otra fila de historial.
+   - El `opId` criptográfico pertenece al [registro de operaciones de comunidad](protocolo/ESPECIFICACION_V1.md), que es distinto del ID de un mensaje de la malla.
 2. **Límite de Saltos (TTL):**
-   - Todo paquete comienza con un $\text{TTL} = 7$.
+   - El TTL por defecto es 7; los protocolos de enlace directo, como los encuentros, pueden limitarlo a 1.
    - Cada nodo intermediario decrementa el TTL en 1 antes de retransmitir. Si llega a 0, el paquete muere y no se reenvía.
 3. **Flooding Probabilístico y Jitter:**
-   - La retransmisión no es inmediata: se introduce un retardo aleatorio (*jitter*) de entre 50 y 300 ms para desincronizar los chips de radio y prevenir colisiones electromagnéticas en el aire.
+   - La retransmisión de, por ejemplo, un paquete recibido de un vecino usa una probabilidad según la densidad de pares y un retardo de 20 a 120 ms.
 4. **Rate-Limiting por Token Bucket:**
-   - Cada emisor tiene asignado un cubo de fichas (*Token Bucket*) con tasa de reposición de 10 tokens/segundo y ráfaga máxima de 30 tokens. Nodos maliciosos que intenten saturar la malla son silenciados automáticamente.
+   - El tráfico normal de un enlace de entrada está limitado por un *token bucket* de 15 fichas/s y ráfaga de 40. Algunos protocolos de juego usan un presupuesto separado.
 5. **Mitigación TOFU (Trust On First Use):**
    - La primera vez que se contacta a un nodo, se registra su clave pública asociada a su identificador. Si un atacante intenta suplantar al nodo presentando otra clave en la malla, el router emite una alerta `alertaClaveTofu` bloqueando el mensaje hasta que el usuario confirme si el contacto reinstaló su aplicación legítimamente.
 
@@ -186,20 +183,14 @@ Para evitar bucles infinitos (*broadcast storms*) y proteger a los dispositivos 
 ## 6. Resumen de Flujo de Datos
 
 ```
-[ Mensaje emitido ]
-         │
-         ▼
-[ ¿Destinatario es Amigo? ] ─── SÍ ───> [ ¿Hay Internet? ] ─── SÍ ───> Enviar vía Internet (E2EE)
-         │                                       │
-         NO                                      NO ───> Enviar vía BLE GATT / Wi-Fi LAN
-         │
-         ▼
-[ ¿Es Comunidad / Gaceta? ] ─── SÍ ───> Sincronizar por Internet + Propagar por BLE local
-         │
-         NO
-         │
-         ▼
-[ Tráfico Cercanos / Radar ] ───> Filtrar: ¿Distancia ≤ 2 km?
-                                            ├── SÍ ──> Mostrar en Radar / Reenviar en radio local
-                                            └── NO ──> Descartar silenciosamente
+[ DM guardado ] → Wi-Fi LAN → BLE → relay elegible si las rutas locales no aceptan
+   ├─ Sin enlace: Pendiente, con reintentos
+   ├─ Enlace acepta: Esperando recibo
+   └─ Recibo firmado tras guardar en destino: Entregado
+
+[ Radar ] → anuncios locales; Internet no descubre personas cercanas
+[ Encuentro confirmado ] → ubicación cifrada por BLE o Wi-Fi LAN
+[ Comunidad ] → sincronización por malla; audiencia según membresía y claves
 ```
+
+Ver resultados y límites observados en el [plan de pruebas de campo](PLAN_IMPLEMENTACION_AUDITORIA.md#matriz-de-validación-y-medición).

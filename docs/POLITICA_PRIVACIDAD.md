@@ -1,6 +1,6 @@
 # Política de Privacidad de Aréte
 
-**Última actualización:** 22 de noviembre de 2026 · **Versión:** 3.0 (Arquitectura 100% Local-First / P2P Soberana)
+**Última actualización:** 13 de diciembre de 2026 · **Versión:** 3.0 (Local-First / P2P)
 
 ---
 
@@ -12,14 +12,14 @@
 - **Licencia:** GNU General Public License v3.0 (GPL-3.0) — Software 100% Libre
 - **Canal oficial de distribución:** F-Droid / Repositorio libre de código abierto
 
-Esta política explica el tratamiento de datos en una arquitectura **100% local-first y de red de malla (Mesh P2P)**: **No recolectamos, no almacenamos en servidores centrales, no rastreamos ni tenemos acceso a ninguno de tus datos personales, comunicaciones o ubicación.**
+Aréte procesa tus datos en el dispositivo y no opera un servidor central para cuentas, historial o telemetría. Los relays opcionales y el proveedor de teselas pueden observar los datos de conexión descritos aquí.
 
 ---
 
 ## 2. Principio Soberano: Cero Servidores Centrales, Cero Telemetría
 
-1. **Almacenamiento 100% en tu Dispositivo:**
-   Toda tu información (identidad criptográfica, perfil, mensajes, notas de voz, publicaciones locales, cartas, amistades y datos de Michi) se almacena exclusivamente en el almacenamiento privado de tu dispositivo Android mediante bases de datos locales (SQLite/Room) y copias de seguridad del sistema deshabilitadas en el manifiesto; las claves de época y tu frase de recuperación se cifran con protección respaldada por Android Keystore.
+1. **Almacenamiento en el dispositivo:**
+   La app conserva identidad, historial y preferencias en el almacenamiento privado de Android. Las copias de seguridad del sistema están deshabilitadas en el manifiesto. Las claves de época y la frase de recuperación tienen protección respaldada por Android Keystore. Un destinatario puede conservar copias del contenido que compartes con él.
 2. **Comunicaciones Directas Peer-to-Peer (P2P):**
    Bluetooth Low Energy y Wi‑Fi LAN permiten intercambiar datos directamente entre teléfonos. Si habilitas los relays comunitarios en «Radar y red», Aréte puede depositar sobres cifrados en relays Nostr externos. Los relays pueden registrar IP, horarios, etiquetas y tamaño aproximado de los sobres.
 3. **Cero Rastreo, Cero Analítica y Cero Publicidad:**
@@ -46,25 +46,21 @@ Aréte solicita únicamente los permisos indispensables para la operación de la
 1. **Generación Local Soberana:**
    Tu identidad no depende de correos electrónicos, números de teléfono ni identificadores de cuentas remotas. Se genera localmente mediante una frase mnemotécnica de 12 palabras (estándar BIP-39) y claves elípticas.
 2. **Cifrado de la Frase Maestra y Acceso Local:**
-   Tu frase de recuperación se guarda en almacenamiento cifrado protegido por el hardware seguro de Android. La aplicación reabre la identidad local directamente sin pantalla de contraseña propia, por lo que la protección de acceso físico sobre el dispositivo depende del bloqueo de pantalla del sistema (PIN, patrón o biometría). Eres el único custodio de tu frase; si cambias de dispositivo o reinstalas la app, tu frase te permite restaurar tu identidad.
+   Tu frase de recuperación se guarda en almacenamiento cifrado protegido por Android Keystore. La aplicación reabre la identidad local directamente sin pantalla de contraseña propia, por lo que la protección de acceso físico depende del bloqueo de pantalla del sistema (PIN, patrón o biometría). La frase permite restaurar la identidad; no restaura el historial ni las preferencias locales.
 
 ---
 
 ## 5. Control de Visibilidad y Privacidad
 
-Aréte te otorga control absoluto sobre tu presencia:
-
-- **Visible:** Permite a nodos cercanos y amigos detectar tu nodo en el radar táctico.
-- **Aproximada:** Desenfoca tus coordenadas para mostrar solo un radio aproximado (~100 metros).
-- **Invisible:** Apaga completamente la publicidad de radiofrecuencia BLE y oculta tu nodo en la red.
+- **Visible:** Permite anunciar tu presencia en el radar local.
+- **Aproximada:** Reduce la precisión de las coordenadas cuando se comparte una posición de perfil.
+- **Invisible:** Retira los anuncios de presencia BLE y LAN y pausa la descarga de teselas en línea. Una interacción que tú inicies puede identificarte ante el destinatario.
 
 ---
 
 ## 6. Eliminación y Portabilidad de Datos
 
-Dado que todos los datos residen en tu teléfono:
-- Puedes eliminar cualquier conversación, publicación, perfil o base de datos en cualquier momento desde **Perfil → Ajustes → Eliminar cuenta y datos**.
-- La desinstalación de la aplicación o el borrado de datos de la app en Android elimina instantáneamente e irrevocablemente toda tu información.
+Desde **Perfil → Ajustes → Cuenta → Eliminar cuenta y datos**, Android detiene la app y borra su almacenamiento privado. Desinstalar también elimina los datos locales de la app. Estas operaciones no eliminan copias que otras personas hayan guardado ni los registros de conexión que mantengan servicios externos.
 
 ---
 

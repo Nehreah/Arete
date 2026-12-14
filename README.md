@@ -19,7 +19,7 @@
 
 ## 📥 Descargar la Aplicación (Para tu Celular Android)
 
-La descarga directa está disponible en la [página del proyecto](docs/index.html#descarga) o desde el archivo [`docs/arete.apk`](docs/arete.apk) (compilación release firmada, versionCode 4). Si tenías una compilación de prueba anterior con otra firma, desinstálala antes de instalar esta versión.
+La descarga directa está disponible en la [página del proyecto](docs/index.html#descarga) o desde [`docs/arete.apk`](docs/arete.apk) (compilación release firmada, `versionCode 4`). Android permite actualizar en el sitio desde una versión compatible con la misma firma. Si la firma difiere, Android no permite la actualización directa; desinstalar borra los datos locales y la frase de recuperación restaura la identidad, no el historial.
 
 > ⚠️ **Aviso de Estado del Proyecto**: Esta versión es **Alpha** y **no ha sido lanzada oficialmente**. Se encuentra en desarrollo activo y pruebas comunitarias experimentales.
 
@@ -28,7 +28,7 @@ La descarga directa está disponible en la [página del proyecto](docs/index.htm
 | **Versión** | `Alpha` (Génesis — Pre-lanzamiento / No lanzada) |
 | **Requisito del teléfono** | Cualquier celular con Android 8.0 o superior |
 | **Costo** | 100% Gratis, sin pagos, sin suscripciones y sin anuncios |
-| **Conexión requerida** | **Ninguna**. Funciona sin internet, sin wifi y sin saldo móvil |
+| **Conexión requerida** | Para la malla local, Bluetooth LE o una red Wi‑Fi compartida. Internet es opcional para los relays y las teselas del mapa. |
 | **Edad requerida** | Exclusiva para mayores de 18 años (+18) |
 
 ---
@@ -51,7 +51,7 @@ Tu teléfono ya tiene antenas potentes para Bluetooth y Wi-Fi. Aréte aprovecha 
 ```
 
 1. **De celular a celular (Sin gastar tus datos):** Si tú y tus amigos están cerca, sus teléfonos conversan directamente. No consumes tu plan de datos móviles ni necesitas tener Wi-Fi con internet.
-2. **Como pasarse una cartica en el colegio:** Si la persona a la que le escribes está a varias cuadras de distancia, los teléfonos de otras personas con Aréte que estén en el camino ayudan a transportar el mensaje de mano en mano hasta entregarlo.
+2. **Como pasarse una cartica en el colegio:** Otros teléfonos con Aréte pueden retransmitir un mensaje si hay enlaces disponibles. La app marca «Entregado» cuando el destinatario lo guarda y envía su recibo.
 3. **Privacidad por diseño (y sus límites transparentes):** Los mensajes directos, comunidades privadas y chats restringidos van sellados con **cifrado de extremo a punta**; nadie que retransmita un sobre puede leer su contenido. Las salas generales abiertas son espacios públicos firmados por su autor. Si activas opcionalmente relays por Internet (`wss://`) o descargas mapas en línea (OpenStreetMap), esos servicios ven metadatos de conexión (IP, horarios, etiquetas cifradas y zona visible del mapa), no tus mensajes privados.
 4. **Tus datos son solo tuyos:** No te pedimos tu número telefónico, ni tu correo, ni fotos de tus documentos. No hay empresas guardando tus datos para venderte anuncios. Todo vive en la memoria privada de tu teléfono, protegido por el bloqueo de tu dispositivo.
 
@@ -60,9 +60,9 @@ Tu teléfono ya tiene antenas potentes para Bluetooth y Wi-Fi. Aréte aprovecha 
 ## ✨ Características que te van a encantar
 
 - 💬 **Salas Públicas y Mensajes Directos:** Participa en la sala general de tu zona (`#RADAR`) para enterarte de lo que pasa cerca, o conversa en privado con tus amistades.
-- 🐱 **Michi, tu mascota virtual:** Un fiel compañero en pixel art que vive en tu celular. No gasta batería con inteligencia artificial en la nube: vive dentro de tu móvil. Puedes alimentarlo, acariciarlo, mandarle cariño a los michis de la gente a tu alrededor y divertirte con el minijuego **MichiSnake**.
+- 🐱 **Michi, tu mascota virtual:** Un compañero en pixel art que vive en tu celular. Puedes alimentarlo, acariciarlo, enviar cariño a los michis cercanos y divertirte con el minijuego **Miau Snake**.
 - 📜 **Cartas y Biblioteca Local:** Recupera el encanto de escribir cartas con calma, cuentos o pensamientos que se comparten suavemente con quienes caminan cerca de ti.
-- 🗺️ **Radar Táctico y Mapas Libres:** Encuentra eventos comunitarios o personas cercanas en un mapa interactivo libre (OpenStreetMap), sin ser rastreado por corporaciones.
+- 🗺️ **Radar Táctico y Mapas Libres:** Encuentra eventos comunitarios o personas cercanas. El mapa puede cargar teselas de OpenStreetMap; el modo Invisible pausa esa carga.
 - 🔒 **Modo Fantasma / Invisible:** Tú decides cuándo aparecer en el radar y cuándo ser invisible con un solo toque.
 
 ---
@@ -88,7 +88,7 @@ Frente al desplazamiento infinito (*infinite scroll*) y los algoritmos diseñado
 - 🧑‍💻 **Autoría:** Este proyecto ha sido creado y desarrollado por un **único contribuyente**, **estudiante de Tecnología en Desarrollo de Software**, quien diseñó e implementó la plataforma en estrecha **colaboración con Inteligencia Artificial (IA)**.
 - 🕊️ **Hacia un Proyecto Colectivo y Emancipador:** Aunque comenzó como una iniciativa individual asistida por IA, el objetivo primordial es que Aréte se convierta en un **esfuerzo colectivo, comunitario y emancipador de Software Libre (*Free Software*)**.
 - 🛡️ **100% al Servicio de la Comunidad:** Una red social que existe únicamente para servir a las personas:
-  - **Sin recolección ni venta de datos:** Ninguna corporación ni servidor central extrae, analiza o monetiza tu información personal, hábitos o mensajes. Todo reside exclusivamente en tu propio teléfono bajo tu soberanía.
+  - **Sin publicidad ni telemetría comercial:** Aréte guarda el historial y las preferencias en el teléfono. Los contactos pueden conservar lo que compartes y los servicios opcionales de red pueden registrar datos de conexión, como explica la [política de privacidad](docs/POLITICA_PRIVACIDAD.md).
   - **Sin la necesidad de un algoritmo:** No existen algoritmos de recomendación opacos diseñados para retenerte artificialmente, provocar polarización o vender publicidad. La comunicación es directa, natural y humana.
   - **Emancipación tecnológica:** Demostrar que una comunidad puede organizarse, expresarse y comunicarse libremente entre pares (*peer-to-peer*), incluso ante cortes de internet, apagones o bloqueos de red.
 
@@ -123,6 +123,7 @@ Para quienes deseen explorar en detalle el funcionamiento técnico y el diseño 
 - 🐱 [**Michi y Pixel Art**](docs/diseno/SISTEMA_MICHI_PIXEL_ART.md) — Especificación de los sprites y animaciones de la mascota.
 - 🖼️ [**Licencia de Recursos Gráficos**](docs/LICENCIA_RECURSOS.md) — Atribución de imágenes, fondos e ilustraciones (CC-BY-4.0 / GPL-3.0).
 - 🤝 [**Guía para Contribuidores**](docs/CONTRIBUTING.md) — Cómo participar y enviar mejoras al proyecto colectivo.
+- 🧪 [**Pruebas y auditoría**](docs/PRUEBAS.md) — Cobertura automatizada y [resultados con dispositivos físicos](docs/auditoria/README.md).
 - 📝 [**Historial de Cambios (Changelog)**](docs/CHANGELOG.md) — Registro de versiones.
 
 ---
@@ -142,7 +143,7 @@ Para quienes deseen explorar en detalle el funcionamiento técnico y el diseño 
 Aréte/
 ├── app/                  # Código fuente de la app Android (Jetpack Compose, Kotlin)
 │   ├── src/main/java/com/renea/arete_social/
-│   │   ├── core/         # Contenedor de dependencias e inyección
+│   │   ├── ContenedorApp.kt # Composición de dependencias
 │   │   ├── data/         # Protocolos GATT, Wi-Fi LAN, SQLite Room, Cifrado E2EE
 │   │   ├── domain/       # Modelos de datos puros y lógica de negocio
 │   │   ├── feature/      # ViewModels (Salas, Radar, Michi, Cartas, Perfil)
@@ -162,18 +163,18 @@ Aréte/
 
 2. **Ejecutar Pruebas Unitarias:**
    ```bash
-   ./gradlew testDebugUnitTest
+   ./gradlew :app:testDebugUnitTest
    ```
 
 3. **Compilar el APK de Depuración:**
    ```bash
-   ./gradlew assembleDebug
+   ./gradlew :app:assembleDebug
    ```
    El APK compilado se genera en `app/build/outputs/apk/debug/app-debug.apk`.
 
 4. **Compilar para Producción / F-Droid:**
    ```bash
-   ./gradlew assembleRelease
+   ./gradlew :app:assembleRelease
    ```
 
 </details>

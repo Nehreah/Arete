@@ -4,6 +4,8 @@
 
 **Alcance:** cliente Android y revisión estática del relay Go opcional. Se siguieron los flujos desde la interfaz hasta el transporte y los almacenes locales: identidad y sesión, mensajería, Bluetooth BLE/GATT, Wi‑Fi LAN, Internet/datos móviles, mapa y encuentros, perfiles y medios, comunidades y eventos. Esta revisión actualiza los puntos pertinentes de la [auditoría del 10 de diciembre](AUDITORIA_CONECTIVIDAD_SEGURIDAD.md) y su [plan](PLAN_IMPLEMENTACION_AUDITORIA.md).
 
+Los resultados posteriores en los dos Motorola están en la [matriz de campo del plan](PLAN_IMPLEMENTACION_AUDITORIA.md#matriz-de-validación-y-medición). La [guía de pruebas](PRUEBAS.md) vincula los riesgos con las suites automatizadas y las comprobaciones físicas pendientes.
+
 ## Dictamen
 
 **Hay 22 hallazgos, incluidos dos bloqueos de disponibilidad y privacidad.** La creación de comunidades falla al cifrar la primera clave; aun corrigiendo ese error, falta completar el alta entre dos teléfonos para comunidades privadas. El chat de eventos restringidos y de comunidades privadas usa difusión en texto legible por la malla. Los mensajes directos tienen un mecanismo de confirmación tras escritura en el destinatario; las salas, los eventos, el muro y otros intercambios de grupo tienen un contrato distinto y pueden quedar desincronizados.

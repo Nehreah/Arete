@@ -205,4 +205,44 @@ class AislamientoAlmacenesYCuotasTest {
             }
         }
     }
+
+    @Test
+    fun `aceptacion de enlace y reintento atrasado no sustituyen el recibo de un directo`() = runBlocking {
+        val mensaje = MensajeOutbox("dm-recibo", "local-dm-1", "yo", "amigo", "cifrado", 1000L)
+        GestorOutboxLocal(RuntimeEnvironment.getApplication()).use { outbox ->
+            outbox.purgarTodo()
+            try {
+                outbox.guardarMensaje(mensaje)
+                outbox.registrarIntento(mensaje, aceptado = true)
+                val enEspera = requireNotNull(outbox.obtenerMensajePropio(mensaje.id, "yo"))
+                assertEquals(EstadoEnvioOutbox.ACEPTADO_POR_ENLACE, enEspera.estado)
+                assertFalse(outbox.confirmarEntrega(mensaje.id, "yo", "otro"))
+                assertTrue(outbox.confirmarEntrega(mensaje.id, "yo", "amigo"))
+                outbox.registrarIntento(enEspera, aceptado = false)
+                assertEquals(EstadoEnvioOutbox.ENTREGADO, outbox.obtenerMensajePropio(mensaje.id, "yo")?.estado)
+                assertTrue(outbox.obtenerPendientes("yo", 10).isEmpty())
+            } finally {
+                outbox.purgarTodo()
+            }
+        }
+    }
+
+    @Test
+    fun `un directo repetido se confirma sin duplicar el historial y un contenido distinto no lo sustituye`() = runBlocking {
+        val mensaje = MensajeOutbox("dm-repetido", "local-dm-1", "amigo", "yo", "cifrado", 1000L)
+        GestorOutboxLocal(RuntimeEnvironment.getApplication()).use { outbox ->
+            outbox.purgarTodo()
+            try {
+                assertEquals(GestorOutboxLocal.RecepcionDirecta.NUEVO, outbox.confirmarRecepcionDirecta(mensaje, "yo"))
+                assertEquals(GestorOutboxLocal.RecepcionDirecta.YA_GUARDADO, outbox.confirmarRecepcionDirecta(mensaje, "yo"))
+                assertEquals(
+                    GestorOutboxLocal.RecepcionDirecta.CONFLICTO,
+                    outbox.confirmarRecepcionDirecta(mensaje.copy(contenido = "distinto"), "yo")
+                )
+                assertEquals(listOf(mensaje.contenido), outbox.obtenerMensajesPorChat(mensaje.chatId).map { it.contenido })
+            } finally {
+                outbox.purgarTodo()
+            }
+        }
+    }
 }

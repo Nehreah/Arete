@@ -1,7 +1,7 @@
-# Especificación del Protocolo Aréte (v1)
+# Especificación del registro de operaciones de comunidades (v1)
 
 **Estado:** Especificación canónica v1  
-**Stack de referencia:** Kotlin (Android) con vectores neutrales en JSON  
+**Stack de referencia:** Kotlin (Android) con [vectores neutrales en JSON](../../protocol/vectors/ops_vectors_v1.json)  
 **Algoritmos criptográficos:** ECDSA/ECDH sobre curva NIST P-256 (secp256r1), SHA-256, HKDF-SHA256, AES-256-GCM.
 
 ---
@@ -121,19 +121,7 @@ El sobre binario viaja con campos con prefijo de longitud fija (Big-Endian):
 
 ---
 
-## 6. Transporte Multi-Portadora y Nodos Pasarela (Gateway / Data Mule)
+## 6. Transporte
 
-1. **Agnosticismo del Transporte:**  
-   El `OperationEnvelope` y los paquetes `PaqueteMesh` viajan como cargas útiles binarias opacas firmadas. El intermediario nunca necesita conocer la capa física para retransmitir.
-2. **Portadoras Soportadas:**
-   - **Bluetooth Low Energy (BLE):** Enlace directo ad-hoc en proximidad inmediata (10 a 80 metros) con fragmentación `GattFramer`.
-   - **Wi-Fi LAN / Wi-Fi Direct:** Transporte TCP/HTTP de alta velocidad en subredes locales o grupos ad-hoc.
-   - **Internet (Wi-Fi / Datos Móviles):** Transporte a través de buzones relay ciegos y WebSockets.
-3. **Comportamiento Pasarela y Mula de Datos (*Store-and-Forward*):**
-   - Un nodo que disponga de conectividad a internet recibe paquetes emitidos vía BLE por nodos sin internet y los retransmite hacia el relay.
-   - A la inversa, descarga actualizaciones temáticas (gacetas, murales) y las difunde localmente por BLE hacia nodos desconectados.
-4. **Delimitación de Ámbitos:**
-   - **Hiperlocal (Radar):** Acotado a un radio geográfico estricto de $\le 2\text{ km}$.
-   - **Amistades:** Direccionado por clave pública de identidad (`IK`), sin limitación geográfica.
-   - **Comunidades y Gacetas:** Direccionado por `communityId` a escala distribuida global.
+`OperationEnvelope` define los bytes firmados de la operación. El transporte añade su propio paquete y aplica las reglas de ruta, audiencia y cifrado de cada canal. Las comunidades sincronizan por malla local; las privadas requieren validar la membresía y la clave de época. La [guía de comunicaciones](../COMUNICACION_MESH.md) describe las rutas del cliente y los límites del relay.
 

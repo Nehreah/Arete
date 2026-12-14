@@ -521,17 +521,11 @@ class ContenedorApp(private val context: Context) {
         )
     }
 
-    private val esSoloLocalProveedor: () -> Boolean = {
-        usuarioIdConFallback()?.startsWith("invitado-local-") == true
-    }
-
     private val mensajesHibrido = RepositorioMensajesHibrido(
         messageRouter          = messageRouter,
-        hayInternet            = ::hayInternet,
         miUsuarioIdProveedor   = usuarioIdConFallback,
         gestorOutboxLocal      = gestorOutboxLocal,
         cifradorE2ee           = cifradorE2ee,
-        esSoloLocal            = esSoloLocalProveedor,
         pinesIdentidad         = pinesIdentidad,
         resolverIdentidad      = resolverIdentidad,
         gestorIdentidad        = gestorIdentidad,

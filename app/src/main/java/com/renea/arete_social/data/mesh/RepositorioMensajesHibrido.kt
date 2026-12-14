@@ -47,11 +47,9 @@ private const val VIGENCIA_REPLICA_PRIVADA_MS = 7 * 24 * 60 * 60_000L
  */
 class RepositorioMensajesHibrido(
     private val messageRouter: MessageRouter,
-    private val hayInternet: () -> Boolean = { true },
     private val miUsuarioIdProveedor: () -> String? = { null },
     private val gestorOutboxLocal: GestorOutboxLocal? = null,
     private val cifradorE2ee: com.renea.arete_social.domain.crypto.CifradorE2ee? = null,
-    private val esSoloLocal: () -> Boolean = { true },
     private val pinesIdentidad: com.renea.arete_social.data.crypto.PinesIdentidad? = null,
     private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
     private val gestorIdentidad: com.renea.arete_social.data.crypto.GestorIdentidadEcdsa? = null,

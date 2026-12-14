@@ -1,7 +1,6 @@
 # Banco de pruebas de mapas de Miau Snake (Python)
 
-Réplica fiel del motor y del bot BFS de Kotlin, usada para diseñar y validar los 20 mapas sin
-compilador. No forma parte de la app.
+Réplica del motor y del bot BFS de Kotlin usada para diseñar y validar los 20 mapas. Los scripts están en [`scripts/miausnake/`](../../scripts/miausnake/) y se ejecutan desde ese directorio.
 
 - `sim.py`: motor (xorshift64*, `step`, `applyTick`) y bot BFS.
 - `maps.py`: los 20 mapas dibujados en código (cuadrícula 20×28).
@@ -11,4 +10,4 @@ compilador. No forma parte de la app.
 
 Flujo para cambiar un mapa: editar `maps.py` → `python3 par.py N` → `python3 gen_json.py`.
 Si cambias un mapa, sube `levelVersion` en el JSON (los récords antiguos de ese mapa se descartan).
-La semilla del mapa 9 es 7039 porque con 7009 el bot se queda dando vueltas (ver FASE_4_ESTADO.md).
+La semilla del mapa 9 es 7039 porque con 7009 el bot se queda dando vueltas.

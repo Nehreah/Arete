@@ -5,6 +5,17 @@ Todas las modificaciones notables a este proyecto se documentarán en este archi
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/),
 y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
+## Sin publicar
+
+- La cancelación de un encuentro retira la invitación pendiente; una confirmación en curso no vuelve a activar una sesión que ya se cerró.
+- Pruebas de regresión para rutas locales antes del relay, recibos y deduplicación de mensajes directos y cancelación de encuentros.
+- Documentación técnica centralizada en `docs/`, con [guía de pruebas](PRUEBAS.md) y [resultados de campo](PLAN_IMPLEMENTACION_AUDITORIA.md#matriz-de-validación-y-medición).
+
+## Genesis (versionCode 4) — 2026-12-13
+
+- APK de descarga firmado con el certificado de distribución. La actualización de código 2 a 4 conservó el historial visible en el Moto G86.
+- Cierres de la [auditoría de comunidades, conectividad y datos](INFORME_AUDITORIA_GENERAL_2026-12-12.md#cierre-de-las-brechas-de-persistencia-y-acceso), incluidos el alta privada, la réplica de chats restringidos y la transferencia por tramos en LAN.
+
 ## [1.1.1] - 2026-11-26
 
 ### Corregido

@@ -422,7 +422,7 @@ footer strong {
       </div>
       <div class="meta-item">
         <span class="meta-label">Vigencia y Versión</span>
-        <span class="meta-value">22 de noviembre de 2026 · v3.0 (Local-First / P2P)</span>
+        <span class="meta-value">13 de diciembre de 2026 · v3.0 (Local-First / P2P)</span>
       </div>
       <div class="meta-item">
         <span class="meta-label">Licencia y Marco</span>
@@ -488,7 +488,7 @@ footer strong {
 
     <h3>3.1. Datos que tú nos proporcionas directamente</h3>
     <ul>
-      <li><strong>Cuenta:</strong> nombre de usuario, contraseña (gestionada de forma segura mediante hash criptográfico y nunca visible en texto claro) y tu nombre visible. Aréte no solicita ni recopila tu correo electrónico personal; utiliza un identificador técnico interno para la autenticación.</li>
+      <li><strong>Identidad local:</strong> nombre visible, identificador criptográfico y frase de recuperación protegida por Android Keystore. Aréte no pide correo, número de teléfono ni contraseña propia; el acceso local depende del bloqueo de pantalla de Android.</li>
       <li><strong>Perfil:</strong> foto de perfil, foto de portada, biografía/descripción, hobby, deporte, ritmo musical preferido, serie favorita, libro favorito, signo zodiacal, estado de Michi y configuración de perfil privado. Todos estos campos son opcionales, salvo el nombre visible.</li>
       <li><strong>Contenido que generas:</strong> mensajes directos, cartas, publicaciones, comentarios, reacciones («me gusta»), imágenes y archivos adjuntos que subes a comunidades, murales o a tu perfil, eventos y lugares que creas, obras y lecturas de la librería, y comunidades que fundas o a las que te unes.</li>
       <li><strong>Relaciones sociales:</strong> solicitudes de amistad enviadas y recibidas, listado de amistades y usuarios que decides bloquear.</li>
@@ -503,7 +503,7 @@ footer strong {
       <li><strong>Señales de comunicación:</strong> metadatos técnicos imprescindibles para establecer llamadas y garantizar la entrega de mensajes (ej. remitente, destinatario, estado de señal y llamada).</li>
       <li><strong>Datos de conexión y dispositivo:</strong> estado de conectividad a la red, versión de Android, modelo de hardware y versión de la aplicación para diagnóstico y seguridad.</li>
       <li><strong>Claves criptográficas:</strong> tu clave pública de firma y clave pública de cifrado. <em>Tu clave privada nunca abandona tu dispositivo.</em></li>
-      <li><strong>Encuentros en curso:</strong> cuando tú y una amistad inician un encuentro mutuo, se procesa el punto de encuentro acordado, el medio de desplazamiento y la ubicación en tiempo real mientras dicho encuentro permanece activo.</li>
+      <li><strong>Encuentros en curso:</strong> cuando tú y una amistad confirman un encuentro, ambas personas comparten su posición cifrada por BLE o Wi‑Fi local durante la sesión. La ruta estimada se calcula localmente; en el modo predeterminado no se envían las posiciones a OSRM.</li>
     </ul>
 
     <h3>3.3. Datos que NO recogemos <span class="badge badge-green">Compromiso</span></h3>
@@ -526,7 +526,7 @@ footer strong {
       </div>
       <div class="card-box">
         <h4>Bluetooth y dispositivos cercanos</h4>
-        <p>Permite el descubrimiento fuera de línea y el intercambio de mensajes/pases en red local sin usar Internet (Android 12+ sin derivación de ubicación).</p>
+        <p>Permite descubrir dispositivos cercanos e intercambiar mensajes y pases sin usar Internet. Los permisos y ajustes de Android afectan al descubrimiento.</p>
       </div>
       <div class="card-box">
         <h4>Cámara</h4>
@@ -560,16 +560,16 @@ footer strong {
     </ol>
 
     <!-- SECCIÓN 6 -->
-    <h2 id="sec-6">6. Ubicación y visibilidad: control total en tus manos</h2>
+    <h2 id="sec-6">6. Ubicación y visibilidad</h2>
     <p>Aréte te concede tres estados de visibilidad que tú controlas en todo momento:</p>
     <ul>
-      <li><strong>Visible:</strong> otras personas pueden verte en el mapa y en el radar de cercanía según tu configuración de privacidad y amistades.</li>
-      <li><strong>Invisible:</strong> tu perfil no aparece para nadie en el mapa ni en el radar.</li>
-      <li><strong>Oculto:</strong> tu coordenada geográfica no se transmite ni se comparte.</li>
+      <li><strong>Visible:</strong> permite anunciar tu presencia en el radar de cercanía según tu configuración.</li>
+      <li><strong>Aproximada:</strong> reduce la precisión cuando se comparte una posición de perfil.</li>
+      <li><strong>Invisible:</strong> retira los anuncios de presencia BLE y LAN y pausa la descarga de nuevas teselas. Una interacción que tú inicies puede identificarte ante el destinatario.</li>
     </ul>
     <div class="notice">
       <strong>Privacidad estricta en Encuentros:</strong><br>
-      La ubicación en tiempo real compartida durante un encuentro solo es visible para las dos personas participantes y únicamente mientras el encuentro esté activo. Tan pronto el encuentro finaliza, es cancelado, rechazado o caduca, <strong>estas ubicaciones temporales se destruyen y eliminan automáticamente de forma inmediata</strong>. Las solicitudes vencen a los 10 minutos y cualquier encuentro concluye como máximo a los 60 minutos.
+      La posición se comparte por enlace local durante el encuentro confirmado. Al cerrar la sesión deja de compartirse. Aréte no puede eliminar copias o capturas que otra persona haya guardado por su cuenta.
     </div>
 
     <!-- SECCIÓN 7 -->
@@ -591,9 +591,9 @@ footer strong {
 
     <!-- SECCIÓN 10 -->
     <h2 id="sec-10">10. Con quién compartimos tus datos</h2>
-    <p>No comercializamos ni recopilamos tus datos con nadie. Al ser una arquitectura 100% local y soberana:</p>
+    <p>Aréte no comercializa tus datos ni recopila telemetría. Estos son los destinatarios y servicios que pueden intervenir en tus conexiones:</p>
     <ul>
-      <li><strong>Otros usuarios en la red de malla (Mesh):</strong> Únicamente reciben los paquetes cifrados o perfil público que tú transmites deliberadamente a través de Bluetooth BLE o Wi-Fi local al interactuar o descubrirte.</li>
+      <li><strong>Otros usuarios en la red de malla:</strong> pueden recibir anuncios de presencia, contenido de canales públicos y sobres cifrados, de acuerdo con tu visibilidad y la audiencia de cada canal.</li>
       <li><strong>Sin servidor central obligatorio:</strong> Bluetooth y Wi-Fi local funcionan sin relays. Los relays de Internet son externos y opcionales.</li>
       <li><strong>OpenStreetMap (teselas del mapa):</strong> Para dibujar el mapa visual local, el cliente osmdroid descarga imágenes de mapa desde los servidores de OpenStreetMap. Esas solicitudes incluyen únicamente la zona visible y tu IP de conexión hacia el servidor de mapas, sin identificadores de usuario ni datos de perfil.</li>
       <li><strong>Autoridades judiciales o administrativas:</strong> Al no operar servidores centrales ni almacenar registros de usuarios, Aréte no custodia tus datos ni comunicaciones en ninguna base de datos externa.</li>
@@ -612,8 +612,8 @@ footer strong {
     <ul>
       <li><strong>Cuenta y perfil:</strong> mientras conserves tu cuenta activa.</li>
       <li><strong>Contenido público y mensajes:</strong> mientras la conversación o publicación exista y no la hayas eliminado, o hasta que canceles tu cuenta.</li>
-      <li><strong>Ubicación de encuentros:</strong> se borra inmediatamente al finalizar, cancelarse o expirar el encuentro.</li>
-      <li><strong>Última ubicación de perfil:</strong> se sobreescribe con cada nueva actualización o se elimina al poner tu visibilidad en «Oculto» o «Invisible».</li>
+      <li><strong>Ubicación de encuentros:</strong> la sesión local deja de mostrar y compartir la posición al cerrarse.</li>
+      <li><strong>Última ubicación de perfil:</strong> se actualiza de acuerdo con tu visibilidad; cambiar el ajuste no borra copias que ya estén en otros dispositivos.</li>
       <li><strong>Señales temporales de llamada:</strong> se purgan tan pronto concluye la sesión de conexión.</li>
     </ul>
 
@@ -621,10 +621,10 @@ footer strong {
     <h2 id="sec-14">14. Eliminación de cuenta y solicitud de borrado de datos</h2>
     <div id="eliminacion-datos" class="card-box" style="background: color-mix(in srgb, var(--accent) 8%, transparent); border-left: 4px solid var(--accent); margin: 20px 0;">
       <h3 style="margin-top: 0; color: var(--accent);">Mecanismo de solicitud de eliminación de datos</h3>
-      <p>Tienes el derecho fundamental a eliminar tu cuenta y solicitar la supresión total de tus datos personales en cualquier momento, tanto si conservas la aplicación instalada como si ya la has desinstalado:</p>
+      <p>Puedes borrar los datos locales desde la app o el sistema Android. El contacto de privacidad atiende solicitudes sobre datos que custodie el proyecto:</p>
       <ul>
-        <li><strong>Desde la aplicación (Inmediato):</strong> Accede a <strong>Perfil &gt; Ajustes &gt; Eliminar cuenta y datos</strong> y confirma la acción en el diálogo emergente. Tu perfil, mensajes, publicaciones y datos locales en el dispositivo se eliminarán de forma permanente e instantánea.</li>
-        <li><strong>Vía solicitud web / Correo directo:</strong> Si no tienes acceso a la app o ya la desinstalaste, puedes solicitar la eliminación enviando un mensaje directo mediante el botón a continuación:
+        <li><strong>Desde la aplicación:</strong> Accede a <strong>Perfil &gt; Ajustes &gt; Cuenta &gt; Eliminar cuenta y datos</strong> y confirma. Android detiene la app y borra su almacenamiento privado.</li>
+        <li><strong>Correo de privacidad:</strong> Si necesitas ejercer tus derechos sobre datos bajo custodia del proyecto, puedes usar el siguiente enlace:
           <div style="margin: 14px 0;">
             <a href="mailto:politicaarete@gmail.com?subject=Solicitud%20de%20Eliminaci%C3%B3n%20de%20Cuenta%20y%20Datos%20-%20Ar%C3%A9te&body=Hola,%20solicito%20la%20eliminaci%C3%B3n%20definitiva%20de%20mi%20cuenta%20de%20Ar%C3%A9te%20y%20todos%20los%20datos%20asociados.%0A%0ANombre%20de%20usuario%20o%20correo:%20" 
                class="top-btn" 
@@ -635,7 +635,7 @@ footer strong {
           O enviando un correo a <a href="mailto:politicaarete@gmail.com">politicaarete@gmail.com</a> con el asunto <em>«Solicitud de Eliminación de Cuenta y Datos - Aréte»</em>.
         </li>
       </ul>
-      <p style="font-size: 0.9em; margin-bottom: 0;"><strong>Tipos de datos que se eliminan:</strong> Nombre de usuario, identificador único (UUID), foto de perfil y portada, biografía, mensajes y cartas directas, publicaciones en murales, comentarios, reacciones, membresías a comunidades y registros de ubicación. Las solicitudes por correo se procesan en un plazo máximo de 48 horas laborables.</p>
+      <p style="font-size: 0.9em; margin-bottom: 0;">El borrado local no elimina copias guardadas por contactos ni registros de conexión conservados por proveedores externos.</p>
     </div>
 
     <!-- SECCIÓN 15 -->
@@ -710,7 +710,7 @@ footer strong {
   <article id="eula" style="margin-top: 48px; border-top: 2px solid var(--accent); padding-top: 32px;">
     <div class="doc-header" style="margin-bottom: 32px;">
       <div class="brand-row">
-        <img src="icono.png" alt="Aréte Logo" class="brand-logo" onerror="this.style.display='none'">
+        <img src="assets/icono.png" alt="Aréte Logo" class="brand-logo" onerror="this.style.display='none'">
         <div>
           <h1 class="doc-title">Términos y Condiciones de Uso</h1>
           <p class="doc-subtitle">Aréte — Red Social Local y Privada</p>
@@ -823,7 +823,7 @@ footer strong {
   <article id="seguridad-infantil" style="margin-top: 48px; border-top: 3px solid #d92338; padding-top: 32px;">
     <div class="doc-header" style="margin-bottom: 32px;">
       <div class="brand-row">
-        <img src="icono.png" alt="Aréte Logo" class="brand-logo" onerror="this.style.display='none'">
+        <img src="assets/icono.png" alt="Aréte Logo" class="brand-logo" onerror="this.style.display='none'">
         <div>
           <h1 class="doc-title" style="color: #d92338;">Estándares de Seguridad Infantil</h1>
           <p class="doc-subtitle">Aréte · Protección contra el Abuso Sexual Infantil (CSAM / CSAE)</p>
@@ -923,7 +923,7 @@ footer strong {
   <div class="wrap">
     <p><strong>Aréte</strong> · Red Social Local y Privada para Android.<br>
     Desarrollado como Software Libre bajo licencia GNU GPL-3.0 por la Comunidad del Proyecto Aréte.<br>
-    Última actualización: 22 de noviembre de 2026.</p>
+    Última actualización: 13 de diciembre de 2026.</p>
   </div>
 </footer>
 

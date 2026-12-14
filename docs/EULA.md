@@ -94,7 +94,7 @@ Aréte pone a tu disposición herramientas accesibles en todo momento:
 
 ## 🔒 9. Privacidad Local y Legislación de Datos Personales
 
-- **Arquitectura sin servidores centrales:** Aréte no recopila tus conversaciones, no vende tus hábitos a centrales de publicidad ni monitorea tu ubicación.
+- **Arquitectura sin servidor central obligatorio:** Aréte carece de telemetría comercial. Consulta la [Política de Privacidad](POLITICA_PRIVACIDAD.md) para conocer qué datos de conexión ven los relays opcionales y el proveedor de teselas del mapa.
 - **Legislación aplicable:** El tratamiento de datos se fundamenta en los principios de soberanía digital, autodeterminación informativa y el cumplimiento de la **Ley 1581 de 2012 de Hábeas Data (Colombia)** y los estándares globales de protección de datos (RGPD).
 - **Eliminación total:** Puedes borrar tu cuenta, mensajes y datos guardados en cualquier momento desde **Perfil → Ajustes → Eliminar cuenta y datos**, lo cual destruye localmente toda tu información sin dejar copias remotas.
 

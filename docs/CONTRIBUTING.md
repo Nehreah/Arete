@@ -48,10 +48,9 @@ Cualquier persona puede participar, no solo programadores:
    ```bash
    git checkout -b feature/mejora-malla-ble
    ```
-3. Verifica que la compilación y las pruebas unitarias pasen sin errores:
+3. Verifica la compilación y las pruebas. La [guía de pruebas](PRUEBAS.md) describe los requisitos, los validadores y cuándo usar emulador o teléfonos físicos:
    ```bash
-   ./gradlew testDebugUnitTest
-   ./gradlew assembleDebug
+   ./gradlew :app:testDebugUnitTest :app:assembleDebug
    ```
 4. Envía tu Pull Request detallando qué problema resuelve y cómo fue verificado.
 

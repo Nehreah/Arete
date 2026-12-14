@@ -52,6 +52,10 @@ captures/
 # Kotlin
 .kotlin/
 
+# Caché de los scripts de Python
+__pycache__/
+*.pyc
+
 # Keystore files
 *.jks
 *.keystore

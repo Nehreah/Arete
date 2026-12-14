@@ -1,5 +1,7 @@
 # Aréte — Diagnóstico y plan: Bluetooth (BLE) y comunicación WiFi ↔ datos móviles
 
+> Diagnóstico histórico del 25 de noviembre de 2026. Para consultar las correcciones y mediciones posteriores, ver el [plan de implementación](../PLAN_IMPLEMENTACION_AUDITORIA.md).
+
 **Proyecto analizado:** `Arete-main` (paquete `com.renea.arete_social`)
 **Fecha:** 25-nov-2026
 **Tipo de análisis:** estático (lectura de código) + una prueba ejecutable sobre la criptografía de Nostr. **No pude correr la app en teléfonos**, así que lo de Bluetooth son hipótesis ordenadas por probabilidad, no un veredicto. Lo de internet sí tiene una causa **comprobada**.

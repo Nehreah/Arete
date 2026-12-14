@@ -6,6 +6,7 @@ import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.model.EncuentroRemoto
 import com.renea.arete_social.domain.model.EstadoEncuentro
 import com.renea.arete_social.domain.model.ModoRuta
+import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
 import com.renea.arete_social.domain.model.RutaEncuentro
 import com.renea.arete_social.domain.model.SolicitudEncuentro
 import com.renea.arete_social.domain.model.Ubicacion
@@ -14,6 +15,7 @@ import com.renea.arete_social.domain.ruta.CalculadorRuta
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
@@ -71,6 +73,92 @@ class GestorEncuentrosTest {
         GestorEncuentros.timeoutConfirmacionMs = 12_000L
         GestorEncuentros.reintentoRespuestaMs = 3_500L
     }
+
+    @Test
+    fun `cancelar mientras se envia la confirmacion no reactiva el encuentro`() = runBlocking {
+        val yo = "solicitante"
+        val amigo = "invitado"
+        val entrantes = MutableSharedFlow<PaqueteMesh>()
+        val idEnviado = CompletableDeferred<String>()
+        val confirmando = CompletableDeferred<Unit>()
+        val permitirConfirmacion = CompletableDeferred<Unit>()
+        val router = mockk<MessageRouter>()
+        every { router.todosLosPaquetesEntrantes() } returns entrantes
+        coEvery { router.enviarPorTransporte(amigo, any(), setOf("ble", "wifi")) } coAnswers {
+            val cuerpo = Json.parseToJsonElement(secondArg<PaqueteMesh>().contenido).jsonObject
+            when (cuerpo.getValue("type").jsonPrimitive.content) {
+                "ENCUENTRO_SOLICITUD" -> idEnviado.complete(cuerpo.getValue("encuentroId").jsonPrimitive.content)
+                "ENCUENTRO_CONFIRMACION" -> {
+                    confirmando.complete(Unit)
+                    permitirConfirmacion.await()
+                }
+            }
+            true
+        }
+        GestorEncuentros.detener()
+        GestorEncuentros.iniciar(FakeRepo, FakeCalculador, yo, { null }, router)
+        GestorEncuentros.actualizarMiUbicacion(Ubicacion(4.60, -74.07))
+
+        withTimeout(5_000L) {
+            entrantes.subscriptionCount.first { it > 0 }
+            GestorEncuentros.solicitarEncuentro(amigo, "Amistad")
+            val id = idEnviado.await()
+            val respuesta = paqueteEncuentro("ENCUENTRO_RESPUESTA", id, amigo, yo)
+            entrantes.emit(respuesta)
+            confirmando.await()
+            GestorEncuentros.terminarEncuentro()
+            permitirConfirmacion.complete(Unit)
+            // El flujo sin búfer solo recibe el siguiente paquete al acabar el anterior.
+            entrantes.emit(respuesta.copy(id = "respuesta-repetida"))
+            assertNull(GestorEncuentros.sesionActiva.value)
+        }
+    }
+
+    @Test
+    fun `solo el solicitante puede retirar la invitacion pendiente y esta no reaparece`() = runBlocking {
+        val yo = "invitado"
+        val amigo = "solicitante"
+        val id = "encuentro-retirado"
+        val entrantes = MutableSharedFlow<PaqueteMesh>()
+        val router = mockk<MessageRouter>()
+        every { router.todosLosPaquetesEntrantes() } returns entrantes
+        GestorEncuentros.detener()
+        GestorEncuentros.iniciar(FakeRepo, FakeCalculador, yo, { null }, router)
+
+        withTimeout(5_000L) {
+            entrantes.subscriptionCount.first { it > 0 }
+            val invitacion = paqueteEncuentro("ENCUENTRO_SOLICITUD", id, amigo, yo)
+            entrantes.emit(invitacion)
+            GestorEncuentros.solicitudesRecibidas.first { it.singleOrNull()?.id == id }
+
+            entrantes.emit(paqueteEncuentro("ENCUENTRO_TERMINAR", id, "otra-persona", yo))
+            entrantes.emit(invitacion.copy(id = "invitacion-repetida"))
+            assertEquals(id, GestorEncuentros.solicitudesRecibidas.value.single().id)
+
+            entrantes.emit(paqueteEncuentro("ENCUENTRO_TERMINAR", id, amigo, yo))
+            GestorEncuentros.solicitudesRecibidas.first { it.isEmpty() }
+            entrantes.emit(invitacion.copy(id = "invitacion-tardia"))
+            entrantes.emit(invitacion.copy(id = "invitacion-tardia-repetida"))
+            assertTrue(GestorEncuentros.solicitudesRecibidas.value.isEmpty())
+            assertNull(GestorEncuentros.sesionActiva.value)
+        }
+    }
+
+    private fun paqueteEncuentro(tipo: String, id: String, remitente: String, destino: String): PaqueteMesh =
+        PaqueteMesh(
+            id = "$tipo-$remitente",
+            chatId = ProtocoloCanalesMesh.CANAL_ENCUENTROS_MESH,
+            remitenteId = remitente,
+            destinatarioId = destino,
+            contenido = buildJsonObject {
+                put("type", tipo)
+                put("encuentroId", id)
+                put("remitenteId", remitente)
+                put("targetId", destino)
+                put("timestamp", System.currentTimeMillis())
+                if (tipo == "ENCUENTRO_RESPUESTA") put("acepta", true)
+            }.toString()
+        )
 
     @Test
     fun `aceptar el id de la invitacion permite compartir coordenadas y calcular la ruta`() = runBlocking {
