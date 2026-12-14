@@ -25,8 +25,8 @@ android {
         applicationId = "com.renea.arete_social"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "Genesis"
+        versionCode = 1
+        versionName = "Nika"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
