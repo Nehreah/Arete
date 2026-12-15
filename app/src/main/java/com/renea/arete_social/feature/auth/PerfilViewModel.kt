@@ -189,7 +189,6 @@ class PerfilViewModel(
         val pubLocal = GestorPerfilEfemero.agregarPublicacionTexto(usuarioId, miNombre, texto)
         if (pubLocal != null) {
             _publicaciones.update { listOf(pubLocal) + it.filterNot { p -> p.id == pubLocal.id } }
-            gestorLlamadas?.transmitirPublicacionPerfil(pubLocal)
             guardarCopiaBluetoothEstados()
             onPerfilGuardado?.invoke()
         }
@@ -225,7 +224,6 @@ class PerfilViewModel(
         val pubLocal = GestorPerfilEfemero.agregarPublicacionFoto(usuarioId, miNombre, rutaGuardada)
         if (pubLocal != null) {
             _publicaciones.update { listOf(pubLocal) + it.filterNot { p -> p.id == pubLocal.id } }
-            gestorLlamadas?.transmitirPublicacionPerfil(pubLocal)
             guardarCopiaBluetoothEstados()
             onPerfilGuardado?.invoke()
         }

@@ -411,9 +411,6 @@ class GestorLlamadasYAudio(
     @Volatile
     var onEstadoMascotaRecibido: ((String, String?, Long?) -> Unit)? = null
 
-    @Volatile
-    var onMediaBitacoraFaltante: ((peerId: String, hashSha256: String) -> Unit)? = null
-
     fun transmitirEstadoMascota(estado: String?, vence: Long?) {
         val miId = usuarioIdActualProveedor()
         scope.launch(Dispatchers.IO) {
@@ -597,47 +594,6 @@ class GestorLlamadasYAudio(
                 put("contenido", "Nuevo mensaje")
             }.toString()
             transmitirPaqueteUdpWifi(json)
-        }
-    }
-
-    fun transmitirPublicacionPerfil(pub: com.renea.arete_social.domain.model.PublicacionPerfil) {
-        val miId = usuarioIdActualProveedor()
-        scope.launch(Dispatchers.IO) {
-            val fotoHash = if (pub.tipo == com.renea.arete_social.domain.model.TipoPublicacionPerfil.FOTO_MATRIX) {
-                val ruta = com.renea.arete_social.data.local.media.AlmacenMediaPerfil
-                    .migrarSiEsDataUrl(pub.contenido, esAvatar = false) ?: pub.contenido
-                if (ruta.startsWith("/") || ruta.startsWith("file:")) {
-                    com.renea.arete_social.data.local.media.AlmacenMediaPerfil
-                        .obtenerOGenerarHashMiniatura(ruta, esAvatar = false)
-                } else null
-            } else null
-            val json = JSONObject().apply {
-                put("type", "PUB_PERFIL")
-                put("id", pub.id)
-                put("pubId", pub.id)
-                put("usuarioId", pub.usuarioId)
-                put("autorNombre", pub.autorNombre)
-                put("tipo", pub.tipo.name)
-                put("contenido", if (fotoHash != null) "" else pub.contenido)
-                if (fotoHash != null) put("fotoHash", fotoHash)
-                put("timestamp", pub.timestamp)
-                put("likes", pub.likes)
-                put("ts", System.currentTimeMillis())
-                put("nonce", UUID.randomUUID().toString())
-            }
-            val jsonFinal = firmarJsonUdpSiEsPosible(json)
-            transmitirPaqueteUdpWifi(jsonFinal)
-
-            routerMesh?.let { router ->
-                val paquete = com.renea.arete_social.domain.mesh.PaqueteMesh(
-                    id = UUID.randomUUID().toString(),
-                    chatId = "senales-mesh",
-                    remitenteId = miId,
-                    destinatarioId = null,
-                    contenido = jsonFinal
-                )
-                router.reenviar(paquete)
-            }
         }
     }
 
@@ -1244,7 +1200,7 @@ class GestorLlamadasYAudio(
     // H-02: tipos de señal que modifican estado y deben rechazarse sin autenticación
     private val TIPOS_SENSIBLES = setOf(
         "CALL_START", "CALL_ACCEPT", "CALL_HANGUP", "SOLICITUD_AMISTAD", "CANCELAR_SOLICITUD_AMISTAD",
-        "RESPUESTA_AMISTAD", "NOTIF_AMIGO_AGREGADO", "PUB_PERFIL", "PUB_LIKE", "STREAM_START",
+        "RESPUESTA_AMISTAD", "NOTIF_AMIGO_AGREGADO", "PUB_LIKE", "STREAM_START",
         "STREAM_END", "REGALO_MASCOTA", "VOZ_PTT",
         "ENCUENTRO_SOLICITUD", "ENCUENTRO_RESPUESTA", "ENCUENTRO_UBICACION", "ENCUENTRO_TERMINAR"
     )
@@ -1261,6 +1217,7 @@ class GestorLlamadasYAudio(
         runCatching {
             val json = JSONObject(jsonString)
             val tipo = json.optString("type")
+            if (tipo == "PUB_PERFIL") return@runCatching
             val remitenteIdJson = json.optString("remitenteId")
             val miId = usuarioIdActualProveedor()
 
@@ -1340,7 +1297,7 @@ class GestorLlamadasYAudio(
                         if (claveRemota != null && claveRemota == pub) {
                             pines?.fijar(remitenteId, pub, com.renea.arete_social.data.crypto.EstadoVerificacionIdentidad.VERIFICADO)
                             remitenteAutenticado = true
-                        } else if (tipo in setOf("SOLICITUD_AMISTAD", "RESPUESTA_AMISTAD", "PUB_PERFIL", "PUB_LIKE", "REGALO_MASCOTA", "NOTIF_MSG", "CANCELAR_SOLICITUD_AMISTAD", "ACK_SOLICITUD_AMISTAD") || tipo.startsWith("ENCUENTRO_")) {
+                        } else if (tipo in setOf("SOLICITUD_AMISTAD", "RESPUESTA_AMISTAD", "PUB_LIKE", "REGALO_MASCOTA", "NOTIF_MSG", "CANCELAR_SOLICITUD_AMISTAD", "ACK_SOLICITUD_AMISTAD") || tipo.startsWith("ENCUENTRO_")) {
                             // En modo offline/P2P sin conexión a internet, si la firma del remitente es válida, permitimos recibir y fijamos TOFU
                             pines?.fijar(remitenteId, pub, com.renea.arete_social.data.crypto.EstadoVerificacionIdentidad.NO_VERIFICADO)
                             remitenteAutenticado = true
@@ -1674,19 +1631,6 @@ class GestorLlamadasYAudio(
                     }
                 }
 
-                // 5. PUBLICACIONES EFÍMERAS DE PERFIL (FOTOS DIGITALES Y NOTAS RETRO)
-                "PUB_PERFIL" -> {
-                    procesarPublicacionPerfilEntrante(
-                        pubId = json.optString("id").ifBlank { json.optString("pubId") },
-                        pubUserId = remitenteId,
-                        pubAutorNombre = remitenteNombre,
-                        pubTipoStr = json.optString("tipo"),
-                        pubContenidoCrudo = json.optString("contenido"),
-                        fotoHash = json.optString("fotoHash").takeIf { it.isNotBlank() },
-                        pubTimestamp = json.optLong("timestamp", System.currentTimeMillis()),
-                        pubLikes = json.optInt("likes", 0)
-                    )
-                }
                 "PUB_LIKE" -> {
                     val pubId = json.optString("publicacionId")
                     val likeUserId = json.optString("usuarioId")
@@ -1918,19 +1862,6 @@ class GestorLlamadasYAudio(
                 }
             }
 
-            "PUB_PERFIL" -> {
-                procesarPublicacionPerfilEntrante(
-                    pubId = str("id").ifBlank { str("pubId") },
-                    pubUserId = senal.remitenteId.ifBlank { str("usuarioId") },
-                    pubAutorNombre = str("autorNombre"),
-                    pubTipoStr = str("tipo"),
-                    pubContenidoCrudo = str("contenido"),
-                    fotoHash = str("fotoHash").takeIf { it.isNotBlank() },
-                    pubTimestamp = runCatching { str("timestamp").toLong() }.getOrDefault(System.currentTimeMillis()),
-                    pubLikes = runCatching { str("likes").toInt() }.getOrDefault(0)
-                )
-            }
-
             "PUB_LIKE" -> {
                 com.renea.arete_social.feature.auth.GestorPerfilEfemero.registrarLikeRemoto(
                     str("publicacionId"),
@@ -1939,63 +1870,6 @@ class GestorLlamadasYAudio(
             }
         }
     }
-
-    private fun procesarPublicacionPerfilEntrante(
-        pubId: String,
-        pubUserId: String,
-        pubAutorNombre: String,
-        pubTipoStr: String,
-        pubContenidoCrudo: String,
-        fotoHash: String?,
-        pubTimestamp: Long,
-        pubLikes: Int
-    ) {
-        if (pubUserId.isBlank()) return
-        val pubTipo = runCatching {
-            com.renea.arete_social.domain.model.TipoPublicacionPerfil.valueOf(pubTipoStr)
-        }.getOrDefault(com.renea.arete_social.domain.model.TipoPublicacionPerfil.TEXTO_RETRO)
-
-        val contenidoFinal = if (pubTipo == com.renea.arete_social.domain.model.TipoPublicacionPerfil.FOTO_MATRIX) {
-            val archivoLocalPorHash = fotoHash?.let {
-                com.renea.arete_social.data.local.media.AlmacenMediaPerfil.obtenerArchivoPorHash(it)?.absolutePath
-            }
-            val adjunto = pubContenidoCrudo.takeIf { it.startsWith("data:image/") && archivoLocalPorHash == null }
-            archivoLocalPorHash ?: adjunto?.let {
-                com.renea.arete_social.data.local.media.AlmacenMediaPerfil.migrarSiEsDataUrl(it, esAvatar = false)
-            }.orEmpty()
-        } else {
-            pubContenidoCrudo
-        }
-
-        if (pubTipo == com.renea.arete_social.domain.model.TipoPublicacionPerfil.TEXTO_RETRO && contenidoFinal.isBlank()) {
-            return
-        }
-        if (pubTipo == com.renea.arete_social.domain.model.TipoPublicacionPerfil.FOTO_MATRIX &&
-            contenidoFinal.isBlank() && fotoHash.isNullOrBlank()
-        ) {
-            return
-        }
-
-        com.renea.arete_social.feature.auth.GestorPerfilEfemero.recibirPublicacionRemota(
-            com.renea.arete_social.domain.model.PublicacionPerfil(
-                id = pubId.ifBlank { UUID.randomUUID().toString() },
-                usuarioId = pubUserId,
-                autorNombre = pubAutorNombre,
-                tipo = pubTipo,
-                contenido = contenidoFinal,
-                timestamp = pubTimestamp,
-                likes = pubLikes,
-                usuariosLike = emptySet()
-            )
-        )
-        if (pubTipo == com.renea.arete_social.domain.model.TipoPublicacionPerfil.FOTO_MATRIX &&
-            contenidoFinal.isBlank() && fotoHash != null
-        ) {
-            onMediaBitacoraFaltante?.invoke(pubUserId, fotoHash)
-        }
-    }
-
-
 
     // ========================================================
     // REPRODUCCIÓN DE AUDIO WAV POR ALTAVOZ (FALLBACK)

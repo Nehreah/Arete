@@ -136,25 +136,6 @@ object GestorPerfilEfemero {
         guardarEnPrefs(actualizada)
     }
 
-    fun recibirPublicacionRemota(pub: PublicacionPerfil) {
-        if (!pub.estaVigenteSemanal()) return
-        val lista = _publicaciones.value.toMutableList()
-        val index = lista.indexOfFirst { it.id == pub.id }
-        if (index >= 0) {
-            val existente = lista[index]
-            val likesUnidos = (existente.usuariosLike + pub.usuariosLike).toSet()
-            lista[index] = pub.copy(
-                likes = likesUnidos.size.coerceAtLeast(pub.likes),
-                usuariosLike = likesUnidos
-            )
-        } else {
-            lista.add(0, pub)
-        }
-        val limpia = lista.filter { it.estaVigenteSemanal() }
-        _publicaciones.value = limpia
-        guardarEnPrefs(limpia)
-    }
-
     fun registrarLikeRemoto(publicacionId: String, usuarioId: String) {
         val listaActual = _publicaciones.value
         val actualizada = listaActual.map { pub ->

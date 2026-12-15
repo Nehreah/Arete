@@ -908,9 +908,6 @@ class ContenedorApp(private val context: Context) {
             gestor.onEstadoMascotaRecibido = { id, est, ven ->
                 detectorBle.actualizarEstadoDispositivo(id, est, ven)
             }
-            gestor.onMediaBitacoraFaltante = { peerId, hash ->
-                gestorPerfilMediaBle.solicitarMedia(peerId, hash)
-            }
             mensajesHibrido.onMensajeNuevoRecibido = { remitenteId, chatId, contenido, mensajeId, timestamp ->
                 gestorPerfilMediaBle.notificarActividadChat()
                 sincronizadorCercanos.notificarActividadChat()

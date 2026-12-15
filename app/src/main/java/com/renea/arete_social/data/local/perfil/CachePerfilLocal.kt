@@ -174,7 +174,11 @@ class CachePerfilLocal(
     }
 
     fun actualizarMisEstados(miId: String, publicaciones: List<PublicacionPerfil>) =
-        modificarMio(miId) { it.copy(estados = publicaciones.aEstadosSnapshot(reloj())) }
+        modificarMio(miId) {
+            // El almacén antiguo puede contener entradas recibidas de otros autores.
+            val propias = publicaciones.filter { publicacion -> publicacion.usuarioId == miId }
+            it.copy(estados = propias.aEstadosSnapshot(reloj()))
+        }
 
     fun actualizarMisObras(miId: String, obras: List<ObraLibreria>) =
         modificarMio(miId) { it.copy(obras = obras.aObrasSnapshot()) }
