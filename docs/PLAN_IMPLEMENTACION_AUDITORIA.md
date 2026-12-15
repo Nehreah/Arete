@@ -127,3 +127,39 @@ Cubrir en la matriz de release al menos los tramos Android 8–11 (permisos BLE 
 | **Compatibilidad y regresión** | Dos builds de la versión nueva y un build anterior por transporte. Cubrir chat general, DM, amistad, pases, eventos, audio permitido y descubrimiento/juego cercano. Verificar que un cliente antiguo reciba una indicación de incompatibilidad para datos que ya no se pueden enviar con seguridad. |
 
 **Métricas de salida propuestas**, a calibrar con la línea base: con ambos teléfonos en primer plano, a 1–3 m y con permisos correctos, al menos 30 repeticiones de apertura por pareja; presencia mutua p95 ≤ 5 s y reconexión p95 ≤ 10 s. Con enlace BLE listo, texto corto p95 ≤ 2 s sin trabajo de fondo y ≤ 4 s con sincronización de perfil. En al menos 100 mensajes durante cambios de red, cero pérdidas silenciosas o duplicados visibles; un mensaje fuera de alcance queda pendiente o falla con motivo. Medir Internet por separado (depósito, recepción, confirmación) y definir su objetivo con el relay controlado. Reportar también p50, peor caso, sentido del fallo y consumo en segundo plano; no usar solamente el promedio.
+
+## Verificación final con dos teléfonos del release con R8
+
+Esta es la última puerta antes de publicar el APK release con R8 activado. Se ejecuta con el **mismo APK firmado en ambos teléfonos**, dos cuentas con amistad confirmada y, si es posible, una tercera cuenta para comprobar privacidad. No sustituye las suites automatizadas: valida radio, transporte, recepción y que la ofuscación no haya roto serialización, Room, Compose, medios ni componentes del sistema.
+
+**Preparación**
+
+- Instalar el mismo APK en los dos equipos y registrar `versionCode`, `versionName`, SHA‑256, modelo, versión de Android y parche de seguridad. Para esta verificación, el candidato es `docs/arete.apk` (R8, `versionCode 1`).
+- Activar Bluetooth/Dispositivos cercanos, Ubicación y notificaciones; desactivar el ahorro de batería durante la prueba. Anotar cualquier permiso denegado o restringido.
+- Usar un cronómetro o reloj común. Medir por separado: radar → enlace listo, toque de envío → mensaje visible en el receptor, y toque de envío → estado «Entregado».
+- Repetir cada caso en ambos sentidos e invertir el orden de apertura. Para las métricas de radar, hacer al menos 30 repeticiones; para texto, un mínimo de 10 por sentido.
+- Antes de empezar, limpiar `logcat` y dejar una captura de log por teléfono: `adb -s SERIAL logcat -c` y `adb -s SERIAL logcat -v time > log-SERIAL.txt`.
+
+**Casos mínimos**
+
+| Caso | Procedimiento | Criterio de aceptación |
+| --- | --- | --- |
+| **Visibilidad mutua en «Cercanos» (BLE y Wi‑Fi)** | Probar por separado: solo BLE (Wi‑Fi y datos apagados); solo Wi‑Fi LAN (Bluetooth apagado, misma red); y ambas rutas activas. Abrir «Cercanos» en los dos teléfonos, apagar/encender cada radio, reiniciar la app y activar «Invisible». | Cada teléfono ve al otro en «Cercanos» por BLE y por Wi‑Fi LAN. Con ambas rutas activas debe haber una sola entrada por persona, sin duplicados ni contactos fantasma; la etiqueta distingue la ruta local. En «Invisible» no aparece. Registrar tiempo de aparición y de desaparición. |
+| **BLE puro: radar y retardo** | Wi‑Fi y datos apagados en ambos. Abrir A 60 s antes que B; repetir al revés. Probar pantalla encendida, segundo plano y pantalla apagada. | Ambos se ven en «Cercanos»; registrar p50/p95 de aparición y de enlace listo. Un permiso faltante debe verse como estado, no como radar vacío. |
+| **BLE: mensajes** | 10 mensajes cortos por sentido, con el chat abierto; luego con el receptor en segundo plano y con la pantalla apagada. Reiniciar la app y reabrir el chat. | Cada mensaje aparece una sola vez, en orden y persiste tras reiniciar. Medir visible y «Entregado»; sin pérdidas silenciosas ni duplicados. |
+| **BLE: solicitud de amistad** | A envía solicitud a B desde el perfil; B acepta. Repetir con rechazo, cancelación y reintento tras reiniciar. | La solicitud llega, se puede aceptar/rechazar y ambos ven el mismo estado. Sin notificaciones duplicadas. Medir llegada y aceptación. |
+| **BLE: encuentros** | Desde el perfil de la amistad, A invita a B; B acepta. Comprobar distancia y ruta. Finalizar desde cada lado; probar rechazo y caducidad. | Ambos ven el encuentro activo y la ubicación solo mientras dura. Al terminar, se cierra en los dos y deja de compartirse posición. |
+| **Wi‑Fi LAN sin Internet** | Ambos en la misma red, Bluetooth apagado. Repetir con hotspot en cada rol y con red de invitados/aislamiento entre clientes. | Aparecen como «En tu red local». Mensajes, solicitud de amistad y encuentros funcionan; medir retardo y comprobar que no se duplican al reconectar. |
+| **Datos/relay** | Ambos con datos móviles o Wi‑Fi con Internet y relay habilitado en «Radar y red». Enviar DMs y recibos; cambiar Wi‑Fi ↔ datos durante un envío. | El DM llega una sola vez y el emisor pasa a «Entregado» tras el recibo. Si se corta la red, queda pendiente y se recupera al volver. |
+| **Cambio de transporte** | BLE ↔ LAN ↔ datos con mensajes pendientes; apagar/encender radios y Bluetooth; matar y reabrir la app. | No se pierde ni duplica ningún mensaje. La ruta se recupera sin volver a publicar. Registrar qué transporte se usó y el estado mostrado. |
+| **R8: humo funcional** | Recorrer arranque, acceso, perfil, chat, mapa, comunidades, imágenes, audio y ajustes. Revisar `logcat` tras cada bloque. | Sin `ClassNotFoundException`, `NoSuchMethodError`, fallos de serialización, Room o recursos eliminados. El APK release no es depurable y conserva la firma. |
+
+**Comportamiento esperado de la línea actual:** la solicitud de amistad y los encuentros usan el canal local de señales (`senales-mesh`) sobre BLE/UDP LAN. El relay de Internet solo admite DMs, recibos y sincronización comunitaria, así que **no deben enrutarse por datos**; si la UI no lo explica, se registra como limitación de producto, no como fallo de esta prueba. Los DMs sí deben funcionar por datos cuando ambos tienen relay y claves conocidas.
+
+**Registro de resultados**
+
+| Fecha | APK / SHA‑256 | Modelos | Transporte | Caso | Resultado | p50 / p95 | Incidencias |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+|  |  |  | BLE / LAN / datos |  |  |  |  |
+
+**Criterio de salida:** mismo SHA‑256 en ambos teléfonos, cero crashes, mensajes y solicitudes sin duplicados, amistad y encuentros operativos en BLE y LAN, DMs y recibos operativos por relay, y los objetivos de latencia de la matriz cumplidos o con una desviación justificada. Si falla un caso, conservar el APK, los logs y la hora exacta; no publicar hasta corregirlo y repetir la verificación.
