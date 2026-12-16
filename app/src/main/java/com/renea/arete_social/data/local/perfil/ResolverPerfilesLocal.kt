@@ -182,6 +182,7 @@ class ResolverPerfilesLocal(
     }
 
     override suspend fun registrarPerfilRecibido(snapshot: SnapshotPerfil) {
+        val cuenta = cachePerfilLocal?.cuentaRecibidosActual()
         if (snapshot.usuarioId.isBlank()) return
         val amigo = esAmigoSeguro(snapshot.usuarioId)
         val ocultarPrivado = snapshot.privado && !amigo
@@ -214,7 +215,9 @@ class ResolverPerfilesLocal(
 
         peerSectionDao?.let { dao ->
             if (ocultarPrivado || snapshot.intereses == null) dao.deleteGustos(snapshot.usuarioId)
-            if (ocultarPrivado || snapshot.estados.isEmpty()) dao.clearBitacora(snapshot.usuarioId)
+            if (ocultarPrivado || snapshot.estados.isEmpty()) {
+                if (cuenta != null) dao.clearBitacora(snapshot.usuarioId, cuenta)
+            }
             if (ocultarPrivado || snapshot.obras.isEmpty()) dao.deleteLibreria(snapshot.usuarioId)
         }
 
@@ -309,6 +312,7 @@ class ResolverPerfilesLocal(
 
     override suspend fun revocarAccesoPerfil(usuarioId: String, mantenerNombre: Boolean) {
         if (usuarioId.isBlank()) return
+        val cuenta = cachePerfilLocal?.cuentaRecibidosActual()
         val previo = peerProfileDao.getPeer(usuarioId)
         val usuarioPrevio = cacheUsuariosLocal?.obtener(usuarioId)
         val nombrePrevio = previo?.nombre?.takeIf { it.isNotBlank() && it != "Alguien" }
@@ -317,10 +321,10 @@ class ResolverPerfilesLocal(
 
         peerSectionDao?.let { dao ->
             dao.deleteGustos(usuarioId)
-            dao.clearBitacora(usuarioId)
+            if (cuenta != null) dao.clearBitacora(usuarioId, cuenta)
             dao.deleteLibreria(usuarioId)
         }
-        cachePerfilLocal?.revocarRecibido(usuarioId, mantenerNombre)
+        cachePerfilLocal?.revocarRecibido(usuarioId, mantenerNombre, cuenta)
 
         if (mantenerNombre) {
             peerProfileDao.insertOrUpdate(
@@ -372,16 +376,17 @@ class ResolverPerfilesLocal(
     }
 
     override suspend fun limpiarAlCerrarSesion() {
+        val cuenta = cachePerfilLocal?.cuentaRecibidosActual()
+        cachePerfilLocal?.limpiarRecibidos(cuenta)
+        if (cuenta != null) peerSectionDao?.clearBitacoraCuenta(cuenta)
         val peersPrevios = peerProfileDao.getAllPeers()
         for (p in peersPrevios) {
             peerSectionDao?.let { dao ->
                 dao.deleteGustos(p.usuarioId)
-                dao.clearBitacora(p.usuarioId)
                 dao.deleteLibreria(p.usuarioId)
             }
             peerProfileDao.deletePeer(p.usuarioId)
         }
-        cachePerfilLocal?.limpiarRecibidos()
         cacheUsuariosLocal?.limpiar()
         for (p in peersPrevios) {
             limpiarMediaHuerfanaSiCorresponde(p.fotoPath, null)

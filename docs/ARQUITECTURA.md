@@ -137,7 +137,7 @@ com.renea.arete_social/
 
 ## 5. Persistencia y Almacenamiento Local
 
-- **Room (`AppLocalDatabase`, v11):** Registros de comunidades, entregas de claves, eventos, RSVP y cachés de pares.
+- **Room (`AppLocalDatabase`, v12):** Registros de comunidades, entregas de claves, eventos, RSVP y cachés de pares. Las entradas recibidas de bitácora se identifican por cuenta local, autor e ID de publicación.
 - **SQLite (`GestorOutboxLocal`, v7):** Historial y cola de mensajería por cuenta. El receptor confirma la persistencia antes de emitir el recibo de un directo; el emisor conserva el pendiente hasta recibirlo.
 - **`ModuloLocal`:** Contenedor unificado de repositorios locales que provee acceso reactivo (`StateFlow` / `Flow`) y concurrente a todas las entidades.
 - **Gestor de Medios (`AlmacenMediaPerfil`):** Almacenamiento local aislado para avatares y fotos con sanitización y compresión previa para no saturar el almacenamiento del dispositivo.

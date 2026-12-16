@@ -80,6 +80,7 @@ class GestorPerfilBle(
         val aplicadas: MutableMap<String, SeccionHeader>
     )
     private val perfilesAnunciados = ConcurrentHashMap<String, PerfilAnunciado>()
+    private var cuentaEnProceso: String? = null
 
     fun iniciar() {
         if (job?.isActive == true) return
@@ -100,6 +101,13 @@ class GestorPerfilBle(
     fun detener() {
         job?.cancel()
         job = null
+        actualizarCuentaEnProceso(null)
+    }
+
+    @Synchronized
+    private fun actualizarCuentaEnProceso(cuenta: String?) {
+        if (cuenta == cuentaEnProceso) return
+        cuentaEnProceso = cuenta
         bufferSecciones.clear()
         bufferObras.clear()
         ultimaRespuestaA.clear()
@@ -174,6 +182,7 @@ class GestorPerfilBle(
 
     private suspend fun procesar(p: PaqueteMesh) {
         val miId = miIdProveedor() ?: return
+        actualizarCuentaEnProceso(miId)
         if (coinciden(p.remitenteId, miId)) return // Eco propio
 
         // --- PROTOCOLO V2 (Manifiesto y Secciones) ---
@@ -188,7 +197,7 @@ class GestorPerfilBle(
             ProtocoloPerfilV2.decodificarManifiesto(p.contenido)?.let { manifiesto ->
                 val paraMi = p.destinatarioId == null || p.destinatarioId.isBlank() || coinciden(p.destinatarioId, miId)
                 if (paraMi && (coinciden(manifiesto.usuarioId, p.remitenteId) || manifiesto.usuarioId == p.remitenteId)) {
-                    procesarManifiestoEntrante(manifiesto, p)
+                    procesarManifiestoEntrante(manifiesto, p, miId)
                 }
                 return
             }
@@ -210,9 +219,9 @@ class GestorPerfilBle(
                     if (perfil.manifiesto.esPrivado || mismoContenidoSeccion(perfil.aplicadas[nombre], esperado)) return
                     val payloadCompleto = reensamblarSeccion(seccion)
                     if (payloadCompleto != null && coincideContenido(seccion.tipoSeccion, payloadCompleto, esperado)) {
-                        cache.guardarSeccionRecibida(seccion.duenoId, seccion.tipoSeccion, payloadCompleto, esperado)
+                        if (!cache.guardarSeccionRecibida(seccion.duenoId, seccion.tipoSeccion, payloadCompleto, esperado, miId)) return
                         perfil.aplicadas[nombre] = esperado
-                        cache.recibido(seccion.duenoId)?.let { onPerfilRecibido?.invoke(it) }
+                        if (miId == miIdProveedor()) cache.recibido(seccion.duenoId)?.let { onPerfilRecibido?.invoke(it) }
                     }
                 }
                 return
@@ -255,8 +264,7 @@ class GestorPerfilBle(
         if (persistido != null && persistido.perfilVer > 0L && datos.perfilVer > 0L && datos.perfilVer < persistido.perfilVer) {
             return
         }
-        cache.guardarRecibido(datos)
-        onPerfilRecibido?.invoke(datos)
+        if (cache.guardarRecibido(datos, miId) && miId == miIdProveedor()) onPerfilRecibido?.invoke(datos)
     }
 
     // ── Respuestas del dueño ──────────────────────────────────────────────────
@@ -491,7 +499,7 @@ class GestorPerfilBle(
             a.hashSha256.equals(b.hashSha256, ignoreCase = true)
     }
 
-    private suspend fun procesarManifiestoEntrante(manifiesto: ManifiestoPerfil, paquete: PaqueteMesh) {
+    private suspend fun procesarManifiestoEntrante(manifiesto: ManifiestoPerfil, paquete: PaqueteMesh, miId: String) {
         val persistido = cache.recibido(manifiesto.usuarioId)
         if (persistido != null && persistido.perfilVer > 0L &&
             manifiesto.versionGlobal > 0L && manifiesto.versionGlobal < persistido.perfilVer
@@ -528,13 +536,12 @@ class GestorPerfilBle(
         if (anterior?.manifiesto?.secciones != manifiesto.secciones) {
             bufferSecciones.keys.removeIf { it.startsWith("${manifiesto.usuarioId}:") }
         }
-        if (!cache.guardarManifiestoRecibido(manifiesto)) return
+        if (!cache.guardarManifiestoRecibido(manifiesto, miId) || miId != miIdProveedor()) return
         cache.recibido(manifiesto.usuarioId)?.let { onPerfilRecibido?.invoke(it) }
 
         // Si el perfil es público, o es privado pero somos amigos, solicitar las secciones
         val amigo = verificarEsAmigo(manifiesto.usuarioId) || verificarEsAmigo(paquete.remitenteId)
         if (manifiesto.esPrivado && amigo && paquete.destinatarioId == null) {
-            val miId = miIdProveedor() ?: return
             enviar(
                 PaqueteMesh(
                     id = "req-perfil-${UUID.randomUUID()}", chatId = ProtocoloPerfilV2.CHAT_ID_MANIFEST,

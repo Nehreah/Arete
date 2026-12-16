@@ -72,7 +72,7 @@ class ResolverPerfilesTest {
 
     private class FakePeerSectionDao : PeerSectionDao {
         val gustos = mutableMapOf<String, PeerGustosEntity>()
-        val bitacora = mutableMapOf<String, MutableList<PeerBitacoraEntity>>()
+        val bitacora = mutableMapOf<Pair<String, String>, MutableList<PeerBitacoraEntity>>()
         val libreria = mutableMapOf<String, MutableList<PeerLibreriaEntity>>()
 
         override suspend fun getGustos(usuarioId: String): PeerGustosEntity? = gustos[usuarioId]
@@ -81,18 +81,24 @@ class ResolverPerfilesTest {
             this.gustos[gustos.usuarioId] = gustos
         }
 
-        override suspend fun getBitacora(usuarioId: String): List<PeerBitacoraEntity> = bitacora[usuarioId].orEmpty()
-        override fun observeBitacora(usuarioId: String): Flow<List<PeerBitacoraEntity>> = MutableStateFlow(bitacora[usuarioId].orEmpty())
+        override suspend fun getBitacora(usuarioId: String, cuentaLocal: String): List<PeerBitacoraEntity> =
+            bitacora[cuentaLocal to usuarioId].orEmpty()
+        override fun observeBitacora(usuarioId: String, cuentaLocal: String): Flow<List<PeerBitacoraEntity>> =
+            MutableStateFlow(bitacora[cuentaLocal to usuarioId].orEmpty())
         override suspend fun insertOrUpdateBitacora(estados: List<PeerBitacoraEntity>) {
             estados.forEach { est ->
-                bitacora.getOrPut(est.usuarioId) { mutableListOf() }.apply {
+                bitacora.getOrPut(est.cuentaLocal to est.usuarioId) { mutableListOf() }.apply {
                     removeAll { it.estadoId == est.estadoId }
                     add(est)
                 }
             }
         }
-        override suspend fun clearBitacora(usuarioId: String) {
-            bitacora.remove(usuarioId)
+        override suspend fun clearBitacora(usuarioId: String, cuentaLocal: String) {
+            bitacora.remove(cuentaLocal to usuarioId)
+        }
+
+        override suspend fun clearBitacoraCuenta(cuentaLocal: String) {
+            bitacora.keys.removeAll { it.first == cuentaLocal }
         }
 
         override suspend fun getLibreria(usuarioId: String): List<PeerLibreriaEntity> = libreria[usuarioId].orEmpty()
@@ -235,7 +241,7 @@ class ResolverPerfilesTest {
             assertEquals("", resolver.obtenerPerfil(uid)?.descripcion)
             assertNull(resolver.obtenerPerfil(uid)?.portada)
             assertNull(cacheUsuarios.obtener(uid)?.foto)
-            assertTrue(fakeSectionDao.getBitacora(uid).isEmpty())
+            assertTrue(fakeSectionDao.getBitacora(uid, "").isEmpty())
             assertTrue(fakeSectionDao.getLibreria(uid).isEmpty())
             assertNull(fakeSectionDao.getGustos(uid))
             assertFalse("Media huérfana removida del almacén de disco", archivoAvatar.exists())
@@ -288,7 +294,7 @@ class ResolverPerfilesTest {
             assertEquals("", perfil.descripcion)
             assertNull(perfil.foto)
             assertNull(perfil.portada)
-            assertTrue(fakeSectionDao.getBitacora(uid).isEmpty())
+            assertTrue(fakeSectionDao.getBitacora(uid, "").isEmpty())
             assertTrue(fakeSectionDao.getLibreria(uid).isEmpty())
             assertNull(fakeSectionDao.getGustos(uid))
             assertTrue(cachePerfil.recibido(uid)!!.privado)
@@ -321,7 +327,7 @@ class ResolverPerfilesTest {
         resolver.limpiarAlCerrarSesion()
 
         assertTrue(fakeDao.getAllPeers().isEmpty())
-        assertTrue(fakeSectionDao.getBitacora("amigoA").isEmpty())
+        assertTrue(fakeSectionDao.getBitacora("amigoA", "").isEmpty())
         assertTrue(fakeSectionDao.getLibreria("amigoA").isEmpty())
         assertNull(fakeSectionDao.getGustos("amigoA"))
         assertNull(cachePerfil.recibido("amigoA"))

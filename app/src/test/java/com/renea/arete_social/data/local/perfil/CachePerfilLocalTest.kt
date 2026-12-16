@@ -10,6 +10,8 @@ import com.renea.arete_social.domain.model.TipoObra
 import com.renea.arete_social.domain.model.TipoPublicacionPerfil
 import com.renea.arete_social.domain.model.TipoSeccionPerfil
 import com.renea.arete_social.testutils.FakeSharedPreferences
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,6 +35,34 @@ class CachePerfilLocalTest {
         val c = cache()
         c.actualizarMisEstados("yo", emptyList())
         assertTrue(c.miSnapshot("yo")!!.privado)
+    }
+
+    @Test fun `las copias recibidas no cruzan cuentas ni reaparecen desde la cache compartida`() = runTest {
+        val peer = "vecino"
+        cache().guardarRecibido(recibido(peer).copy(nombre = "Copia sin cuenta"))
+        var cuenta: String? = "cuenta-a"
+        val aislada = CachePerfilLocal(prefs, reloj = { ahora }, cuentaRecibidosProveedor = { cuenta })
+        assertNull(aislada.recibido(peer))
+        val perfilA = recibido(peer).copy(estados = listOf(EstadoPerfilSnapshot("nota", "Para A", ahora)))
+        assertTrue(aislada.guardarRecibido(perfilA, "cuenta-a"))
+        val observadorA = aislada.observarRecibido(peer)
+        assertEquals("Para A", observadorA.first()?.estados?.single()?.texto)
+
+        cuenta = "cuenta-b"
+        assertNull(aislada.recibido(peer))
+        assertFalse(aislada.guardarRecibido(perfilA, "cuenta-a"))
+        val perfilB = perfilA.copy(estados = listOf(EstadoPerfilSnapshot("nota", "Para B", ahora)))
+        assertTrue(aislada.guardarRecibido(perfilB, "cuenta-b"))
+        assertNull(observadorA.first())
+        assertEquals("Para B", aislada.recibido(peer)?.estados?.single()?.texto)
+        aislada.limpiarRecibidos("cuenta-b")
+
+        cuenta = null
+        assertNull(aislada.recibido(peer))
+        assertFalse(aislada.guardarRecibido(perfilA, "cuenta-a"))
+        cuenta = "cuenta-a"
+        val reabierta = CachePerfilLocal(prefs, reloj = { ahora }, cuentaRecibidosProveedor = { cuenta })
+        assertEquals("Para A", reabierta.recibido(peer)?.estados?.single()?.texto)
     }
 
     @Test fun `una copia antigua se depura antes de anunciarse y queda saneada al reabrir`() {

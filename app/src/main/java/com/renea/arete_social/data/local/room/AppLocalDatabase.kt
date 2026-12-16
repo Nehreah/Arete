@@ -50,7 +50,7 @@ import com.renea.arete_social.data.local.room.entity.PeerProfileEntity
         PeerBitacoraEntity::class,
         PeerLibreriaEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = true
 )
 abstract class AppLocalDatabase : RoomDatabase() {
@@ -240,6 +240,29 @@ abstract class AppLocalDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // La caché anterior no registraba qué cuenta recibió cada entrada.
+                db.execSQL("DROP TABLE peer_bitacora")
+                db.execSQL(
+                    """
+                    CREATE TABLE peer_bitacora (
+                        estado_id TEXT NOT NULL,
+                        usuario_id TEXT NOT NULL,
+                        texto TEXT NOT NULL,
+                        foto_url TEXT,
+                        foto_hash TEXT,
+                        fecha INTEGER NOT NULL,
+                        cuenta_local TEXT NOT NULL,
+                        PRIMARY KEY(cuenta_local, usuario_id, estado_id)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX index_peer_bitacora_cuenta_local_usuario_id ON peer_bitacora (cuenta_local, usuario_id)")
+                db.execSQL("CREATE INDEX index_peer_bitacora_fecha ON peer_bitacora (fecha)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppLocalDatabase? = null
 
@@ -252,7 +275,8 @@ abstract class AppLocalDatabase : RoomDatabase() {
                 )
                     .addMigrations(
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
-                        MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11
+                        MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
+                        MIGRATION_11_12
                     )
                     .build()
                     .also { INSTANCE = it }

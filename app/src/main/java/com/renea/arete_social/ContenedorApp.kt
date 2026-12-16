@@ -360,7 +360,8 @@ class ContenedorApp(private val context: Context) {
         resolverIdentidad = resolverIdentidad,
         publicacionesLegadas = { miId ->
             com.renea.arete_social.feature.auth.GestorPerfilEfemero.leerPublicacionesPropiasPersistidas(context, miId)
-        }
+        },
+        cuentaRecibidosProveedor = usuarioIdConFallback
     ).also { c ->
         usuarioIdConFallback()?.let { miId ->
             val u = cacheUsuarios.obtener(miId)
@@ -798,6 +799,7 @@ class ContenedorApp(private val context: Context) {
     fun iniciarMesh(iniciarServicio: Boolean = true) {
         // S-01: Cargar la identidad criptográfica del usuario actual antes de anunciar nada en mesh.
         val actualUid = usuarioIdConFallback() ?: return
+        cachePerfil.actualizarCuentaRecibidos()
         com.renea.arete_social.feature.auth.GestorPerfilEfemero.inicializar(context.applicationContext, actualUid)
         identityManager.abrirCuenta(context, actualUid)
         gestorIdentidad.cambiarUsuario(actualUid)
@@ -872,7 +874,10 @@ class ContenedorApp(private val context: Context) {
         messageRouter.reiniciar()
         mensajesHibrido.reiniciarSesion()
         com.renea.arete_social.data.local.perfil.GestorInteresesUsuario.limpiarSesion()
-        scopeApp.launch { runCatching { resolverPerfiles.limpiarAlCerrarSesion() } }
+        // El resolver toma la cuenta saliente antes de su primera operación suspendida.
+        scopeApp.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            runCatching { resolverPerfiles.limpiarAlCerrarSesion() }
+        }
         // S-01: Descargar claves de identidad mesh y épocas de memoria para que no persistan entre cuentas.
         communityRepositoryLocal.clearSessionCache()
         identityManager.liberarCuenta()

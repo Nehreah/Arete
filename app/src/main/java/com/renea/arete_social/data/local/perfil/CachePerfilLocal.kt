@@ -55,7 +55,8 @@ class CachePerfilLocal(
     private val peerSectionDao: PeerSectionDao? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
-    private val publicacionesLegadas: (String) -> List<PublicacionPerfil> = { emptyList() }
+    private val publicacionesLegadas: (String) -> List<PublicacionPerfil> = { emptyList() },
+    private val cuentaRecibidosProveedor: (() -> String?)? = null
 ) {
     companion object {
         const val MAX_RECIBIDOS = 50
@@ -67,14 +68,39 @@ class CachePerfilLocal(
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    private val recibidos = MutableStateFlow<Map<String, SnapshotPerfil>>(emptyMap())
+    private data class Recibidos(val cuenta: String?, val perfiles: Map<String, SnapshotPerfil>)
+    private val recibidos = MutableStateFlow(Recibidos(null, emptyMap()))
 
     init {
-        recibidos.value = prefs.all
-            .filterKeys { it.startsWith(PREFIJO_RECIBIDO) }
+        if (cuentaRecibidosProveedor != null) {
+            prefs.edit().also { editor ->
+                prefs.all.keys.filter { it.startsWith(PREFIJO_RECIBIDO) }.forEach(editor::remove)
+            }.apply()
+        }
+        actualizarCuentaRecibidos()
+    }
+
+    internal fun cuentaRecibidosActual(): String? =
+        if (cuentaRecibidosProveedor == null) "" else cuentaRecibidosProveedor.invoke()?.takeIf { it.isNotBlank() }
+
+    private fun prefijoRecibidos(cuenta: String): String = if (cuenta.isEmpty()) PREFIJO_RECIBIDO
+    else "cuenta_recibida_${AlmacenMediaPerfil.calcularHashSha256(cuenta.toByteArray(Charsets.UTF_8))}:"
+
+    internal fun actualizarCuentaRecibidos() = synchronized(this) {
+        val cuenta = cuentaRecibidosActual()
+        if (recibidos.value.cuenta == cuenta) return@synchronized
+        val perfiles = if (cuenta == null) emptyMap() else prefs.all
+            .filterKeys { it.startsWith(prefijoRecibidos(cuenta)) }
             .mapNotNull { (_, v) -> (v as? String)?.let(::decodificar) }
             .filterNot(::vencido)
             .associateBy { it.usuarioId }
+        recibidos.value = Recibidos(cuenta, perfiles)
+    }
+
+    private fun cuentaAceptada(esperada: String?): String? {
+        actualizarCuentaRecibidos()
+        val cuenta = recibidos.value.cuenta ?: return null
+        return cuenta.takeIf { cuentaRecibidosProveedor == null || esperada == cuenta }
     }
 
     private fun vencido(s: SnapshotPerfil) = reloj() - s.actualizadoEn > VIGENCIA_RECIBIDO_MS
@@ -372,6 +398,7 @@ class CachePerfilLocal(
     }
 
     private fun limpiarSeccionesRoomSiFaltan(
+        cuentaLocal: String,
         usuarioId: String,
         tieneGustos: Boolean,
         tieneBitacora: Boolean,
@@ -381,7 +408,7 @@ class CachePerfilLocal(
         if (tieneGustos && tieneBitacora && tieneLibreria) return
         scope.launch {
             if (!tieneGustos) dao.deleteGustos(usuarioId)
-            if (!tieneBitacora) dao.clearBitacora(usuarioId)
+            if (!tieneBitacora) dao.clearBitacora(usuarioId, cuentaLocal)
             if (!tieneLibreria) dao.deleteLibreria(usuarioId)
         }
     }
@@ -391,8 +418,12 @@ class CachePerfilLocal(
             a.hashSha256.isNotBlank() &&
             a.hashSha256.equals(b.hashSha256, ignoreCase = true)
 
-    fun guardarManifiestoRecibido(m: ManifiestoPerfil): Boolean = synchronized(this) {
-        val existente = recibido(m.usuarioId)
+    fun guardarManifiestoRecibido(
+        m: ManifiestoPerfil,
+        cuentaEsperada: String? = cuentaRecibidosActual()
+    ): Boolean = synchronized(this) {
+        val cuenta = cuentaAceptada(cuentaEsperada) ?: return@synchronized false
+        val existente = buscarRecibido(recibidos.value.perfiles, m.usuarioId)
         if (existente != null && m.versionGlobal > 0L && existente.perfilVer > 0L && m.versionGlobal < existente.perfilVer) {
             return@synchronized false
         }
@@ -401,7 +432,7 @@ class CachePerfilLocal(
         val tieneGustos = TipoSeccionPerfil.GUSTOS.name in m.secciones && !m.esPrivado
         val tieneBitacora = TipoSeccionPerfil.BITACORA.name in m.secciones && !m.esPrivado
         val tieneLibreria = TipoSeccionPerfil.LIBRERIA.name in m.secciones && !m.esPrivado
-        limpiarSeccionesRoomSiFaltan(usuarioId, tieneGustos, tieneBitacora, tieneLibreria)
+        limpiarSeccionesRoomSiFaltan(cuenta, usuarioId, tieneGustos, tieneBitacora, tieneLibreria)
         val nuevo = if (m.esPrivado) {
             SnapshotPerfil(
                 usuarioId = usuarioId,
@@ -437,17 +468,18 @@ class CachePerfilLocal(
                 seccionesAplicadas = aplicadasVigentes
             )
         }
-        guardarRecibido(nuevo)
-        true
+        guardarRecibido(nuevo, cuenta)
     }
 
     fun guardarSeccionRecibida(
         usuarioId: String,
         seccion: TipoSeccionPerfil,
         jsonDatos: String,
-        cabeceraAplicada: SeccionHeader? = null
+        cabeceraAplicada: SeccionHeader? = null,
+        cuentaEsperada: String? = cuentaRecibidosActual()
     ) = synchronized(this) {
-        val previo = recibido(usuarioId) ?: SnapshotPerfil(usuarioId = usuarioId)
+        val cuenta = cuentaAceptada(cuentaEsperada) ?: return@synchronized false
+        val previo = buscarRecibido(recibidos.value.perfiles, usuarioId) ?: SnapshotPerfil(usuarioId = usuarioId)
         var aplicado = true
         val actualizado = when (seccion) {
             TipoSeccionPerfil.BASE -> {
@@ -465,7 +497,8 @@ class CachePerfilLocal(
                                     usuarioId = usuarioId,
                                     texto = est.texto,
                                     fotoHash = est.fotoHash,
-                                    fecha = est.ts
+                                    fecha = est.ts,
+                                    cuentaLocal = cuenta
                                 )
                             }
                             dao.insertOrUpdateBitacora(entidades)
@@ -535,34 +568,42 @@ class CachePerfilLocal(
         } else {
             actualizado
         }
-        guardarRecibido(conCabecera)
+        guardarRecibido(conCabecera, cuenta)
     }
 
     // ── Perfiles recibidos por Bluetooth ─────────────────────────────────────
 
     /** Guarda el perfil recibido con la hora de recepción de ESTE dispositivo (no la del emisor). */
-    fun guardarRecibido(snapshot: SnapshotPerfil) = synchronized(this) {
+    fun guardarRecibido(snapshot: SnapshotPerfil, cuentaEsperada: String? = cuentaRecibidosActual()): Boolean = synchronized(this) {
+        val cuenta = cuentaAceptada(cuentaEsperada) ?: return@synchronized false
         val guardado = snapshot.copy(actualizadoEn = reloj())
-        escribir(PREFIJO_RECIBIDO + guardado.usuarioId, guardado)
-        recibidos.update { it + (guardado.usuarioId to guardado) }
+        escribir(prefijoRecibidos(cuenta) + guardado.usuarioId, guardado)
+        recibidos.update { it.copy(perfiles = it.perfiles + (guardado.usuarioId to guardado)) }
         limpiarSeccionesRoomSiFaltan(
+            cuentaLocal = cuenta,
             usuarioId = guardado.usuarioId,
             tieneGustos = !guardado.privado && guardado.intereses != null,
             tieneBitacora = !guardado.privado && guardado.estados.isNotEmpty(),
             tieneLibreria = !guardado.privado && guardado.obras.isNotEmpty()
         )
-        podar()
+        podar(cuenta)
+        true
     }
 
     /** Revoca datos cacheados de un contacto (fin de amistad, bloqueo o cambio a privado). */
-    fun revocarRecibido(usuarioId: String, mantenerNombre: Boolean = true) = synchronized(this) {
+    fun revocarRecibido(
+        usuarioId: String,
+        mantenerNombre: Boolean = true,
+        cuentaEsperada: String? = cuentaRecibidosActual()
+    ) = synchronized(this) {
+        val cuenta = cuentaAceptada(cuentaEsperada) ?: return@synchronized
         val res = resolverIdentidad
-        val claves = recibidos.value.keys.filter { k ->
+        val claves = recibidos.value.perfiles.keys.filter { k ->
             k == usuarioId || res?.mismoUsuario(k, usuarioId) == true
         }.ifEmpty { listOf(usuarioId) }
-        limpiarSeccionesRoomSiFaltan(usuarioId, tieneGustos = false, tieneBitacora = false, tieneLibreria = false)
+        limpiarSeccionesRoomSiFaltan(cuenta, usuarioId, tieneGustos = false, tieneBitacora = false, tieneLibreria = false)
         for (clave in claves) {
-            val previo = recibidos.value[clave]
+            val previo = recibidos.value.perfiles[clave]
             if (mantenerNombre && previo != null) {
                 val revocado = SnapshotPerfil(
                     usuarioId = clave,
@@ -571,33 +612,37 @@ class CachePerfilLocal(
                     perfilVer = previo.perfilVer,
                     actualizadoEn = reloj()
                 )
-                escribir(PREFIJO_RECIBIDO + clave, revocado)
-                recibidos.update { it + (clave to revocado) }
+                escribir(prefijoRecibidos(cuenta) + clave, revocado)
+                recibidos.update { it.copy(perfiles = it.perfiles + (clave to revocado)) }
             } else {
-                prefs.edit().remove(PREFIJO_RECIBIDO + clave).apply()
-                recibidos.update { it - clave }
+                prefs.edit().remove(prefijoRecibidos(cuenta) + clave).apply()
+                recibidos.update { it.copy(perfiles = it.perfiles - clave) }
             }
         }
     }
 
-    fun recibido(duenoId: String): SnapshotPerfil? {
-        recibidos.value[duenoId]?.takeUnless(::vencido)?.let { return it }
+    fun recibido(duenoId: String): SnapshotPerfil? = synchronized(this) {
+        actualizarCuentaRecibidos()
+        buscarRecibido(recibidos.value.perfiles, duenoId)
+    }
+
+    private fun buscarRecibido(perfiles: Map<String, SnapshotPerfil>, duenoId: String): SnapshotPerfil? {
+        perfiles[duenoId]?.takeUnless(::vencido)?.let { return it }
         val res = resolverIdentidad ?: return null
         val alias = listOfNotNull(res.ikDe(duenoId), res.usuarioDe(duenoId))
         for (a in alias) {
-            recibidos.value[a]?.takeUnless(::vencido)?.let { return it }
+            perfiles[a]?.takeUnless(::vencido)?.let { return it }
         }
-        return recibidos.value.values.firstOrNull { !vencido(it) && res.mismoUsuario(it.usuarioId, duenoId) }
+        return perfiles.values.firstOrNull { !vencido(it) && res.mismoUsuario(it.usuarioId, duenoId) }
     }
 
-    fun observarRecibido(duenoId: String): Flow<SnapshotPerfil?> =
-        recibidos.map { mapa ->
-            mapa[duenoId] ?: resolverIdentidad?.let { res ->
-                res.ikDe(duenoId)?.let { mapa[it] }
-                    ?: res.usuarioDe(duenoId)?.let { mapa[it] }
-                    ?: mapa.values.firstOrNull { res.mismoUsuario(it.usuarioId, duenoId) }
-            }
+    fun observarRecibido(duenoId: String): Flow<SnapshotPerfil?> = synchronized(this) {
+        actualizarCuentaRecibidos()
+        val cuenta = recibidos.value.cuenta
+        recibidos.map { lote ->
+            if (lote.cuenta == cuenta && cuenta == cuentaRecibidosActual()) buscarRecibido(lote.perfiles, duenoId) else null
         }.distinctUntilChanged()
+    }
 
     fun actualizarRutaMedia(usuarioId: String, hashSha256: String, rutaArchivo: String) = synchronized(this) {
         val actual = recibido(usuarioId) ?: return@synchronized
@@ -635,28 +680,30 @@ class CachePerfilLocal(
         }
     }
 
-    private fun podar() {
-        val vigentes = recibidos.value.values.filterNot(::vencido).sortedByDescending { it.actualizadoEn }
+    private fun podar(cuenta: String) {
+        val vigentes = recibidos.value.perfiles.values.filterNot(::vencido).sortedByDescending { it.actualizadoEn }
         val conservar = vigentes.take(MAX_RECIBIDOS).map { it.usuarioId }.toSet()
-        val sobrantes = recibidos.value.keys - conservar
+        val sobrantes = recibidos.value.perfiles.keys - conservar
         if (sobrantes.isEmpty()) return
-        prefs.edit().also { ed -> sobrantes.forEach { ed.remove(PREFIJO_RECIBIDO + it) } }.apply()
-        recibidos.update { it - sobrantes }
+        val prefijo = prefijoRecibidos(cuenta)
+        prefs.edit().also { ed -> sobrantes.forEach { ed.remove(prefijo + it) } }.apply()
+        recibidos.update { it.copy(perfiles = it.perfiles - sobrantes) }
     }
 
     /** Limpia solo snapshots de terceros al cerrar sesión (conserva el perfil propio por cuenta). */
-    fun limpiarRecibidos() = synchronized(this) {
-        val claves = prefs.all.keys.filter { it.startsWith(PREFIJO_RECIBIDO) }
+    fun limpiarRecibidos(cuenta: String? = cuentaRecibidosActual()) = synchronized(this) {
+        val prefijo = cuenta?.let(::prefijoRecibidos) ?: return@synchronized
+        val claves = prefs.all.keys.filter { it.startsWith(prefijo) }
         if (claves.isNotEmpty()) {
             val ed = prefs.edit()
             claves.forEach { ed.remove(it) }
             ed.apply()
         }
-        recibidos.value = emptyMap()
+        if (recibidos.value.cuenta == cuenta) recibidos.value = Recibidos(cuenta, emptyMap())
     }
 
     fun limpiarTodo() = synchronized(this) {
         prefs.edit().clear().commit()
-        recibidos.value = emptyMap()
+        recibidos.value = Recibidos(cuentaRecibidosActual(), emptyMap())
     }
 }
