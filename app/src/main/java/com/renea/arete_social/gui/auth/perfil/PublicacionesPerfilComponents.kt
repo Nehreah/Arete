@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.renea.arete_social.domain.model.PublicacionPerfil
 import com.renea.arete_social.gui.theme.RadarTextField
+import kotlinx.coroutines.launch
 
 /**
  * Viñeta sutil y limpia sobre fotos de bitácora (conserva legibilidad sin interferencias).
@@ -325,10 +327,12 @@ private fun BotonEliminarCircular(onClick: () -> Unit) {
  */
 @Composable
 internal fun CajaEscribirNotaRetro(
-    onPublicar: (String) -> Unit,
+    onPublicar: suspend (String) -> Boolean,
     onSubirImagen: () -> Unit
 ) {
     var texto by remember { mutableStateOf("") }
+    var guardando by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     Surface(
         modifier = Modifier.fillMaxWidth().pixelCorners(MaterialTheme.colorScheme.primary.copy(alpha = .32f)),
         shape = RoundedCornerShape(22.dp),
@@ -381,11 +385,18 @@ internal fun CajaEscribirNotaRetro(
                     }
                 }
 
-                val habilitado = texto.isNotBlank()
+                val habilitado = !guardando && texto.isNotBlank()
                 Surface(
                     modifier = Modifier.heightIn(min = 48.dp).clickable(enabled = habilitado) {
-                        onPublicar(texto)
-                        texto = ""
+                        val borrador = texto
+                        guardando = true
+                        scope.launch {
+                            try {
+                                if (onPublicar(borrador) && texto == borrador) texto = ""
+                            } finally {
+                                guardando = false
+                            }
+                        }
                     },
                     shape = RoundedCornerShape(999.dp),
                     color = if (habilitado) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)

@@ -8,6 +8,8 @@ pluginManagement {
             }
         }
         mavenCentral()
+        // Respaldo oficial de Maven Central por si falla el primer repositorio.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         gradlePluginPortal()
     }
 }
@@ -16,12 +18,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // Respaldo oficial de Maven Central para el SDK de Robolectric.
-        maven("https://maven-central.storage-download.googleapis.com/maven2/") {
-            content {
-                includeGroupByRegex("org\\.robolectric.*")
-            }
-        }
+        // Respaldo oficial de Maven Central.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
     }
 }
 

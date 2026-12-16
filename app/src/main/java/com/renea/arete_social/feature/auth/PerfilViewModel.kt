@@ -2,10 +2,12 @@ package com.renea.arete_social.feature.auth
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.renea.arete_social.data.local.perfil.RepositorioPublicacionesPerfilLocal
 import com.renea.arete_social.domain.model.Visibilidad
 import com.renea.arete_social.domain.repository.RepositorioUsuarios
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
@@ -28,7 +30,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
 
 data class MensajeDirectoItem(
     val chatId: String = "",
@@ -62,7 +66,8 @@ class PerfilViewModel(
     // Con sesión local (sin cuenta en el servidor) todo sigue funcionando solo en el teléfono.
     private val sesionLocal = usuarioId.startsWith("invitado-local-")
     private val amistadesEnServidor = repositorioAmistades != null && !sesionLocal
-    private val publicacionesEnServidor = repositorioPublicaciones != null && !sesionLocal
+    private val publicacionesEnServidor = repositorioPublicaciones != null && !sesionLocal &&
+        repositorioPublicaciones !is RepositorioPublicacionesPerfilLocal
 
     private val _avisos = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
@@ -84,7 +89,9 @@ class PerfilViewModel(
 
     /** Mis estados y fotos vigentes: vienen del servidor (así los ven los demás según mi privacidad). */
     val publicaciones: StateFlow<List<PublicacionPerfil>> =
-        if (publicacionesEnServidor) _publicaciones.asStateFlow() else GestorPerfilEfemero.publicaciones
+        if (publicacionesEnServidor) _publicaciones.asStateFlow()
+        else GestorPerfilEfemero.obtenerPublicacionesUsuario(usuarioId)
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val _mensajesRecibidos = MutableStateFlow<List<MensajeDirectoItem>>(emptyList())
     val mensajesRecibidos: StateFlow<List<MensajeDirectoItem>> = _mensajesRecibidos.asStateFlow()
@@ -126,6 +133,7 @@ class PerfilViewModel(
 
     private var jobCargaMensajes: Job? = null
 
+    @Synchronized
     private fun guardarCopiaBluetoothEstados() {
         val pubs = if (publicacionesEnServidor) _publicaciones.value else GestorPerfilEfemero.publicaciones.value
         runCatching { cachePerfil?.actualizarMisEstados(usuarioId, pubs) }
@@ -181,37 +189,40 @@ class PerfilViewModel(
         }
     }
 
-    fun publicarNotaTexto(texto: String) {
+    suspend fun publicarNotaTexto(texto: String): Boolean = withContext(Dispatchers.IO) {
+        if (texto.isBlank()) return@withContext false
         val miNombre = (_estado.value as? PerfilUiState.Listo)?.usuario?.nombre ?: "Usuario"
-        if (texto.isBlank()) return
 
-        // 1. Guardado Local-First inmediato (memoria, outbox y réplica P2P)
         val pubLocal = GestorPerfilEfemero.agregarPublicacionTexto(usuarioId, miNombre, texto)
-        if (pubLocal != null) {
-            _publicaciones.update { listOf(pubLocal) + it.filterNot { p -> p.id == pubLocal.id } }
-            guardarCopiaBluetoothEstados()
-            onPerfilGuardado?.invoke()
+        if (pubLocal == null) {
+            _avisos.tryEmit("No se pudo guardar la nota.")
+            return@withContext false
         }
+        _publicaciones.update { listOf(pubLocal) + it.filterNot { p -> p.id == pubLocal.id } }
+        guardarCopiaBluetoothEstados()
+        onPerfilGuardado?.invoke()
 
-        // 2. Sincronización transparente con servidor si hay cuenta
         val repo = repositorioPublicaciones
         if (repo != null && publicacionesEnServidor) {
-            viewModelScope.launch(Dispatchers.IO) {
-                runCatching { repo.publicarTexto(usuarioId, miNombre, texto) }
-                    .onSuccess { nueva ->
-                        _publicaciones.update { lista -> listOf(nueva) + lista.filterNot { it.id == pubLocal?.id || it.id == nueva.id } }
-                        guardarCopiaBluetoothEstados()
-                        onPerfilGuardado?.invoke()
-                    }
-                    .onFailure {
-                        android.util.Log.d("PerfilViewModel", "Nota guardada localmente (servidor no disponible)")
-                    }
-            }
+            runCatching { repo.publicarTexto(usuarioId, miNombre, texto) }
+                .onSuccess { nueva ->
+                    _publicaciones.update { lista -> listOf(nueva) + lista.filterNot { it.id == pubLocal.id || it.id == nueva.id } }
+                    guardarCopiaBluetoothEstados()
+                    onPerfilGuardado?.invoke()
+                }
+                .onFailure {
+                    android.util.Log.d("PerfilViewModel", "Nota guardada localmente (servidor no disponible)")
+                }
         }
+        true
     }
 
     /** [fotoBase64OUrl] llega como "data:image/jpeg;base64,..." desde la pantalla de perfil. */
     fun publicarFotoMatrix(fotoBase64OUrl: String) {
+        viewModelScope.launch(Dispatchers.IO) { guardarFotoMatrix(fotoBase64OUrl) }
+    }
+
+    private suspend fun guardarFotoMatrix(fotoBase64OUrl: String) {
         val miNombre = (_estado.value as? PerfilUiState.Listo)?.usuario?.nombre ?: "Usuario"
 
         // 1. Persistencia segura en disco y generación de miniatura/hash
@@ -220,13 +231,14 @@ class PerfilViewModel(
             esAvatar = false
         ) ?: fotoBase64OUrl
 
-        // 2. Guardado Local-First inmediato
         val pubLocal = GestorPerfilEfemero.agregarPublicacionFoto(usuarioId, miNombre, rutaGuardada)
-        if (pubLocal != null) {
-            _publicaciones.update { listOf(pubLocal) + it.filterNot { p -> p.id == pubLocal.id } }
-            guardarCopiaBluetoothEstados()
-            onPerfilGuardado?.invoke()
+        if (pubLocal == null) {
+            _avisos.tryEmit("No se pudo guardar la foto.")
+            return
         }
+        _publicaciones.update { listOf(pubLocal) + it.filterNot { p -> p.id == pubLocal.id } }
+        guardarCopiaBluetoothEstados()
+        onPerfilGuardado?.invoke()
 
         // 2. Sincronización en segundo plano con servidor
         val repo = repositorioPublicaciones
@@ -235,36 +247,39 @@ class PerfilViewModel(
                 android.util.Base64.decode(fotoBase64OUrl.substringAfter("base64,"), android.util.Base64.NO_WRAP)
             }.getOrNull()
             if (bytes != null && bytes.isNotEmpty()) {
-                viewModelScope.launch(Dispatchers.IO) {
-                    runCatching { repo.publicarFoto(usuarioId, miNombre, bytes) }
-                        .onSuccess { nueva ->
-                            _publicaciones.update { lista -> listOf(nueva) + lista.filterNot { it.id == pubLocal?.id || it.id == nueva.id } }
-                            guardarCopiaBluetoothEstados()
-                            onPerfilGuardado?.invoke()
-                        }
-                        .onFailure {
-                            android.util.Log.d("PerfilViewModel", "Foto guardada localmente (servidor no disponible)")
-                        }
-                }
+                runCatching { repo.publicarFoto(usuarioId, miNombre, bytes) }
+                    .onSuccess { nueva ->
+                        _publicaciones.update { lista -> listOf(nueva) + lista.filterNot { it.id == pubLocal.id || it.id == nueva.id } }
+                        guardarCopiaBluetoothEstados()
+                        onPerfilGuardado?.invoke()
+                    }
+                    .onFailure {
+                        android.util.Log.d("PerfilViewModel", "Foto guardada localmente (servidor no disponible)")
+                    }
             }
         }
     }
 
     fun toggleLike(publicacionId: String) {
+        viewModelScope.launch(Dispatchers.IO) { guardarLike(publicacionId) }
+    }
+
+    private suspend fun guardarLike(publicacionId: String) {
+        if (!GestorPerfilEfemero.toggleLike(publicacionId, usuarioId)) {
+            _avisos.tryEmit("No se pudo guardar la reacción.")
+            return
+        }
         val yaDioLike = _publicaciones.value
             .firstOrNull { it.id == publicacionId }?.usuariosLike?.contains(usuarioId) == true
         val darLike = !yaDioLike
         _publicaciones.update { it.conLikeDe(publicacionId, usuarioId, darLike) }
-        GestorPerfilEfemero.toggleLike(publicacionId, usuarioId)
         gestorLlamadas?.transmitirLikePublicacion(publicacionId, usuarioId)
         guardarCopiaBluetoothEstados()
 
         val repo = repositorioPublicaciones
         if (repo != null && publicacionesEnServidor) {
-            viewModelScope.launch(Dispatchers.IO) {
-                runCatching { repo.definirLike(publicacionId, usuarioId, darLike) }
-                    .onFailure { android.util.Log.w("PerfilViewModel", "No se pudo sincronizar like en servidor") }
-            }
+            runCatching { repo.definirLike(publicacionId, usuarioId, darLike) }
+                .onFailure { android.util.Log.w("PerfilViewModel", "No se pudo sincronizar like en servidor") }
         }
     }
 
@@ -283,7 +298,14 @@ class PerfilViewModel(
             }
             return
         }
-        GestorPerfilEfemero.eliminarPublicacion(publicacionId)
+        viewModelScope.launch(Dispatchers.IO) {
+            if (GestorPerfilEfemero.eliminarPublicacion(publicacionId, usuarioId)) {
+                guardarCopiaBluetoothEstados()
+                onPerfilGuardado?.invoke()
+            } else {
+                _avisos.tryEmit("No se pudo eliminar la publicación.")
+            }
+        }
     }
 
     fun aceptarSolicitud(solicitud: SolicitudAmistad) {

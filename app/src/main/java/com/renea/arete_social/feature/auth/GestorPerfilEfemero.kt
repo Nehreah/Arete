@@ -15,40 +15,43 @@ object GestorPerfilEfemero {
 
     private const val PREFS_NAME = "antired_perfil_efemero_prefs"
     private const val KEY_PUBLICACIONES = "publicaciones_semanales_json"
+    private const val KEY_MIGRADA = "bitacora_legada_migrada"
 
     private var prefs: SharedPreferences? = null
     private var usuarioActualId: String? = null
     private val _publicaciones = MutableStateFlow<List<PublicacionPerfil>>(emptyList())
     val publicaciones: StateFlow<List<PublicacionPerfil>> = _publicaciones.asStateFlow()
 
-    fun inicializar(context: Context, usuarioId: String? = null) {
-        val targetUid = usuarioId ?: "invitado"
-        if (prefs != null && usuarioActualId == targetUid) return
-        usuarioActualId = targetUid
-        prefs = preferencias(context, targetUid)
-        cargarYLimpiarExpiradas()
+    @Synchronized
+    fun inicializar(context: Context, usuarioId: String) {
+        if (prefs != null && usuarioActualId == usuarioId) return
+        limpiar()
+        if (usuarioId.isBlank() || usuarioId == "invitado") return
+        val destino = preferencias(context, usuarioId)
+        val migrar = !destino.getBoolean(KEY_MIGRADA, false)
+        val publicaciones = leerPublicacionesPropiasPersistidas(context, usuarioId)
+        if (migrar && !guardarEnPrefs(destino, publicaciones, marcarMigrada = true)) return
+        prefs = destino
+        usuarioActualId = usuarioId
+        _publicaciones.value = publicaciones
     }
 
+    @Synchronized
     fun limpiar() {
         _publicaciones.value = emptyList()
         prefs = null
         usuarioActualId = null
     }
 
-    private fun cargarYLimpiarExpiradas() {
-        val sp = prefs ?: return
-        val lista = leerPublicaciones(sp)
-        _publicaciones.value = lista
-        guardarEnPrefs(lista)
-    }
-
     private fun preferencias(context: Context, usuarioId: String): SharedPreferences =
         context.applicationContext.getSharedPreferences("${PREFS_NAME}_$usuarioId", Context.MODE_PRIVATE)
 
+    @Synchronized
     internal fun leerPublicacionesPropiasPersistidas(context: Context, usuarioId: String): List<PublicacionPerfil> {
-        // Las versiones anteriores normalmente guardaban en el archivo común de invitado.
-        val almacenes = listOf(usuarioId, "invitado").distinct()
-        return almacenes.flatMap { leerPublicaciones(preferencias(context, it)) }
+        val propias = preferencias(context, usuarioId)
+        val almacenes = if (propias.getBoolean(KEY_MIGRADA, false)) listOf(propias)
+        else listOf(propias, preferencias(context, "invitado"))
+        return almacenes.flatMap(::leerPublicaciones)
             .filter { it.usuarioId == usuarioId }
             .distinctBy { it.id }
     }
@@ -64,6 +67,7 @@ object GestorPerfilEfemero {
                 val obj = jsonArray.optJSONObject(i) ?: continue
                 val id = obj.optString("id")
                 val usuarioId = obj.optString("usuarioId")
+                if (id.isBlank() || usuarioId.isBlank()) continue
                 val autorNombre = obj.optString("autorNombre")
                 val tipoStr = obj.optString("tipo", TipoPublicacionPerfil.TEXTO_RETRO.name)
                 val tipo = runCatching { TipoPublicacionPerfil.valueOf(tipoStr) }.getOrDefault(TipoPublicacionPerfil.TEXTO_RETRO)
@@ -75,7 +79,7 @@ object GestorPerfilEfemero {
                 val likesArray = obj.optJSONArray("usuariosLike")
                 if (likesArray != null) {
                     for (j in 0 until likesArray.length()) {
-                        usuariosLike.add(likesArray.getString(j))
+                        likesArray.optString(j).takeIf { it.isNotBlank() }?.let(usuariosLike::add)
                     }
                 }
 
@@ -100,8 +104,9 @@ object GestorPerfilEfemero {
         return lista
     }
 
+    @Synchronized
     fun agregarPublicacionTexto(usuarioId: String, autorNombre: String, texto: String): PublicacionPerfil? {
-        if (texto.isBlank()) return null
+        if (usuarioId != usuarioActualId || texto.isBlank()) return null
         val nueva = PublicacionPerfil(
             usuarioId = usuarioId,
             autorNombre = autorNombre,
@@ -109,14 +114,12 @@ object GestorPerfilEfemero {
             contenido = texto.trim(),
             timestamp = System.currentTimeMillis()
         )
-        val listaActualizada = listOf(nueva) + _publicaciones.value.filter { it.estaVigenteSemanal() }
-        _publicaciones.value = listaActualizada
-        guardarEnPrefs(listaActualizada)
-        return nueva
+        return agregar(nueva)
     }
 
+    @Synchronized
     fun agregarPublicacionFoto(usuarioId: String, autorNombre: String, fotoBase64OUrl: String): PublicacionPerfil? {
-        if (fotoBase64OUrl.isBlank()) return null
+        if (usuarioId != usuarioActualId || fotoBase64OUrl.isBlank()) return null
         val nueva = PublicacionPerfil(
             usuarioId = usuarioId,
             autorNombre = autorNombre,
@@ -124,13 +127,17 @@ object GestorPerfilEfemero {
             contenido = fotoBase64OUrl,
             timestamp = System.currentTimeMillis()
         )
-        val listaActualizada = listOf(nueva) + _publicaciones.value.filter { it.estaVigenteSemanal() }
-        _publicaciones.value = listaActualizada
-        guardarEnPrefs(listaActualizada)
-        return nueva
+        return agregar(nueva)
     }
 
-    fun toggleLike(publicacionId: String, miUsuarioId: String) {
+    private fun agregar(nueva: PublicacionPerfil): PublicacionPerfil? {
+        val actualizadas = listOf(nueva) + _publicaciones.value.filter { it.estaVigenteSemanal() }
+        return nueva.takeIf { actualizarPublicaciones(actualizadas) }
+    }
+
+    @Synchronized
+    fun toggleLike(publicacionId: String, miUsuarioId: String): Boolean {
+        if (miUsuarioId != usuarioActualId) return false
         val listaActual = _publicaciones.value
         val actualizada = listaActual.map { pub ->
             if (pub.id == publicacionId) {
@@ -148,10 +155,10 @@ object GestorPerfilEfemero {
                 pub
             }
         }
-        _publicaciones.value = actualizada
-        guardarEnPrefs(actualizada)
+        return actualizarPublicaciones(actualizada)
     }
 
+    @Synchronized
     fun registrarLikeRemoto(publicacionId: String, usuarioId: String) {
         val listaActual = _publicaciones.value
         val actualizada = listaActual.map { pub ->
@@ -165,14 +172,13 @@ object GestorPerfilEfemero {
                 pub
             }
         }
-        _publicaciones.value = actualizada
-        guardarEnPrefs(actualizada)
+        actualizarPublicaciones(actualizada)
     }
 
-    fun eliminarPublicacion(publicacionId: String) {
-        val listaActualizada = _publicaciones.value.filter { it.id != publicacionId }
-        _publicaciones.value = listaActualizada
-        guardarEnPrefs(listaActualizada)
+    @Synchronized
+    fun eliminarPublicacion(publicacionId: String, autorId: String): Boolean {
+        if (autorId != usuarioActualId) return false
+        return actualizarPublicaciones(_publicaciones.value.filterNot { it.id == publicacionId })
     }
 
     fun obtenerPublicacionesUsuario(usuarioId: String) = _publicaciones.map { lista ->
@@ -187,8 +193,19 @@ object GestorPerfilEfemero {
         lista.filter { it.usuarioId == usuarioId && it.tipo == TipoPublicacionPerfil.TEXTO_RETRO && it.estaVigenteSemanal() }
     }
 
-    private fun guardarEnPrefs(lista: List<PublicacionPerfil>) {
-        val sp = prefs ?: return
+    private fun actualizarPublicaciones(lista: List<PublicacionPerfil>): Boolean {
+        val sp = prefs ?: return false
+        if (_publicaciones.value == lista) return true
+        if (!guardarEnPrefs(sp, lista)) return false
+        _publicaciones.value = lista
+        return true
+    }
+
+    private fun guardarEnPrefs(
+        sp: SharedPreferences,
+        lista: List<PublicacionPerfil>,
+        marcarMigrada: Boolean = false
+    ): Boolean =
         runCatching {
             val jsonArray = JSONArray()
             for (pub in lista) {
@@ -206,7 +223,16 @@ object GestorPerfilEfemero {
                 }
                 jsonArray.put(obj)
             }
-            sp.edit().putString(KEY_PUBLICACIONES, jsonArray.toString()).apply()
-        }
-    }
+            val previo = sp.getString(KEY_PUBLICACIONES, null)
+            val edit = sp.edit().putString(KEY_PUBLICACIONES, jsonArray.toString())
+            if (marcarMigrada) edit.putBoolean(KEY_MIGRADA, true)
+            val persistido = edit.commit()
+            if (!persistido) {
+                // commit también modifica la copia en memoria cuando falla la escritura.
+                val restaurar = sp.edit().putString(KEY_PUBLICACIONES, previo)
+                if (marcarMigrada) restaurar.remove(KEY_MIGRADA)
+                restaurar.apply()
+            }
+            persistido
+        }.getOrDefault(false)
 }

@@ -72,9 +72,9 @@ class ContenedorApp(private val context: Context) {
         com.renea.arete_social.data.local.media.AlmacenMediaPerfil.inicializar(context.applicationContext)
         com.renea.arete_social.feature.auth.GestorPerfilDatosTemporales.inicializar(context.applicationContext)
         com.renea.arete_social.feature.auth.GestorAmistades.inicializar(context.applicationContext)
-        com.renea.arete_social.feature.auth.GestorPerfilEfemero.inicializar(context.applicationContext)
         com.renea.arete_social.feature.auth.GestorSesionLocal.inicializar(context.applicationContext)
         com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimoUsuario()?.let {
+            com.renea.arete_social.feature.auth.GestorPerfilEfemero.inicializar(context.applicationContext, it)
             identityManager.abrirCuenta(context, it, puedeMigrarLegado = true)
         }
         com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades.inicializar(context.applicationContext)
@@ -798,6 +798,7 @@ class ContenedorApp(private val context: Context) {
     fun iniciarMesh(iniciarServicio: Boolean = true) {
         // S-01: Cargar la identidad criptográfica del usuario actual antes de anunciar nada en mesh.
         val actualUid = usuarioIdConFallback() ?: return
+        com.renea.arete_social.feature.auth.GestorPerfilEfemero.inicializar(context.applicationContext, actualUid)
         identityManager.abrirCuenta(context, actualUid)
         gestorIdentidad.cambiarUsuario(actualUid)
         com.renea.arete_social.data.local.perfil.GestorInteresesUsuario.establecerUsuario(actualUid)
@@ -844,6 +845,7 @@ class ContenedorApp(private val context: Context) {
      * usuario que ya cerró sesión.
      */
     fun detenerMesh() {
+        com.renea.arete_social.feature.auth.GestorPerfilEfemero.limpiar()
         // Cancelar la suscripción BLE de nivel-app al cerrar sesión.
         jobBleApp?.cancel()
         jobBleApp = null

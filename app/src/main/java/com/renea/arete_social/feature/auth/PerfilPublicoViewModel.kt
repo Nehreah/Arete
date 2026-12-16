@@ -26,6 +26,7 @@ import com.renea.arete_social.domain.repository.RepositorioPublicacionesPerfil
 import com.renea.arete_social.domain.repository.RepositorioMensajes
 import com.renea.arete_social.domain.repository.RepositorioUsuarios
 import com.renea.arete_social.domain.util.validarTextoCarta
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -150,7 +151,7 @@ class PerfilPublicoViewModel(
 
         if (mismoId(usuarioId, usuarioIdActual)) {
             viewModelScope.launch {
-                com.renea.arete_social.feature.auth.GestorPerfilEfemero.publicaciones.collect { lista ->
+                GestorPerfilEfemero.obtenerPublicacionesUsuario(usuarioId).collect { lista ->
                     _publicaciones.value = lista
                 }
             }
@@ -606,8 +607,11 @@ class PerfilPublicoViewModel(
                     .onFailure { cargarContenido() }
             }
         } else {
-            GestorPerfilEfemero.toggleLike(publicacionId, usuarioIdActual)
-            gestorLlamadas?.transmitirLikePublicacion(publicacionId, usuarioIdActual)
+            viewModelScope.launch(Dispatchers.IO) {
+                if (GestorPerfilEfemero.toggleLike(publicacionId, usuarioIdActual)) {
+                    gestorLlamadas?.transmitirLikePublicacion(publicacionId, usuarioIdActual)
+                }
+            }
         }
     }
 

@@ -17,12 +17,7 @@ class RepositorioPublicacionesPerfilLocal : RepositorioPublicacionesPerfil {
         texto: String
     ): PublicacionPerfil {
         return GestorPerfilEfemero.agregarPublicacionTexto(autorId, autorNombre, texto)
-            ?: PublicacionPerfil(
-                usuarioId = autorId,
-                autorNombre = autorNombre,
-                tipo = com.renea.arete_social.domain.model.TipoPublicacionPerfil.TEXTO_RETRO,
-                contenido = texto
-            )
+            ?: error("No se pudo guardar la nota.")
     }
 
     override suspend fun publicarFoto(
@@ -32,16 +27,13 @@ class RepositorioPublicacionesPerfilLocal : RepositorioPublicacionesPerfil {
     ): PublicacionPerfil {
         val b64 = "data:image/jpeg;base64," + Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
         return GestorPerfilEfemero.agregarPublicacionFoto(autorId, autorNombre, b64)
-            ?: PublicacionPerfil(
-                usuarioId = autorId,
-                autorNombre = autorNombre,
-                tipo = com.renea.arete_social.domain.model.TipoPublicacionPerfil.FOTO_MATRIX,
-                contenido = b64
-            )
+            ?: error("No se pudo guardar la foto.")
     }
 
     override suspend fun eliminar(publicacion: PublicacionPerfil) {
-        GestorPerfilEfemero.eliminarPublicacion(publicacion.id)
+        check(GestorPerfilEfemero.eliminarPublicacion(publicacion.id, publicacion.usuarioId)) {
+            "No se pudo eliminar la publicación."
+        }
     }
 
     override suspend fun definirLike(publicacionId: String, miId: String, darLike: Boolean) {
