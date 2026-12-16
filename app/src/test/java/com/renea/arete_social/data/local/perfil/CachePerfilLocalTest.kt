@@ -1,14 +1,18 @@
 package com.renea.arete_social.data.local.perfil
 
 import com.renea.arete_social.domain.model.EstadoPerfilSnapshot
+import com.renea.arete_social.domain.model.ManifiestoPerfil
 import com.renea.arete_social.domain.model.ObraLibreria
 import com.renea.arete_social.domain.model.PerfilIntereses
 import com.renea.arete_social.domain.model.PublicacionPerfil
 import com.renea.arete_social.domain.model.SeccionGustosDatos
+import com.renea.arete_social.domain.model.SeccionBitacoraDatos
+import com.renea.arete_social.domain.model.SeccionHeader
 import com.renea.arete_social.domain.model.SnapshotPerfil
 import com.renea.arete_social.domain.model.TipoObra
 import com.renea.arete_social.domain.model.TipoPublicacionPerfil
 import com.renea.arete_social.domain.model.TipoSeccionPerfil
+import com.renea.arete_social.domain.model.VIGENCIA_BITACORA_MS
 import com.renea.arete_social.testutils.FakeSharedPreferences
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -35,6 +39,48 @@ class CachePerfilLocalTest {
         val c = cache()
         c.actualizarMisEstados("yo", emptyList())
         assertTrue(c.miSnapshot("yo")!!.privado)
+    }
+
+    @Test fun `el vencimiento avanza y persiste la revision del perfil sin servir la nota`() {
+        val cache = cache()
+        cache.actualizarMiPerfil("yo", "Ana", "", privado = true)
+        cache.actualizarMisEstados("yo", listOf(
+            PublicacionPerfil(id = "nota", usuarioId = "yo", tipo = TipoPublicacionPerfil.TEXTO_RETRO, contenido = "hola", timestamp = ahora)
+        ))
+        val antes = cache.miManifiesto("yo", esAmigo = true)!!
+        assertTrue(TipoSeccionPerfil.BITACORA.name in antes.secciones)
+        ahora += VIGENCIA_BITACORA_MS
+
+        val despues = cache.miManifiesto("yo", esAmigo = true)!!
+        assertEquals(antes.versionGlobal + 1, despues.versionGlobal)
+        assertFalse(TipoSeccionPerfil.BITACORA.name in despues.secciones)
+        assertEquals(despues.versionGlobal, cache().miSnapshot("yo")?.perfilVer)
+        assertTrue(cache().miSnapshot("yo")!!.estados.isEmpty())
+    }
+
+    @Test fun `un manifiesto nuevo invalida notas borradas antes de recibir la nueva seccion`() {
+        val autor = "vecino"
+        val tipo = TipoSeccionPerfil.BITACORA
+        val nota = EstadoPerfilSnapshot("borrar", "Hola", ahora)
+        val quedan = EstadoPerfilSnapshot("conservar", "Sigo aquí", ahora)
+        val cache = cache()
+        val antigua = ManifiestoPerfil(
+            v = 2, usuarioId = autor, nombre = "Vecino", versionGlobal = 4L, esPrivado = false,
+            secciones = mapOf(tipo.name to SeccionHeader(4L, "anterior", 20)),
+            actualizadoEn = ahora
+        )
+        assertTrue(cache.guardarManifiestoRecibido(antigua))
+        val datos = Json.encodeToString(SeccionBitacoraDatos.serializer(), SeccionBitacoraDatos(listOf(nota, quedan)))
+        cache.guardarSeccionRecibida(autor, tipo, datos, antigua.secciones.getValue(tipo.name))
+        assertEquals(listOf(nota, quedan), cache.recibido(autor)?.estados)
+
+        val nueva = antigua.copy(versionGlobal = 5L, secciones = mapOf(tipo.name to SeccionHeader(5L, "nuevo", 10)))
+        assertTrue(cache.guardarManifiestoRecibido(nueva))
+        assertTrue(cache().recibido(autor)!!.estados.isEmpty())
+        assertFalse(cache.guardarManifiestoRecibido(antigua))
+        val datosNuevos = Json.encodeToString(SeccionBitacoraDatos.serializer(), SeccionBitacoraDatos(listOf(quedan)))
+        cache.guardarSeccionRecibida(autor, tipo, datosNuevos, nueva.secciones.getValue(tipo.name))
+        assertEquals(listOf(quedan), cache().recibido(autor)?.estados)
     }
 
     @Test fun `las copias recibidas no cruzan cuentas ni reaparecen desde la cache compartida`() = runTest {

@@ -1,5 +1,7 @@
 package com.renea.arete_social.domain.model
 
+internal const val VIGENCIA_BITACORA_MS = 7L * 24 * 60 * 60 * 1000L
+
 enum class TipoPublicacionPerfil {
     TEXTO_RETRO,
     FOTO_MATRIX
@@ -19,16 +21,14 @@ data class PublicacionPerfil(
      * Comprueba si la publicación sigue vigente dentro del ciclo semanal (7 días = 604_800_000 ms).
      */
     fun estaVigenteSemanal(tiempoActual: Long = System.currentTimeMillis()): Boolean {
-        val duracionSemana = 7L * 24 * 60 * 60 * 1000L
-        return (tiempoActual - timestamp) < duracionSemana
+        return timestamp > tiempoActual - VIGENCIA_BITACORA_MS
     }
 
     /**
      * Devuelve los días restantes antes de que se limpie el perfil.
      */
     fun diasRestantes(tiempoActual: Long = System.currentTimeMillis()): Int {
-        val duracionSemana = 7L * 24 * 60 * 60 * 1000L
-        val restante = (timestamp + duracionSemana) - tiempoActual
+        val restante = (timestamp + VIGENCIA_BITACORA_MS) - tiempoActual
         return (restante / (24 * 60 * 60 * 1000L)).toInt().coerceAtLeast(0)
     }
 

@@ -89,8 +89,8 @@ class PerfilViewModel(
 
     /** Mis estados y fotos vigentes: vienen del servidor (así los ven los demás según mi privacidad). */
     val publicaciones: StateFlow<List<PublicacionPerfil>> =
-        if (publicacionesEnServidor) _publicaciones.asStateFlow()
-        else GestorPerfilEfemero.obtenerPublicacionesUsuario(usuarioId)
+        (if (publicacionesEnServidor) _publicaciones else GestorPerfilEfemero.obtenerPublicacionesUsuario(usuarioId))
+            .soloPublicacionesVigentes()
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val _mensajesRecibidos = MutableStateFlow<List<MensajeDirectoItem>>(emptyList())

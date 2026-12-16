@@ -30,9 +30,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -86,7 +88,8 @@ class PerfilPublicoViewModel(
 
     private val sesionLocal = usuarioIdActual.startsWith("invitado-local-")
     private val amistadesEnServidor = repositorioAmistades != null && !sesionLocal
-    private val publicacionesEnServidor = repositorioPublicaciones != null && !sesionLocal
+    private val publicacionesEnServidor = repositorioPublicaciones != null && !sesionLocal &&
+        repositorioPublicaciones !is com.renea.arete_social.data.local.perfil.RepositorioPublicacionesPerfilLocal
 
     // Las cartas funcionan P2P entre amistades sobre la malla local o en servidor.
     private val cartasDisponibles = repositorioCartas != null && usuarioId != usuarioIdActual
@@ -97,7 +100,8 @@ class PerfilPublicoViewModel(
     private val _publicaciones = MutableStateFlow<List<PublicacionPerfil>>(emptyList())
 
     /** Estados y fotos de este perfil (ya filtradas por el servidor o recibidas vía Bluetooth/Mesh). */
-    val publicaciones: StateFlow<List<PublicacionPerfil>> = _publicaciones.asStateFlow()
+    val publicaciones: StateFlow<List<PublicacionPerfil>> = _publicaciones.soloPublicacionesVigentes()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val _libreria = MutableStateFlow(LibreriaPerfilUiState())
     val libreria: StateFlow<LibreriaPerfilUiState> = _libreria.asStateFlow()
@@ -133,10 +137,8 @@ class PerfilPublicoViewModel(
                 buscarPorBluetooth()
             }
             viewModelScope.launch {
-                cachePerfil?.observarRecibido(usuarioId)?.collect { snapshot ->
-                    if (snapshot != null) {
-                        aplicarCopiaBluetooth()
-                    }
+                cachePerfil?.observarRecibido(usuarioId)?.collect {
+                    aplicarCopiaBluetooth()
                 }
             }
         }
@@ -153,21 +155,6 @@ class PerfilPublicoViewModel(
             viewModelScope.launch {
                 GestorPerfilEfemero.obtenerPublicacionesUsuario(usuarioId).collect { lista ->
                     _publicaciones.value = lista
-                }
-            }
-        } else {
-            viewModelScope.launch {
-                com.renea.arete_social.feature.auth.GestorPerfilEfemero.publicaciones.collect { todas ->
-                    val delUsuario = todas.filter { mismoId(it.usuarioId, usuarioId) && it.estaVigenteSemanal() }
-                    val copiaBle = cachePerfil?.recibido(usuarioId)?.aPublicaciones().orEmpty()
-                    if (delUsuario.isNotEmpty() || copiaBle.isNotEmpty()) {
-                        _publicaciones.update { actuales ->
-                            (delUsuario + copiaBle + actuales)
-                                .filter { it.estaVigenteSemanal() }
-                                .distinctBy { it.id }
-                                .sortedByDescending { it.timestamp }
-                        }
-                    }
                 }
             }
         }
@@ -503,12 +490,15 @@ class PerfilPublicoViewModel(
     /** Muestra la última copia en texto recibida por Bluetooth de esta persona, si hay una vigente. */
     private fun aplicarCopiaBluetooth() {
         if (!bluetoothDisponible) return
-        val copia = cachePerfil?.recibido(usuarioId) ?: return
-        val pubsEfemeras = GestorPerfilEfemero.publicaciones.value
-            .filter { mismoId(it.usuarioId, usuarioId) && it.estaVigenteSemanal() }
-        _publicaciones.value = (copia.aPublicaciones() + pubsEfemeras)
-            .distinctBy { it.id }
-            .sortedByDescending { it.timestamp }
+        val copia = cachePerfil?.recibido(usuarioId)
+        if (copia == null) {
+            if (_bluetooth.value.copiaRecibidaEn != null) {
+                _publicaciones.value = emptyList()
+                _bluetooth.update { it.copy(copiaRecibidaEn = null) }
+            }
+            return
+        }
+        _publicaciones.value = copia.aPublicaciones()
         _libreria.update { it.copy(cargando = false, error = false, obras = copia.aObras()) }
         _bluetooth.update { it.copy(copiaRecibidaEn = copia.actualizadoEn) }
         _estado.update { actual ->

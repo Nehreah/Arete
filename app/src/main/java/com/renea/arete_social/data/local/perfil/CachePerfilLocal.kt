@@ -15,6 +15,7 @@ import com.renea.arete_social.domain.model.SeccionHeader
 import com.renea.arete_social.domain.model.SeccionLibreriaDatos
 import com.renea.arete_social.domain.model.SnapshotPerfil
 import com.renea.arete_social.domain.model.TipoSeccionPerfil
+import com.renea.arete_social.domain.model.VIGENCIA_BITACORA_MS
 import com.renea.arete_social.domain.model.aObrasSnapshot
 import com.renea.arete_social.data.local.room.dao.PeerSectionDao
 import com.renea.arete_social.data.local.room.entity.PeerBitacoraEntity
@@ -29,6 +30,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -70,6 +73,7 @@ class CachePerfilLocal(
 
     private data class Recibidos(val cuenta: String?, val perfiles: Map<String, SnapshotPerfil>)
     private val recibidos = MutableStateFlow(Recibidos(null, emptyMap()))
+    private val escrituraBitacoraRoom = Mutex()
 
     init {
         if (cuentaRecibidosProveedor != null) {
@@ -124,17 +128,15 @@ class CachePerfilLocal(
         val clave = PREFIJO_MIO + miId
         val marca = PREFIJO_BITACORA_VERIFICADA + miId
         val snapshot = leer(clave) ?: return@synchronized null
-        if (prefs.getBoolean(marca, false)) return@synchronized snapshot
-
-        // Las copias anteriores no guardaban el autor de cada entrada, así que no
-        // se pueden servir sin cotejarlas con las publicaciones de la cuenta.
-        val ids = snapshot.estados.map { it.id }.toSet()
         val ahora = reloj()
-        val estados = if (ids.isEmpty()) emptyList() else {
-            publicacionesLegadas(miId)
-                .filter { it.usuarioId == miId && it.id in ids }
-                .aEstadosSnapshot(ahora)
+        val verificado = prefs.getBoolean(marca, false)
+        val vigentes = snapshot.estados.filter { it.ts > ahora - VIGENCIA_BITACORA_MS }
+        val estados = if (verificado || vigentes.isEmpty()) vigentes else {
+            // Las copias anteriores no guardaban el autor de cada entrada.
+            val ids = vigentes.map { it.id }.toSet()
+            publicacionesLegadas(miId).filter { it.usuarioId == miId && it.id in ids }.aEstadosSnapshot(ahora)
         }
+        if (verificado && estados == snapshot.estados) return@synchronized snapshot
         val editor = prefs.edit().putBoolean(marca, true)
         val saneado = if (estados == snapshot.estados) snapshot else {
             val actualizado = snapshot.copy(estados = estados, actualizadoEn = ahora, perfilVer = snapshot.perfilVer + 1)
@@ -398,18 +400,30 @@ class CachePerfilLocal(
     }
 
     private fun limpiarSeccionesRoomSiFaltan(
-        cuentaLocal: String,
         usuarioId: String,
         tieneGustos: Boolean,
-        tieneBitacora: Boolean,
         tieneLibreria: Boolean
     ) {
         val dao = peerSectionDao ?: return
-        if (tieneGustos && tieneBitacora && tieneLibreria) return
+        if (tieneGustos && tieneLibreria) return
         scope.launch {
             if (!tieneGustos) dao.deleteGustos(usuarioId)
-            if (!tieneBitacora) dao.clearBitacora(usuarioId, cuentaLocal)
             if (!tieneLibreria) dao.deleteLibreria(usuarioId)
+        }
+    }
+
+    private fun sincronizarBitacoraRoom(cuenta: String, usuarioId: String) {
+        val dao = peerSectionDao ?: return
+        scope.launch {
+            escrituraBitacoraRoom.withLock {
+                val lote = recibidos.value
+                if (lote.cuenta != cuenta || cuentaRecibidosActual() != cuenta) return@withLock
+                val ahora = reloj()
+                val estados = lote.perfiles[usuarioId]?.estados.orEmpty()
+                    .filter { it.ts > ahora - VIGENCIA_BITACORA_MS }
+                    .map { PeerBitacoraEntity(it.id, usuarioId, it.texto, fotoHash = it.fotoHash, fecha = it.ts, cuentaLocal = cuenta) }
+                dao.reemplazarBitacora(usuarioId, cuenta, estados)
+            }
         }
     }
 
@@ -430,9 +444,7 @@ class CachePerfilLocal(
         val previo = existente ?: SnapshotPerfil(usuarioId = m.usuarioId)
         val usuarioId = m.usuarioId
         val tieneGustos = TipoSeccionPerfil.GUSTOS.name in m.secciones && !m.esPrivado
-        val tieneBitacora = TipoSeccionPerfil.BITACORA.name in m.secciones && !m.esPrivado
         val tieneLibreria = TipoSeccionPerfil.LIBRERIA.name in m.secciones && !m.esPrivado
-        limpiarSeccionesRoomSiFaltan(cuenta, usuarioId, tieneGustos, tieneBitacora, tieneLibreria)
         val nuevo = if (m.esPrivado) {
             SnapshotPerfil(
                 usuarioId = usuarioId,
@@ -456,7 +468,7 @@ class CachePerfilLocal(
                 portada = previo.portada.takeIf { m.portadaHash != null && m.portadaHash == previo.portadaHash },
                 fotoHash = m.fotoHash,
                 portadaHash = m.portadaHash,
-                estados = previo.estados.takeIf { tieneBitacora }.orEmpty(),
+                estados = previo.estados.takeIf { TipoSeccionPerfil.BITACORA.name in aplicadasVigentes }.orEmpty(),
                 obras = previo.obras.takeIf { tieneLibreria }.orEmpty(),
                 intereses = previo.intereses.takeIf { tieneGustos },
                 hobby = previo.hobby.takeIf { tieneGustos },
@@ -488,24 +500,7 @@ class CachePerfilLocal(
             }
             TipoSeccionPerfil.BITACORA -> {
                 val d = runCatching { json.decodeFromString(SeccionBitacoraDatos.serializer(), jsonDatos) }.getOrNull()
-                if (d != null) {
-                    peerSectionDao?.let { dao ->
-                        scope.launch {
-                            val entidades = d.estados.map { est ->
-                                PeerBitacoraEntity(
-                                    estadoId = est.id,
-                                    usuarioId = usuarioId,
-                                    texto = est.texto,
-                                    fotoHash = est.fotoHash,
-                                    fecha = est.ts,
-                                    cuentaLocal = cuenta
-                                )
-                            }
-                            dao.insertOrUpdateBitacora(entidades)
-                        }
-                    }
-                    previo.copy(estados = d.estados)
-                } else { aplicado = false; previo }
+                if (d != null) previo.copy(estados = d.estados) else { aplicado = false; previo }
             }
             TipoSeccionPerfil.LIBRERIA -> {
                 val d = runCatching { json.decodeFromString(SeccionLibreriaDatos.serializer(), jsonDatos) }.getOrNull()
@@ -577,15 +572,15 @@ class CachePerfilLocal(
     fun guardarRecibido(snapshot: SnapshotPerfil, cuentaEsperada: String? = cuentaRecibidosActual()): Boolean = synchronized(this) {
         val cuenta = cuentaAceptada(cuentaEsperada) ?: return@synchronized false
         val guardado = snapshot.copy(actualizadoEn = reloj())
+        val anterior = recibidos.value.perfiles[guardado.usuarioId]
         escribir(prefijoRecibidos(cuenta) + guardado.usuarioId, guardado)
         recibidos.update { it.copy(perfiles = it.perfiles + (guardado.usuarioId to guardado)) }
         limpiarSeccionesRoomSiFaltan(
-            cuentaLocal = cuenta,
             usuarioId = guardado.usuarioId,
             tieneGustos = !guardado.privado && guardado.intereses != null,
-            tieneBitacora = !guardado.privado && guardado.estados.isNotEmpty(),
             tieneLibreria = !guardado.privado && guardado.obras.isNotEmpty()
         )
+        if (anterior == null || anterior.estados != guardado.estados) sincronizarBitacoraRoom(cuenta, guardado.usuarioId)
         podar(cuenta)
         true
     }
@@ -601,7 +596,7 @@ class CachePerfilLocal(
         val claves = recibidos.value.perfiles.keys.filter { k ->
             k == usuarioId || res?.mismoUsuario(k, usuarioId) == true
         }.ifEmpty { listOf(usuarioId) }
-        limpiarSeccionesRoomSiFaltan(cuenta, usuarioId, tieneGustos = false, tieneBitacora = false, tieneLibreria = false)
+        limpiarSeccionesRoomSiFaltan(usuarioId, tieneGustos = false, tieneLibreria = false)
         for (clave in claves) {
             val previo = recibidos.value.perfiles[clave]
             if (mantenerNombre && previo != null) {
@@ -618,6 +613,7 @@ class CachePerfilLocal(
                 prefs.edit().remove(prefijoRecibidos(cuenta) + clave).apply()
                 recibidos.update { it.copy(perfiles = it.perfiles - clave) }
             }
+            sincronizarBitacoraRoom(cuenta, clave)
         }
     }
 

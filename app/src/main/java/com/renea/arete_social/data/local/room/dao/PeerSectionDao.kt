@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.renea.arete_social.data.local.room.entity.PeerBitacoraEntity
 import com.renea.arete_social.data.local.room.entity.PeerGustosEntity
 import com.renea.arete_social.data.local.room.entity.PeerLibreriaEntity
@@ -37,6 +38,16 @@ interface PeerSectionDao {
 
     @Query("DELETE FROM peer_bitacora WHERE cuenta_local = :cuentaLocal")
     suspend fun clearBitacoraCuenta(cuentaLocal: String)
+
+    @Transaction
+    suspend fun reemplazarBitacora(
+        usuarioId: String,
+        cuentaLocal: String,
+        estados: List<PeerBitacoraEntity>
+    ) {
+        clearBitacora(usuarioId, cuentaLocal)
+        if (estados.isNotEmpty()) insertOrUpdateBitacora(estados)
+    }
 
     // --- Librería ---
     @Query("SELECT * FROM peer_libreria WHERE usuario_id = :usuarioId ORDER BY actualizado_en DESC")

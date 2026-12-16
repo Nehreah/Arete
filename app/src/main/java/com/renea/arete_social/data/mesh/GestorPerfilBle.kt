@@ -13,6 +13,7 @@ import com.renea.arete_social.domain.model.SeccionBaseDatos
 import com.renea.arete_social.domain.model.SeccionHeader
 import com.renea.arete_social.domain.model.SnapshotPerfil
 import com.renea.arete_social.domain.model.TipoSeccionPerfil
+import com.renea.arete_social.domain.model.VIGENCIA_BITACORA_MS
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -71,6 +72,7 @@ class GestorPerfilBle(
     )
 
     private var job: Job? = null
+    private var jobVencimientoBitacora: Job? = null
     private val ultimaRespuestaA = ConcurrentHashMap<String, Long>()
     private val bufferSecciones = ConcurrentHashMap<String, EntradaChunks>()
     private val bufferObras = ConcurrentHashMap<String, EntradaChunks>()
@@ -83,6 +85,7 @@ class GestorPerfilBle(
     private var cuentaEnProceso: String? = null
 
     fun iniciar() {
+        miIdProveedor()?.let(::programarVencimientoBitacora)
         if (job?.isActive == true) return
         job = scope.launch {
             router.todosLosPaquetesEntrantes()
@@ -101,7 +104,22 @@ class GestorPerfilBle(
     fun detener() {
         job?.cancel()
         job = null
+        synchronized(this) {
+            jobVencimientoBitacora?.cancel()
+            jobVencimientoBitacora = null
+        }
         actualizarCuentaEnProceso(null)
+    }
+
+    @Synchronized
+    private fun programarVencimientoBitacora(miId: String) {
+        jobVencimientoBitacora?.cancel()
+        val siguiente = cache.miSnapshot(miId)?.estados?.minOfOrNull { it.ts } ?: return
+        val vence = siguiente.coerceAtMost(Long.MAX_VALUE - VIGENCIA_BITACORA_MS) + VIGENCIA_BITACORA_MS
+        jobVencimientoBitacora = scope.launch {
+            kotlinx.coroutines.delay((vence - reloj()).coerceAtLeast(1L))
+            if (miId == miIdProveedor()) emitirPerfilActualizado()
+        }
     }
 
     @Synchronized
@@ -127,6 +145,8 @@ class GestorPerfilBle(
         val miId = miIdProveedor() ?: return
         scope.launch {
             runCatching {
+                if (miId != miIdProveedor()) return@runCatching
+                programarVencimientoBitacora(miId)
                 // Limpiar la caché de "últimas respuestas" para que los peers puedan
                 // solicitar secciones inmediatamente al recibir el manifiesto actualizado.
                 ultimaRespuestaA.clear()
@@ -261,7 +281,7 @@ class GestorPerfilBle(
         }
         val persistido = cache.recibido(datos.usuarioId)
         if (perfilesAnunciados.containsKey(datos.usuarioId)) return
-        if (persistido != null && persistido.perfilVer > 0L && datos.perfilVer > 0L && datos.perfilVer < persistido.perfilVer) {
+        if (persistido != null && datos.perfilVer < persistido.perfilVer) {
             return
         }
         if (cache.guardarRecibido(datos, miId) && miId == miIdProveedor()) onPerfilRecibido?.invoke(datos)
@@ -340,6 +360,12 @@ class GestorPerfilBle(
         val total = chunks.size
 
         chunks.forEachIndexed { indice, chunk ->
+            if (seccion == TipoSeccionPerfil.BITACORA) {
+                val actual = cache.miSnapshot(miId) ?: return
+                if (miId != miIdProveedor() || actual.perfilVer != snapshot.perfilVer ||
+                    (actual.privado && !verificarEsAmigo(remitente))
+                ) return
+            }
             val codificado = ProtocoloPerfilV2.codificarSeccion(
                 duenoId = miId,
                 seccion = seccion,

@@ -4,10 +4,16 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.renea.arete_social.domain.model.PublicacionPerfil
 import com.renea.arete_social.domain.model.TipoPublicacionPerfil
+import com.renea.arete_social.domain.model.VIGENCIA_BITACORA_MS
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transformLatest
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -236,3 +242,18 @@ object GestorPerfilEfemero {
             persistido
         }.getOrDefault(false)
 }
+
+/** Retira las publicaciones vencidas de una pantalla abierta sin esperar una nueva sincronización. */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun Flow<List<PublicacionPerfil>>.soloPublicacionesVigentes(): Flow<List<PublicacionPerfil>> =
+    transformLatest { publicaciones ->
+        var vigentes = publicaciones.filter { it.estaVigenteSemanal() }
+        emit(vigentes)
+        while (vigentes.isNotEmpty()) {
+            val siguiente = vigentes.minOf { it.timestamp.coerceAtMost(Long.MAX_VALUE - VIGENCIA_BITACORA_MS) } +
+                VIGENCIA_BITACORA_MS
+            delay((siguiente - System.currentTimeMillis()).coerceAtLeast(1L))
+            vigentes = vigentes.filter { it.estaVigenteSemanal() }
+            emit(vigentes)
+        }
+    }.distinctUntilChanged()
