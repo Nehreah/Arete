@@ -5,8 +5,14 @@ import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.mesh.PeerConnection
 import com.renea.arete_social.domain.model.EstadoPerfilSnapshot
+import com.renea.arete_social.domain.model.FeatureFlags
 import com.renea.arete_social.domain.model.ProtocoloPerfilBle
+import com.renea.arete_social.domain.model.ProtocoloPerfilV2
+import com.renea.arete_social.domain.model.PublicacionPerfil
+import com.renea.arete_social.domain.model.SeccionBitacoraDatos
 import com.renea.arete_social.domain.model.SnapshotPerfil
+import com.renea.arete_social.domain.model.TipoPublicacionPerfil
+import com.renea.arete_social.domain.model.TipoSeccionPerfil
 import com.renea.arete_social.testutils.FakeSharedPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -19,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -111,31 +118,47 @@ class GestorPerfilBleTest {
         assertTrue(decodificado?.obras.isNullOrEmpty())
     }
 
-    @Test fun `protocolo v2 entrega manifiesto completo a amigos y privado a desconocidos`() = runTest {
-        com.renea.arete_social.domain.model.FeatureFlags.SYNC_V2 = true
+    @Test fun `v2 anuncia y entrega bitacora privada solo a amistades`() = runTest {
+        val syncV2Anterior = FeatureFlags.SYNC_V2
+        FeatureFlags.SYNC_V2 = true
         try {
             miPerfil(privado = true)
-            gestor()
+            val nota = PublicacionPerfil(
+                id = "nota-privada", usuarioId = "yo", tipo = TipoPublicacionPerfil.TEXTO_RETRO,
+                contenido = "Nota de prueba", timestamp = ahora
+            )
+            cache.actualizarMisEstados("yo", listOf(nota))
+            gestor().emitirPerfilActualizado()
+            val anuncio = router.enviados.removeAt(0)
+            assertNull(anuncio.destinatarioId)
+            assertTrue(requireNotNull(ProtocoloPerfilV2.decodificarManifiesto(anuncio.contenido)).secciones.isEmpty())
 
-            // 1. Desconocido pide manifiesto
-            router.entrantes.emit(paquete("desconocido", null, com.renea.arete_social.domain.model.ProtocoloPerfilV2.pedirManifiesto("yo")))
-            val rDesconocido = router.enviados.removeAt(0)
-            val manifDesc = com.renea.arete_social.domain.model.ProtocoloPerfilV2.decodificarManifiesto(rDesconocido.contenido)
-            assertNotNull(manifDesc)
-            assertEquals("Ana", manifDesc?.nombre)
-            assertTrue(manifDesc?.esPrivado == true)
-            assertTrue(manifDesc?.secciones.isNullOrEmpty())
+            val peticionManifiesto = ProtocoloPerfilV2.pedirManifiesto("yo")
+            router.entrantes.emit(paquete("desconocido", "yo", peticionManifiesto, ProtocoloPerfilV2.CHAT_ID_MANIFEST))
+            val restringido = requireNotNull(ProtocoloPerfilV2.decodificarManifiesto(router.enviados.removeAt(0).contenido))
+            assertTrue(restringido.esPrivado)
+            assertTrue(restringido.secciones.isEmpty())
 
-            // 2. Amigo pide manifiesto
-            ahora += 30_000L
-            router.entrantes.emit(paquete("vecino", null, com.renea.arete_social.domain.model.ProtocoloPerfilV2.pedirManifiesto("yo")))
-            val rAmigo = router.enviados.removeAt(0)
-            val manifAmigo = com.renea.arete_social.domain.model.ProtocoloPerfilV2.decodificarManifiesto(rAmigo.contenido)
-            assertNotNull(manifAmigo)
-            assertEquals("Ana", manifAmigo?.nombre)
-            assertEquals(false, manifAmigo?.esPrivado)
+            val bitacora = TipoSeccionPerfil.BITACORA
+            val peticionSeccion = ProtocoloPerfilV2.pedirSeccion("yo", bitacora, 1L)
+            router.entrantes.emit(paquete("desconocido", "yo", peticionSeccion, ProtocoloPerfilV2.CHAT_ID_SECCIONES))
+            assertTrue(router.enviados.isEmpty())
+
+            router.entrantes.emit(paquete("vecino", "yo", peticionManifiesto, ProtocoloPerfilV2.CHAT_ID_MANIFEST))
+            val respuesta = router.enviados.removeAt(0)
+            assertEquals("vecino", respuesta.destinatarioId)
+            val manifiesto = requireNotNull(ProtocoloPerfilV2.decodificarManifiesto(respuesta.contenido))
+            assertEquals(false, manifiesto.esPrivado)
+            assertTrue(bitacora.name in manifiesto.secciones)
+
+            router.entrantes.emit(paquete("vecino", "yo", peticionSeccion, ProtocoloPerfilV2.CHAT_ID_SECCIONES))
+            val enviado = router.enviados.single()
+            assertEquals("vecino", enviado.destinatarioId)
+            val seccion = requireNotNull(ProtocoloPerfilV2.parsearSeccion(enviado.contenido))
+            val datos = Json.decodeFromString(SeccionBitacoraDatos.serializer(), seccion.payloadJson)
+            assertEquals(listOf(EstadoPerfilSnapshot(nota.id, nota.contenido, ahora)), datos.estados)
         } finally {
-            com.renea.arete_social.domain.model.FeatureFlags.SYNC_V2 = false
+            FeatureFlags.SYNC_V2 = syncV2Anterior
         }
     }
 

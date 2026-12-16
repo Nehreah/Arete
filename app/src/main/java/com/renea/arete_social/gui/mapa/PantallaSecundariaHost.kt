@@ -354,7 +354,7 @@ fun PantallaSecundariaHost(
                 repositorioUsuarios = contenedor.repositorioUsuarios,
                 repositorioLibreria = contenedor.libreria,
                 onEstadoCambiado = { texto, vence ->
-                    contenedor.gestorLlamadas.transmitirEstadoMascota(texto, vence)
+                    contenedor.gestorLlamadas.transmitirEstadoMascota()
                     contenedor.detectorProximidad.actualizarEstadoDispositivo(usuarioIdActual, texto, vence)
                 },
                 onAtras = onAtras

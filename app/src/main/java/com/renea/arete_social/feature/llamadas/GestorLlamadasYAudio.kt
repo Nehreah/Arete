@@ -28,6 +28,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.renea.arete_social.R
+import com.renea.arete_social.data.local.ajustes.AjustesParche
 import com.renea.arete_social.domain.model.SenalLlamada
 import com.renea.arete_social.domain.repository.ID_CHAT_GENERAL
 import com.renea.arete_social.domain.crypto.CifradorE2ee
@@ -36,6 +37,7 @@ import com.renea.arete_social.domain.model.ContactoLlamada
 import com.renea.arete_social.domain.model.ProtocoloPerfilBle
 import com.renea.arete_social.domain.model.EstadoAudioChat
 import com.renea.arete_social.domain.model.EstadoLlamada
+import com.renea.arete_social.domain.model.EstadoPublicoMichi
 import com.renea.arete_social.domain.model.HablanteVoz
 import com.renea.arete_social.domain.model.LlamadaInfo
 import com.renea.arete_social.domain.model.NotificacionTactica
@@ -90,7 +92,8 @@ class GestorLlamadasYAudio(
     private val context: Context? = null,
     private val repositorioMensajes: RepositorioMensajes? = null,
     private val repositorioUsuarios: RepositorioUsuarios? = null,
-    private val usuarioIdActualProveedor: () -> String
+    private val usuarioIdActualProveedor: () -> String,
+    private val puedeCompartirEstadoPublico: () -> Boolean = { false }
 ) {
     private val supervisorJob = SupervisorJob()
     private val scope = CoroutineScope(Dispatchers.Main + supervisorJob)
@@ -411,31 +414,71 @@ class GestorLlamadasYAudio(
     @Volatile
     var onEstadoMascotaRecibido: ((String, String?, Long?) -> Unit)? = null
 
-    fun transmitirEstadoMascota(estado: String?, vence: Long?) {
-        val miId = usuarioIdActualProveedor()
+    private val revisionesEstadoMichi = mutableMapOf<String, Long>()
+    private val revisionesEstadoPersistidas by lazy {
+        context?.applicationContext?.getSharedPreferences("arete_revision_estado_michi", Context.MODE_PRIVATE)
+    }
+
+    fun transmitirEstadoMascota() {
+        val app = context ?: return
         scope.launch(Dispatchers.IO) {
+            if (!puedeCompartirEstadoPublico()) return@launch
+            val miId = usuarioIdActualProveedor().takeIf { it.isNotBlank() } ?: return@launch
+            val estado = AjustesParche.estadoPublico(app) ?: return@launch
             val json = JSONObject().apply {
                 put("type", "ESTADO_MICHI")
                 put("remitenteId", miId)
-                put("estado", estado ?: "")
-                put("vence", vence ?: 0L)
+                put("estado", estado.texto)
+                put("vence", estado.vence)
+                put("revision", estado.revision)
                 put("ts", System.currentTimeMillis())
                 put("nonce", UUID.randomUUID().toString())
             }
-            val jsonFinal = firmarJsonUdpSiEsPosible(json)
-            transmitirPaqueteUdpWifi(jsonFinal)
+            if (gestorIdentidad != null) {
+                intentarFirmarJsonUdp(json)?.let { firmado ->
+                    if (puedeCompartirEstadoPublico() && usuarioIdActualProveedor() == miId) transmitirPaqueteUdpWifi(firmado)
+                }
+            }
 
+            val contenido = serializarJsonSeguro(json) ?: return@launch
+            if (!puedeCompartirEstadoPublico() || usuarioIdActualProveedor() != miId) return@launch
             routerMesh?.let { router ->
                 val paquete = com.renea.arete_social.domain.mesh.PaqueteMesh(
                     id = UUID.randomUUID().toString(),
                     chatId = "senales-mesh",
                     remitenteId = miId,
                     destinatarioId = null,
-                    contenido = jsonFinal
+                    contenido = contenido,
+                    ttl = 1
                 )
                 router.reenviar(paquete)
             }
         }
+    }
+
+    /** Entrada común de la malla, UDP firmado y la sesión GATT autenticada. */
+    @Synchronized
+    internal fun recibirEstadoMascotaAutenticado(
+        remitente: String,
+        estado: EstadoPublicoMichi
+    ) {
+        val cuenta = usuarioIdActualProveedor()
+        val ahora = System.currentTimeMillis()
+        if (cuenta.isBlank() || remitente.isBlank() || coincidenIds(remitente, cuenta)) return
+        if (estado.revision !in 1..(ahora + 900_000L) || estado.texto.length > 60) return
+        if (estado.texto.isBlank() && estado.vence != 0L) return
+        if (estado.texto.isNotBlank() && estado.vence !in 1..(estado.revision + AjustesParche.DURACION_ESTADO_MS)) return
+
+        val autor = resolverIdentidad?.usuarioDe(remitente) ?: remitente
+        val clave = "$cuenta:$autor"
+        val persistida = revisionesEstadoPersistidas?.getLong(clave, 0L) ?: 0L
+        if (estado.revision < persistida || estado.revision <= (revisionesEstadoMichi[clave] ?: 0L)) return
+        revisionesEstadoMichi[clave] = estado.revision
+        if (estado.revision > persistida) {
+            revisionesEstadoPersistidas?.edit()?.putLong(clave, estado.revision)?.apply()
+        }
+        val vigente = estado.texto.takeIf { it.isNotBlank() && estado.vence > ahora }
+        onEstadoMascotaRecibido?.invoke(autor, vigente, estado.vence.takeIf { vigente != null })
     }
 
     private fun entregarRegaloMascota(
@@ -1164,7 +1207,12 @@ class GestorLlamadasYAudio(
             json.optString("ts"),
             json.optString("nonce")
         )
-        val contenido = campos.joinToString("|")
+        val contenido = if (json.optString("type") == "ESTADO_MICHI") {
+            org.json.JSONArray(campos + listOf(json.optString("estado"), json.optString("vence"), json.optString("revision")))
+                .toString()
+        } else {
+            campos.joinToString("|")
+        }
         val md = java.security.MessageDigest.getInstance("SHA-256")
         return Base64.encodeToString(md.digest(contenido.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
     }
@@ -1175,7 +1223,7 @@ class GestorLlamadasYAudio(
             (json.toString() as String?).takeUnless { it.isNullOrBlank() }
         }.getOrNull()
 
-    private fun intentarFirmarJsonUdp(json: JSONObject): String? {
+    internal fun intentarFirmarJsonUdp(json: JSONObject): String? {
         val gestor = gestorIdentidad
         if (gestor != null) {
             val pub = gestor.obtenerClavePublicaBase64() ?: return null
@@ -1201,7 +1249,7 @@ class GestorLlamadasYAudio(
     private val TIPOS_SENSIBLES = setOf(
         "CALL_START", "CALL_ACCEPT", "CALL_HANGUP", "SOLICITUD_AMISTAD", "CANCELAR_SOLICITUD_AMISTAD",
         "RESPUESTA_AMISTAD", "NOTIF_AMIGO_AGREGADO", "PUB_LIKE", "STREAM_START",
-        "STREAM_END", "REGALO_MASCOTA", "VOZ_PTT",
+        "STREAM_END", "REGALO_MASCOTA", "VOZ_PTT", "ESTADO_MICHI",
         "ENCUENTRO_SOLICITUD", "ENCUENTRO_RESPUESTA", "ENCUENTRO_UBICACION", "ENCUENTRO_TERMINAR"
     )
 
@@ -1209,7 +1257,7 @@ class GestorLlamadasYAudio(
     private fun String?.esFotoSegura(): Boolean =
         this != null && !contains("..")
 
-    private suspend fun procesarPaqueteJsonWifi(
+    internal suspend fun procesarPaqueteJsonWifi(
         jsonString: String,
         origen: InetAddress? = null,
         remitenteVerificado: String? = null   // H-02: identidad autenticada por el router
@@ -1494,10 +1542,13 @@ class GestorLlamadasYAudio(
                     }
                 }
                 "ESTADO_MICHI" -> {
-                    val senderId = remitenteId
-                    val estadoMichi = json.optString("estado").ifBlank { null }
-                    val vence = json.optLong("vence", 0L)
-                    onEstadoMascotaRecibido?.invoke(senderId, estadoMichi, vence)
+                    val estado = json.opt("estado") as? String ?: return@runCatching
+                    val vence = json.optString("vence").toLongOrNull() ?: return@runCatching
+                    val revision = json.optString("revision").toLongOrNull() ?: return@runCatching
+                    recibirEstadoMascotaAutenticado(
+                        remitenteVerificado ?: remitenteId,
+                        EstadoPublicoMichi(revision, estado, vence)
+                    )
                 }
                 "RESPUESTA_AMISTAD" -> {
                     val targetId = json.optString("targetId")
@@ -1815,13 +1866,6 @@ class GestorLlamadasYAudio(
                         cantidadTexto = str("cantidad")
                     )
                 }
-            }
-
-            "ESTADO_MICHI" -> {
-                val senderId = senal.remitenteId
-                val estadoMichi = str("estado").ifBlank { null }
-                val vence = str("vence").toLongOrNull() ?: 0L
-                onEstadoMascotaRecibido?.invoke(senderId, estadoMichi, vence)
             }
 
             "RESPUESTA_AMISTAD" -> {
@@ -2254,6 +2298,7 @@ class GestorLlamadasYAudio(
         _videoFrameRemotoBitmap.value = null
         direccionesConocidas.clear()
         paquetesProcesados.clear()
+        synchronized(this) { revisionesEstadoMichi.clear() }
         quitarHablanteActivo()
         watchdogStreamJob?.cancel()
         watchdogStreamJob = null

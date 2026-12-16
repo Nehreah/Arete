@@ -25,7 +25,7 @@ object GestorPerfilEfemero {
         val targetUid = usuarioId ?: "invitado"
         if (prefs != null && usuarioActualId == targetUid) return
         usuarioActualId = targetUid
-        prefs = context.applicationContext.getSharedPreferences("${PREFS_NAME}_$targetUid", Context.MODE_PRIVATE)
+        prefs = preferencias(context, targetUid)
         cargarYLimpiarExpiradas()
     }
 
@@ -37,6 +37,23 @@ object GestorPerfilEfemero {
 
     private fun cargarYLimpiarExpiradas() {
         val sp = prefs ?: return
+        val lista = leerPublicaciones(sp)
+        _publicaciones.value = lista
+        guardarEnPrefs(lista)
+    }
+
+    private fun preferencias(context: Context, usuarioId: String): SharedPreferences =
+        context.applicationContext.getSharedPreferences("${PREFS_NAME}_$usuarioId", Context.MODE_PRIVATE)
+
+    internal fun leerPublicacionesPropiasPersistidas(context: Context, usuarioId: String): List<PublicacionPerfil> {
+        // Las versiones anteriores normalmente guardaban en el archivo común de invitado.
+        val almacenes = listOf(usuarioId, "invitado").distinct()
+        return almacenes.flatMap { leerPublicaciones(preferencias(context, it)) }
+            .filter { it.usuarioId == usuarioId }
+            .distinctBy { it.id }
+    }
+
+    private fun leerPublicaciones(sp: SharedPreferences): List<PublicacionPerfil> {
         val rawJson = sp.getString(KEY_PUBLICACIONES, "[]") ?: "[]"
         val lista = mutableListOf<PublicacionPerfil>()
         val ahora = System.currentTimeMillis()
@@ -44,7 +61,7 @@ object GestorPerfilEfemero {
         runCatching {
             val jsonArray = JSONArray(rawJson)
             for (i in 0 until jsonArray.length()) {
-                val obj = jsonArray.getJSONObject(i)
+                val obj = jsonArray.optJSONObject(i) ?: continue
                 val id = obj.optString("id")
                 val usuarioId = obj.optString("usuarioId")
                 val autorNombre = obj.optString("autorNombre")
@@ -80,8 +97,7 @@ object GestorPerfilEfemero {
             }
         }
 
-        _publicaciones.value = lista
-        guardarEnPrefs(lista)
+        return lista
     }
 
     fun agregarPublicacionTexto(usuarioId: String, autorNombre: String, texto: String): PublicacionPerfil? {

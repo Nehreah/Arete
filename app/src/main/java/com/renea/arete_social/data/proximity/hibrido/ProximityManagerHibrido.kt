@@ -8,12 +8,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.update
 
 /**
  * Detector de proximidad híbrido que unifica las fuentes de GPS y Bluetooth Low Energy (BLE).
@@ -36,6 +38,8 @@ class ProximityManagerHibrido(
         detectorGps.ubicacionPropia()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private data class EstadoRadar(val texto: String?, val vence: Long?)
+    private val estadosMichi = MutableStateFlow<Map<String, EstadoRadar>>(emptyMap())
 
     /**
      * UNA sola cadena GPS+BLE compartida por todos los suscriptores.
@@ -71,20 +75,9 @@ class ProximityManagerHibrido(
                     Log.w("ProximityHibrido", "BLE falló, GPS sigue solo: ${e.message}")
                     emit(emptyList())
                 },
-            flujoWifi?.catch { emit(emptyList()) } ?: kotlinx.coroutines.flow.flowOf(emptyList())
-        ) { personasGps, dispositivosBle, dispositivosWifi ->
-            fun normalizar(id: String?): String {
-                if (id.isNullOrBlank()) return ""
-                val trimmed = id.trim().lowercase()
-                return when {
-                    trimmed.startsWith("invitado-local-") ->
-                        "invitado-local-" + trimmed.removePrefix("invitado-local-").replace("-", "")
-                    trimmed.startsWith("usuario-local-") ->
-                        "usuario-local-" + trimmed.removePrefix("usuario-local-").replace("-", "")
-                    else -> trimmed.replace("-", "")
-                }
-            }
-
+            flujoWifi?.catch { emit(emptyList()) } ?: kotlinx.coroutines.flow.flowOf(emptyList()),
+            estadosMichi
+        ) { personasGps, dispositivosBle, dispositivosWifi, estados ->
             val blePorClave = mutableMapOf<String, Dispositivo>()
             for (ble in dispositivosBle) {
                 val claveUsuario = normalizar(ble.usuarioId)
@@ -174,8 +167,29 @@ class ProximityManagerHibrido(
             }
 
             resultado.distinctBy { normalizar(it.usuarioId ?: it.id) }
+                .map { dispositivo ->
+                    val estado = estados[normalizar(dispositivo.usuarioId ?: dispositivo.id)]
+                        ?: estados[normalizar(dispositivo.macAddress)]
+                        ?: return@map dispositivo
+                    val vigente = estado.texto != null && (estado.vence ?: 0L) > ahora
+                    dispositivo.copy(
+                        estadoMichi = estado.texto.takeIf { vigente },
+                        estadoMichiHasta = estado.vence.takeIf { vigente }
+                    )
+                }
                 .sortedBy { it.distanciaMetros ?: Double.MAX_VALUE }
         }
+
+    private fun normalizar(id: String?): String {
+        val valor = id?.trim()?.lowercase().orEmpty()
+        return when {
+            valor.startsWith("invitado-local-") ->
+                "invitado-local-" + valor.removePrefix("invitado-local-").replace("-", "")
+            valor.startsWith("usuario-local-") ->
+                "usuario-local-" + valor.removePrefix("usuario-local-").replace("-", "")
+            else -> valor.replace("-", "")
+        }
+    }
 
     override fun detener() {
         detectorGps.detener()
@@ -183,6 +197,12 @@ class ProximityManagerHibrido(
     }
 
     override fun actualizarEstadoDispositivo(idOMac: String, estado: String?, vence: Long?) {
+        val clave = normalizar(idOMac)
+        if (clave.isNotEmpty()) estadosMichi.update { it + (clave to EstadoRadar(estado, vence)) }
         detectorBle.actualizarEstadoDispositivo(idOMac, estado, vence)
+    }
+
+    internal fun limpiarEstadosMichi() {
+        estadosMichi.value = emptyMap()
     }
 }

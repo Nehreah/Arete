@@ -45,6 +45,7 @@ import kotlinx.serialization.json.Json
  *   Se inyecta para evitar dependencia circular. Puede devolver null si no hay intereses cargados.
  * @param cartasEnviadasProveedor Proveedor perezoso de las últimas cartas enviadas para el perfil P2P.
  *   Solo se usa al construir la sección CARTAS del manifiesto (solo para amigos).
+ * @param publicacionesLegadas Fuente local para reconstruir la bitácora de copias propias anteriores.
  */
 class CachePerfilLocal(
     private val prefs: SharedPreferences,
@@ -53,13 +54,15 @@ class CachePerfilLocal(
     private val cartasEnviadasProveedor: (() -> List<CartaResumenP2P>)? = null,
     private val peerSectionDao: PeerSectionDao? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
+    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
+    private val publicacionesLegadas: (String) -> List<PublicacionPerfil> = { emptyList() }
 ) {
     companion object {
         const val MAX_RECIBIDOS = 50
         const val VIGENCIA_RECIBIDO_MS = 7L * 24 * 60 * 60 * 1000L
         private const val PREFIJO_MIO = "mio_"
         private const val PREFIJO_RECIBIDO = "rec_"
+        private const val PREFIJO_BITACORA_VERIFICADA = "bitacora_autor_verificado_"
     }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -91,13 +94,41 @@ class CachePerfilLocal(
 
     // ── Mi perfil (lo que entrego por Bluetooth) ─────────────────────────────
 
-    fun miSnapshot(miId: String): SnapshotPerfil? = leer(PREFIJO_MIO + miId)
+    fun miSnapshot(miId: String): SnapshotPerfil? = synchronized(this) {
+        val clave = PREFIJO_MIO + miId
+        val marca = PREFIJO_BITACORA_VERIFICADA + miId
+        val snapshot = leer(clave) ?: return@synchronized null
+        if (prefs.getBoolean(marca, false)) return@synchronized snapshot
+
+        // Las copias anteriores no guardaban el autor de cada entrada, así que no
+        // se pueden servir sin cotejarlas con las publicaciones de la cuenta.
+        val ids = snapshot.estados.map { it.id }.toSet()
+        val ahora = reloj()
+        val estados = if (ids.isEmpty()) emptyList() else {
+            publicacionesLegadas(miId)
+                .filter { it.usuarioId == miId && it.id in ids }
+                .aEstadosSnapshot(ahora)
+        }
+        val editor = prefs.edit().putBoolean(marca, true)
+        val saneado = if (estados == snapshot.estados) snapshot else {
+            val actualizado = snapshot.copy(estados = estados, actualizadoEn = ahora, perfilVer = snapshot.perfilVer + 1)
+            editor.putString(clave, json.encodeToString(SnapshotPerfil.serializer(), actualizado))
+            actualizado
+        }
+        editor.apply()
+        saneado
+    }
 
     private fun modificarMio(miId: String, cambio: (SnapshotPerfil) -> SnapshotPerfil) = synchronized(this) {
-        val actual = miSnapshot(miId) ?: SnapshotPerfil(usuarioId = miId, privado = true)
+        val existente = miSnapshot(miId)
+        val actual = existente ?: SnapshotPerfil(usuarioId = miId, privado = true)
         val actualizado = cambio(actual)
-        if (actualizado != actual || miSnapshot(miId) == null) {
-            escribir(PREFIJO_MIO + miId, actualizado.copy(actualizadoEn = reloj(), perfilVer = actual.perfilVer + 1))
+        if (actualizado != actual || existente == null) {
+            val copia = actualizado.copy(actualizadoEn = reloj(), perfilVer = actual.perfilVer + 1)
+            prefs.edit()
+                .putString(PREFIJO_MIO + miId, json.encodeToString(SnapshotPerfil.serializer(), copia))
+                .putBoolean(PREFIJO_BITACORA_VERIFICADA + miId, true)
+                .apply()
         }
     }
 

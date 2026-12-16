@@ -35,6 +35,29 @@ class CachePerfilLocalTest {
         assertTrue(c.miSnapshot("yo")!!.privado)
     }
 
+    @Test fun `una copia antigua se depura antes de anunciarse y queda saneada al reabrir`() {
+        val propio = PublicacionPerfil(
+            id = "propia", usuarioId = "yo", tipo = TipoPublicacionPerfil.TEXTO_RETRO,
+            contenido = "Nota original", timestamp = ahora
+        )
+        val ajeno = propio.copy(id = "ajena", usuarioId = "vecino", contenido = "Nota ajena")
+        val antigua = SnapshotPerfil(
+            usuarioId = "yo", nombre = "Ana", perfilVer = 3L, actualizadoEn = ahora,
+            estados = listOf(
+                EstadoPerfilSnapshot("propia", "Contenido distinto al original", ahora),
+                EstadoPerfilSnapshot("ajena", "Nota ajena", ahora),
+                EstadoPerfilSnapshot("sin-autor", "Sin publicación local", ahora)
+            )
+        )
+        prefs.edit().putString("mio_yo", Json.encodeToString(SnapshotPerfil.serializer(), antigua)).apply()
+        val c = CachePerfilLocal(prefs, reloj = { ahora }, publicacionesLegadas = { listOf(propio, ajeno) })
+
+        assertEquals(4L, c.miManifiesto("yo", esAmigo = false)?.versionGlobal)
+        val saneada = c.miSnapshot("yo")!!
+        assertEquals(listOf(EstadoPerfilSnapshot("propia", "Nota original", ahora)), saneada.estados)
+        assertEquals(saneada, cache().miSnapshot("yo"))
+    }
+
     @Test fun `mi snapshot junta perfil estados y obras`() {
         val c = cache()
         c.actualizarMiPerfil("yo", "Ana", "desc", privado = true)
@@ -42,6 +65,7 @@ class CachePerfilLocalTest {
             "yo",
             listOf(
                 PublicacionPerfil(id = "t", usuarioId = "yo", tipo = TipoPublicacionPerfil.TEXTO_RETRO, contenido = "hola", timestamp = ahora),
+                PublicacionPerfil(id = "recibida", usuarioId = "otra", tipo = TipoPublicacionPerfil.TEXTO_RETRO, contenido = "nota ajena", timestamp = ahora),
                 PublicacionPerfil(id = "f", usuarioId = "yo", tipo = TipoPublicacionPerfil.FOTO_MATRIX, contenido = "data:...", timestamp = ahora)
             )
         )

@@ -4,16 +4,18 @@ import com.renea.arete_social.gui.theme.pixelCorners
 import com.renea.arete_social.gui.theme.AreteIllustratedEmptyState
 import com.renea.arete_social.R
 import android.Manifest
-import android.content.ContentValues
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.os.Build
-import android.provider.MediaStore
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,11 +42,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,8 +65,13 @@ import com.renea.arete_social.domain.model.PublicacionMural
 import com.renea.arete_social.domain.model.TipoReporte
 import com.renea.arete_social.domain.repository.RepositorioModeracion
 import com.renea.arete_social.gui.moderacion.DialogoReportar
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
 import java.text.DateFormat
 import java.util.Date
 
@@ -82,12 +91,13 @@ fun MuralesScreen(
     comunidadIdFija: String? = null
 ) {
     val context = LocalContext.current
+    val activity = LocalActivity.current
     val scope = rememberCoroutineScope()
-    var comunidadId by remember(comunidadIdFija) { mutableStateOf<String?>(comunidadIdFija) }
-    var muralAbierto by remember(comunidadIdFija) { mutableStateOf(comunidadIdFija != null) }
+    var comunidadId by rememberSaveable(comunidadIdFija) { mutableStateOf<String?>(comunidadIdFija) }
+    var muralAbierto by rememberSaveable(comunidadIdFija) { mutableStateOf(comunidadIdFija != null) }
     var texto by remember { mutableStateOf("") }
     var publicaciones by remember { mutableStateOf<List<PublicacionMural>>(emptyList()) }
-    var fotoBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var fotoBytes by remember(comunidadId, muralAbierto) { mutableStateOf<ByteArray?>(null) }
     var cargando by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var aviso by remember { mutableStateOf<String?>(null) }
@@ -123,47 +133,72 @@ fun MuralesScreen(
         }
     }
 
-    // Cámara: URI temporal en MediaStore para foto de alta resolución
-    var uriCamara by remember { mutableStateOf<Uri?>(null) }
+    val directorioCamara = remember(context) { File(context.cacheDir, "mural-camara") }
+    var nombreCaptura by rememberSaveable(comunidadId, muralAbierto) { mutableStateOf<String?>(null) }
+    val captura = nombreCaptura?.let { File(directorioCamara, it) }
+    DisposableEffect(captura, activity) {
+        onDispose {
+            if (activity?.isChangingConfigurations != true) captura?.delete()
+        }
+    }
 
-    fun crearUriCamara(): Uri? = runCatching {
-        val valores = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, "antired_foto_${System.currentTimeMillis()}.jpg")
-            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Images.Media.IS_PENDING, 1)
+    val contratoCamara = remember {
+        object : ActivityResultContracts.TakePicture() {
+            override fun createIntent(context: Context, input: Uri): Intent =
+                super.createIntent(context, input).apply {
+                    clipData = ClipData.newRawUri("Foto del mural", input)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                }
+        }
+    }
+    val camaraLauncher = rememberLauncherForActivityResult(contratoCamara) { guardada ->
+        val captura = nombreCaptura?.let { File(directorioCamara, it) }
+        if (captura != null) {
+            if (!guardada) {
+                captura.delete()
+                nombreCaptura = null
+            } else {
+                scope.launch {
+                    try {
+                        val bytes = withContext(Dispatchers.IO) { prepararFotoCamara(captura) }
+                        if (nombreCaptura == captura.name && muralAbierto) {
+                            fotoBytes = bytes
+                            aviso = "Foto tomada. Lista para publicar."
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        if (nombreCaptura == captura.name) error = "No se pudo procesar la foto de cámara."
+                    } finally {
+                        captura.delete()
+                        if (nombreCaptura == captura.name) nombreCaptura = null
+                    }
+                }
             }
         }
-        context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, valores)
-    }.getOrNull()
+    }
 
-    val camaraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { guardada ->
-        val uri = uriCamara
-        if (guardada && uri != null) {
-            // Marcar como no pendiente en Android Q+
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val valores = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-                context.contentResolver.update(uri, valores, null, null)
+    fun capturarFoto() {
+        if (nombreCaptura != null) return
+        var temporal: File? = null
+        runCatching {
+            if (!directorioCamara.isDirectory && !directorioCamara.mkdirs()) {
+                throw IOException("No se pudo crear el directorio de cámara")
             }
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-                    ?: throw IllegalStateException("No se pudo leer la foto de cámara")
-            }.onSuccess { bitmap ->
-                val escalada = if (bitmap.width > 1600 || bitmap.height > 1600) {
-                    val ratio = minOf(1600f / bitmap.width, 1600f / bitmap.height)
-                    Bitmap.createScaledBitmap(bitmap, (bitmap.width * ratio).toInt(), (bitmap.height * ratio).toInt(), true)
-                } else bitmap
-                val out = ByteArrayOutputStream()
-                escalada.compress(Bitmap.CompressFormat.JPEG, 82, out)
-                fotoBytes = out.toByteArray()
-                aviso = "Foto tomada. Lista para publicar."
-                if (escalada !== bitmap) escalada.recycle()
-                bitmap.recycle()
-            }.onFailure { error = it.message ?: "No se pudo procesar la foto." }
-        } else if (!guardada && uri != null) {
-            // Usuario canceló: eliminar la URI temporal para no dejar basura en la galería
-            runCatching { context.contentResolver.delete(uri, null, null) }
-            uriCamara = null
+            // El sistema puede terminar el proceso mientras la cámara externa está abierta.
+            val limite = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+            directorioCamara.listFiles()?.forEach { archivo ->
+                if (archivo.lastModified() < limite) archivo.delete()
+            }
+            val archivo = File.createTempFile("captura-", ".jpg", directorioCamara)
+            temporal = archivo
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.mural.camara", archivo)
+            nombreCaptura = archivo.name
+            camaraLauncher.launch(uri)
+        }.onFailure {
+            temporal?.delete()
+            nombreCaptura = null
+            error = "No se pudo abrir la cámara."
         }
     }
 
@@ -171,9 +206,7 @@ fun MuralesScreen(
         ActivityResultContracts.RequestPermission()
     ) { concedido ->
         if (concedido) {
-            val uri = crearUriCamara()
-            if (uri != null) { uriCamara = uri; camaraLauncher.launch(uri) }
-            else error = "No se pudo crear el archivo para la foto."
+            capturarFoto()
         } else {
             error = "Se necesita permiso de cámara para tomar fotos."
         }
@@ -182,9 +215,7 @@ fun MuralesScreen(
     fun lanzarCamara() {
         val permiso = Manifest.permission.CAMERA
         if (ContextCompat.checkSelfPermission(context, permiso) == PackageManager.PERMISSION_GRANTED) {
-            val uri = crearUriCamara()
-            if (uri != null) { uriCamara = uri; camaraLauncher.launch(uri) }
-            else error = "No se pudo crear el archivo para la foto."
+            capturarFoto()
         } else {
             permisoCamaraLauncher.launch(permiso)
         }
@@ -302,9 +333,10 @@ fun MuralesScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(top = 8.dp)
                     ) {
-                        Button(onClick = { selectorFoto.launch("image/*") }, enabled = !cargando) { Text("🖼️ Galería") }
-                        Button(onClick = { lanzarCamara() }, enabled = !cargando) { Text("📷 Cámara") }
-                        Button(enabled = !cargando && (texto.isNotBlank() || fotoBytes != null), onClick = {
+                        val listo = !cargando && nombreCaptura == null
+                        Button(onClick = { selectorFoto.launch("image/*") }, enabled = listo) { Text("🖼️ Galería") }
+                        Button(onClick = { lanzarCamara() }, enabled = listo) { Text("📷 Cámara") }
+                        Button(enabled = listo && (texto.isNotBlank() || fotoBytes != null), onClick = {
                             val bytes = fotoBytes
                             scope.launch {
                                 cargando = true
@@ -355,6 +387,40 @@ fun MuralesScreen(
             }
         }
     }
+    }
+}
+
+private fun prepararFotoCamara(archivo: File): ByteArray {
+    val maximo = 1600
+    val limites = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(archivo.path, limites)
+    if (limites.outWidth <= 0 || limites.outHeight <= 0) throw IOException("Captura inválida")
+
+    val proporcion = maxOf(limites.outWidth, limites.outHeight)
+    var muestra = 1
+    while (proporcion / muestra >= 2 * maximo) muestra *= 2
+    val bitmap = BitmapFactory.decodeFile(archivo.path, BitmapFactory.Options().apply { inSampleSize = muestra })
+        ?: throw IOException("No se pudo abrir la captura")
+    try {
+        val mayor = maxOf(bitmap.width, bitmap.height)
+        val escalada = if (mayor <= maximo) bitmap else {
+            val ratio = maximo.toFloat() / mayor
+            Bitmap.createScaledBitmap(
+                bitmap, (bitmap.width * ratio).toInt().coerceAtLeast(1),
+                (bitmap.height * ratio).toInt().coerceAtLeast(1), true
+            )
+        }
+        try {
+            val bytes = ByteArrayOutputStream()
+            if (!escalada.compress(Bitmap.CompressFormat.JPEG, 82, bytes)) {
+                throw IOException("No se pudo convertir la captura")
+            }
+            return bytes.toByteArray()
+        } finally {
+            if (escalada !== bitmap) escalada.recycle()
+        }
+    } finally {
+        bitmap.recycle()
     }
 }
 

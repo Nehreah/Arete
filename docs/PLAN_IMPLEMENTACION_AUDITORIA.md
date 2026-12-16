@@ -13,6 +13,8 @@ El [informe general](INFORME_AUDITORIA_GENERAL_2026-12-12.md#estado-de-la-implem
 
 ## Avance de la implementación
 
+La [auditoría del 14 de diciembre](auditoria/AUDITORIA_2026-12-14.md#sec-01--p0--las-notas-privadas-se-difunden-fuera-de-su-audiencia) registra la retirada de la señal heredada de bitácora (`SEC-01`), la autenticación y revisión del estado de Michi (`SEC-02`) y el almacenamiento privado de las capturas del Mural (`SEC-03`). Se ejecutan pruebas automatizadas conforme se implementan los cambios. Las validaciones con teléfonos se reservan para el final, una vez aplicadas todas las correcciones del plan.
+
 | Hallazgo | Incorporado | Pendiente de implementar o verificar |
 | --- | --- | --- |
 | **SEG-01** | Las referencias del muro recibidas se aceptan como adjuntos acotados y validados. El lector y el reenvío solo resuelven archivos del almacén de imágenes. | Probar actualización con medios reales de versiones anteriores y adjuntos de todos los formatos soportados. |
@@ -130,11 +132,11 @@ Cubrir en la matriz de release al menos los tramos Android 8–11 (permisos BLE 
 
 ## Verificación final con dos teléfonos del release con R8
 
-Esta es la última puerta antes de publicar el APK release con R8 activado. Se ejecuta con el **mismo APK firmado en ambos teléfonos**, dos cuentas con amistad confirmada y, si es posible, una tercera cuenta para comprobar privacidad. No sustituye las suites automatizadas: valida radio, transporte, recepción y que la ofuscación no haya roto serialización, Room, Compose, medios ni componentes del sistema.
+Esta verificación física se realiza **después de implementar todas las correcciones de la auditoría y antes de publicar el APK**. Se usa el mismo APK firmado con R8 en ambos teléfonos y un tercer teléfono para los casos de privacidad que requieren un nodo no autorizado.
 
 **Preparación**
 
-- Instalar el mismo APK en los dos equipos y registrar `versionCode`, `versionName`, SHA‑256, modelo, versión de Android y parche de seguridad. Para esta verificación, el candidato es `docs/arete.apk` (R8, `versionCode 1`).
+- Instalar en los equipos el APK final de la auditoría con R8 y registrar `versionCode`, `versionName`, SHA‑256, modelo, versión de Android y parche de seguridad.
 - Activar Bluetooth/Dispositivos cercanos, Ubicación y notificaciones; desactivar el ahorro de batería durante la prueba. Anotar cualquier permiso denegado o restringido.
 - Usar un cronómetro o reloj común. Medir por separado: radar → enlace listo, toque de envío → mensaje visible en el receptor, y toque de envío → estado «Entregado».
 - Repetir cada caso en ambos sentidos e invertir el orden de apertura. Para las métricas de radar, hacer al menos 30 repeticiones; para texto, un mínimo de 10 por sentido.
@@ -152,6 +154,9 @@ Esta es la última puerta antes de publicar el APK release con R8 activado. Se e
 | **Wi‑Fi LAN sin Internet** | Ambos en la misma red, Bluetooth apagado. Repetir con hotspot en cada rol y con red de invitados/aislamiento entre clientes. | Aparecen como «En tu red local». Mensajes, solicitud de amistad y encuentros funcionan; medir retardo y comprobar que no se duplican al reconectar. |
 | **Datos/relay** | Ambos con datos móviles o Wi‑Fi con Internet y relay habilitado en «Radar y red». Enviar DMs y recibos; cambiar Wi‑Fi ↔ datos durante un envío. | El DM llega una sola vez y el emisor pasa a «Entregado» tras el recibo. Si se corta la red, queda pendiente y se recupera al volver. |
 | **Cambio de transporte** | BLE ↔ LAN ↔ datos con mensajes pendientes; apagar/encender radios y Bluetooth; matar y reabrir la app. | No se pierde ni duplica ningún mensaje. La ruta se recupera sin volver a publicar. Registrar qué transporte se usó y el estado mostrado. |
+| **Privacidad de bitácora (SEC‑01)** | Actualizar desde un APK anterior con datos sintéticos. Repetir por BLE y por Wi‑Fi LAN con autor, amistad y tercer teléfono no autorizado. | La amistad recibe la nota y su imagen autorizada. El tercero no recibe texto ni referencias a los medios. La actualización no vuelve a publicar entradas ajenas de las copias antiguas. |
+| **Estado público de Michi (SEC‑02)** | Publicar, actualizar y borrar el estado por separado en BLE y en Wi‑Fi LAN. Cambiar de enlace durante el borrado, reconectar y repetir en modo Invisible. | El estado anterior no reaparece después del borrado. El estado nuevo solo llega por un enlace local permitido cuando la cuenta puede compartirlo. |
+| **Cámara del Mural (SEC‑03)** | Cancelar una captura, adjuntar otra y abandonar el borrador; repetir publicando la foto. Comprobar la galería tras cada recorrido. | La captura se adjunta y puede publicarse en el Mural. No se crea ninguna copia nueva en la galería. |
 | **R8: humo funcional** | Recorrer arranque, acceso, perfil, chat, mapa, comunidades, imágenes, audio y ajustes. Revisar `logcat` tras cada bloque. | Sin `ClassNotFoundException`, `NoSuchMethodError`, fallos de serialización, Room o recursos eliminados. El APK release no es depurable y conserva la firma. |
 
 **Comportamiento esperado de la línea actual:** la solicitud de amistad y los encuentros usan el canal local de señales (`senales-mesh`) sobre BLE/UDP LAN. El relay de Internet solo admite DMs, recibos y sincronización comunitaria, así que **no deben enrutarse por datos**; si la UI no lo explica, se registra como limitación de producto, no como fallo de esta prueba. Los DMs sí deben funcionar por datos cuando ambos tienen relay y claves conocidas.

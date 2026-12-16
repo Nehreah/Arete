@@ -167,19 +167,25 @@ kotlin {
     jvmToolchain(21)
 }
 
+// Provider diferido sobre el JAR resuelto: evita serializar la Configuration
+// en la configuration cache y no fuerza la resolución al configurar el proyecto.
+val robolectricSdkJar: Provider<RegularFile> = layout.file(
+    robolectricSdk.elements.map { it.single().asFile },
+)
+
 tasks.withType<Test>().configureEach {
     inputs.file(rootProject.file("scripts/miausnake/arte_aprobado.txt"))
         .withPathSensitivity(PathSensitivity.RELATIVE)
-    jvmArgumentProviders.add(RobolectricSdkArguments(robolectricSdk))
+    jvmArgumentProviders.add(RobolectricSdkArguments(robolectricSdkJar))
 }
 
 class RobolectricSdkArguments(
-    @get:InputFiles
+    @get:InputFile
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
-    val sdkJars: FileCollection,
+    val sdkJar: Provider<RegularFile>,
 ) : CommandLineArgumentProvider {
     override fun asArguments(): Iterable<String> =
-        listOf("-Drobolectric.dependency.dir=${sdkJars.singleFile.parentFile.absolutePath}")
+        listOf("-Drobolectric.dependency.dir=${sdkJar.get().asFile.parentFile.absolutePath}")
 }
 
 // Compilación reproducible: neutralizar marcas de tiempo en empaquetado y forzar ordenación determinista

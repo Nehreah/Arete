@@ -24,6 +24,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 
@@ -408,6 +411,10 @@ class MessageRouterMesh(
             return false
         }
 
+        if (paquete.chatId == ProtocoloCanalesMesh.CANAL_SENALES_MESH &&
+            esPublicacionPerfilLegada(paquete.contenido)
+        ) return false
+
         // 1b. Firma criptográfica (obligatoria en paquetes ajenos)
         var paqueteProcesado = paquete
         if (gestorIdentidad != null) {
@@ -617,6 +624,14 @@ class MessageRouterMesh(
             reenviarConExclusion(paqueteRetransmision, origenPeerId = origenMac)
         }
         return false // Los demás canales no confirman almacenamiento durable al relay.
+    }
+
+    private fun esPublicacionPerfilLegada(contenido: String): Boolean {
+        val esSenalTipada = contenido.startsWith("[SENAL:")
+        val json = if (esSenalTipada) contenido.removePrefix("[SENAL:").removeSuffix("]") else contenido
+        val campo = if (esSenalTipada) "tipo" else "type"
+        val objeto = runCatching { Json.parseToJsonElement(json) }.getOrNull() as? JsonObject
+        return (objeto?.get(campo) as? JsonPrimitive)?.content == "PUB_PERFIL"
     }
 
     private fun estructuraValida(p: PaqueteMesh): Boolean {

@@ -1,5 +1,6 @@
 package com.renea.arete_social
 
+import com.renea.arete_social.data.proximity.hibrido.ProximityManagerHibrido
 import com.renea.arete_social.domain.model.Dispositivo
 import com.renea.arete_social.domain.model.Ubicacion
 import com.renea.arete_social.domain.proximity.DetectorProximidad
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,6 +37,27 @@ class ProximityManagerHibridoUnitTest {
         usuarioId       = "test-id-001",
         distanciaMetros = 5.0
     )
+
+    @Test
+    fun `el estado de un par solo WiFi aparece en radar y la baja oculta el valor anterior`() = runBlocking {
+        val sinRadio = object : DetectorProximidad {
+            override fun ubicacionPropia(): Flow<Ubicacion> = emptyFlow()
+            override fun descubrir(): Flow<List<Dispositivo>> = flowOf(emptyList())
+            override fun detener() {}
+        }
+        val vence = System.currentTimeMillis() + 60_000
+        val wifi = dispositivoDePrueba.copy(estadoMichi = "Anterior", estadoMichiHasta = vence)
+        val radar = ProximityManagerHibrido(sinRadio, sinRadio, flowOf(listOf(wifi)))
+
+        radar.actualizarEstadoDispositivo(wifi.id, "En camino", vence)
+        withTimeout(2_000) { radar.descubrir().first { it.singleOrNull()?.estadoMichi == "En camino" } }
+
+        radar.actualizarEstadoDispositivo(wifi.id, null, null)
+        val borrado = withTimeout(2_000) {
+            radar.descubrir().first { it.isNotEmpty() && it.single().estadoMichi == null }
+        }
+        assertEquals(wifi.id, borrado.single().id)
+    }
 
     // ── Tests §2.3 ───────────────────────────────────────────────────────────
 

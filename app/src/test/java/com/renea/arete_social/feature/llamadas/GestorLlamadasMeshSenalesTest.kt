@@ -3,11 +3,11 @@ package com.renea.arete_social.feature.llamadas
 import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.mesh.PeerConnection
+import com.renea.arete_social.domain.model.EstadoPublicoMichi
 import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
 import com.renea.arete_social.domain.model.SenalLlamada
 import com.renea.arete_social.feature.auth.GestorAmistades
 import com.renea.arete_social.testutils.FakeSharedPreferences
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -112,66 +112,33 @@ class GestorLlamadasMeshSenalesTest {
     }
 
     @Test
-    fun `paquete ESTADO_MICHI en senales-mesh actualiza callback de estado bluetooth`() = kotlinx.coroutines.runBlocking {
-        var recibidoId: String? = null
-        var recibidoEstado: String? = null
-        var recibidoVence: Long? = null
-        gestor.onEstadoMascotaRecibido = { id, est, ven ->
-            recibidoId = id
-            recibidoEstado = est
-            recibidoVence = ven
+    fun `la baja del estado Michi prevalece sobre una lectura GATT atrasada`() {
+        val remitente = "invitado-local-emisor"
+        val estados = mutableListOf<String?>()
+        gestor.onEstadoMascotaRecibido = { id, estado, _ ->
+            assertEquals(remitente, id)
+            estados.add(estado)
         }
-        gestor.conectarConMesh(messageRouter = router)
-        withContext(Dispatchers.IO) { delay(50) }
-
-        val venceEsperado = System.currentTimeMillis() + 3_600_000L
-        val senal = SenalLlamada(
-            id = "est-1",
-            tipo = "ESTADO_MICHI",
-            remitenteId = "invitado-local-emisor",
-            destinatarioId = null,
-            payload = buildJsonObject {
-                put("estado", "En camino")
-                put("vence", venceEsperado.toString())
-            }
-        )
-        val contenido = "[SENAL:${Json.encodeToString(SenalLlamada.serializer(), senal)}]"
-
-        router.entrantes.emit(
-            PaqueteMesh(
-                id = "pkt-est-1",
-                chatId = ProtocoloCanalesMesh.CANAL_SENALES_MESH,
-                remitenteId = "invitado-local-emisor",
-                destinatarioId = null,
-                contenido = contenido,
-                timestamp = System.currentTimeMillis()
-            )
-        )
-
-        withContext(Dispatchers.IO) {
-            repeat(20) {
-                if (recibidoId != null) return@withContext
-                delay(25)
-            }
-        }
-        assertEquals("invitado-local-emisor", recibidoId)
-        assertEquals("En camino", recibidoEstado)
-        assertEquals(venceEsperado, recibidoVence)
+        val revision = System.currentTimeMillis()
+        val vigente = EstadoPublicoMichi(revision, "En camino", revision + 3_600_000L)
+        val lecturaGatt = requireNotNull(EstadoPublicoMichi.decodificarGatt(vigente.codificarGatt()))
+        gestor.recibirEstadoMascotaAutenticado(remitente, lecturaGatt)
+        gestor.recibirEstadoMascotaAutenticado(remitente, EstadoPublicoMichi(revision + 1, "", 0L))
+        gestor.recibirEstadoMascotaAutenticado(remitente, lecturaGatt)
+        assertEquals(listOf("En camino", null), estados)
     }
 
     @Test
-    fun `paquete PUB_PERFIL conserva id y solicita media faltante sin guardar rutas ajenas`() = kotlinx.coroutines.runBlocking {
-        val solicitud = CompletableDeferred<Pair<String, String>>()
-        gestor.onMediaBitacoraFaltante = { p, h ->
-            solicitud.complete(p to h)
-        }
+    fun `ignora PUB_PERFIL aunque venga de una amistad`() = kotlinx.coroutines.runBlocking {
+        val amigo = "invitado-local-emisor"
+        GestorAmistades.agregarAmigo(amigo)
         gestor.conectarConMesh(messageRouter = router)
         withTimeout(2_000L) { router.entrantes.subscriptionCount.first { it > 0 } }
 
         val senalFoto = SenalLlamada(
             id = "sig-pub-1",
             tipo = "PUB_PERFIL",
-            remitenteId = "invitado-local-emisor",
+            remitenteId = amigo,
             destinatarioId = null,
             payload = buildJsonObject {
                 put("id", "pub-foto-42")
@@ -186,18 +153,34 @@ class GestorLlamadasMeshSenalesTest {
             PaqueteMesh(
                 id = "pkt-pub-1",
                 chatId = ProtocoloCanalesMesh.CANAL_SENALES_MESH,
-                remitenteId = "invitado-local-emisor",
+                remitenteId = amigo,
                 destinatarioId = null,
                 contenido = "[SENAL:${Json.encodeToString(SenalLlamada.serializer(), senalFoto)}]",
                 timestamp = System.currentTimeMillis()
             )
         )
 
-        assertEquals("invitado-local-emisor" to "abc123hash", withTimeout(2_000L) { solicitud.await() })
-        val recibida = com.renea.arete_social.feature.auth.GestorPerfilEfemero.publicaciones.value
-            .firstOrNull { it.id == "pub-foto-42" }
-        assertTrue(recibida != null)
-        assertEquals("", recibida?.contenido)
+        val otro = "invitado-local-otro"
+        val solicitud = SenalLlamada(
+            id = "sig-solicitud",
+            tipo = "SOLICITUD_AMISTAD",
+            remitenteId = otro,
+            destinatarioId = "invitado-local-receptor",
+            payload = buildJsonObject { put("remitenteNombre", "Otro") }
+        )
+        router.entrantes.emit(
+            PaqueteMesh(
+                id = "pkt-solicitud",
+                chatId = ProtocoloCanalesMesh.CANAL_SENALES_MESH,
+                remitenteId = otro,
+                destinatarioId = "invitado-local-receptor",
+                contenido = "[SENAL:${Json.encodeToString(SenalLlamada.serializer(), solicitud)}]"
+            )
+        )
+        withTimeout(2_000L) { GestorAmistades.solicitudes.first { lista -> lista.any { it.remitenteId == otro } } }
+        assertTrue(com.renea.arete_social.feature.auth.GestorPerfilEfemero.publicaciones.value.none {
+            it.id == "pub-foto-42"
+        })
     }
 
     @Test

@@ -72,6 +72,16 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Arete_Social">
 
+        <provider
+            android:name=".gui.comunidad.MuralCamaraFileProvider"
+            android:authorities="${applicationId}.mural.camara"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/mural_camara_paths" />
+        </provider>
+
         <service
             android:name=".data.mesh.MeshForegroundService"
             android:foregroundServiceType="connectedDevice"

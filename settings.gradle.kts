@@ -16,6 +16,12 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Respaldo oficial de Maven Central para el SDK de Robolectric.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/") {
+            content {
+                includeGroupByRegex("org\\.robolectric.*")
+            }
+        }
     }
 }
 

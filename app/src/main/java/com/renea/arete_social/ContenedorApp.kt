@@ -42,7 +42,6 @@ import com.renea.arete_social.domain.crypto.CifradorE2ee
 import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.model.esTipoComunidadAbierta
 import com.renea.arete_social.domain.model.esVisibilidadEventoPublica
-import com.renea.arete_social.domain.proximity.DetectorProximidad
 import com.renea.arete_social.domain.repository.RepositorioMensajes
 import com.renea.arete_social.data.identity.GestorResolverIdentidad
 import com.renea.arete_social.domain.util.hexToByteArray
@@ -358,7 +357,10 @@ class ContenedorApp(private val context: Context) {
         // Proveedor de cartas para la sección CARTAS (vacío por defecto; opt-in futuro)
         cartasEnviadasProveedor = null,
         peerSectionDao = localDatabase.peerSectionDao(),
-        resolverIdentidad = resolverIdentidad
+        resolverIdentidad = resolverIdentidad,
+        publicacionesLegadas = { miId ->
+            com.renea.arete_social.feature.auth.GestorPerfilEfemero.leerPublicacionesPropiasPersistidas(context, miId)
+        }
     ).also { c ->
         usuarioIdConFallback()?.let { miId ->
             val u = cacheUsuarios.obtener(miId)
@@ -675,7 +677,7 @@ class ContenedorApp(private val context: Context) {
         }
     )
 
-    val detectorProximidad: DetectorProximidad =
+    val detectorProximidad =
         ProximityManagerHibrido(detectorGps, detectorBle, wifiLanMesh.dispositivos)
 
     /** Descubrimiento directo por Bluetooth BLE (independiente del GPS). */
@@ -720,6 +722,10 @@ class ContenedorApp(private val context: Context) {
         (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
     }.getOrNull()
 
+    private fun puedeCompartirEstadoPublico(): Boolean =
+        com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimaVisibilidad() !=
+            com.renea.arete_social.domain.model.Visibilidad.INVISIBLE
+
     val gattMensajeria: com.renea.arete_social.data.mesh.GattMensajeriaManager? =
         bluetoothAdapter?.let { adapter ->
             com.renea.arete_social.data.mesh.GattMensajeriaManager(
@@ -727,12 +733,9 @@ class ContenedorApp(private val context: Context) {
                 bluetoothAdapter = adapter,
                 detectorProximidad = detectorBle,
                 messageRouter = messageRouter,
-                puedeCompartirEstadoPublico = {
-                    com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimaVisibilidad() !=
-                        com.renea.arete_social.domain.model.Visibilidad.INVISIBLE
-                },
-                onEstadoPeerRecibido = { mac, usuarioId, estado, vence ->
-                    detectorBle.actualizarEstadoDispositivo(usuarioId ?: mac, estado, vence)
+                puedeCompartirEstadoPublico = ::puedeCompartirEstadoPublico,
+                onEstadoPeerRecibido = { autor, estado ->
+                    gestorLlamadas.recibirEstadoMascotaAutenticado(autor, estado)
                 },
                 usuarioIdProveedor = usuarioIdConFallback,
                 dispositivoBtProveedor = { mac -> detectorBle.obtenerBluetoothDevice(mac) },
@@ -859,6 +862,7 @@ class ContenedorApp(private val context: Context) {
         scopeApp.launch { runCatching { servicioDescubrimiento.limpiar() } }
         gattMensajeria?.detener()
         detectorBle.detener()
+        detectorProximidad.limpiarEstadosMichi()
         ultimoDescubrimientoPorPar.clear()
         ultimoNombreDescubiertoPorPar.clear()
         wifiLanMesh.close()
@@ -891,7 +895,8 @@ class ContenedorApp(private val context: Context) {
             context = context.applicationContext,
             repositorioMensajes = mensajes,
             repositorioUsuarios = repositorioUsuarios,
-            usuarioIdActualProveedor = { usuarioIdConFallback() ?: "" }
+            usuarioIdActualProveedor = { usuarioIdConFallback() ?: "" },
+            puedeCompartirEstadoPublico = ::puedeCompartirEstadoPublico
         ).also { gestor ->
 
             gestor.conectarConMesh(
@@ -906,7 +911,7 @@ class ContenedorApp(private val context: Context) {
                 gattMensajeria?.forzarConexionConPeer(targetId)
             }
             gestor.onEstadoMascotaRecibido = { id, est, ven ->
-                detectorBle.actualizarEstadoDispositivo(id, est, ven)
+                detectorProximidad.actualizarEstadoDispositivo(id, est, ven)
             }
             mensajesHibrido.onMensajeNuevoRecibido = { remitenteId, chatId, contenido, mensajeId, timestamp ->
                 gestorPerfilMediaBle.notificarActividadChat()

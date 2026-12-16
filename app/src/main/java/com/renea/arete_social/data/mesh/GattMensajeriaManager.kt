@@ -22,10 +22,12 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.renea.arete_social.data.local.ajustes.AjustesParche
 import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.mesh.PeerConnection
 import com.renea.arete_social.domain.model.Dispositivo
+import com.renea.arete_social.domain.model.EstadoPublicoMichi
 import com.renea.arete_social.domain.proximity.DetectorProximidad
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -88,7 +90,7 @@ class GattMensajeriaManager(
     private val onUbicacionPeerRecibida: (mac: String, usuarioId: String?, com.renea.arete_social.domain.model.Ubicacion) -> Unit = { _, _, _ -> },
     private val esPeerAutorizadoParaUbicacion: (mac: String) -> Boolean = { false },
     private val puedeCompartirEstadoPublico: () -> Boolean = { true },
-    private val onEstadoPeerRecibido: (mac: String, usuarioId: String?, estado: String?, vence: Long?) -> Unit = { _, _, _, _ -> },
+    private val onEstadoPeerRecibido: (String, EstadoPublicoMichi) -> Unit = { _, _ -> },
     private val usuarioIdProveedor: () -> String? = { null },
     private val dispositivoBtProveedor: ((mac: String) -> BluetoothDevice?)? = null,
     private val onPeerConectado: ((usuarioId: String?, mac: String) -> Unit)? = null,
@@ -441,24 +443,15 @@ class GattMensajeriaManager(
                     gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, respuesta)
                 }
             } else if (characteristic.uuid == ANTIRED_GATT_ESTADO_UUID) {
-                if (!puedeCompartirEstadoPublico()) {
-                    Log.w(TAG, "Lectura de estado Parche GATT rechazada en modo invisible: ${device.address}")
+                val sesion = sesionesServidorAutenticadas[device.address]
+                if (sesion?.generacion != generacion || !puedeCompartirEstadoPublico()) {
                     runCatching {
                         gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_FAILURE, offset, null)
                     }
                     return
                 }
-                val estadoActual = com.renea.arete_social.data.local.ajustes.AjustesParche.estado(context)
-                val vence = com.renea.arete_social.data.local.ajustes.AjustesParche.venceEstado(context)
-                val bytes = if (estadoActual != null && vence > System.currentTimeMillis()) {
-                    val strBytes = estadoActual.toByteArray(Charsets.UTF_8)
-                    java.nio.ByteBuffer.allocate(8 + strBytes.size)
-                        .putLong(vence)
-                        .put(strBytes)
-                        .array()
-                } else {
-                    ByteArray(0)
-                }
+                val bytes = AjustesParche.estadoPublico(context)
+                    ?.codificarGatt() ?: ByteArray(0)
                 val respuesta = if (offset < bytes.size) bytes.copyOfRange(offset, bytes.size) else ByteArray(0)
                 runCatching {
                     gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, respuesta)
@@ -843,6 +836,7 @@ class GattMensajeriaManager(
         private var fallosSeguidos = 0
         private val canalAuthCliente = Channel<String>(capacity = 8)
         @Volatile private var sesionAutenticada = false
+        @Volatile private var autorEstadoAutenticado: String? = null
 
         private suspend fun autenticarSesionCliente(
             g: BluetoothGatt,
@@ -1035,6 +1029,7 @@ class GattMensajeriaManager(
                             return@launch
                         }
                         sesionAutenticada = true
+                        autorEstadoAutenticado = peerVerificadoId.takeIf { authSesionGatt != null }
                         jobConexionTimeout?.cancel()
                         if (com.renea.arete_social.BuildConfig.DEBUG) {
                             val duracion = android.os.SystemClock.elapsedRealtime() - inicioConexion
@@ -1182,19 +1177,11 @@ class GattMensajeriaManager(
                             }
                         }
                     } else if (status == BluetoothGatt.GATT_SUCCESS && char.uuid == ANTIRED_GATT_ESTADO_UUID) {
-                        if (datos != null && datos.size >= 8) {
-                            val bb = java.nio.ByteBuffer.wrap(datos)
-                            val vence = bb.long
-                            val textoBytes = ByteArray(datos.size - 8)
-                            bb.get(textoBytes)
-                            val estadoTexto = String(textoBytes, Charsets.UTF_8).trim()
-                            if (estadoTexto.isNotEmpty() && vence > System.currentTimeMillis()) {
-                                onEstadoPeerRecibido(mac, peerId, estadoTexto, vence)
-                            } else {
-                                onEstadoPeerRecibido(mac, peerId, null, null)
+                        val autor = autorEstadoAutenticado ?: return
+                        if (sesionAutenticada && datos != null) {
+                            EstadoPublicoMichi.decodificarGatt(datos)?.let {
+                                onEstadoPeerRecibido(autor, it)
                             }
-                        } else if (datos != null && datos.isEmpty()) {
-                            onEstadoPeerRecibido(mac, peerId, null, null)
                         }
                     }
                 }
@@ -1249,6 +1236,7 @@ class GattMensajeriaManager(
             }
             Log.d(TAG, "[$mac] Desconectado (status=$status)")
             sesionAutenticada = false
+            autorEstadoAutenticado = null
             while (canalAuthCliente.tryReceive().isSuccess) {}
             conectando.set(false)
             listo.set(false)
@@ -1287,6 +1275,7 @@ class GattMensajeriaManager(
         fun cerrar() {
             cerrado = true
             sesionAutenticada = false
+            autorEstadoAutenticado = null
             while (canalAuthCliente.tryReceive().isSuccess) {}
             secuenciaConexion.incrementAndGet()
             conectando.set(false)

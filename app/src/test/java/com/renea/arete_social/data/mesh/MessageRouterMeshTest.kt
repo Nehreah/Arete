@@ -7,6 +7,7 @@ import com.renea.arete_social.testutils.FakeSharedPreferences
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.mesh.PeerConnection
 import com.renea.arete_social.domain.model.Dispositivo
+import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
@@ -65,6 +66,30 @@ class MessageRouterMeshTest {
 
         assertTrue(salientes.isEmpty())
         assertTrue(entrantes.isEmpty())
+    }
+
+    @Test
+    fun `publicaciones legadas no se entregan ni se retransmiten`() = runTest {
+        val router = crearRouter()
+        val salientes = mutableListOf<PaqueteMesh>()
+        val entrantes = mutableListOf<PaqueteMesh>()
+        val guardados = mutableListOf<PaqueteMesh>()
+        router.registrarPeer(crearPeerFake(onEnviar = { salientes.add(it) }))
+        router.guardarDifusionLocal = { paquete, _ -> guardados.add(paquete) }
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            router.todosLosPaquetesEntrantes().collect { entrantes.add(it) }
+        }
+
+        val contenidos = listOf("""{"type":"PUB_PERFIL"}""", """[SENAL:{"tipo":"PUB_PERFIL"}]""")
+        for (contenido in contenidos) {
+            val paquete = crearPaquete(chatId = ProtocoloCanalesMesh.CANAL_SENALES_MESH, contenido = contenido)
+            router.enrutar(paquete, origenMac = "AA:12")
+        }
+
+        assertTrue(guardados.isEmpty())
+        assertTrue(entrantes.isEmpty())
+        assertTrue(salientes.isEmpty())
+        job.cancel()
     }
 
     @Test
