@@ -28,6 +28,7 @@ import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.mesh.PeerConnection
 import com.renea.arete_social.domain.model.Dispositivo
 import com.renea.arete_social.domain.model.EstadoPublicoMichi
+import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
 import com.renea.arete_social.domain.proximity.DetectorProximidad
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -133,11 +134,11 @@ class GattMensajeriaManager(
     @Volatile var onModoTiempoRealCambiado: ((Boolean) -> Unit)? = null
 
     private fun esJuegoLiveState(p: PaqueteMesh): Boolean =
-        p.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH &&
+        p.chatId == ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH &&
             p.contenido.contains("|LS|")
 
     private fun esJuegoLiveTurn(p: PaqueteMesh): Boolean =
-        p.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH &&
+        p.chatId == ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH &&
             p.contenido.contains("|LT|")
 
     internal fun encolarEntrante(paquete: PaqueteMesh, origenMac: String): Boolean {
@@ -347,7 +348,7 @@ class GattMensajeriaManager(
                 }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error al abrir servidor GATT: ${e.message}")
+            Log.e(TAG, "Error al abrir servidor GATT (${e.javaClass.simpleName})")
         }
     }
 
@@ -420,7 +421,7 @@ class GattMensajeriaManager(
             if (characteristic.uuid == ANTIRED_GATT_LOC_UUID) {
                 val mac = device.address
                 if (!esPeerAutorizadoParaUbicacion(mac)) {
-                    Log.w(TAG, "Lectura de ubicación GATT rechazada para dispositivo no autorizado: $mac")
+                    Log.w(TAG, "Lectura de ubicación GATT rechazada para dispositivo no autorizado")
                     runCatching {
                         gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_FAILURE, offset, null)
                     }
@@ -470,7 +471,7 @@ class GattMensajeriaManager(
             offset: Int, value: ByteArray
         ) {
             if (generacion != generacionServidor.get()) return
-            Log.d(TAG, "GattServer onCharacteristicWriteRequest: dev=${device.address} prep=$preparedWrite resp=$responseNeeded off=$offset len=${value.size}")
+            Log.d(TAG, "GattServer onCharacteristicWriteRequest: prep=$preparedWrite resp=$responseNeeded off=$offset len=${value.size}")
             // Escrituras "preparadas"/con desplazamiento y tramas enormes no forman parte del
             // protocolo: se rechazan (cualquier dispositivo BLE puede escribir en esta característica).
             var aceptable = characteristic.uuid == ANTIRED_GATT_MSG_UUID && !preparedWrite &&
@@ -508,7 +509,7 @@ class GattMensajeriaManager(
                     }
                 }
             } else {
-                Log.w(TAG, "[${device.address}] Escritura rechazada (prep=$preparedWrite off=$offset len=${value.size})")
+                Log.w(TAG, "Escritura GATT rechazada (prep=$preparedWrite off=$offset len=${value.size})")
             }
             if (responseNeeded) {
                 val statusResp = when {
@@ -524,19 +525,19 @@ class GattMensajeriaManager(
 
         override fun onMtuChanged(device: BluetoothDevice, mtu: Int) {
             if (generacion != generacionServidor.get()) return
-            Log.d(TAG, "GattServer onMtuChanged: dev=${device.address} mtu=$mtu")
+            Log.d(TAG, "GattServer onMtuChanged: mtu=$mtu")
             mtuPorCentral[device.address] = mtu
         }
 
         override fun onNotificationSent(device: BluetoothDevice, status: Int) {
             if (generacion != generacionServidor.get()) return
-            Log.d(TAG, "GattServer onNotificationSent: dev=${device.address} status=$status")
+            Log.d(TAG, "GattServer onNotificationSent: status=$status")
             notifAck.remove(device.address)?.complete(status)
         }
 
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
             if (generacion != generacionServidor.get()) return
-            Log.d(TAG, "GattServer onConnectionStateChange: dev=${device.address} status=$status newState=$newState")
+            Log.d(TAG, "GattServer onConnectionStateChange: status=$status newState=$newState")
             if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 val peerId = "srv-${device.address}"
                 centralesSuscritas.remove(device.address)
@@ -581,7 +582,7 @@ class GattMensajeriaManager(
                 }
                 servidoresPeers[claveServidor] = peerActualizado
                 messageRouter.registrarPeer(peerActualizado)
-                Log.d(TAG, "GattServer: Peer actualizado con usuarioId real verificado: $claveServidor -> $remitenteId")
+             Log.d(TAG, "GattServer: identidad del par verificada")
                 onPeerConectado?.invoke(remitenteId, device.address)
             }
             return
@@ -607,7 +608,7 @@ class GattMensajeriaManager(
         }
         if (servidoresPeers.putIfAbsent(claveServidor, peerServidor) == null) {
             messageRouter.registrarPeer(peerServidor)
-            Log.d(TAG, "GattServer: Peer registrado como receptor de notificaciones: $claveServidor ($remitenteId)")
+             Log.d(TAG, "GattServer: par registrado como receptor de notificaciones")
             onPeerConectado?.invoke(remitenteId, device.address)
         }
     }
@@ -649,7 +650,7 @@ class GattMensajeriaManager(
                         }
                     }
                     if (!exitoDisparo) {
-                        Log.w(TAG, "GattServer: Error o rechazo al disparar notificación a ${device.address}")
+                         Log.w(TAG, "GattServer: error o rechazo al disparar notificación")
                         return@withLock false
                     }
                     val status = withTimeoutOrNull(3000L) { ack.await() }
@@ -660,7 +661,7 @@ class GattMensajeriaManager(
                     }
                 }
                 if (!enviado) {
-                    Log.w(TAG, "GattServer: Falló entrega de fragmento de notificación a ${device.address}")
+                     Log.w(TAG, "GattServer: falló entrega de fragmento de notificación")
                     return@withLock false
                 }
             }
@@ -721,11 +722,11 @@ class GattMensajeriaManager(
             val cliExistente = clientes[mac]
             if (cliExistente != null) {
                 if (!cliExistente.estaListo()) {
-                    Log.d(TAG, "[$mac] Forzando reconexión prioritaria con peer $destinatarioId")
+                     Log.d(TAG, "Forzando reconexión GATT prioritaria")
                     cliExistente.conectar()
                 }
             } else if (clientes.size < MAX_CLIENTES) {
-                Log.d(TAG, "[$mac] Forzando conexión cliente prioritaria con peer $destinatarioId")
+                 Log.d(TAG, "Forzando conexión GATT cliente prioritaria")
                 val cliente = ClienteGatt(mac, disp)
                 if (clientes.putIfAbsent(mac, cliente) == null) cliente.conectar()
             }
@@ -751,7 +752,7 @@ class GattMensajeriaManager(
                     if (uid != null) {
                         clientes.entries.forEach { (prevMac, prevCli) ->
                             if (prevMac != mac && prevCli.dispositivo.usuarioId == uid) {
-                                Log.d(TAG, "Reemplazando MAC rotada para $uid: $prevMac -> $mac")
+                                 Log.d(TAG, "Actualizando dirección rotada de un par BLE")
                                 prevCli.cerrar()
                                 clientes.remove(prevMac)
                             }
@@ -957,7 +958,7 @@ class GattMensajeriaManager(
             }
             listo.set(false)
             mtu = 23
-            Log.d(TAG, "[$mac] Iniciando conexión GATT (fallos=$fallosSeguidos, intento=$intentoId)")
+             Log.d(TAG, "Iniciando conexión GATT (fallos=$fallosSeguidos, intento=$intentoId)")
 
             val cb = object : BluetoothGattCallback() {
                 private val serviciosSolicitados = AtomicBoolean(false)
@@ -973,7 +974,7 @@ class GattMensajeriaManager(
                         runCatching { g.close() }
                         return
                     }
-                    Log.d(TAG, "ClienteGatt onConnectionStateChange: mac=$mac status=$status newState=$newState")
+                     Log.d(TAG, "ClienteGatt onConnectionStateChange: status=$status newState=$newState")
                     if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                         gatt = g
                         jobMtuTimeout?.cancel()
@@ -983,7 +984,7 @@ class GattMensajeriaManager(
                             jobMtuTimeout = scope.launch {
                                 delay(3_000L)
                                 if (!cerrado && intentoId == secuenciaConexion.get() && gatt === g && !listo.get()) {
-                                    Log.w(TAG, "[$mac] Timeout en requestMtu; forzando discoverServices()")
+                                     Log.w(TAG, "Tiempo agotado en requestMtu; forzando discoverServices()")
                                     runCatching { descubrir(g) }
                                 }
                             }
@@ -995,7 +996,7 @@ class GattMensajeriaManager(
 
                 override fun onMtuChanged(g: BluetoothGatt, mtuSize: Int, status: Int) {
                     if (intentoId != secuenciaConexion.get()) return
-                    Log.d(TAG, "ClienteGatt onMtuChanged: mac=$mac mtuSize=$mtuSize status=$status")
+                     Log.d(TAG, "ClienteGatt onMtuChanged: mtuSize=$mtuSize status=$status")
                     jobMtuTimeout?.cancel()
                     if (status == BluetoothGatt.GATT_SUCCESS) mtu = mtuSize
                     descubrir(g)
@@ -1003,12 +1004,12 @@ class GattMensajeriaManager(
 
                 override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
                     if (intentoId != secuenciaConexion.get()) return
-                    Log.d(TAG, "ClienteGatt onServicesDiscovered: mac=$mac status=$status")
+                     Log.d(TAG, "ClienteGatt onServicesDiscovered: status=$status")
                     jobMtuTimeout?.cancel()
                     val srv = g.getService(ANTIRED_GATT_SERVICE_UUID)
                     val char = srv?.getCharacteristic(ANTIRED_GATT_MSG_UUID)
                     if (status != BluetoothGatt.GATT_SUCCESS || char == null) {
-                        Log.w(TAG, "[$mac] Servicio AntiRed no encontrado (status=$status)")
+                         Log.w(TAG, "Servicio AntiRed no encontrado (status=$status)")
                         alDesconectar(g, status, intentoId)
                         return
                     }
@@ -1023,7 +1024,7 @@ class GattMensajeriaManager(
                         val (authOk, peerVerificadoId) = autenticarSesionCliente(g, char)
                         if (!isActive || cerrado || intentoId != secuenciaConexion.get()) return@launch
                         if (!authOk) {
-                            Log.w(TAG, "[$mac] Falló autenticación mutua de sesión GATT")
+                             Log.w(TAG, "Falló autenticación mutua de sesión GATT")
                             (messageRouter as? MessageRouterMesh)?.limpiarSesionGatt(mac)
                             alDesconectar(g, BluetoothGatt.GATT_FAILURE, intentoId)
                             return@launch
@@ -1108,7 +1109,7 @@ class GattMensajeriaManager(
 
                 override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
                     if (intentoId != secuenciaConexion.get() || gatt !== g) return
-                    Log.d(TAG, "ClienteGatt onDescriptorWrite: mac=$mac desc=${descriptor.uuid} status=$status")
+                     Log.d(TAG, "ClienteGatt onDescriptorWrite: status=$status")
                     if (descriptor.uuid == ANTIRED_CCCD_UUID) {
                         cccdAck?.complete(status == BluetoothGatt.GATT_SUCCESS)
                     }
@@ -1116,7 +1117,7 @@ class GattMensajeriaManager(
 
                 override fun onCharacteristicWrite(g: BluetoothGatt, char: BluetoothGattCharacteristic, status: Int) {
                     if (intentoId != secuenciaConexion.get() || gatt !== g) return
-                    Log.d(TAG, "ClienteGatt onCharacteristicWrite: mac=$mac status=$status")
+                     Log.d(TAG, "ClienteGatt onCharacteristicWrite: status=$status")
                     ackPendiente?.complete(status)
                 }
 
@@ -1189,7 +1190,7 @@ class GattMensajeriaManager(
 
             val nuevoGatt = runCatching {
                 device.connectGatt(context, false, cb, BluetoothDevice.TRANSPORT_LE)
-            }.onFailure { Log.e(TAG, "[$mac] Error en connectGatt: ${it.message}") }.getOrNull()
+             }.onFailure { Log.e(TAG, "Error en connectGatt (${it.javaClass.simpleName})") }.getOrNull()
             if (nuevoGatt != null) {
                 if (cerrado || intentoId != secuenciaConexion.get()) {
                     nuevoGatt.close()
@@ -1220,7 +1221,7 @@ class GattMensajeriaManager(
                         canalAuthCliente.trySend(paquete.contenido)
                     } else if (sesionAutenticada || authSesionGatt == null) {
                         if (!encolarEntrante(paquete, origenMac)) {
-                            Log.w(TAG, "[$origenMac] Notificación entrante descartada: cola llena")
+                             Log.w(TAG, "Notificación GATT entrante descartada: cola llena")
                         }
                     }
                 }
@@ -1230,11 +1231,11 @@ class GattMensajeriaManager(
         private fun alDesconectar(g: BluetoothGatt, status: Int, intentoId: Long) {
             val gattActual = gatt
             if (intentoId != secuenciaConexion.get() || (gattActual != null && g !== gattActual)) {
-                Log.d(TAG, "[$mac] Ignorando desconexión obsoleta de instancia GATT previa (status=$status, intento=$intentoId)")
+                 Log.d(TAG, "Ignorando desconexión obsoleta GATT (status=$status, intento=$intentoId)")
                 runCatching { g.close() }
                 return
             }
-            Log.d(TAG, "[$mac] Desconectado (status=$status)")
+             Log.d(TAG, "GATT desconectado (status=$status)")
             sesionAutenticada = false
             autorEstadoAutenticado = null
             while (canalAuthCliente.tryReceive().isSuccess) {}
@@ -1373,7 +1374,7 @@ class GattMensajeriaManager(
                         if (!escribir(g, char, fragmento, tipoEscritura)) return@withLock false
                         val status = withTimeoutOrNull(TIMEOUT_ACK_MS) { ack.await() }
                         if (status != BluetoothGatt.GATT_SUCCESS) {
-                            Log.w(TAG, "[$mac] Fragmento sin ACK válido (status=$status)")
+                             Log.w(TAG, "Fragmento GATT sin ACK válido (status=$status)")
                             return@withLock false
                         }
                         true
@@ -1389,10 +1390,9 @@ class GattMensajeriaManager(
         }
 
         private fun esCanalBajaLatencia(chatId: String): Boolean =
-            chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH ||
-                chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_AHORCADO_MATCH ||
-                chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_ENCUENTROS_MESH ||
-                chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_SENALES_MESH
+            ProtocoloCanalesMesh.esCanalJuegoMichi(chatId) ||
+                chatId == ProtocoloCanalesMesh.CANAL_ENCUENTROS_MESH ||
+                chatId == ProtocoloCanalesMesh.CANAL_SENALES_MESH
 
         /** Todos los fragmentos se serializan esperando onCharacteristicWrite (1 operación GATT en vuelo). */
         @Suppress("DEPRECATION")

@@ -14,10 +14,15 @@ interface RepositorioPublicacionesPerfil {
      */
     suspend fun listar(autorId: String): List<PublicacionPerfil>
 
-    suspend fun publicarTexto(autorId: String, autorNombre: String, texto: String): PublicacionPerfil
+    /** Repetir la petición con el mismo [id] devuelve la publicación ya guardada. */
+    suspend fun publicarTexto(
+        autorId: String, autorNombre: String, texto: String, id: String = java.util.UUID.randomUUID().toString()
+    ): PublicacionPerfil
 
     /** [jpegBytes] ya comprimidos (la pantalla de perfil los reduce a JPEG antes de publicar). */
-    suspend fun publicarFoto(autorId: String, autorNombre: String, jpegBytes: ByteArray): PublicacionPerfil
+    suspend fun publicarFoto(
+        autorId: String, autorNombre: String, jpegBytes: ByteArray, id: String = java.util.UUID.randomUUID().toString()
+    ): PublicacionPerfil
 
     suspend fun eliminar(publicacion: PublicacionPerfil)
 

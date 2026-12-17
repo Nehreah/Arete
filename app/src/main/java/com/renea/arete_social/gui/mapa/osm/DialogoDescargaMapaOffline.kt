@@ -23,7 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -53,7 +53,7 @@ fun DialogoDescargaMapaOffline(
     onDismiss: () -> Unit
 ) {
     val radarColors = LocalRadarColors.current
-    val estado by gestor.estado.collectAsState()
+    val estado by gestor.estado.collectAsStateWithLifecycle()
 
     var radioKm by remember { mutableDoubleStateOf(3.0) }
     var teselasEstimadas by remember { mutableIntStateOf(0) }

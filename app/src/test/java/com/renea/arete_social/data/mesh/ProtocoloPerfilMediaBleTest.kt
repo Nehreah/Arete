@@ -48,6 +48,10 @@ class ProtocoloPerfilMediaBleTest {
         // total > MAX_CHUNKS (100)
         val inv2 = ProtocoloPerfilMediaBle.codificarTrozo(hashValido, indice = 0, total = 101, bytesTrozo = payload)
         assertNull(ProtocoloPerfilMediaBle.parsearTrozo(inv2))
+        val sobredimensionado = ProtocoloPerfilMediaBle.codificarTrozo(
+            hashValido, indice = 0, total = 1, bytesTrozo = ByteArray(ProtocoloPerfilMediaBle.CHUNK_SIZE_BYTES + 1)
+        )
+        assertNull(ProtocoloPerfilMediaBle.parsearTrozo(sobredimensionado))
     }
 
     @Test

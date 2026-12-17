@@ -1,5 +1,8 @@
 package com.renea.arete_social.feature.ahorcado.match
 
+import com.renea.arete_social.data.mesh.RouterFalso
+import com.renea.arete_social.domain.mesh.PaqueteMesh
+import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
 import com.renea.arete_social.feature.ahorcado.content.Bolsa
 import com.renea.arete_social.feature.ahorcado.content.Contenido
 import com.renea.arete_social.feature.ahorcado.content.ContenidoTestSupport
@@ -10,6 +13,7 @@ import com.renea.arete_social.feature.ahorcado.core.Reglas
 import com.renea.arete_social.feature.ahorcado.core.Resultado
 import com.renea.arete_social.feature.ahorcado.core.aplicar
 import com.renea.arete_social.feature.ahorcado.core.resultado
+import com.renea.arete_social.feature.ahorcado.integration.mesh.AreteAhorcadoTransport
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -93,6 +97,82 @@ class DueloCoordinatorTest {
         val vistaA = a.session.value!!
         assertEquals(FaseDuelo.CERRADO, vistaA.fase)
         assertEquals(MotivoCierre.CONTENIDO_DISTINTO, vistaA.motivoCierre)
+    }
+
+    @Test fun `abrir una invitacion guardada muestra el duelo pero no envia aceptar hasta el toque`() {
+        val scope = TestScope(UnconfinedTestDispatcher())
+        val router = RouterFalso()
+        val config = DueloConfig(7, Bolsa.P1, contenido.version(Bolsa.P1), "Ana")
+        val sobre = AhEnvelope(1, AHORCADO_GAME_ID, "sesion", "A", "aviso", 0, 1_000_000, AhType.INV, config.encode())
+        val paquete = PaqueteMesh(
+            id = sobre.messageId,
+            chatId = ProtocoloCanalesMesh.CANAL_AHORCADO_MATCH,
+            remitenteId = "A",
+            destinatarioId = "B",
+            contenido = AhCodec.encode(sobre),
+            firma = "firma-de-prueba",
+            clavePublicaRemitente = "clave-de-prueba"
+        )
+        val invitado = DueloCoordinator(
+            transport = AreteAhorcadoTransport(router, { "B" }, invitacionInicial = paquete),
+            meProvider = { "B" },
+            nameProvider = { "Beto" },
+            contenidoProvider = { contenido },
+            reglas = reglas,
+            scope = scope,
+            wallMs = { 1_000_000L },
+            monoMs = { scope.testScheduler.currentTime }
+        )
+
+        invitado.start()
+        scope.avanzar(50)
+        assertEquals(FaseDuelo.INVITADO, invitado.session.value?.fase)
+        assertTrue(router.enviados.isEmpty())
+
+        val otro = sobre.copy(senderPeerId = "C", messageId = "otro-aviso")
+        assertTrue(router.entrantes.tryEmit(paquete.copy(
+            id = otro.messageId, remitenteId = otro.senderPeerId, contenido = AhCodec.encode(otro)
+        )))
+        val otroReto = sobre.copy(sessionId = "otra-sesion", messageId = "otro-reto")
+        assertTrue(router.entrantes.tryEmit(paquete.copy(id = otroReto.messageId, contenido = AhCodec.encode(otroReto))))
+        scope.avanzar(50)
+        assertTrue("el acceso directo no responde a invitaciones de otro par o de otra partida", router.enviados.isEmpty())
+
+        invitado.aceptar()
+        scope.avanzar(50)
+        val enviados = router.enviados.mapNotNull { (AhCodec.decode(it.contenido) as? AhDecode.Ok)?.envelope }
+        assertTrue(enviados.any { it.type == AhType.ACC && it.sessionId == sobre.sessionId })
+        invitado.stop()
+    }
+
+    @Test fun `una baliza tardia no reabre el reto que el jugador rechazo`() {
+        val scope = TestScope(UnconfinedTestDispatcher())
+        val red = RedFalsa()
+        val invitado = coordinador(red, "B", "Beto", contenido, scope)
+        val config = DueloConfig(7, Bolsa.P1, contenido.version(Bolsa.P1), "Ana")
+        val sobre = AhEnvelope(1, AHORCADO_GAME_ID, "sesion", "A", "inicio", 0, 1_000_000, AhType.INV, config.encode())
+
+        try {
+            invitado.start()
+            assertTrue(red.flujos.getValue("B").tryEmit(AhInbound(sobre, "A", signed = true)))
+            scope.avanzar(50)
+            assertEquals(FaseDuelo.INVITADO, invitado.session.value?.fase)
+
+            invitado.rechazar()
+            scope.avanzar(50)
+            assertEquals(FaseDuelo.CERRADO, invitado.session.value?.fase)
+            assertTrue(red.enviados.any { (_, env) -> env.type == AhType.LEFT })
+            invitado.cerrarPantalla()
+            scope.avanzar(50)
+            assertNull(invitado.session.value)
+
+            val tardia = sobre.copy(messageId = "tardia", sequence = 1)
+            assertTrue(red.flujos.getValue("B").tryEmit(AhInbound(tardia, "A", signed = true)))
+            scope.avanzar(50)
+            assertNull(invitado.session.value)
+        } finally {
+            invitado.stop()
+        }
     }
 
     @Test fun `un duelo completo entre dos coordinadores elige la misma palabra y da el veredicto`() {

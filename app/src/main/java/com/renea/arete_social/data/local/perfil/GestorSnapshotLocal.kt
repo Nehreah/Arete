@@ -1,10 +1,10 @@
 package com.renea.arete_social.data.local.perfil
 
+import com.renea.arete_social.data.diagnostico.SyncLogger
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.domain.model.ObraLibreria
 import com.renea.arete_social.domain.model.PublicacionPerfil
 import com.renea.arete_social.domain.model.Usuario
-import com.renea.arete_social.domain.util.SyncLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

@@ -1,5 +1,6 @@
 package com.renea.arete_social.feature.miausnake.match
 
+import com.renea.arete_social.feature.juegos.partida.AdmisionRetosMichi
 import com.renea.arete_social.feature.miausnake.core.Challenge
 import com.renea.arete_social.feature.miausnake.core.ChallengePacket
 import com.renea.arete_social.feature.miausnake.core.ChallengeResult
@@ -70,8 +71,7 @@ class MatchCoordinator(
     private val lock = Mutex()
     private var machine: MatchMachine? = null
     private var finalized = false
-    private val recentSessions = LinkedHashSet<String>()
-    private val lastBusyReplyAt = HashMap<String, Long>()
+    private val admisionRetos = AdmisionRetosMichi(monoMs)
     private val lastPongAt = HashMap<String, Long>()
     private var pongSeq = 0L
     private val outbox = Channel<Pair<String, MatchEnvelope>>(Channel.UNLIMITED)
@@ -519,24 +519,26 @@ class MatchCoordinator(
         // invitación legítima se descartaba como vieja o «del futuro». La caducidad real la marca
         // quien invita (deja de repetir la baliza) y aquí se deduplica por sesión.
         lock.withLock {
-            val cur = machine
-            if (cur != null && !cur.isClosed) {
-                if (cur.sessionId == e.sessionId) return@withLock // baliza repetida de la invitación que ya tengo
-                busyReply(e, me)
-                return@withLock
+            val activa = machine?.takeUnless { it.isClosed }?.sessionId
+            when (admisionRetos.evaluar(e.sessionId, e.senderPeerId, activa)) {
+                AdmisionRetosMichi.Decision.IGNORAR -> return@withLock
+                AdmisionRetosMichi.Decision.RESPONDER_OCUPADO -> {
+                    enqueueControl(e.senderPeerId, reply(e.sessionId, me, MatchType.PLAYER_LEFT, LeftReason.BUSY.wire))
+                    return@withLock
+                }
+                AdmisionRetosMichi.Decision.PREPARAR_INVITACION -> Unit
             }
-            if (e.sessionId in recentSessions) return@withLock // sesión ya cerrada: no se reabre
             if (cfg.liveCompetitive && !cfg.scheduledTurns) {
                 _notice.value = "Tu amigo necesita actualizar Aréte para jugar en vivo."
                 enqueueControl(e.senderPeerId, reply(e.sessionId, me, MatchType.PLAYER_LEFT, LeftReason.ERROR.wire))
-                remember(e.sessionId)
+                admisionRetos.registrarCierre(e.sessionId)
                 return@withLock
             }
             val known = cfg.challenge.rules == RULES_VERSION &&
                 runCatching { resolver.resolve(cfg.challenge.mapNo, cfg.challenge.mode) }.getOrNull() != null
             if (!known) {
                 enqueueControl(e.senderPeerId, reply(e.sessionId, me, MatchType.PLAYER_LEFT, LeftReason.ERROR.wire))
-                remember(e.sessionId)
+                admisionRetos.registrarCierre(e.sessionId)
                 return@withLock
             }
             _liveSnapshots.value = null
@@ -548,15 +550,6 @@ class MatchCoordinator(
             machine = g; finalized = false
             publish(g)
         }
-    }
-
-    private fun busyReply(e: MatchEnvelope, me: String) {
-        val now = monoMs()
-        val prev = lastBusyReplyAt[e.senderPeerId]
-        if (prev != null && now - prev < BUSY_MIN_GAP_MS) return
-        lastBusyReplyAt[e.senderPeerId] = now
-        if (lastBusyReplyAt.size > 32) lastBusyReplyAt.keys.take(16).forEach { lastBusyReplyAt.remove(it) }
-        enqueueControl(e.senderPeerId, reply(e.sessionId, me, MatchType.PLAYER_LEFT, LeftReason.BUSY.wire))
     }
 
     private fun reply(session: String, me: String, type: MatchType, payload: String) =
@@ -573,7 +566,7 @@ class MatchCoordinator(
             }
             is MatchEffect.VerifyPeerResult -> verifyPeer(m, f.packet)
             is MatchEffect.StartPlay -> Unit // la pantalla arranca la partida al ver phase == PLAYING
-            is MatchEffect.Closed -> remember(m.sessionId)
+            is MatchEffect.Closed -> admisionRetos.registrarCierre(m.sessionId)
         }
     }
 
@@ -603,11 +596,6 @@ class MatchCoordinator(
             setRealtimeBoost(null)
         }
         if (m.phase == MatchPhase.FINISHED || m.phase == MatchPhase.CLOSED) finalizeIfNeeded(m)
-    }
-
-    private fun remember(sessionId: String) {
-        recentSessions.add(sessionId)
-        while (recentSessions.size > 20) recentSessions.remove(recentSessions.first())
     }
 
     /** Guarda UNA vez el historial y los resultados (idempotente por sesión). Solo si yo jugué hasta el final. */
@@ -651,7 +639,6 @@ class MatchCoordinator(
         const val TICK_MS = 500L
         const val COUNTDOWN_TICK_MS = 50L
         const val PONG_MIN_GAP_MS = 100L
-        const val BUSY_MIN_GAP_MS = 10_000L
         const val LIVE_STATE_WIFI_MIN_GAP_MS = 45L
         const val LIVE_STATE_BLE_MIN_GAP_MS = 130L
         const val LIVE_IMPORTANT_MIN_GAP_MS = 35L

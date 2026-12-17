@@ -7,5 +7,5 @@ data class PublicacionMural(
     val contenido: String,
     val imagenUrl: String?,
     val comunidadId: String?,
-    val creadaEn: Long
+    val creadaEn: Long?
 )

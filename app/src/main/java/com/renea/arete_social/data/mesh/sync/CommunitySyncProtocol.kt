@@ -65,6 +65,39 @@ object CommunitySyncProtocol {
         return json.decodeFromString(InventoryResponse.serializer(), String(bytes, Charsets.UTF_8))
     }
 
+    /** Conserva el orden del ledger. Devuelve false si una operación no cabe ni por separado. */
+    internal suspend fun emitirRespuestasPorTamano(
+        communityIdHex: String,
+        operacionesHex: Sequence<String>,
+        maxBytes: Int,
+        maxOperaciones: Int,
+        emitir: suspend (ByteArray) -> Unit
+    ): Boolean {
+        val lote = ArrayList<String>(maxOperaciones)
+        var codificado: ByteArray? = null
+        for (operacion in operacionesHex) {
+            lote.add(operacion)
+            val candidato = serializeResponse(InventoryResponse(communityIdHex, lote))
+            if (candidato.size > maxBytes) {
+                if (codificado == null) return false
+                emitir(codificado)
+                lote.clear()
+                lote.add(operacion)
+                codificado = serializeResponse(InventoryResponse(communityIdHex, lote))
+                if (codificado.size > maxBytes) return false
+            } else {
+                codificado = candidato
+            }
+            if (lote.size == maxOperaciones) {
+                emitir(codificado)
+                lote.clear()
+                codificado = null
+            }
+        }
+        if (codificado != null) emitir(codificado)
+        return true
+    }
+
     /**
      * Calcula qué operaciones le faltan al par remoto comparando el inventario local con el recibido.
      */

@@ -1,13 +1,38 @@
 package com.renea.arete_social.data.mesh.sync
 
 import com.renea.arete_social.data.protocol.OperationEnvelope
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.UUID
 
 class CommunitySyncProtocolTest {
+    @Test
+    fun `divide el inventario cuando el peso supera el presupuesto aunque queden plazas`() = runTest {
+        val operaciones = listOf("0a", "1b", "2c", "3d", "4e").map { it.repeat(1_000) }
+        val lotes = mutableListOf<ByteArray>()
+        val completo = CommunitySyncProtocol.emitirRespuestasPorTamano(
+            "comunidad", operaciones.asSequence(), maxBytes = 4_200, maxOperaciones = 5
+        ) { lotes.add(it) }
+        assertTrue(completo)
+        assertTrue(lotes.all { it.size <= 4_200 })
+        val respuestas = lotes.map(CommunitySyncProtocol::deserializeResponse)
+        assertEquals(listOf(2, 2, 1), respuestas.map { it.operationsHex.size })
+        assertEquals(operaciones, respuestas.flatMap { it.operationsHex })
+    }
+
+    @Test
+    fun `informa la operacion que no cabe por separado y evita saltar ese tramo del inventario`() = runTest {
+        val lotes = mutableListOf<ByteArray>()
+        val completo = CommunitySyncProtocol.emitirRespuestasPorTamano(
+            "comunidad", sequenceOf("0a", "ff".repeat(500), "0c"), maxBytes = 200, maxOperaciones = 5
+        ) { lotes.add(it) }
+        assertFalse(completo)
+        assertEquals(listOf("0a"), CommunitySyncProtocol.deserializeResponse(lotes.single()).operationsHex)
+    }
 
     @Test
     fun testSerializeAndDeserializeSummary() {

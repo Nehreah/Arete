@@ -10,9 +10,12 @@ import com.renea.arete_social.feature.ahorcado.match.AhEnvelope
 import com.renea.arete_social.feature.ahorcado.match.AhInbound
 import com.renea.arete_social.feature.ahorcado.match.AhorcadoPeer
 import com.renea.arete_social.feature.ahorcado.match.AhorcadoTransport
+import com.renea.arete_social.feature.juegos.mesh.CanalLocalJuegoMichi
+import com.renea.arete_social.feature.juegos.mesh.RetoLocalSeleccionado
+import com.renea.arete_social.feature.juegos.mesh.RutaLocalJuego
+import com.renea.arete_social.feature.juegos.mesh.paresDelDetectorHibrido
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 
@@ -22,20 +25,24 @@ import kotlinx.coroutines.flow.mapNotNull
  *
  *  - Canal propio ([ProtocoloCanalesMesh.CANAL_AHORCADO_MATCH]) que la mensajería ignora, como los pases.
  *  - Paquete dirigido (`destinatarioId`) con TTL 1: nunca se retransmite; solo llega a quien tiene enlace directo.
- *  - Se firma UNA vez con `firmarPaquete` y se usa el mismo orden de envío que el duelo de Miau Snake
- *    (`enviarADestino`, si no `reenviar`, y `enrutar` lo marca como visto). El router rechaza paquetes ajenos
- *    sin firma válida, así que `remitenteId` llega autenticado.
+ *  - Usa el canal compartido con Miau Snake: firma una vez y prueba el envío dirigido antes
+ *    del reenvío local. La verificación de firma sigue a cargo del router y del coordinador.
  *  - Cada envío usa un `id` de paquete NUEVO: el router descarta ids repetidos, y las balizas del protocolo
  *    necesitan que la repetición llegue.
  */
 class AreteAhorcadoTransport(
     private val router: MessageRouter,
-    private val miIdProveedor: () -> String?
+    private val miIdProveedor: () -> String?,
+    invitacionInicial: PaqueteMesh? = null
 ) : AhorcadoTransport {
 
-    override val incoming: Flow<AhInbound> = router.todosLosPaquetesEntrantes()
-        .filter { it.chatId == ProtocoloCanalesMesh.CANAL_AHORCADO_MATCH }
-        .mapNotNull { aEntrante(it) }
+    private val canal = CanalLocalJuegoMichi(router, ProtocoloCanalesMesh.CANAL_AHORCADO_MATCH, miIdProveedor)
+    private val reto = invitacionInicial?.let { paquete ->
+        (AhCodec.decode(paquete.contenido) as? AhDecode.Ok)?.envelope?.let {
+            RetoLocalSeleccionado(paquete, it.sessionId)
+        }
+    }
+    override val incoming: Flow<AhInbound> = canal.entrantes(invitacionInicial).mapNotNull(::aEntrante)
 
     override val linkedPeers: StateFlow<Int> get() = router.peersLocalesConectados
 
@@ -43,34 +50,13 @@ class AreteAhorcadoTransport(
         val miId = miIdProveedor() ?: return false
         if (router.peersLocalesConectados.value <= 0) return false // sin enlace local no se encola: una invitación vieja no sirve
         val texto = runCatching { AhCodec.encode(envelope) }.getOrNull() ?: return false
-        val crudo = PaqueteMesh(
-            id = envelope.messageId,
-            chatId = ProtocoloCanalesMesh.CANAL_AHORCADO_MATCH,
-            remitenteId = miId,
-            destinatarioId = peerId,
-            contenido = texto,
-            ttl = 1,
-            timestamp = System.currentTimeMillis()
-        )
-        return runCatching {
-            val firmado = router.firmarPaquete(crudo)
-            // Primero envío dirigido por radio local (Wi-Fi/BLE); si no ubica al par, difusión estrictamente local TTL 1.
-            val enviado = router.enviarPorTransporte(peerId, firmado, setOf("wifi", "ble"))
-            if (enviado) true else router.reenviarLocal(firmado, setOf("wifi", "ble"))
-        }.getOrDefault(false)
+        return canal.enviar(miId, peerId, envelope.messageId, texto, RutaLocalJuego.AUTOMATICA)
     }
 
     private fun aEntrante(p: PaqueteMesh): AhInbound? {
-        val miId = miIdProveedor() ?: return null
-        if (mismoId(p.remitenteId, miId) || !mismoId(p.destinatarioId, miId)) return null
         val env = (AhCodec.decode(p.contenido) as? AhDecode.Ok)?.envelope ?: return null
+        if (reto?.coincide(env.sessionId, p.remitenteId) == false) return null
         return AhInbound(env, p.remitenteId, signed = p.firma != null && p.clavePublicaRemitente != null)
-    }
-
-    private fun mismoId(a: String?, b: String?): Boolean {
-        if (a == null || b == null) return false
-        fun n(s: String) = s.trim().lowercase().replace("-", "")
-        return n(a) == n(b)
     }
 }
 
@@ -83,18 +69,9 @@ class AreteAhorcadoCercanos(
     private val detector: DetectorProximidad,
     private val miIdProveedor: () -> String?
 ) {
-    private fun normalizarId(raw: String?): String =
-        raw?.trim()?.lowercase()?.replace("-", "").orEmpty()
-
     fun peers(): Flow<List<AhorcadoPeer>> = detector.descubrir().map { lista ->
-        val yoNorm = normalizarId(miIdProveedor())
-        lista.asSequence()
-            .filter { it.ubicacion == null || it.señal != null || !it.macAddress.isNullOrBlank() || it.id.startsWith("wifi:") }
-            .mapNotNull { d ->
-                val uid = d.usuarioId?.takeIf { it.isNotBlank() && normalizarId(it) != yoNorm } ?: return@mapNotNull null
-                AhorcadoPeer(uid, d.nombre)
-            }
-            .distinctBy { normalizarId(it.userId) }
+        paresDelDetectorHibrido(lista, miIdProveedor())
+            .map { AhorcadoPeer(it.usuarioId, it.dispositivo.nombre) }
             .toList()
     }
 }

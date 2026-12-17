@@ -55,7 +55,7 @@ import com.renea.arete_social.gui.theme.EstadoVacioSocial
 import com.renea.arete_social.gui.theme.RadarTextField
 import com.renea.arete_social.gui.theme.SelectorPildoras
 import com.renea.arete_social.gui.theme.TipografiaLectura
-import com.renea.arete_social.gui.theme.formatearFechaCorta
+import com.renea.arete_social.domain.util.formatearFechaCorta
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 

@@ -321,7 +321,17 @@ class RepositorioEventosLocalFirst(
             check(!actual.isCancelled) { "El evento está cancelado." }
         }
         if (almacenMedia != null && bytes.isNotEmpty()) {
-            val guardado = almacenMedia.guardarImagen(bytes, esAvatar = false, extension = extension.ifBlank { "jpg" })
+            val guardado = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                require(almacenMedia.esImagenValida(bytes)) { "La portada no es una imagen válida." }
+                val limite = com.renea.arete_social.data.mesh.ProtocoloPortadaEvento.MAX_BYTES
+                val variante = if (bytes.size <= limite) bytes else {
+                    val jpeg = almacenMedia.generarMiniaturaBytes(bytes, 900, 900, 75)
+                    if (jpeg.size in 1..limite) jpeg else almacenMedia.generarMiniaturaBytes(bytes, 480, 480, 68)
+                }
+                require(variante.size in 1..limite) { "No se pudo ajustar la portada para compartirla." }
+                almacenMedia.guardarImagen(variante, esAvatar = false,
+                    extension = if (variante === bytes) extension.ifBlank { "jpg" } else "jpg")
+            }
             val path = guardado.rutaArchivo ?: guardado.rutaMiniatura ?: ""
             if (path.isNotBlank()) {
                 val guardadoLocal = guardarRevision(eventoId) { entity ->

@@ -47,6 +47,9 @@ interface EventDao {
     @Query("SELECT * FROM local_event WHERE id = :id")
     suspend fun getEvent(id: String): EventEntity?
 
+    @Query("UPDATE local_event SET foto_url = :ruta WHERE id = :id AND version = :version AND foto_hash = :hash AND is_cancelled = 0")
+    suspend fun guardarRutaPortadaVigente(id: String, version: Long, hash: String, ruta: String): Int
+
     @Query("SELECT * FROM local_event WHERE is_cancelled = 0 AND date_time_ms >= :afterTimeMs ORDER BY date_time_ms ASC")
     fun observeUpcomingEvents(afterTimeMs: Long): Flow<List<EventEntity>>
 

@@ -33,7 +33,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import com.renea.arete_social.gui.media.ImportarImagen
+import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,10 +65,7 @@ import com.renea.arete_social.gui.theme.RadarLoadingScreen
 import com.renea.arete_social.gui.theme.RadarOutlinedButton
 import com.renea.arete_social.gui.theme.RadarScreenColumn
 import com.renea.arete_social.gui.theme.RadarSectionTitle
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
+import com.renea.arete_social.domain.util.formatearFechaHoraEventoUtc
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,7 +77,7 @@ fun EventoDetalleScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val estado by viewModel.estado.collectAsState()
+    val estado by viewModel.estado.collectAsStateWithLifecycle()
     var refrescando by remember { mutableStateOf(false) }
     if (estado !is EventoDetalleUiState.Cargando) refrescando = false
 
@@ -85,21 +85,30 @@ fun EventoDetalleScreen(
     var mostrarDialogoEliminar by remember { mutableStateOf(false) }
     var participanteParaGestionar by remember { mutableStateOf<ParticipanteEvento?>(null) }
     var menuGestionAbierto by remember { mutableStateOf(false) }
+    val scopePortada = rememberCoroutineScope()
+    var importacionPortada by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     val selectorNuevaPortada = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         if (uri != null) {
-            val bytes = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
-            if (bytes != null) {
-                val actual = estado
-                if (actual is EventoDetalleUiState.Listo) {
-                    viewModel.actualizar(
-                        nombre = actual.evento.nombre,
-                        descripcion = actual.evento.descripcion,
-                        fecha = actual.evento.fecha,
-                         ubicacion = actual.evento.ubicacion.takeIf { actual.evento.ubicacionConocida },
-                        visibilidad = actual.evento.visibilidad,
-                        portadaBytes = bytes
-                    )
+            importacionPortada?.cancel()
+            importacionPortada = scopePortada.launch {
+                try {
+                    val bytes = ImportarImagen.jpeg(context, uri, 1200, 200 * 1024)
+                    val actual = viewModel.estado.value
+                    if (actual is EventoDetalleUiState.Listo) {
+                        viewModel.actualizar(
+                            nombre = actual.evento.nombre,
+                            descripcion = actual.evento.descripcion,
+                            fecha = actual.evento.fecha,
+                            ubicacion = actual.evento.ubicacion.takeIf { actual.evento.ubicacionConocida },
+                            visibilidad = actual.evento.visibilidad,
+                            portadaBytes = bytes
+                        )
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(context, e.message ?: "No se pudo leer la portada.", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -239,7 +248,7 @@ fun EventoDetalleScreen(
                         RadarBody(actual.evento.descripcion)
                     }
 
-                    RadarLabel("🕓 ${formatearFechaHora(actual.evento.fecha)}")
+                    RadarLabel("🕓 ${formatearFechaHoraEventoUtc(actual.evento.fecha)}")
                     RadarLabel(
                         when (VisibilidadEvento.efectiva(actual.evento.comunidadId, actual.evento.visibilidad)) {
                             VisibilidadEvento.PUBLICO -> "🌐 Evento público"
@@ -522,10 +531,4 @@ fun EventoDetalleScreen(
             }
         }
     }
-}
-
-private fun formatearFechaHora(millis: Long): String {
-    val formato = SimpleDateFormat("d 'de' MMMM, h:mm a", Locale.forLanguageTag("es-ES"))
-    formato.timeZone = TimeZone.getTimeZone("UTC")
-    return formato.format(Date(millis))
 }

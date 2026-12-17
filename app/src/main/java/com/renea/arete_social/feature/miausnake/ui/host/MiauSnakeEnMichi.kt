@@ -67,6 +67,7 @@ import com.renea.arete_social.feature.miausnake.levels.RecordUpdate
 import com.renea.arete_social.feature.miausnake.levels.formatTime
 import com.renea.arete_social.feature.miausnake.levels.summary
 import com.renea.arete_social.feature.miausnake.match.MatchCoordinator
+import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.feature.miausnake.social.LevelResolver
 import com.renea.arete_social.feature.miausnake.ui.challenge.ChallengeHub
 import com.renea.arete_social.feature.miausnake.ui.maps.LevelThumbnail
@@ -114,6 +115,7 @@ fun MiauSnakeEnMichi(
     nombreMascota: String,
     iniciarDirecto: Boolean = false,
     interrumpirPorLlamada: Boolean = false,
+    invitacionInicial: PaqueteMesh? = null,
     onCerrar: (CierreSnake?) -> Unit
 ) {
     val estado by coordinator.estado.collectAsState()
@@ -133,7 +135,7 @@ fun MiauSnakeEnMichi(
     var ultima by remember { mutableStateOf<RecordUpdate?>(null) }
     var conMichi by remember { mutableStateOf(true) }
     var enRetos by remember { mutableStateOf(false) }
-    var enCercania by remember { mutableStateOf(false) }
+    var enCercania by remember(invitacionInicial) { mutableStateOf(invitacionInicial != null) }
     var tabActual by remember { mutableStateOf(SnakeNavTab.JUGAR) }
     var avanzarAlTerminar by remember { mutableStateOf(false) }
     var enTransicionNivel by remember { mutableStateOf(false) }
@@ -149,8 +151,8 @@ fun MiauSnakeEnMichi(
         }
     }
 
-    val cercaniaScopeJob = remember(resolver) { SupervisorJob() }
-    val cercania = remember(resolver) {
+    val cercaniaScopeJob = remember(resolver, invitacionInicial) { SupervisorJob() }
+    val cercania = remember(resolver, invitacionInicial) {
         val c = (contexto.applicationContext as? AreteApp)?.contenedor
         if (!FeatureFlags.MIAUSNAKE_CERCANIA || c == null) {
             null
@@ -166,7 +168,8 @@ fun MiauSnakeEnMichi(
                         onRealtimeModeChanged = { peerId, enabled ->
                             c.gestorPerfilMediaBle.configurarModoTiempoReal(enabled)
                             c.gattMensajeria?.configurarModoTiempoReal(peerId, enabled)
-                        }
+                        },
+                        invitacionInicial = invitacionInicial
                     ),
                     meProvider = yo,
                     nameProvider = { nombreMascota },
@@ -508,7 +511,8 @@ fun MiauSnakeEnMichi(
                     totalMaps = totalMapas,
                     initialCollision = ajustes.competitiveCollision,
                     onRefreshNetwork = { cercania.third() },
-                    onClose = { enCercania = false }
+                    soloInvitacion = invitacionInicial != null,
+                    onClose = { if (invitacionInicial != null) onCerrar(null) else enCercania = false }
                 )
             } else if (enRetos) {
                 ChallengeHub(

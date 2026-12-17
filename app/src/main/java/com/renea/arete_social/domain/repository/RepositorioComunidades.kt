@@ -33,6 +33,7 @@ interface RepositorioComunidades {
     suspend fun listarMiembrosConRoles(comunidadId: String): Map<String, String>
     suspend fun actualizarComunidad(id: String, nombre: String, descripcion: String, tipo: String, fotoUrl: String?)
     suspend fun eliminarComunidad(comunidadId: String)
+    /** Prepara el archivo; actualizarComunidad aplica el cambio al registro de la comunidad. */
     suspend fun subirAvatarComunidad(comunidadId: String, bytes: ByteArray, extension: String = "jpg"): String
     suspend fun esMiembro(comunidadId: String, usuarioId: String): Boolean
     suspend fun listarMiembrosIds(comunidadId: String): List<String>
@@ -48,6 +49,9 @@ interface RepositorioComunidades {
     ): PublicacionMuro
 
     suspend fun listarPublicacionesMuro(comunidadId: String): List<PublicacionMuro>
+    fun observarPublicacionesMuro(comunidadId: String): kotlinx.coroutines.flow.Flow<List<PublicacionMuro>> =
+        kotlinx.coroutines.flow.flow { emit(listarPublicacionesMuro(comunidadId)) }
+
     suspend fun toggleLikePublicacion(comunidadId: String, publicacionId: String, usuarioId: String): PublicacionMuro?
 
     suspend fun subirArchivoComunidad(
@@ -60,9 +64,15 @@ interface RepositorioComunidades {
     ): ArchivoComunidad
 
     suspend fun listarArchivosComunidad(comunidadId: String): List<ArchivoComunidad>
+    fun observarArchivosComunidad(comunidadId: String): Flow<List<ArchivoComunidad>> =
+        kotlinx.coroutines.flow.flow { emit(listarArchivosComunidad(comunidadId)) }
 
     fun solicitarArchivosLan(comunidadId: String, destinoPeerId: String) {}
     fun descargarArchivoLan(comunidadId: String, archivoId: String, destinoPeerId: String) {}
+    fun solicitarArchivosLan(comunidadId: String) {}
+    fun descargarArchivoLan(comunidadId: String, archivoId: String) {}
+    fun observarProgresoArchivosLan(comunidadId: String): Flow<Map<String, com.renea.arete_social.domain.model.ProgresoArchivoLan>> =
+        kotlinx.coroutines.flow.flowOf(emptyMap())
 
     // ─── Bandeja de aprobación (comunidades privadas) ───
 

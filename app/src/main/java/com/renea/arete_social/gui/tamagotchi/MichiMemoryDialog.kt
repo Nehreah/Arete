@@ -11,8 +11,7 @@ import androidx.compose.ui.unit.dp
 import com.renea.arete_social.feature.tamagotchi.brain.*
 import com.renea.arete_social.feature.tamagotchi.model.PetEntity
 import com.renea.arete_social.feature.tamagotchi.viewmodel.PetViewModel
-import java.text.DateFormat
-import java.util.Date
+import com.renea.arete_social.domain.util.formatearFechaHoraRecuerdoMichi
 import kotlinx.coroutines.launch
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -108,7 +107,7 @@ private fun MichiMemoryContent(pet: PetEntity, vm: PetViewModel, onClose: () -> 
                                 Text(item.kind.label, style = MaterialTheme.typography.bodyMedium)
                                 val room = item.room?.let { roomLabels[it] }.orEmpty()
                                 val xp = item.extraXp?.let { " · +$it XP extra" }.orEmpty()
-                                Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(item.observedAt)) +
+                                Text(formatearFechaHoraRecuerdoMichi(item.observedAt) +
                                     (if (room.isEmpty()) "" else " · $room") + xp, style = MaterialTheme.typography.bodySmall)
                             }
                             TextButton(enabled = !loading, onClick = { change(MichiMemoryEdit.Delete(item.id)) }) { Text("Borrar") }

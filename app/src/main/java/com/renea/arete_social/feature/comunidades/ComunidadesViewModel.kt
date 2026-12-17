@@ -26,7 +26,9 @@ class ComunidadesViewModel(
         if (syncManager != null) {
             viewModelScope.launch {
                 syncManager.eventosSincronizacion.collect { evento ->
-                    if (evento is com.renea.arete_social.data.mesh.sync.CommunityMeshSyncManager.SyncEvent.OperacionesRecibidas) {
+                    val listaCambio = evento is com.renea.arete_social.data.mesh.sync.CommunityMeshSyncManager.SyncEvent.OperacionesRecibidas ||
+                        evento is com.renea.arete_social.data.mesh.sync.CommunityMeshSyncManager.SyncEvent.AvatarActualizado
+                    if (listaCambio) {
                         cargar()
                     }
                 }

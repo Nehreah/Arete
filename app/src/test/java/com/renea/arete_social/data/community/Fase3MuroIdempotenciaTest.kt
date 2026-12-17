@@ -1,6 +1,7 @@
 package com.renea.arete_social.data.community
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.renea.arete_social.feature.comunidades.PublicacionMuro
 import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
 import com.renea.arete_social.testutils.FakeSharedPreferences
@@ -9,6 +10,8 @@ import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class Fase3MuroIdempotenciaTest {
@@ -18,7 +21,21 @@ class Fase3MuroIdempotenciaTest {
         val prefs = FakeSharedPreferences()
         val mockCtx = mockk<Context>(relaxed = true)
         every { mockCtx.applicationContext } returns mockCtx
-        every { mockCtx.getSharedPreferences(any(), any()) } returns prefs
+        var discoDisponible = true
+        var confirmaciones = 0
+        val conDisco = object : SharedPreferences by prefs {
+            override fun edit(): SharedPreferences.Editor {
+                val editor = prefs.edit()
+                return object : SharedPreferences.Editor by editor {
+                    override fun commit(): Boolean {
+                        confirmaciones++
+                        editor.commit()
+                        return discoDisponible
+                    }
+                }
+            }
+        }
+        every { mockCtx.getSharedPreferences(any(), any()) } returns conDisco
 
         GestorMuroComunidades.inicializar(mockCtx)
         GestorMuroComunidades.limpiarTodo()
@@ -42,5 +59,15 @@ class Fase3MuroIdempotenciaTest {
         val otroPeer = GestorMuroComunidades.registrarLikeRemoto("comm-1", "pub-idemp-1", "peer-b")
         assertNotNull(otroPeer)
         assertEquals(2, otroPeer!!.likes)
+
+        discoDisponible = false
+        assertThrows(java.io.IOException::class.java) {
+            GestorMuroComunidades.registrarLikeRemoto("comm-1", "pub-idemp-1", "peer-c", confirmarEscritura = true)
+        }
+        val intentosPrevios = confirmaciones
+        discoDisponible = true
+        assertNull(GestorMuroComunidades.registrarLikeRemoto("comm-1", "pub-idemp-1", "peer-c", confirmarEscritura = true))
+        assertTrue(confirmaciones > intentosPrevios)
+        assertEquals(3, GestorMuroComunidades.obtenerPublicaciones("comm-1").single().likes)
     }
 }

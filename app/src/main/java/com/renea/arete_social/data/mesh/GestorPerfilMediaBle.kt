@@ -4,26 +4,44 @@ import android.util.Log
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
+import com.renea.arete_social.domain.model.EstadoMiniaturaPerfil
+import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
 import com.renea.arete_social.domain.model.ProtocoloPerfilMediaBle
 import com.renea.arete_social.domain.repository.ResolverPerfiles
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 private const val TAG = "GestorPerfilMediaBle"
 private const val REINTENTO_MEDIA_MS = 20_000L
+private const val ESPERA_FRAGMENTOS_MS = 5_000L
+private const val REVISION_DESCARGAS_MS = 1_000L
+private const val MAX_PETICIONES_DESCARGA = 4
+private const val MAX_DESCARGAS = 24
+private const val MAX_ESTADOS_DESCARGA = 72
 private const val PAUSA_CHAT_ACTIVO_MS = 2_000L
 private const val INTERVALO_ENTRE_TROZOS_MS = 130L // <= 8 paquetes/segundo para proteger la radio BLE
-private const val MAX_EDAD_TRANSFERENCIA_MS = 60_000L // Poda de transferencias incompletas
+private const val MAX_EDAD_TRANSFERENCIA_MS = 120_000L
+private const val CAPACIDAD_ENTRADA = 128
+private const val CAPACIDAD_RESPUESTAS = 8
+private const val PASO_PAUSA_MS = 400L
+private const val PASOS_PAUSA_MAX = 4
 
 /**
  * Gestor de transferencia de medios (miniaturas de avatar y portada) por la malla BLE / Wi-Fi.
@@ -31,7 +49,7 @@ private const val MAX_EDAD_TRANSFERENCIA_MS = 60_000L // Poda de transferencias 
  *
  * ## Salvaguardas operativas
  * - Ritmo de envío limitado a <= 8 paquetes/s.
- * - Pausa la transferencia automáticamente cuando detecta tráfico activo de mensajes de chat.
+ * - Reduce el ritmo con chat o juego activo, dejando avanzar también los medios.
  * - Envío dirigido al peer destino para evitar saturar la malla con broadcasts de chunks.
  * - Reintento selectivo de chunks faltantes y limpieza automática de sesiones huérfanas.
  */
@@ -41,57 +59,117 @@ class GestorPerfilMediaBle(
     private val miIdProveedor: () -> String?,
     private val puedeServirMedio: (hash: String, solicitante: String) -> Boolean,
     private val mismoUsuario: (String, String) -> Boolean,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val relojMonotono: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val guardarMedioRecibido: ((cuenta: String, autor: String, hash: String, bytes: ByteArray) -> java.io.File?)? = null,
+    private val podarMediosRecibidos: () -> Unit = {},
+    private val puedeServirFotoLan: (String, String) -> Boolean = { _, _ -> false },
+    private val guardarFotoLan: suspend (String, String, String, ByteArray) -> Unit = { _, _, _, _ -> },
+    private val leerOriginalLan: (String, String) -> ByteArray? = { _, _ -> null }
 ) {
 
     private var observadorJob: Job? = null
-    private var limpiezaJob: Job? = null
-    private val pedidosEnVuelo = ConcurrentHashMap<String, Long>()
-    private val trozosRecibidos = ConcurrentHashMap<String, ConcurrentHashMap<Int, ByteArray>>()
-    private val tiempoInicioTransferencia = ConcurrentHashMap<String, Long>()
-    private val totalEsperado = ConcurrentHashMap<String, Int>()
-    private val duenosPorHash = ConcurrentHashMap<String, MutableSet<String>>()
-    private val ultimoMensajeChatMs = AtomicLong(0L)
+    private data class PedidoMedia(
+        val cuenta: String,
+        val remitente: String,
+        val hash: String,
+        val indices: List<Int>?,
+        val recibidoEn: Long,
+        val soloLan: Boolean
+    )
+    private data class ClaveDescarga(val cuenta: String, val autor: String, val hash: String, val soloLan: Boolean)
+
+    private class Descarga(val iniciada: Long) {
+        val trozos = mutableMapOf<Int, ByteArray>()
+        var total: Int? = null
+        var ultimaActividad = iniciada
+        var peticiones = 1 // La solicitud inicial se envía en solicitarMedia.
+    }
+
+    // El estado de descargas se consulta y actualiza bajo el candado del gestor.
+    private val descargas = LinkedHashMap<ClaveDescarga, Descarga>()
+    private val estados = MutableStateFlow<Map<ClaveDescarga, EstadoMiniaturaPerfil>>(emptyMap())
+    private val ultimoMensajeChatMs = AtomicReference<Long?>(null)
     @Volatile private var modoTiempoRealActivo = false
 
     fun configurarModoTiempoReal(activo: Boolean) {
         modoTiempoRealActivo = activo
     }
 
+    @Synchronized
     fun iniciar() {
         if (observadorJob?.isActive == true) return
         observadorJob = scope.launch {
-            router.todosLosPaquetesEntrantes()
-                .filter { it.chatId == ProtocoloPerfilMediaBle.CHAT_ID }
-                .collect { paquete ->
-                    runCatching { procesar(paquete) }
-                        .onFailure { Log.w(TAG, "Error procesando paquete de medios: ${it.message}") }
+            val entrada = Channel<PaqueteMesh>(CAPACIDAD_ENTRADA)
+            val respuestas = Channel<PedidoMedia>(CAPACIDAD_RESPUESTAS)
+            launch {
+                for (paquete in entrada) {
+                    procesarSeguro { procesar(paquete, respuestas) }
                 }
-        }
-
-        // Tarea periódica de limpieza de transferencias incompletas
-        limpiezaJob = scope.launch {
-            while (isActive) {
-                delay(30_000L)
-                podarTransferenciasExpiradas()
             }
+            launch {
+                for (pedido in respuestas) {
+                    if (relojMonotono() - pedido.recibidoEn < REINTENTO_MEDIA_MS) {
+                        procesarSeguro { responder(pedido) }
+                    }
+                }
+            }
+            launch {
+                while (isActive) {
+                    delay(REVISION_DESCARGAS_MS)
+                    for ((clave, contenido) in prepararReintentos()) {
+                        procesarSeguro { pedirMedio(clave, contenido) }
+                    }
+                }
+            }
+            launch {
+                while (isActive) {
+                    delay(30_000L)
+                    podarMediosRecibidos()
+                }
+            }
+            router.todosLosPaquetesEntrantes()
+                .filter { it.chatId == ProtocoloPerfilMediaBle.CHAT_ID ||
+                    it.chatId == ProtocoloCanalesMesh.CANAL_FOTOS_BITACORA_LAN }
+                .collect { paquete ->
+                    // El router comparte el flujo con chat, recibos y juegos. Un medio saturado
+                    // se puede volver a pedir; su cola nunca debe suspender el colector global.
+                    entrada.trySend(paquete)
+                }
         }
     }
 
+    @Synchronized
     fun detener() {
         observadorJob?.cancel()
-        limpiezaJob?.cancel()
         observadorJob = null
-        limpiezaJob = null
-        pedidosEnVuelo.clear()
-        trozosRecibidos.clear()
-        tiempoInicioTransferencia.clear()
-        totalEsperado.clear()
-        duenosPorHash.clear()
+        descargas.clear()
+        estados.value = emptyMap()
     }
 
     fun notificarActividadChat() {
-        ultimoMensajeChatMs.set(System.currentTimeMillis())
+        ultimoMensajeChatMs.set(relojMonotono())
+    }
+
+    fun observarDescargas(cuenta: String, autor: String): Flow<Map<String, EstadoMiniaturaPerfil>> =
+        estados.map { actual ->
+            actual.entries.filter { it.key.cuenta == cuenta && mismoUsuario(it.key.autor, autor) }
+                .associate { it.key.hash to it.value }
+        }.distinctUntilChanged()
+
+    @Synchronized
+    private fun publicarEstado(clave: ClaveDescarga, estado: EstadoMiniaturaPerfil?) {
+        if (clave.soloLan) return
+        val nuevos = estados.value.toMutableMap()
+        if (estado == null) {
+            nuevos.remove(clave)
+        } else {
+            nuevos[clave] = estado
+            if (nuevos.size > MAX_ESTADOS_DESCARGA) {
+                nuevos.entries.firstOrNull { it.value == EstadoMiniaturaPerfil.Fallo }?.let { nuevos.remove(it.key) }
+            }
+        }
+        estados.value = nuevos
     }
 
     /**
@@ -100,79 +178,152 @@ class GestorPerfilMediaBle(
      * sin realizar petición de red.
      */
     fun solicitarMedia(peerId: String, hashSha256: String) {
-        if (peerId.isBlank() || hashSha256.isBlank()) return
+        solicitar(peerId, hashSha256, soloLan = false)
+    }
+
+    fun solicitarFotoLan(peerId: String, hash: String) {
+        if ("wifi" in router.canalesDePeer(peerId)) solicitar(peerId, hash, soloLan = true)
+    }
+
+    private fun solicitar(peerId: String, hashSha256: String, soloLan: Boolean) {
+        if (peerId.isBlank() || !ProtocoloPerfilMediaBle.esHashValido(hashSha256)) return
         val miId = miIdProveedor() ?: return
+        val hash = hashSha256.lowercase()
 
         // Si ya lo tenemos verificado en disco, asociar ruta al par sin trafico de red
-        AlmacenMediaPerfil.obtenerArchivoPorHashExacto(hashSha256)?.let { existente ->
+        if (!soloLan) AlmacenMediaPerfil.obtenerArchivoPorHashExacto(hash)?.let { existente ->
             scope.launch {
-                resolverPerfiles.actualizarRutaMediaPar(peerId, hashSha256, existente.absolutePath)
+                if (miId != miIdProveedor()) return@launch
+                val ruta = if (guardarMedioRecibido == null) existente else {
+                    val bytes = runCatching { existente.readBytes() }.getOrNull() ?: return@launch
+                    guardarMedioRecibido.invoke(miId, peerId, hash, bytes)
+                }
+                if (ruta != null) resolverPerfiles.actualizarRutaMediaPar(peerId, hash, ruta.absolutePath)
             }
             return
         }
 
-        val ahora = System.currentTimeMillis()
-        duenosPorHash.getOrPut(hashSha256) { ConcurrentHashMap.newKeySet() }.add(peerId)
-        val previo = pedidosEnVuelo[hashSha256]
-        if (previo != null && ahora - previo < REINTENTO_MEDIA_MS) return
-        pedidosEnVuelo[hashSha256] = ahora
+        val clave = ClaveDescarga(miId, peerId, hash, soloLan)
+        synchronized(this) {
+            if (descargas.keys.any {
+                    it.cuenta == miId && it.hash == hash && it.soloLan == soloLan && mismoUsuario(it.autor, peerId)
+                }) return
+            if (descargas.size >= MAX_DESCARGAS) {
+                publicarEstado(clave, EstadoMiniaturaPerfil.Fallo)
+                return
+            }
+            descargas[clave] = Descarga(relojMonotono())
+            publicarEstado(clave, EstadoMiniaturaPerfil.Descargando())
+        }
 
         scope.launch {
-            val paquete = PaqueteMesh(
-                id = "media-req-${UUID.randomUUID()}",
-                chatId = ProtocoloPerfilMediaBle.CHAT_ID,
-                remitenteId = miId,
-                destinatarioId = peerId,
-                contenido = ProtocoloPerfilMediaBle.pedir(hashSha256),
-                ttl = 1,
-                timestamp = ahora
-            )
-            val enviadoDirecto = router.enviarADestino(peerId, paquete)
-            if (!enviadoDirecto) {
-                router.reenviar(paquete)
-            }
+            procesarSeguro { pedirMedio(clave, ProtocoloPerfilMediaBle.pedir(hash)) }
         }
     }
 
-    private suspend fun procesar(paquete: PaqueteMesh) {
+    private suspend fun pedirMedio(clave: ClaveDescarga, contenido: String) {
+        if (miIdProveedor() != clave.cuenta || synchronized(this) { clave !in descargas }) return
+        val paquete = PaqueteMesh(
+            id = "media-req-${UUID.randomUUID()}",
+            chatId = canalMedio(clave.soloLan),
+            remitenteId = clave.cuenta,
+            destinatarioId = clave.autor,
+            contenido = contenido,
+            ttl = 1
+        )
+        val canales = if (clave.soloLan) setOf("wifi") else setOf("ble", "wifi")
+        if (!router.enviarPorTransporte(clave.autor, paquete, canales) && !clave.soloLan) {
+            router.reenviarLocal(paquete)
+        }
+    }
+
+    @Synchronized
+    private fun prepararReintentos(): List<Pair<ClaveDescarga, String>> {
+        val ahora = relojMonotono()
+        val cuenta = miIdProveedor()
+        val pedidos = mutableListOf<Pair<ClaveDescarga, String>>()
+        val pendientes = descargas.iterator()
+        for ((clave, descarga) in pendientes) {
+            if (clave.cuenta != cuenta) {
+                pendientes.remove()
+                publicarEstado(clave, null)
+                continue
+            }
+            if (ahora - descarga.iniciada >= MAX_EDAD_TRANSFERENCIA_MS) {
+                pendientes.remove()
+                publicarEstado(clave, EstadoMiniaturaPerfil.Fallo)
+                continue
+            }
+            if (ahora - descarga.ultimaActividad < ESPERA_FRAGMENTOS_MS || router.peersLocalesConectados.value == 0) continue
+            if (clave.soloLan && "wifi" !in router.canalesDePeer(clave.autor)) continue
+            if (descarga.peticiones >= MAX_PETICIONES_DESCARGA) {
+                pendientes.remove()
+                publicarEstado(clave, EstadoMiniaturaPerfil.Fallo)
+                Log.w(TAG, "No se completó la descarga de una miniatura")
+                continue
+            }
+            descarga.ultimaActividad = ahora
+            descarga.peticiones++
+            val total = descarga.total
+            val contenido = if (total == null) ProtocoloPerfilMediaBle.pedir(clave.hash) else {
+                val faltan = (0 until total).filterNot { it in descarga.trozos }
+                ProtocoloPerfilMediaBle.pedirFaltantes(clave.hash, faltan)
+            }
+            pedidos.add(clave to contenido)
+        }
+        return pedidos
+    }
+
+    private suspend fun procesarSeguro(operacion: suspend () -> Unit) {
+        try {
+            operacion()
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error procesando paquete de medios (${error.javaClass.simpleName})")
+        }
+    }
+
+    private suspend fun procesar(paquete: PaqueteMesh, respuestas: Channel<PedidoMedia>) {
         val miId = miIdProveedor() ?: return
         if (paquete.remitenteId == miId) return
         val destino = paquete.destinatarioId ?: return
         if (!mismoUsuario(destino, miId)) return
+        val soloLan = paquete.chatId == ProtocoloCanalesMesh.CANAL_FOTOS_BITACORA_LAN
 
         // 1. ¿Es una petición de imagen que me hacen a mí?
         ProtocoloPerfilMediaBle.parsearPedir(paquete.contenido)?.let { hashPedido ->
-            responderPeticionMedia(hashPedido, remitente = paquete.remitenteId)
+            respuestas.trySend(PedidoMedia(miId, paquete.remitenteId, hashPedido, null, relojMonotono(), soloLan))
             return
         }
 
         // 2. ¿Es una petición de trozos faltantes?
         ProtocoloPerfilMediaBle.parsearFaltantes(paquete.contenido)?.let { faltantes ->
-            responderTrozosFaltantes(faltantes.hashSha256, faltantes.indices, remitente = paquete.remitenteId)
+            respuestas.trySend(
+                PedidoMedia(miId, paquete.remitenteId, faltantes.hashSha256, faltantes.indices, relojMonotono(), soloLan)
+            )
             return
         }
 
         // 3. ¿Es un trozo de imagen que me están entregando?
         ProtocoloPerfilMediaBle.parsearTrozo(paquete.contenido)?.let { trozo ->
-            procesarTrozoEntrante(trozo, remitente = paquete.remitenteId)
+            procesarTrozoEntrante(trozo, remitente = paquete.remitenteId, cuenta = miId, soloLan = soloLan)
             return
         }
     }
 
-    private suspend fun responderPeticionMedia(hashSha256: String, remitente: String) {
-        val bytes = leerBytesPropiosAutorizados(hashSha256, remitente) ?: return
+    private suspend fun responder(pedido: PedidoMedia) {
+        if (miIdProveedor() != pedido.cuenta) return
+        val bytes = if (pedido.soloLan) {
+            if (!puedeServirFotoLan(pedido.hash, pedido.remitente)) return
+            leerOriginalLan(pedido.cuenta, pedido.hash)
+        } else leerBytesPropiosAutorizados(pedido.hash, pedido.remitente)
+        if (bytes == null) return
         val chunkSize = ProtocoloPerfilMediaBle.CHUNK_SIZE_BYTES
         val total = (bytes.size + chunkSize - 1) / chunkSize
         if (total > ProtocoloPerfilMediaBle.MAX_CHUNKS) return
-        enviarTrozos(hashSha256, 0 until total, bytes, chunkSize, total, remitente)
-    }
-
-    private suspend fun responderTrozosFaltantes(hashSha256: String, indices: List<Int>, remitente: String) {
-        val bytes = leerBytesPropiosAutorizados(hashSha256, remitente) ?: return
-        val chunkSize = ProtocoloPerfilMediaBle.CHUNK_SIZE_BYTES
-        val total = (bytes.size + chunkSize - 1) / chunkSize
-        if (total > ProtocoloPerfilMediaBle.MAX_CHUNKS) return
-        enviarTrozos(hashSha256, indices.filter { it in 0 until total }, bytes, chunkSize, total, remitente)
+        val indices = pedido.indices?.filter { it in 0 until total } ?: (0 until total)
+        enviarTrozos(pedido, indices, bytes, chunkSize, total)
     }
 
     private fun leerBytesPropiosAutorizados(hashSha256: String, remitente: String): ByteArray? {
@@ -184,93 +335,101 @@ class GestorPerfilMediaBle(
     }
 
     private suspend fun enviarTrozos(
-        hashSha256: String,
+        pedido: PedidoMedia,
         indices: Iterable<Int>,
         bytes: ByteArray,
         chunkSize: Int,
-        total: Int,
-        remitente: String
+        total: Int
     ) {
-        val miId = miIdProveedor() ?: return
         val lista = indices.toList()
         for ((pos, i) in lista.withIndex()) {
-            while (modoTiempoRealActivo || System.currentTimeMillis() - ultimoMensajeChatMs.get() < PAUSA_CHAT_ACTIVO_MS) {
-                delay(400)
-            }
-            if (!puedeServirMedio(hashSha256, remitente)) return
+            if (!pedido.soloLan) cederRadio()
+            currentCoroutineContext().ensureActive()
+            val autorizado = if (pedido.soloLan) puedeServirFotoLan else puedeServirMedio
+            if (miIdProveedor() != pedido.cuenta || !autorizado(pedido.hash, pedido.remitente)) return
 
             val desde = i * chunkSize
             val hasta = minOf(desde + chunkSize, bytes.size)
             val trozoBytes = bytes.copyOfRange(desde, hasta)
-            val contenidoTrozo = ProtocoloPerfilMediaBle.codificarTrozo(hashSha256, i, total, trozoBytes)
+            val contenidoTrozo = ProtocoloPerfilMediaBle.codificarTrozo(pedido.hash, i, total, trozoBytes)
 
             val p = PaqueteMesh(
                 id = "media-chk-${UUID.randomUUID()}",
-                chatId = ProtocoloPerfilMediaBle.CHAT_ID,
-                remitenteId = miId,
-                destinatarioId = remitente,
+                chatId = canalMedio(pedido.soloLan),
+                remitenteId = pedido.cuenta,
+                destinatarioId = pedido.remitente,
                 contenido = contenidoTrozo,
                 ttl = 1
             )
-            val directo = router.enviarADestino(remitente, p)
-            if (!directo) router.reenviar(p)
+            if (pedido.soloLan) {
+                if (!router.enviarPorTransporte(pedido.remitente, p, setOf("wifi"))) return
+            } else if (!router.enviarADestino(pedido.remitente, p)) router.reenviar(p)
 
-            if (pos < lista.lastIndex) {
+            if (!pedido.soloLan && pos < lista.lastIndex) {
                 delay(INTERVALO_ENTRE_TROZOS_MS)
             }
         }
     }
 
-    private suspend fun procesarTrozoEntrante(trozo: ProtocoloPerfilMediaBle.TrozoMedia, remitente: String) {
-        val hash = trozo.hashSha256
-        val duenos = duenosPorHash[hash] ?: return
-        if (duenos.none { mismoUsuario(it, remitente) }) return
-        val total = totalEsperado.putIfAbsent(hash, trozo.total)
-        if (total != null && total != trozo.total) return
-        val map = trozosRecibidos.getOrPut(hash) { ConcurrentHashMap() }
-        tiempoInicioTransferencia.putIfAbsent(hash, System.currentTimeMillis())
-        map[trozo.indice] = trozo.bytes
-
-        if (map.size == trozo.total) {
-            // Reensamblaje completo
-            val stream = ByteArrayOutputStream()
-            for (i in 0 until trozo.total) {
-                val b = map[i] ?: return // falta uno
-                stream.write(b)
-            }
-            val bytesCompletos = stream.toByteArray()
-            val hashCalculado = AlmacenMediaPerfil.calcularHashSha256(bytesCompletos)
-
-            if (hashCalculado.equals(hash, ignoreCase = true)) {
-                val guardado = AlmacenMediaPerfil.guardarBytesConHash(bytesCompletos, hash, esMiniatura = true)
-                for (dueno in duenos.toList()) {
-                    if (mismoUsuario(dueno, remitente)) {
-                        resolverPerfiles.actualizarRutaMediaPar(dueno, hash, guardado.absolutePath)
-                    }
-                }
-                Log.d(TAG, "SYNC: Miniatura $hash recibida y guardada exitosamente (${bytesCompletos.size} bytes)")
-            } else {
-                Log.w(TAG, "SYNC: Hash no coincide para $hash: calculado $hashCalculado")
-            }
-
-            limpiarEstadoHash(hash)
+    private suspend fun cederRadio() {
+        repeat(PASOS_PAUSA_MAX) {
+            val chatActivo = ultimoMensajeChatMs.get()?.let { relojMonotono() - it < PAUSA_CHAT_ACTIVO_MS } == true
+            if (!modoTiempoRealActivo && !chatActivo) return
+            delay(PASO_PAUSA_MS)
         }
     }
 
-    private fun limpiarEstadoHash(hash: String) {
-        trozosRecibidos.remove(hash)
-        totalEsperado.remove(hash)
-        pedidosEnVuelo.remove(hash)
-        duenosPorHash.remove(hash)
-        tiempoInicioTransferencia.remove(hash)
-    }
+    private fun canalMedio(soloLan: Boolean) =
+        if (soloLan) ProtocoloCanalesMesh.CANAL_FOTOS_BITACORA_LAN else ProtocoloPerfilMediaBle.CHAT_ID
 
-    private fun podarTransferenciasExpiradas() {
-        val ahora = System.currentTimeMillis()
-        val expirados = tiempoInicioTransferencia.filter { ahora - it.value > MAX_EDAD_TRANSFERENCIA_MS }.keys
-        for (h in expirados) {
-            Log.d(TAG, "SYNC: Podando transferencia de media expirada/incompleta: $h")
-            limpiarEstadoHash(h)
+    private suspend fun procesarTrozoEntrante(trozo: ProtocoloPerfilMediaBle.TrozoMedia, remitente: String, cuenta: String, soloLan: Boolean) {
+        val hash = trozo.hashSha256.lowercase()
+        val (clave, bytesCompletos) = synchronized(this) {
+            val clave = descargas.keys.firstOrNull {
+                it.cuenta == cuenta && it.hash == hash && it.soloLan == soloLan && mismoUsuario(it.autor, remitente)
+            } ?: return
+            val descarga = descargas.getValue(clave)
+            if (descarga.total != null && descarga.total != trozo.total) return
+            descarga.total = trozo.total
+            if (descarga.trozos.putIfAbsent(trozo.indice, trozo.bytes) == null) {
+                descarga.ultimaActividad = relojMonotono()
+                publicarEstado(clave, EstadoMiniaturaPerfil.Descargando(descarga.trozos.size, trozo.total))
+            }
+            if (descarga.trozos.size < trozo.total) return
+            val stream = ByteArrayOutputStream()
+            for (i in 0 until trozo.total) {
+                stream.write(descarga.trozos.getValue(i))
+            }
+            val bytes = stream.toByteArray()
+            if (AlmacenMediaPerfil.calcularHashSha256(bytes) != hash) {
+                descarga.trozos.clear()
+                descarga.total = null
+                publicarEstado(clave, EstadoMiniaturaPerfil.Descargando())
+                Log.w(TAG, "Hash de miniatura incorrecto; se volverá a solicitar completa")
+                return
+            }
+            descargas.remove(clave)
+            clave to bytes
+        }
+        currentCoroutineContext().ensureActive()
+        if (miIdProveedor() != cuenta) return
+        if (soloLan) {
+            guardarFotoLan(cuenta, clave.autor, hash, bytesCompletos)
+            return
+        }
+        try {
+            val guardado = if (guardarMedioRecibido == null) {
+                AlmacenMediaPerfil.guardarBytesConHash(bytesCompletos, hash, esMiniatura = true)
+            } else guardarMedioRecibido.invoke(cuenta, clave.autor, hash, bytesCompletos)
+            if (guardado != null) {
+                resolverPerfiles.actualizarRutaMediaPar(clave.autor, hash, guardado.absolutePath)
+            }
+            publicarEstado(clave, null)
+        } catch (error: Exception) {
+            if (error !is CancellationException && miIdProveedor() == cuenta) {
+                publicarEstado(clave, EstadoMiniaturaPerfil.Fallo)
+            }
+            throw error
         }
     }
 }

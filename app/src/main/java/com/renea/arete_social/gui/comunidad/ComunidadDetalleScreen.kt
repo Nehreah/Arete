@@ -40,7 +40,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.rememberCoroutineScope
+import com.renea.arete_social.gui.media.ImportarImagen
+import kotlinx.coroutines.launch
+import com.renea.arete_social.domain.model.ProgresoArchivoLan
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -97,7 +101,8 @@ fun ComunidadDetalleScreen(
     repositorioModeracion: com.renea.arete_social.domain.repository.RepositorioModeracion? = null,
     autorNombre: String = "Miembro"
 ) {
-    val estado by viewModel.estado.collectAsState()
+    val estado by viewModel.estado.collectAsStateWithLifecycle()
+    val progresoArchivos by viewModel.progresoArchivosLan.collectAsStateWithLifecycle(initialValue = emptyMap())
     var refrescando by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     if (estado !is ComunidadDetalleUiState.Cargando) refrescando = false
 
@@ -181,14 +186,19 @@ fun ComunidadDetalleScreen(
                     onToggleMembresia = { viewModel.toggleMembresia() },
                     onAlternarNotificaciones = { viewModel.alternarNotificaciones(context) },
                     onActualizarComunidad = { nombre, desc, tipo ->
-                        viewModel.actualizarComunidad(nombre, desc, tipo)
+                        viewModel.actualizarComunidad(nombre, desc, tipo, onError = { mensaje ->
+                            android.widget.Toast.makeText(context, mensaje, android.widget.Toast.LENGTH_SHORT).show()
+                        })
                     },
                     onCambiarAvatar = { bytes ->
                         viewModel.actualizarComunidad(
                             nombre = actual.comunidad.nombre,
                             descripcion = actual.comunidad.descripcion,
                             tipo = actual.comunidad.tipo,
-                            fotoBytes = bytes
+                            fotoBytes = bytes,
+                            onError = { mensaje ->
+                                android.widget.Toast.makeText(context, mensaje, android.widget.Toast.LENGTH_SHORT).show()
+                            }
                         )
                     },
                     onAsignarRol = { usuarioDestinoId, nuevoRol ->
@@ -200,7 +210,9 @@ fun ComunidadDetalleScreen(
                     onEliminarComunidad = {
                         viewModel.eliminarComunidad(onEliminada = onAtras)
                     },
-                    onPublicar = { texto, uri, cat -> viewModel.publicar(context, texto, uri, cat) },
+                     onPublicar = { texto, foto, cat, alTerminar ->
+                         viewModel.publicar(context, texto, foto, cat, alTerminar)
+                     },
                     onSubirArchivo = { uri -> viewModel.subirArchivo(context, uri) },
                     onToggleLike = { id -> viewModel.toggleLike(id) },
                     onToggleAsistir = { id -> viewModel.toggleAsistir(id) },
@@ -218,8 +230,9 @@ fun ComunidadDetalleScreen(
                             android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
                         }
                     },
-                    onDescargarArchivo = { archivoId, peerId -> viewModel.descargarArchivoLan(archivoId, peerId) },
-                    onSincronizarArchivos = { peerId -> viewModel.solicitarArchivosLan(peerId) }
+                     progresoArchivos = progresoArchivos,
+                     onDescargarArchivo = viewModel::descargarArchivoLan,
+                     onSincronizarArchivos = viewModel::solicitarArchivosLan
                 )
 
             }
@@ -254,7 +267,7 @@ private fun ComunidadDetalleContenido(
     onAsignarRol: (String, String) -> Unit,
     onTransferirLiderazgo: (String) -> Unit,
     onEliminarComunidad: () -> Unit,
-    onPublicar: (String, String?, String) -> Unit,
+    onPublicar: (String, ByteArray?, String, (Boolean) -> Unit) -> Unit,
     onSubirArchivo: (Uri) -> Unit,
     onToggleLike: (String) -> Unit,
     onToggleAsistir: (String) -> Unit,
@@ -267,8 +280,9 @@ private fun ComunidadDetalleContenido(
     onRechazarSolicitud: (String) -> Unit = {},
     onExpulsarMiembro: (String) -> Unit = {},
     onInvitarMiembro: (String) -> Unit = {},
-    onDescargarArchivo: (String, String) -> Unit = { _, _ -> },
-    onSincronizarArchivos: (String) -> Unit = {}
+     progresoArchivos: Map<String, ProgresoArchivoLan> = emptyMap(),
+     onDescargarArchivo: (String) -> Unit = {},
+     onSincronizarArchivos: () -> Unit = {}
 ) {
 
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -281,14 +295,22 @@ private fun ComunidadDetalleContenido(
     var mostrarDialogoMiembros by remember { mutableStateOf(false) }
     var mostrarDialogoInvitar by remember { mutableStateOf(false) }
     var miembroParaGestionar by remember { mutableStateOf<MiembroComunidad?>(null) }
+    val scopeImportacion = rememberCoroutineScope()
+    var importacionAvatar by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     val selectorAvatar = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
-            val bytes = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
-            if (bytes != null) {
-                onCambiarAvatar(bytes)
+            importacionAvatar?.cancel()
+            importacionAvatar = scopeImportacion.launch {
+                try {
+                    onCambiarAvatar(ImportarImagen.jpeg(context, uri, 512, 512 * 1024))
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(context, e.message ?: "No se pudo leer el avatar.", android.widget.Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -296,6 +318,7 @@ private fun ComunidadDetalleContenido(
     // Estado del publicador de muro
     var textoPublicacion by remember { mutableStateOf("") }
     var imagenSeleccionadaUri by remember { mutableStateOf<Uri?>(null) }
+    var enviandoPublicacion by remember { mutableStateOf(false) }
 
     val selectorImagen = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -622,7 +645,7 @@ private fun ComunidadDetalleContenido(
                             Spacer(modifier = Modifier.width(4.dp))
 
                             // Botón de publicar
-                            val puedePublicar = textoPublicacion.isNotBlank() || imagenSeleccionadaUri != null
+                            val puedePublicar = !enviandoPublicacion && (textoPublicacion.isNotBlank() || imagenSeleccionadaUri != null)
                             Box(
                                 modifier = Modifier
                                     .size(32.dp)
@@ -634,13 +657,26 @@ private fun ComunidadDetalleContenido(
                                         CircleShape
                                     )
                                     .clickable(enabled = puedePublicar) {
-                                        onPublicar(
-                                            textoPublicacion,
-                                            imagenSeleccionadaUri?.toString(),
-                                            "General"
-                                        )
-                                        textoPublicacion = ""
-                                        imagenSeleccionadaUri = null
+                                        val borrador = textoPublicacion
+                                        val adjunto = imagenSeleccionadaUri
+                                        enviandoPublicacion = true
+                                        scopeImportacion.launch {
+                                            try {
+                                                val foto = adjunto?.let { ImportarImagen.jpeg(context, it, 1600, 1024 * 1024) }
+                                                onPublicar(borrador, foto, "General") { exito ->
+                                                    if (exito && adjunto == imagenSeleccionadaUri && borrador == textoPublicacion) {
+                                                        textoPublicacion = ""
+                                                        imagenSeleccionadaUri = null
+                                                    }
+                                                    enviandoPublicacion = false
+                                                }
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                enviandoPublicacion = false
+                                                android.widget.Toast.makeText(context, e.message ?: "No se pudo leer la foto.", android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -849,10 +885,11 @@ private fun ComunidadDetalleContenido(
                 // TAB 3: ARCHIVOS / FOTOS
                 item {
                     ArchivosTabContenido(
+                        comunidadId = comunidad.id,
                         publicaciones = publicaciones,
                         archivos = archivos,
                         onSubirArchivo = onSubirArchivo,
-                        liderId = comunidad.liderId,
+                         progresoArchivos = progresoArchivos,
                         onDescargarArchivo = onDescargarArchivo,
                         onSincronizarArchivos = onSincronizarArchivos
                     )
@@ -1218,8 +1255,9 @@ private fun ComunidadBannerHeader(
                             onDismissRequest = { menuAbierto = false },
                             modifier = Modifier.background(MaterialTheme.colorScheme.surface)
                         ) {
-                            val puedeGestionar = RolComunidad.desdeCodigo(miRol).puedeGestionar()
-                            val esLider = RolComunidad.desdeCodigo(miRol).esLiderODueno()
+                             val rol = RolComunidad.desdeCodigo(miRol)
+                             val puedeGestionar = rol.puedeGestionar()
+                             val esLider = rol.esLiderODueno()
 
                             if (puedeGestionar) {
                                 if (onVerMiembrosClick != null) {
@@ -1231,8 +1269,10 @@ private fun ComunidadBannerHeader(
                                         }
                                     )
                                 }
-                                DropdownMenuItem(
-                                    text = { Text("✏️ Editar información", color = MaterialTheme.colorScheme.onSurface) },
+                             }
+                             if (rol == RolComunidad.OWNER) {
+                                 DropdownMenuItem(
+                                     text = { Text("✏️ Editar información", color = MaterialTheme.colorScheme.onSurface) },
                                     onClick = {
                                         menuAbierto = false
                                         onEditarComunidad()
@@ -1473,7 +1513,9 @@ private fun PublicacionMuroCardItem(
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = pub.tiempo,
+                                 text = pub.fechaCreacionMillis()?.let {
+                                     com.renea.arete_social.domain.util.formatearFechaHoraMural(it)
+                                 } ?: pub.tiempo,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 10.sp
                             )
@@ -1861,14 +1903,16 @@ private fun EventoCardItem(
 
 @Composable
 private fun ArchivosTabContenido(
+    comunidadId: String,
     publicaciones: List<PublicacionMuro>,
     archivos: List<ArchivoComunidad>,
     onSubirArchivo: (Uri) -> Unit,
-    liderId: String = "",
-    onDescargarArchivo: (String, String) -> Unit = { _, _ -> },
-    onSincronizarArchivos: (String) -> Unit = {}
+     progresoArchivos: Map<String, ProgresoArchivoLan>,
+     onDescargarArchivo: (String) -> Unit,
+     onSincronizarArchivos: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(comunidadId) { onSincronizarArchivos() }
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
@@ -1895,26 +1939,21 @@ private fun ArchivosTabContenido(
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (liderId.isNotBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
-                            .clickable {
-                                onSincronizarArchivos(liderId)
-                                android.widget.Toast.makeText(context, "Sincronizando archivos por LAN...", android.widget.Toast.LENGTH_SHORT).show()
-                            }
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = "🔄 LAN",
-                            color = MaterialTheme.colorScheme.primary,
-                            fontSize = 10.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                        .clickable(onClick = onSincronizarArchivos)
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "🔄 LAN",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 10.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
 
                 Box(
@@ -2000,38 +2039,42 @@ private fun ArchivosTabContenido(
 
                         Spacer(modifier = Modifier.width(8.dp))
 
-                        val archivoLocal = if (archivo.url.isNotBlank()) java.io.File(archivo.url) else null
-                        val estaEnLocal = archivoLocal != null && archivoLocal.exists()
+                         val estaEnLocal = archivoComunitarioLocal(context, comunidadId, archivo) != null
+                         val progreso = progresoArchivos[archivo.id]
+                         val enCurso = progreso is ProgresoArchivoLan.Descargando || progreso == ProgresoArchivoLan.BuscandoOrigen
+                         val etiqueta = when {
+                             estaEnLocal -> "ABRIR"
+                             archivo.descriptor == null || progreso == ProgresoArchivoLan.SinDescriptor -> "SIN FIRMA VÁLIDA"
+                             progreso == ProgresoArchivoLan.BuscandoOrigen -> "Buscando origen"
+                             progreso == ProgresoArchivoLan.SinOrigen -> "Sin origen LAN · Reintentar"
+                             progreso == ProgresoArchivoLan.EsperandoConexion -> "Esperando respuesta LAN"
+                             progreso == ProgresoArchivoLan.Fallo -> "Reintentar"
+                             progreso is ProgresoArchivoLan.Descargando && progreso.total > 0 ->
+                                 "${(progreso.bytes * 100 / progreso.total).coerceIn(0, 100)} %"
+                             else -> "Descargar por LAN"
+                         }
 
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(MaterialTheme.colorScheme.surface)
                                 .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(6.dp))
-                                .clickable {
+                                 .clickable(enabled = estaEnLocal || (archivo.descriptor != null && !enCurso)) {
                                     if (estaEnLocal) {
-                                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                                            setDataAndType(Uri.parse(archivo.url), archivo.tipoMime.ifBlank { "*/*" })
-                                            flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                                        }
                                         try {
+                                            val intent = requireNotNull(intentAbrirArchivoComunitario(context, comunidadId, archivo))
                                             context.startActivity(intent)
-                                        } catch (e: Exception) {
+                                        } catch (_: Exception) {
                                             android.widget.Toast.makeText(context, "No se pudo abrir el archivo", android.widget.Toast.LENGTH_SHORT).show()
                                         }
                                     } else {
-                                        if (liderId.isNotBlank()) {
-                                            onDescargarArchivo(archivo.id, liderId)
-                                            android.widget.Toast.makeText(context, "Solicitando descarga por LAN...", android.widget.Toast.LENGTH_SHORT).show()
-                                        } else {
-                                            android.widget.Toast.makeText(context, "No hay pares LAN disponibles", android.widget.Toast.LENGTH_SHORT).show()
-                                        }
+                                         onDescargarArchivo(archivo.id)
                                     }
                                 }
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                         ) {
                             Text(
-                                text = if (estaEnLocal) "⬇ ABRIR" else "⬇ LAN",
+                                 text = etiqueta,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace,

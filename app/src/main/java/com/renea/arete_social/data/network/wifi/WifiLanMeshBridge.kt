@@ -10,6 +10,7 @@ import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.mesh.PeerConnection
 import com.renea.arete_social.domain.model.Dispositivo
+import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -132,7 +133,7 @@ class WifiLanMeshBridge(
             networkCallback = cb
             cm?.registerNetworkCallback(request, cb)
         } catch (e: Exception) {
-            Log.w(TAG, "No se pudo registrar NetworkCallback para Wi-Fi: ${e.message}")
+            Log.w(TAG, "No se pudo registrar el observador Wi-Fi (${e.javaClass.simpleName})")
         }
 
         crearTransporte(id)
@@ -197,7 +198,7 @@ class WifiLanMeshBridge(
                     if (encolado) flows.getOrPut(peer.id) { MutableSharedFlow(extraBufferCapacity = 128) }.tryEmit(packet)
                     encolado
                 } catch (e: Exception) {
-                    Log.w(TAG, "Paquete LAN inválido descartado", e)
+                    Log.w(TAG, "Paquete LAN inválido descartado (${e.javaClass.simpleName})")
                     false
                 }
             },
@@ -238,10 +239,7 @@ class WifiLanMeshBridge(
         val peerInfo = peers[peerId] ?: return false
         val t = transport ?: return false
         val bytes = json.encodeToString(packet).toByteArray(Charsets.UTF_8)
-        val esJuegoTiempoReal =
-            packet.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH ||
-                packet.chatId == com.renea.arete_social.domain.model.ProtocoloCanalesMesh.CANAL_AHORCADO_MATCH
-        val res = if (esJuegoTiempoReal) {
+        val res = if (ProtocoloCanalesMesh.esCanalJuegoMichi(packet.chatId)) {
             t.sendFast(peerInfo.peer, bytes)
         } else {
             t.send(peerInfo.peer, bytes)
@@ -254,7 +252,7 @@ class WifiLanMeshBridge(
             val fails = (consecutiveSendFailures[peerId] ?: 0) + 1
             consecutiveSendFailures[peerId] = fails
             if (!estaEnWifi() || fails >= 3) {
-                Log.w(TAG, "Envío LAN a $peerId falló $fails veces (${res.exceptionOrNull()?.message}): removiendo")
+                Log.w(TAG, "Envío LAN falló $fails veces (${res.exceptionOrNull()?.javaClass?.simpleName}); retirando ruta")
                 remove(peerId)
             }
             false

@@ -4,6 +4,11 @@ import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.model.Dispositivo
 import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
+import com.renea.arete_social.feature.juegos.mesh.CanalLocalJuegoMichi
+import com.renea.arete_social.feature.juegos.mesh.RetoLocalSeleccionado
+import com.renea.arete_social.feature.juegos.mesh.RutaLocalJuego
+import com.renea.arete_social.feature.juegos.mesh.fusionarParesDeRadio
+import com.renea.arete_social.feature.juegos.mesh.normalizarIdJuego
 import com.renea.arete_social.feature.miausnake.match.EnvelopeDecode
 import com.renea.arete_social.feature.miausnake.match.InboundMatch
 import com.renea.arete_social.feature.miausnake.match.MatchCodec
@@ -16,7 +21,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.mapNotNull
 
 /**
@@ -28,15 +32,20 @@ class AreteMatchTransport(
     private val miIdProveedor: () -> String?,
     private val forceBleConnect: (String) -> Unit = {},
     private val refreshWifi: () -> Unit = {},
-    private val onRealtimeModeChanged: (peerId: String?, enabled: Boolean) -> Unit = { _, _ -> }
+    private val onRealtimeModeChanged: (peerId: String?, enabled: Boolean) -> Unit = { _, _ -> },
+    invitacionInicial: PaqueteMesh? = null
 ) : MatchTransport {
 
     private val _preference = MutableStateFlow(MatchLinkPreference.AUTO)
     val linkPreference: StateFlow<MatchLinkPreference> = _preference.asStateFlow()
 
-    override val incoming: Flow<InboundMatch> = router.todosLosPaquetesEntrantes()
-        .filter { it.chatId == ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH }
-        .mapNotNull { toInbound(it) }
+    private val canal = CanalLocalJuegoMichi(router, ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH, miIdProveedor)
+    private val reto = invitacionInicial?.let { paquete ->
+        (MatchCodec.decode(paquete.contenido) as? EnvelopeDecode.Ok)?.envelope?.let {
+            RetoLocalSeleccionado(paquete, it.sessionId)
+        }
+    }
+    override val incoming: Flow<InboundMatch> = canal.entrantes(invitacionInicial).mapNotNull(::toInbound)
 
     override val linkedPeers: StateFlow<Int> get() = router.peersLocalesConectados
 
@@ -45,7 +54,7 @@ class AreteMatchTransport(
     }
 
     override fun activeChannelsFor(peerId: String): Set<String> =
-        router.canalesDePeer(peerId).intersect(allowedChannels(_preference.value))
+        router.canalesDePeer(peerId).intersect(rutaLocal(_preference.value).canales)
 
     override fun setRealtimeMode(peerId: String?, enabled: Boolean) {
         onRealtimeModeChanged(peerId, enabled)
@@ -57,47 +66,23 @@ class AreteMatchTransport(
         if (pref != MatchLinkPreference.BLUETOOTH) refreshWifi()
     }
 
-    private fun allowedChannels(pref: MatchLinkPreference): Set<String> = when (pref) {
-        MatchLinkPreference.AUTO -> setOf("wifi", "ble")
-        MatchLinkPreference.BLUETOOTH -> setOf("ble")
-        MatchLinkPreference.WIFI -> setOf("wifi")
+    private fun rutaLocal(pref: MatchLinkPreference): RutaLocalJuego = when (pref) {
+        MatchLinkPreference.AUTO -> RutaLocalJuego.AUTOMATICA
+        MatchLinkPreference.BLUETOOTH -> RutaLocalJuego.BLUETOOTH
+        MatchLinkPreference.WIFI -> RutaLocalJuego.WIFI
     }
 
     override suspend fun send(peerId: String, envelope: MatchEnvelope): Boolean {
         val miId = miIdProveedor() ?: return false
-        val pref = _preference.value
-        val allowed = allowedChannels(pref)
+        val ruta = rutaLocal(_preference.value)
         val text = runCatching { MatchCodec.encode(envelope) }.getOrNull() ?: return false
-        val crudo = PaqueteMesh(
-            id = envelope.messageId,
-            chatId = ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH,
-            remitenteId = miId,
-            destinatarioId = peerId,
-            contenido = text,
-            ttl = 1,
-            timestamp = System.currentTimeMillis()
-        )
-        return runCatching {
-            val firmado = router.firmarPaquete(crudo)
-            val dirigidoOk = router.enviarPorTransporte(peerId, firmado, allowed)
-            if (dirigidoOk) return@runCatching true
-            val localOk = pref == MatchLinkPreference.AUTO && router.reenviarLocal(firmado, allowed)
-            if (!localOk) ensurePeerLink(peerId)
-            localOk
-        }.getOrDefault(false)
+        return canal.enviar(miId, peerId, envelope.messageId, text, ruta) { ensurePeerLink(peerId) }
     }
 
     private fun toInbound(p: PaqueteMesh): InboundMatch? {
-        val miId = miIdProveedor() ?: return null
-        if (mismoId(p.remitenteId, miId) || !mismoId(p.destinatarioId, miId)) return null
         val env = (MatchCodec.decode(p.contenido) as? EnvelopeDecode.Ok)?.envelope ?: return null
+        if (reto?.coincide(env.sessionId, p.remitenteId) == false) return null
         return InboundMatch(env, p.remitenteId, signed = p.firma != null && p.clavePublicaRemitente != null)
-    }
-
-    private fun mismoId(a: String?, b: String?): Boolean {
-        if (a == null || b == null) return false
-        fun n(s: String) = s.trim().lowercase().replace("-", "")
-        return n(a) == n(b)
     }
 }
 
@@ -113,61 +98,23 @@ class AreteNearby(
     private val miIdProveedor: () -> String?,
     private val router: MessageRouter
 ) {
-    private fun normalizarId(raw: String?): String =
-        raw?.trim()?.lowercase()?.replace("-", "").orEmpty()
-
     fun peers(): Flow<List<NearbyPeer>> = combine(
         bleDevices,
         wifiDevices,
         friendsIds
     ) { bleList, wifiList, amigos ->
-        val yoNorm = normalizarId(miIdProveedor())
-        val amigosNorm = amigos.map { normalizarId(it) }.toHashSet()
-        data class Acc(
-            val userId: String,
-            var displayName: String,
-            var viaBle: Boolean = false,
-            var viaWifi: Boolean = false,
-            var rssi: Int? = null
-        )
-        val mapa = LinkedHashMap<String, Acc>()
-
-        fun upsert(d: Dispositivo, isBle: Boolean, isWifi: Boolean) {
-            val uid = d.usuarioId?.takeIf { it.isNotBlank() } ?: return
-            val key = normalizarId(uid)
-            if (key.isEmpty() || key == yoNorm) return
-            val resolved = nameResolver(uid)?.takeIf { it.isNotBlank() } ?: d.nombre
-            val channels = router.canalesDePeer(uid)
-            val prev = mapa[key]
-            if (prev == null) {
-                mapa[key] = Acc(
-                    userId = uid,
-                    displayName = resolved,
-                    viaBle = isBle || "ble" in channels,
-                    viaWifi = isWifi || "wifi" in channels,
-                    rssi = if (isBle) d.señal else null
-                )
-            } else {
-                prev.viaBle = prev.viaBle || isBle || "ble" in channels
-                prev.viaWifi = prev.viaWifi || isWifi || "wifi" in channels
-                if (isBle && d.señal != null) prev.rssi = d.señal
-                if (resolved.isNotBlank() && !resolved.startsWith("Aréte (") && !resolved.startsWith("Nodo ")) {
-                    prev.displayName = resolved
-                }
-            }
-        }
-
-        bleList.forEach { upsert(it, isBle = true, isWifi = false) }
-        wifiList.forEach { upsert(it, isBle = false, isWifi = true) }
-
-        mapa.entries.map { (key, acc) ->
+        val miId = miIdProveedor()
+        val amigosNorm = amigos.map(::normalizarIdJuego).toHashSet()
+        fusionarParesDeRadio(bleList, wifiList, miId, nameResolver, router::canalesDePeer).map { par ->
+            // Esta vista conserva sus etiquetas históricas: muestran tanto detección como enlace.
+            val rutasVisibles = par.detectadoPor + par.enlaces
             NearbyPeer(
-                userId = acc.userId,
-                displayName = acc.displayName,
-                isFriend = key in amigosNorm,
-                viaBluetooth = acc.viaBle,
-                viaWifi = acc.viaWifi,
-                rssi = acc.rssi
+                userId = par.usuarioId,
+                displayName = par.nombre,
+                isFriend = par.clave in amigosNorm,
+                viaBluetooth = RutaLocalJuego.BLUETOOTH in rutasVisibles,
+                viaWifi = RutaLocalJuego.WIFI in rutasVisibles,
+                rssi = par.rssiBluetooth
             )
         }.sortedWith(
             compareByDescending<NearbyPeer> { it.isFriend }
@@ -179,11 +126,11 @@ class AreteNearby(
 
     fun offlineFriends(visiblePeers: List<NearbyPeer>): Flow<List<NearbyPeer>> =
         friendsIds.mapNotNull { amigos ->
-            val yoNorm = normalizarId(miIdProveedor())
-            val visibles = visiblePeers.map { normalizarId(it.userId) }.toHashSet()
+            val yoNorm = normalizarIdJuego(miIdProveedor())
+            val visibles = visiblePeers.map { normalizarIdJuego(it.userId) }.toHashSet()
             amigos.asSequence()
-                .filter { normalizarId(it).isNotEmpty() && normalizarId(it) != yoNorm && normalizarId(it) !in visibles }
-                .distinctBy { normalizarId(it) }
+                .filter { normalizarIdJuego(it).isNotEmpty() && normalizarIdJuego(it) != yoNorm && normalizarIdJuego(it) !in visibles }
+                .distinctBy(::normalizarIdJuego)
                 .map { fid ->
                     NearbyPeer(
                         userId = fid,

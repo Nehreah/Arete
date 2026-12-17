@@ -58,6 +58,11 @@ object ProtocoloCanalesMesh {
     /** Ahorcado de Michi · duelo y cooperativo cercano. Plano de control del juego: nunca es un chat. */
     const val CANAL_AHORCADO_MATCH = "ahorcado-match"
 
+    private val canalesJuegoMichi = setOf(CANAL_MIAUSNAKE_MATCH, CANAL_AHORCADO_MATCH)
+
+    /** Registro exacto de canales de juego: solo los inscritos reciben trato efímero y de baja latencia. */
+    fun esCanalJuegoMichi(chatId: String): Boolean = chatId in canalesJuegoMichi
+
     /** Canal técnico de señales de llamadas y alertas: nunca es un chat. */
     const val CANAL_SENALES_MESH = "senales-mesh"
 
@@ -78,26 +83,29 @@ object ProtocoloCanalesMesh {
 
     /** Prefijo de transferencia de archivos de comunidad por Wi-Fi LAN. */
     const val CANAL_ARCHIVOS_LAN_PREFIX = "com-files-lan:"
+    const val CANAL_FOTOS_BITACORA_LAN = "bitacora-fotos-lan"
+
+    fun esCanalSoloLan(chatId: String): Boolean =
+        chatId == CANAL_FOTOS_BITACORA_LAN || chatId.startsWith(CANAL_ARCHIVOS_LAN_PREFIX)
 
     /** Conjunto de canales de control P2P que no son mensajes de chat. */
     val CANALES_CONTROL_P2P = setOf(
         CANAL_PERFIL_SYNC,
         CANAL_PERFIL_MEDIA,
         CANAL_PERFIL_SEC,
+        CANAL_FOTOS_BITACORA_LAN,
         CANAL_EVENT_SYNC,
         CANAL_CARTAS_MESH,
         CANAL_PASE_DESCUBRIMIENTO,
         CANAL_IDENT_SYNC,
         CANAL_RECIBO_DM,
         CANAL_GATT_AUTH,
-        CANAL_MIAUSNAKE_MATCH,
-        CANAL_AHORCADO_MATCH,
         CANAL_SENALES_MESH,
         CANAL_ENCUENTROS_MESH,
         CANAL_VISITA_SYNC,
         CANAL_AMBIENTE_SYNC,
         com.renea.arete_social.domain.mesh.MichiPrivateChannel.ID
-    )
+    ) + canalesJuegoMichi
 
     /**
      * Devuelve true si el chatId corresponde a un canal de control P2P (nunca chat visible).

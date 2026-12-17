@@ -47,6 +47,7 @@ import com.renea.arete_social.feature.tamagotchi.model.PetEntity
 import com.renea.arete_social.feature.tamagotchi.model.PetMood
 import com.renea.arete_social.feature.tamagotchi.model.PetType
 import com.renea.arete_social.feature.tamagotchi.model.PetStage
+import com.renea.arete_social.gui.tamagotchi.theme.DangerRed
 import com.renea.arete_social.gui.tamagotchi.theme.PetPalette
 import com.renea.arete_social.gui.theme.CicloDia
 import com.renea.arete_social.gui.theme.LocalCicloDia
@@ -323,7 +324,7 @@ internal fun colorDeAnimo(mood: PetMood): Color = when (mood) {
     PetMood.FELIZ -> PetPalette.Health
     PetMood.NORMAL -> PetPalette.Energy
     PetMood.DORMIDO -> PetPalette.Hygiene
-    PetMood.ENFERMO -> Color(0xFFE5484D)
+    PetMood.ENFERMO -> DangerRed
     PetMood.HAMBRIENTO -> PetPalette.Hunger
     PetMood.SUCIO -> Color(0xFF65A30D)
     PetMood.CANSADO -> Color(0xFF7C3AED)

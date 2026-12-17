@@ -7,12 +7,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.renea.arete_social.feature.lugares.LugarDetalleUiState
 import com.renea.arete_social.feature.lugares.LugarDetalleViewModel
 import com.renea.arete_social.gui.theme.RadarBody
@@ -31,7 +31,7 @@ fun LugarDetalleScreen(
     onCrearEventoAqui: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val estado by viewModel.estado.collectAsState()
+    val estado by viewModel.estado.collectAsStateWithLifecycle()
     var refrescando by remember { mutableStateOf(false) }
     if (estado !is LugarDetalleUiState.Cargando) refrescando = false
 

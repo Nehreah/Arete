@@ -70,6 +70,8 @@ import com.renea.arete_social.feature.ahorcado.integration.mesh.AreteAhorcadoCer
 import com.renea.arete_social.feature.ahorcado.integration.mesh.AreteAhorcadoTransport
 import com.renea.arete_social.feature.ahorcado.integration.texto
 import com.renea.arete_social.feature.ahorcado.match.CoopCoordinator
+import com.renea.arete_social.feature.juegos.mesh.InvitacionMichiVigente
+import com.renea.arete_social.feature.ahorcado.integration.mesh.modoInvitacionCoop
 import com.renea.arete_social.feature.ahorcado.match.DueloCoordinator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -94,10 +96,11 @@ private enum class CategoriaDificultad(val titulo: String) {
  * El Ahorcado dentro de Michi: pantalla completa abierta desde ANALIZAR → «Desfragmentar».
  */
 @Composable
-fun AhorcadoEnMichi(
+internal fun AhorcadoEnMichi(
     coordinator: AhorcadoSessionCoordinator,
     nombreMascota: String,
     interrumpirPorLlamada: Boolean = false,
+    invitacionInicial: InvitacionMichiVigente? = null,
     onCerrar: (CierreAhorcado?) -> Unit
 ) {
     val estado by coordinator.estado.collectAsState()
@@ -124,15 +127,20 @@ fun AhorcadoEnMichi(
     var ultimoRegistro by remember { mutableStateOf<RegistroCampana?>(null) }
     var registradaEnPartida by remember { mutableIntStateOf(-1) }
 
-    var enDuelo by remember { mutableStateOf(false) }
-    var enCoop by remember { mutableStateOf(false) }
-    val dueloScopeJob = remember { SupervisorJob() }
+    val iniciarCooperativo = invitacionInicial?.modo == modoInvitacionCoop
+    var enDuelo by remember(invitacionInicial) {
+        mutableStateOf(invitacionInicial != null && !iniciarCooperativo)
+    }
+    var enCoop by remember(invitacionInicial) {
+        mutableStateOf(invitacionInicial != null && iniciarCooperativo)
+    }
+    val dueloScopeJob = remember(invitacionInicial) { SupervisorJob() }
     val cercanos = remember {
         val c = (contexto.applicationContext as? AreteApp)?.contenedor ?: return@remember null
         val yo: () -> String? = { runCatching { c.usuarioIdActual() }.getOrNull() }
         AreteAhorcadoCercanos(c.detectorProximidad, yo)
     }
-    val duelo = remember {
+    val duelo = remember(dueloScopeJob) {
         val c = (contexto.applicationContext as? AreteApp)?.contenedor
         if (!FeatureFlags.AHORCADO_DUELO || c == null || cercanos == null) {
             null
@@ -140,7 +148,7 @@ fun AhorcadoEnMichi(
             val yo: () -> String? = { runCatching { c.usuarioIdActual() }.getOrNull() }
             Pair(
                 DueloCoordinator(
-                    transport = AreteAhorcadoTransport(c.messageRouter, yo),
+                    transport = AreteAhorcadoTransport(c.messageRouter, yo, invitacionInicial?.paquete?.takeUnless { iniciarCooperativo }),
                     meProvider = yo,
                     nameProvider = { nombreMascota },
                     contenidoProvider = { contenido.getOrNull() },
@@ -151,7 +159,7 @@ fun AhorcadoEnMichi(
             )
         }
     }
-    val coop = remember {
+    val coop = remember(dueloScopeJob) {
         val c = (contexto.applicationContext as? AreteApp)?.contenedor
         if (!FeatureFlags.AHORCADO_COOP || c == null || cercanos == null) {
             null
@@ -159,7 +167,7 @@ fun AhorcadoEnMichi(
             val yo: () -> String? = { runCatching { c.usuarioIdActual() }.getOrNull() }
             Pair(
                 CoopCoordinator(
-                    transport = AreteAhorcadoTransport(c.messageRouter, yo),
+                    transport = AreteAhorcadoTransport(c.messageRouter, yo, invitacionInicial?.paquete?.takeIf { iniciarCooperativo }),
                     meProvider = yo,
                     nameProvider = { nombreMascota },
                     contenidoProvider = { contenido.getOrNull() },
@@ -374,12 +382,14 @@ fun AhorcadoEnMichi(
                     cercanos = duelo.second.peers(),
                     reglas = AhorcadoBalance.reglasLibre(),
                     dificultadInicial = dificultad,
-                    onClose = { enDuelo = false }
+                    soloInvitacion = invitacionInicial != null,
+                    onClose = { if (invitacionInicial != null) onCerrar(null) else enDuelo = false }
                 )
                 enCoop && coop != null -> CoopHub(
                     coordinator = coop.first,
                     cercanos = coop.second.peers(),
-                    onClose = { enCoop = false }
+                    soloInvitacion = invitacionInicial != null,
+                    onClose = { if (invitacionInicial != null) onCerrar(null) else enCoop = false }
                 )
                 c != null && numPartida >= 0 && numPartida == partidaDelControlador -> {
                     val conSesion = c.sesionId != null

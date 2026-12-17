@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import com.renea.arete_social.data.local.prefs.PreferenciasCifradasFactory
 import java.util.concurrent.ConcurrentHashMap
 
 private const val PREFS_NAME_CIFRADO = "antired_pines_cifrado"
@@ -43,16 +43,7 @@ class PinesIdentidad(
 
     private fun abrirPrefsCifradas(ctx: Context): SharedPreferences {
         return runCatching {
-            val masterKey = MasterKey.Builder(ctx)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            EncryptedSharedPreferences.create(
-                ctx,
-                PREFS_NAME_CIFRADO,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
+            PreferenciasCifradasFactory.abrir(ctx, PREFS_NAME_CIFRADO)
         }.getOrElse { error ->
             Log.e(TAG, "Keystore no disponible para pines de identidad. Fallando cerrado por seguridad.", error)
             throw SecurityException("Almacén seguro de pines de identidad no disponible: ${error.message}", error)

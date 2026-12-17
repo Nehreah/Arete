@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -119,7 +120,10 @@ fun ContenidoRadar(
     focoCoordenadas: PuntoMapa? = null,
     onConsumirFocoCoordenadas: () -> Unit = {},
     modifier: Modifier = Modifier,
-    mapaVisible: Boolean = true
+    mapaVisible: Boolean = true,
+    permisoBle: Boolean = false,
+    bluetoothActivo: Boolean = false,
+    permisoLan: Boolean = false
 ) {
     val estadoPerfil by perfilViewModel.estado.collectAsState()
 
@@ -601,6 +605,10 @@ fun ContenidoRadar(
 
             // Panel compacto de personas cercanas.
             panelMapaActivo?.takeIf { it == "personas" }?.let { panel ->
+                var diagnostico by remember { mutableStateOf<DiagnosticoRedCercanos?>(null) }
+                diagnostico?.let { resumen ->
+                    DialogoDiagnosticoRedCercanos(resumen) { diagnostico = null }
+                }
                 val colorBordePanel = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f)
                 Surface(
                     modifier = Modifier
@@ -644,6 +652,22 @@ fun ContenidoRadar(
                                 Text("✕", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                             }
                         }
+
+                        TextButton(onClick = {
+                            val rutas = estado.personasCercanas.mapNotNull { it.usuarioId }.distinct()
+                                .map(contenedor::canalesLocalesAutenticados)
+                            diagnostico = DiagnosticoRedCercanos(
+                                permisoBle = permisoBle,
+                                bluetoothActivo = bluetoothActivo,
+                                permisoLan = permisoLan,
+                                detectados = estado.personasCercanas.size,
+                                detectadosLan = contenedor.wifiLanMesh.dispositivos.value.size,
+                                rutasBle = rutas.count { "ble" in it },
+                                rutasLan = rutas.count { "wifi" in it },
+                                puenteInternetActivo = contenedor.internetMesh.conectadoAInternet.value &&
+                                    contenedor.internetMesh.relayRegistrado
+                            )
+                        }) { Text("Diagnóstico de conexión") }
 
                         if (panel == "personas") {
                             if (estado.personasCercanas.isEmpty()) {
@@ -694,7 +718,7 @@ fun ContenidoRadar(
                                                 )
                                                 Text(
                                                     text = when {
-                                                        persona.detectadoPorLan -> "En tu red local"
+                                                        persona.detectadoPorLan -> "Detectado por Wi-Fi local"
                                                         persona.distanciaMetros != null -> "A ${persona.distanciaMetros.toInt()} m"
                                                         else -> "Cerca de ti"
                                                     },

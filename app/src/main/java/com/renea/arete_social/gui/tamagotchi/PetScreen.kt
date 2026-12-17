@@ -68,20 +68,6 @@ import com.renea.arete_social.domain.proximity.DetectorProximidad
 import com.renea.arete_social.domain.repository.RepositorioEventos
 import com.renea.arete_social.domain.repository.RepositorioLibreria
 import com.renea.arete_social.domain.repository.RepositorioUsuarios
-import com.renea.arete_social.feature.ahorcado.integration.AhorcadoPlayBridgeLocal
-import com.renea.arete_social.feature.ahorcado.integration.AhorcadoSesionViewModel
-import com.renea.arete_social.feature.ahorcado.integration.AhorcadoSesionViewModelFactory
-import com.renea.arete_social.feature.ahorcado.integration.AhorcadoSessionCoordinator
-import com.renea.arete_social.feature.ahorcado.integration.CierreAhorcado
-import com.renea.arete_social.feature.ahorcado.integration.texto
-import com.renea.arete_social.feature.ahorcado.ui.AhorcadoEnMichi
-import com.renea.arete_social.feature.miausnake.integration.CierreSnake
-import com.renea.arete_social.feature.miausnake.integration.MiauSnakeSesionViewModel
-import com.renea.arete_social.feature.miausnake.integration.MiauSnakeSesionViewModelFactory
-import com.renea.arete_social.feature.miausnake.integration.MichiPlayBridgeLocal
-import com.renea.arete_social.feature.miausnake.integration.SnakeSessionCoordinator
-import com.renea.arete_social.feature.miausnake.integration.texto
-import com.renea.arete_social.feature.miausnake.ui.host.MiauSnakeEnMichi
 import com.renea.arete_social.feature.personajes.data.RepositorioCasaLocal
 import com.renea.arete_social.feature.personajes.data.RepositorioPersonajesLocal
 import com.renea.arete_social.feature.personajes.logic.MotorAmbiente
@@ -89,6 +75,8 @@ import com.renea.arete_social.feature.personajes.model.ambiente.CatalogoAmbiente
 import com.renea.arete_social.feature.personajes.model.ambiente.PersonajeEnAmbiente
 import com.renea.arete_social.feature.personajes.model.ambiente.TipoAmbiente
 import com.renea.arete_social.feature.personajes.model.escena.CoordenadaTile
+import com.renea.arete_social.feature.juegos.JuegoMichiId
+import com.renea.arete_social.feature.juegos.JuegosMichiIds
 import com.renea.arete_social.feature.tamagotchi.data.PetRepository
 import com.renea.arete_social.feature.tamagotchi.logic.canPlay
 import com.renea.arete_social.feature.tamagotchi.logic.rasgos
@@ -106,14 +94,13 @@ import com.renea.arete_social.gui.personajes.CasaScreen
 import com.renea.arete_social.gui.personajes.MundoSocialContent
 import com.renea.arete_social.gui.personajes.VisitasScreen
 import com.renea.arete_social.gui.tamagotchi.theme.DangerRed
+import com.renea.arete_social.gui.tamagotchi.theme.FormaTarjetaMichi
 import com.renea.arete_social.gui.tamagotchi.theme.PetGameTheme
 import com.renea.arete_social.gui.tamagotchi.theme.PetPalette
 import com.renea.arete_social.gui.tamagotchi.theme.SuccessGreen
 import com.renea.arete_social.gui.theme.AreteDimens
 import com.renea.arete_social.gui.theme.RadarButton
 import kotlinx.coroutines.launch
-
-private enum class PetGame { SNAKE, HANGMAN }
 
 private enum class PetTab(val titulo: String) {
     COMPANERO("Compañero"),
@@ -195,14 +182,7 @@ fun PetScreen(
         it.petType == PetType.GATO && it.stage != PetStage.HUEVO
     } == true
     LaunchedEffect(eligible) { onImmersiveAvailability(eligible) }
-    val snakeFactory = remember(repository, ownerId) {
-        MiauSnakeSesionViewModelFactory(MichiPlayBridgeLocal(repository, ownerId))
-    }
-    val snakeVm: MiauSnakeSesionViewModel = viewModel(key = "snake_$ownerId", factory = snakeFactory)
-    val ahorcadoFactory = remember(repository, ownerId) {
-        AhorcadoSesionViewModelFactory(AhorcadoPlayBridgeLocal(repository, ownerId))
-    }
-    val ahorcadoVm: AhorcadoSesionViewModel = viewModel(key = "ahorcado_$ownerId", factory = ahorcadoFactory)
+    val juegos = recordarJuegosMichi(repository, ownerId)
     var refrescando by remember { mutableStateOf(false) }
 
     if (showHatch) {
@@ -223,8 +203,7 @@ fun PetScreen(
                 modifier = Modifier.fillMaxSize(),
                 ownerId = ownerId,
                 repositorioUsuarios = repositorioUsuarios,
-                coordinadorSnake = snakeVm.coordinator,
-                coordinadorAhorcado = ahorcadoVm.coordinator,
+                juegos = juegos,
                 onEstadoCambiado = onEstadoCambiado,
                 inmersivo = inmersivo,
                 onWindowSurfaceChanged = onWindowSurfaceChanged,
@@ -274,8 +253,7 @@ private fun PetScreenContent(
     modifier: Modifier,
     ownerId: String,
     repositorioUsuarios: RepositorioUsuarios?,
-    coordinadorSnake: SnakeSessionCoordinator,
-    coordinadorAhorcado: AhorcadoSessionCoordinator,
+    juegos: Map<JuegoMichiId, PantallaJuegoMichi>,
     onEstadoCambiado: ((String?, Long?) -> Unit)? = null,
     inmersivo: Boolean = false,
     onWindowSurfaceChanged: (MichiPetSurface) -> Unit = {},
@@ -293,10 +271,10 @@ private fun PetScreenContent(
     var dialogoNombre by remember { mutableStateOf(false) }
     var dialogoEstadoParche by remember { mutableStateOf(false) }
     var chatMichiAbierto by remember { mutableStateOf(false) }
-    var activeGame by remember { mutableStateOf<PetGame?>(null) }
-    var snakeDesdeTunel by remember { mutableStateOf(false) }
-    val snakeAbierto = activeGame == PetGame.SNAKE
-    val ahorcadoAbierto = activeGame == PetGame.HANGMAN
+    var activeGame by remember { mutableStateOf<JuegoMichiId?>(null) }
+    var juegoDesdeTunel by remember { mutableStateOf(false) }
+    val snakeAbierto = activeGame == JuegosMichiIds.Snake
+    val ahorcadoAbierto = activeGame == JuegosMichiIds.Ahorcado
     val gameOpen = activeGame != null
     val surface = when {
         gameOpen -> MichiPetSurface.GAME
@@ -314,16 +292,16 @@ private fun PetScreenContent(
         else if (portraitReady) gameMounted = true
     }
 
-    fun abrirJuego(juego: PetGame, desdeTunel: Boolean = false) {
+    fun abrirJuego(juego: JuegoMichiId, desdeTunel: Boolean = false) {
         if (activeGame != null) return
-        snakeDesdeTunel = juego == PetGame.SNAKE && desdeTunel
+        juegoDesdeTunel = desdeTunel
         gameMounted = false
         activeGame = juego
         onWindowSurfaceChanged(MichiPetSurface.GAME)
     }
     fun cerrarJuego() {
         activeGame = null
-        snakeDesdeTunel = false
+        juegoDesdeTunel = false
         gameMounted = false
         onWindowSurfaceChanged(if (tabActual == PetTab.COMPANERO && vistaEspacio == null)
             MichiPetSurface.COMPANION else MichiPetSurface.SECONDARY)
@@ -346,7 +324,7 @@ private fun PetScreenContent(
     val selectorAnalizar = remember(vm) {
         SelectorAnalizar(
             desinfectar = vm::clean,
-            desfragmentar = { abrirJuego(PetGame.HANGMAN) }
+            desfragmentar = { abrirJuego(JuegosMichiIds.Ahorcado) }
         )
     }
 
@@ -472,7 +450,7 @@ private fun PetScreenContent(
         FoodSelectorDialog(
             chispasDisponibles = pet.chispas,
             onSelectFood = { dialogoComida = false; vm.feed(it) },
-            onSelectSnake = { dialogoComida = false; abrirJuego(PetGame.SNAKE) },
+            onSelectSnake = { dialogoComida = false; abrirJuego(JuegosMichiIds.Snake) },
             onDismiss = { dialogoComida = false }
         )
     }
@@ -508,26 +486,15 @@ private fun PetScreenContent(
         )
     }
     if (pet != null) ModalidadAnalizarDialog(selector = selectorAnalizar, nombreMascota = pet.name)
-    if (snakeAbierto && gameMounted && pet != null) {
-        MiauSnakeEnMichi(
-            coordinator = coordinadorSnake,
-            nombreMascota = pet.name,
-            iniciarDirecto = snakeDesdeTunel,
-            interrumpirPorLlamada = interrumpirPorLlamada,
-            onCerrar = { cierre ->
+    val juego = activeGame
+    if (juego != null && gameMounted && pet != null) {
+        MostrarJuegoMichi(
+            juego = juego,
+            catalogo = juegos,
+            entrada = EntradaJuegoMichi(pet.name, juegoDesdeTunel, interrumpirPorLlamada),
+            onCerrar = { celebracion ->
                 cerrarJuego()
-                if (cierre is CierreSnake.Recompensado) vm.celebrarJuegoExterno(cierre.texto(pet.name), PetActionType.FEED)
-            }
-        )
-    }
-    if (ahorcadoAbierto && gameMounted && pet != null) {
-        AhorcadoEnMichi(
-            coordinator = coordinadorAhorcado,
-            nombreMascota = pet.name,
-            interrumpirPorLlamada = interrumpirPorLlamada,
-            onCerrar = { cierre ->
-                cerrarJuego()
-                if (cierre is CierreAhorcado.Recompensado) vm.celebrarJuegoExterno(cierre.texto(pet.name), PetActionType.CLEAN)
+                if (celebracion != null) vm.celebrarJuegoExterno(celebracion.texto, celebracion.accion)
             }
         )
     }
@@ -559,11 +526,11 @@ private fun PetScreenContent(
                 scopeParche.launch { runCatching { repositorioUsuarios?.actualizarParcheMichi(ownerId, parcheActivo) } }
                 revisionParche++
             },
-            onSnake = { abrirJuego(PetGame.SNAKE) }, onHangman = { abrirJuego(PetGame.HANGMAN) },
+            onSnake = { abrirJuego(JuegosMichiIds.Snake) }, onHangman = { abrirJuego(JuegosMichiIds.Ahorcado) },
             snakeOpen = snakeAbierto, hangmanOpen = ahorcadoAbierto,
             windowReady = habitatReady,
             externalOverlay = !hostVisible || radarReport != null || chatMichiAbierto || dialogoNombre || dialogoEstadoParche || dialogoComida,
-            onTunnelEnter = { abrirJuego(PetGame.SNAKE, desdeTunel = true) },
+            onTunnelEnter = { abrirJuego(JuegosMichiIds.Snake, desdeTunel = true) },
             modifier = modifier
         )
         return
@@ -980,7 +947,7 @@ private fun DockCuidados(
 @Composable
 private fun TarjetaFueraDeLinea(onReiniciar: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val forma = RoundedCornerShape(RADIO_TARJETA)
+    val forma = FormaTarjetaMichi
     Column(
         modifier = Modifier
             .fillMaxWidth()

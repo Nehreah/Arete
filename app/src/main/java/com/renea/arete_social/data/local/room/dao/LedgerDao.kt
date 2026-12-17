@@ -20,6 +20,20 @@ interface LedgerDao {
     @Query("SELECT * FROM ledger_operation WHERE community_id_hex = :communityIdHex ORDER BY owner_head_seq ASC, device_seq ASC, rowid ASC")
     suspend fun getOperationsForCommunity(communityIdHex: String): List<LedgerOperationEntity>
 
+    @Query("""
+        SELECT * FROM ledger_operation WHERE community_id_hex = :comunidad
+        AND validation_status = 'CONFIRMED' AND operation_type IN (:tipos)
+        AND rowid < (SELECT rowid FROM ledger_operation WHERE community_id_hex = :comunidad AND op_id_hex = :aprobacion)
+        AND rowid > COALESCE(
+            (SELECT rowid FROM ledger_operation WHERE community_id_hex = :comunidad AND op_id_hex = :despuesDe),
+            0
+        )
+        ORDER BY rowid LIMIT :limite
+    """)
+    suspend fun operacionesAnterioresAlAlta(
+        comunidad: String, aprobacion: String, despuesDe: String?, tipos: List<Int>, limite: Int
+    ): List<LedgerOperationEntity>
+
     @Query("SELECT * FROM ledger_operation WHERE community_id_hex = :communityIdHex AND owner_head_seq > :afterOwnerSeq ORDER BY owner_head_seq ASC LIMIT :limit")
     suspend fun getOperationsSince(communityIdHex: String, afterOwnerSeq: Long, limit: Int = 200): List<LedgerOperationEntity>
 

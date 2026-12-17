@@ -8,10 +8,8 @@ import com.renea.arete_social.domain.model.esTipoComunidadAbierta
 import com.renea.arete_social.domain.repository.RepositorioComunidades
 import com.renea.arete_social.domain.repository.RepositorioEventos
 import com.renea.arete_social.domain.repository.RepositorioUsuarios
-import java.text.SimpleDateFormat
-import java.util.Date
+import com.renea.arete_social.domain.util.formatearFechaNumericaLocal
 import java.util.Locale
-import java.util.TimeZone
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,9 +37,17 @@ class ComunidadDetalleViewModel(
     val estado: StateFlow<ComunidadDetalleUiState> = _estado.asStateFlow()
 
     private var publicacionesMuro: List<PublicacionMuro> = emptyList()
+    private var archivosObservados: List<ArchivoComunidad>? = null
 
     init {
         cargar()
+        viewModelScope.launch {
+            repositorioComunidades.observarArchivosComunidad(comunidadId).collect { archivos ->
+                archivosObservados = archivos
+                val actual = _estado.value
+                if (actual is ComunidadDetalleUiState.Listo) _estado.value = actual.copy(archivos = archivos)
+            }
+        }
         if (syncManager != null) {
             viewModelScope.launch {
                 syncManager.eventosSincronizacion.collect { evento ->
@@ -60,6 +66,9 @@ class ComunidadDetalleViewModel(
                             if (evento.communityIdHex.equals(comunidadId, ignoreCase = true)) {
                                 cargar()
                             }
+                        }
+                        is com.renea.arete_social.data.mesh.sync.CommunityMeshSyncManager.SyncEvent.AvatarActualizado -> {
+                            if (evento.communityIdHex.equals(comunidadId, ignoreCase = true)) cargar()
                         }
                         else -> {}
                     }
@@ -207,7 +216,7 @@ class ComunidadDetalleViewModel(
                 publicaciones = publicacionesMuro,
                 miembros = listaMiembros,
                 eventos = listaEventos,
-                archivos = listaArchivos,
+                archivos = archivosObservados ?: listaArchivos,
                 solicitudesPendientes = solicitudes,
                 solicitudEnviada = solicitudEnviada,
                 contactosInvitables = invitables
@@ -221,49 +230,58 @@ class ComunidadDetalleViewModel(
         if (actual !is ComunidadDetalleUiState.Listo) return
 
         viewModelScope.launch {
-            com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades.inicializar(context)
-
-            val miUsuario = runCatching { repositorioUsuarios.obtenerPorId(usuarioId) }.getOrNull()
-            val miNombre = miUsuario?.nombre?.ifBlank { "Usuario" } ?: "Usuario"
-
-            var bytes: ByteArray? = null
-            var nombreArchivo = "Archivo_${System.currentTimeMillis()}"
-            var tipoMime = context.contentResolver.getType(uri) ?: "*/*"
-
-            runCatching {
-                bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                val cursor = context.contentResolver.query(uri, null, null, null, null)
-                cursor?.use {
-                    if (it.moveToFirst()) {
-                        val nameIndex = it.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                        if (nameIndex >= 0) {
-                            nombreArchivo = it.getString(nameIndex)
-                        }
-                    }
+            try {
+                val miUsuario = runCatching { repositorioUsuarios.obtenerPorId(usuarioId) }.getOrNull()
+                val miNombre = miUsuario?.nombre?.ifBlank { "Usuario" } ?: "Usuario"
+                val archivo = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val resolver = context.contentResolver
+                    val bytes = leerAdjunto(context, uri, ArchivoComunidad.MAX_BYTES, "El archivo supera los 54 MB.")
+                    val nombre = resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                    Triple(bytes, nombre ?: "Archivo_${System.currentTimeMillis()}", resolver.getType(uri) ?: "*/*")
                 }
-            }
-
-            val datos = bytes
-            if (datos != null && datos.isNotEmpty()) {
                 repositorioComunidades.subirArchivoComunidad(
                     comunidadId = comunidadId,
                     autorId = usuarioId,
                     autorNombre = miNombre,
-                    nombreArchivo = nombreArchivo,
-                    bytes = datos,
-                    tipoMime = tipoMime
+                    nombreArchivo = archivo.second,
+                    bytes = archivo.first,
+                    tipoMime = archivo.third
                 )
                 cargar()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(context, e.message ?: "No se pudo guardar el archivo.", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
     }
 
-    fun solicitarArchivosLan(destinoPeerId: String) {
-        repositorioComunidades.solicitarArchivosLan(comunidadId, destinoPeerId)
+    private fun leerAdjunto(context: android.content.Context, uri: android.net.Uri, limite: Int, exceso: String): ByteArray {
+        val resolver = context.contentResolver
+        val bytes = resolver.openInputStream(uri)?.use { entrada ->
+            val buffer = ByteArray(8192)
+            val salida = java.io.ByteArrayOutputStream()
+            while (true) {
+                val leidos = entrada.read(buffer)
+                if (leidos < 0) break
+                require(salida.size() + leidos <= limite) { exceso }
+                salida.write(buffer, 0, leidos)
+            }
+            salida.toByteArray()
+        }
+        require(bytes != null && bytes.isNotEmpty()) { "No se pudo leer el adjunto o está vacío." }
+        return bytes
     }
 
-    fun descargarArchivoLan(archivoId: String, destinoPeerId: String) {
-        repositorioComunidades.descargarArchivoLan(comunidadId, archivoId, destinoPeerId)
+    val progresoArchivosLan = repositorioComunidades.observarProgresoArchivosLan(comunidadId)
+
+    fun solicitarArchivosLan() {
+        repositorioComunidades.solicitarArchivosLan(comunidadId)
+    }
+
+    fun descargarArchivoLan(archivoId: String) {
+        repositorioComunidades.descargarArchivoLan(comunidadId, archivoId)
     }
 
     fun toggleMembresia() {
@@ -293,13 +311,16 @@ class ComunidadDetalleViewModel(
     fun publicar(
         context: android.content.Context,
         texto: String,
-        imagenUri: String? = null,
-        categoria: String = "Todos"
+        foto: ByteArray? = null,
+        categoria: String = "Todos",
+        alTerminar: (Boolean) -> Unit = {}
     ) {
         val actual = _estado.value
-        if (actual !is ComunidadDetalleUiState.Listo) return
         val textoLimpio = texto.trim()
-        if (textoLimpio.isEmpty() && imagenUri == null) return
+        if (actual !is ComunidadDetalleUiState.Listo || (textoLimpio.isEmpty() && foto == null)) {
+            alTerminar(false)
+            return
+        }
 
         viewModelScope.launch {
             com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades.inicializar(context)
@@ -307,34 +328,24 @@ class ComunidadDetalleViewModel(
             val miUsuario = runCatching { repositorioUsuarios.obtenerPorId(usuarioId) }.getOrNull()
             val miNombre = miUsuario?.nombre?.ifBlank { "Tú" } ?: "Tú"
 
-            var bytes: ByteArray? = null
-            var ext = "jpg"
-            if (!imagenUri.isNullOrBlank()) {
-                runCatching {
-                    val uri = android.net.Uri.parse(imagenUri)
-                    bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    val mime = context.contentResolver.getType(uri)
-                    if (mime?.contains("png") == true) ext = "png"
-                }
-            }
-
             try {
                 repositorioComunidades.crearPublicacionMuro(
                     comunidadId = comunidadId,
                     autorId = usuarioId,
                     autorNombre = miNombre,
                     contenido = textoLimpio,
-                    imagenBytes = bytes,
-                    extension = ext,
+                    imagenBytes = foto,
                     categoria = categoria
                 )
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 android.widget.Toast.makeText(context, e.message ?: "No se pudo publicar.", android.widget.Toast.LENGTH_SHORT).show()
+                alTerminar(false)
                 return@launch
             }
 
+            alTerminar(true)
             cargar()
         }
     }
@@ -408,21 +419,24 @@ class ComunidadDetalleViewModel(
         tipo: String,
         fotoBytes: ByteArray? = null,
         extension: String = "jpg",
+        onError: (String) -> Unit = {},
         onExito: () -> Unit = {}
     ) {
         val actual = _estado.value
         if (actual !is ComunidadDetalleUiState.Listo) return
 
         viewModelScope.launch {
-            runCatching {
-                var urlFoto = actual.comunidad.fotoUrl
-                if (fotoBytes != null && fotoBytes.isNotEmpty()) {
-                    urlFoto = repositorioComunidades.subirAvatarComunidad(comunidadId, fotoBytes, extension)
+            try {
+                val urlFoto = fotoBytes?.let {
+                    repositorioComunidades.subirAvatarComunidad(comunidadId, it, extension)
                 }
                 repositorioComunidades.actualizarComunidad(comunidadId, nombre, descripcion, tipo, urlFoto)
-            }.onSuccess {
                 cargar()
                 onExito()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onError(e.message ?: "No se pudo actualizar la comunidad.")
             }
         }
     }
@@ -540,10 +554,7 @@ class ComunidadDetalleViewModel(
 
     private fun formatearFecha(timestamp: Long): String {
         return try {
-            val sdf = SimpleDateFormat("dd/MM/yyyy, HH:mm", Locale.getDefault()).apply {
-                timeZone = TimeZone.getDefault()
-            }
-            sdf.format(Date(timestamp))
+            formatearFechaNumericaLocal(timestamp)
         } catch (_: Exception) {
             "Fecha programada"
         }

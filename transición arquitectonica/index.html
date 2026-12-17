@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Guía visual de la transición arquitectónica de Aréte: cómo está organizado hoy, cómo quedará y qué significa para Michi.">
+  <title>Transición arquitectónica de Aréte</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --fondo: #f5f7f3;
+      --superficie: #fff;
+      --texto: #172624;
+      --secundario: #465c56;
+      --acento: #145b4d;
+      --acento-claro: #e3f3ec;
+      --borde: #cbd9d2;
+      --barra: #152c28;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 5.5rem; }
+    body {
+      margin: 0;
+      background: var(--fondo);
+      color: var(--texto);
+      font: 1rem/1.6 system-ui, sans-serif;
+    }
+    a { color: var(--acento); }
+    :focus-visible { outline: 3px solid #b05500; outline-offset: 3px; }
+    .contenedor { width: min(100% - 2rem, 68rem); margin-inline: auto; }
+    .salto {
+      position: fixed;
+      z-index: 2;
+      top: .65rem;
+      left: .65rem;
+      padding: .5rem .8rem;
+      background: var(--superficie);
+      transform: translateY(-180%);
+    }
+    .salto:focus { transform: translateY(0); }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      background: var(--barra);
+    }
+    nav {
+      display: flex;
+      align-items: center;
+      gap: .35rem;
+      overflow-x: auto;
+      padding: .45rem .25rem;
+    }
+    nav a {
+      flex: none;
+      padding: .45rem .65rem;
+      border-radius: .4rem;
+      color: #f3fff9;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    nav a:hover, nav a:focus-visible { background: #31594e; }
+    nav a:focus-visible { outline-color: #ffe2a1; outline-offset: -2px; }
+    .marca { margin-right: .6rem; font-weight: 750; }
+    main { padding-bottom: 3rem; }
+    .intro {
+      padding: clamp(1.5rem, 6vw, 4rem);
+      margin-block: 2rem 3rem;
+      background: var(--acento-claro);
+      border: 1px solid var(--borde);
+      border-radius: 1rem;
+    }
+    .etiqueta {
+      color: var(--acento);
+      font-size: .78rem;
+      font-weight: 750;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+    }
+    h1, h2, h3 { line-height: 1.15; }
+    h1 { max-width: 19ch; margin-block: .3rem 1rem; font-size: clamp(2.1rem, 6vw, 4rem); }
+    h2 { margin-block: .25rem 1rem; font-size: clamp(1.55rem, 4vw, 2.15rem); }
+    h3 { margin-top: 0; font-size: 1.15rem; }
+    p { max-width: 72ch; }
+    .intro p:last-child, .tarjeta p:last-child { margin-bottom: 0; }
+    section { margin-block: 3rem; }
+    section:target h2 { color: var(--acento); }
+    .columnas {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
+      gap: 1rem;
+    }
+    .tarjeta {
+      min-width: 0;
+      padding: 1.2rem;
+      border: 1px solid var(--borde);
+      border-radius: .8rem;
+      background: var(--superficie);
+    }
+    pre {
+      overflow-x: auto;
+      padding: .9rem;
+      border-radius: .45rem;
+      background: #eef3ef;
+      font-size: .86rem;
+      line-height: 1.8;
+    }
+    code { overflow-wrap: anywhere; }
+    pre code { overflow-wrap: normal; }
+    li + li { margin-top: .45rem; }
+    .detalle, figcaption, footer { color: var(--secundario); }
+    figure { margin: 0; }
+    figcaption { margin-block: .75rem; }
+    .nota {
+      padding: .85rem 1rem;
+      border-inline-start: .3rem solid var(--acento);
+      background: var(--acento-claro);
+    }
+    footer { padding-block: 1.1rem 2rem; border-top: 1px solid var(--borde); }
+  </style>
+</head>
+<body>
+  <a class="salto" href="#contenido">Saltar al contenido</a>
+  <header>
+    <nav class="contenedor" aria-label="Navegación principal" tabindex="0">
+      <a class="marca" href="#inicio">Aréte</a>
+      <a href="#antes">Antes</a>
+      <a href="#despues">Después</a>
+      <a href="#ejemplo">Ejemplo</a>
+      <a href="#michi">Michi</a>
+      <a href="#transicion">Transición</a>
+    </nav>
+  </header>
+
+  <main id="contenido" class="contenedor" tabindex="-1">
+    <section id="inicio" class="intro" aria-labelledby="titulo">
+      <span class="etiqueta">Guía de arquitectura</span>
+      <h1 id="titulo">Cómo se reorganiza Aréte</h1>
+      <p>La idea es que cada parte de la app tenga un lugar claro. Cuando quieras trabajar en perfil, chat o un juego de Michi, podrás localizar sus reglas y sus pantallas sin recorrer toda la aplicación.</p>
+      <p><strong>La diferencia en una frase:</strong> hoy casi todo vive dentro del mismo módulo; al terminar, cada área tendrá una frontera clara y Gradle controlará qué módulos pueden depender de otros.</p>
+    </section>
+
+    <section id="antes" aria-labelledby="titulo-antes">
+      <span class="etiqueta">01 · Punto de partida</span>
+      <h2 id="titulo-antes">Antes: carpetas dentro de un solo módulo</h2>
+      <div class="columnas">
+        <figure class="tarjeta">
+          <pre><code>:app
+├── ContenedorApp.kt
+├── gui/        pantallas, tema y navegación
+├── feature/    ViewModels, reglas y juegos
+├── domain/     modelos y contratos
+└── data/       Room, archivos y comunicaciones</code></pre>
+          <figcaption>Las carpetas organizaban el código, pero Gradle compilaba todo junto.</figcaption>
+        </figure>
+        <div class="tarjeta">
+          <h3>¿Dónde estaba Perfil?</h3>
+          <p>La pantalla estaba en <code>gui/auth</code>, el estado y las acciones en <code>feature/auth</code>, y la caché en <code>data/local/perfil</code>. <code>ContenedorApp</code> conectaba esas piezas junto con las del resto de la app.</p>
+          <p>Esta organización permitía, por ejemplo, que una pantalla usara directamente una implementación de almacenamiento. Cambiarla podía exigir revisar varias capas aunque la pantalla solo necesitara saber si una publicación se guardó.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="despues" aria-labelledby="titulo-despues">
+      <span class="etiqueta">02 · Estructura objetivo</span>
+      <h2 id="titulo-despues">Después: módulos por área y responsabilidades claras</h2>
+      <p>Una <strong>capacidad</strong> es un área reconocible del producto: perfil y bitácora, chat, comunidades, eventos, cercanía o Michi. El árbol es orientativo: los nombres finales se fijarán al separar cada módulo.</p>
+      <div class="columnas">
+        <div class="tarjeta">
+          <h3>Base compartida</h3>
+          <pre><code>:app          arranque, navegación y conexiones
+:core:domain  modelos, reglas y contratos comunes
+:core:data    adaptadores de disco y comunicaciones
+:core:ui      tema y componentes compartidos</code></pre>
+        </div>
+        <div class="tarjeta">
+          <h3>Áreas del producto</h3>
+          <pre><code>:feature:perfil      perfil y bitácora
+:feature:chat        mensajería
+:feature:comunidades Mural, Gaceta y archivos
+:feature:eventos     creación y participación
+:feature:cercania    radar y pares cercanos
+:feature:michi       cuidado, hábitat y juegos
+:feature:miausnake   reglas y pantallas del juego
+:feature:ahorcado    reglas y pantallas del juego</code></pre>
+        </div>
+      </div>
+      <p class="nota"><strong>Quién conoce a quién:</strong> la pantalla y la lógica de aplicación usan contratos. Los adaptadores implementan esos contratos para hablar con Room, BLE, Wi‑Fi o el relay. <code>:app</code> conecta ambas partes. Así la pantalla puede probarse con una implementación de prueba, sin abrir una base de datos ni encender Bluetooth.</p>
+    </section>
+
+    <section id="ejemplo" aria-labelledby="titulo-ejemplo">
+      <span class="etiqueta">03 · Ejemplo práctico</span>
+      <h2 id="titulo-ejemplo">¿Qué pasa al publicar una nota?</h2>
+      <div class="columnas">
+        <div class="tarjeta">
+          <h3>Antes: seguir el recorrido entre carpetas</h3>
+          <p>Para revisar qué ocurre al pulsar «Publicar», hay que saltar entre la pantalla, el ViewModel, el repositorio y la configuración en el contenedor. Esa ruta funciona, pero sus dependencias están repartidas.</p>
+        </div>
+        <div class="tarjeta">
+          <h3>Después: una responsabilidad en cada paso</h3>
+          <ol>
+            <li>La pantalla pide publicar la nota y muestra el resultado.</li>
+            <li>La lógica de bitácora coordina el guardado usando un contrato.</li>
+            <li>El adaptador guarda y devuelve éxito o fallo. La UI confirma solo cuando corresponde.</li>
+          </ol>
+          <p>La prueba de «si falla el guardado, conserva el borrador» puede simular ese fallo sin usar el almacén real.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="michi" aria-labelledby="titulo-michi">
+      <span class="etiqueta">04 · Michi social</span>
+      <h2 id="titulo-michi">Agregar un juego sin volver a editar PetScreen</h2>
+      <p><strong>Antes:</strong> <code>PetScreen</code> conoce directamente a Miau Snake y Ahorcado: decide cómo abrirlos y cómo reaccionar cuando cierran. Agregar otro juego implica ampliar esa pantalla.</p>
+      <p><strong>Después:</strong> cada juego se registra en el anfitrión de Michi, que ofrece las piezas comunes para que el juego se concentre en sus reglas.</p>
+      <div class="columnas">
+        <div class="tarjeta">
+          <h3>Lo que comparte Michi</h3>
+          <ul>
+            <li>Entrada, retroceso, interrupciones y cierre de partida.</li>
+            <li>Sprites, expresiones, paleta, sonidos y componentes, sin copiar archivos.</li>
+            <li>Detección de pares cercanos, invitaciones y manejo de conexión.</li>
+            <li>Gestión de recompensas sin reclamarlas dos veces.</li>
+          </ul>
+        </div>
+        <div class="tarjeta">
+          <h3>Lo que aporta cada juego</h3>
+          <ul>
+            <li>Sus reglas, pantalla y guardado.</li>
+            <li>Una modalidad multijugador cooperativa, competitiva o ambas.</li>
+            <li>Sus recursos específicos, como tableros o niveles.</li>
+            <li>Un registro para que el anfitrión sepa cómo abrirlo.</li>
+          </ul>
+        </div>
+      </div>
+      <p><strong>Ya integrado:</strong> cada lector de invitaciones interpreta el protocolo de su juego y proporciona el nombre y la clave con los que Aréte muestra el aviso y abre la pantalla registrada. El receptor de la cuenta se ocupa de la vigencia y de retirar el aviso; abrirlo deja la decisión de aceptar o rechazar en manos de la persona invitada.</p>
+      <p class="nota"><strong>Cómo se comprobará:</strong> un tercer juego ficticio deberá reutilizar la identidad visual de Michi y completar una partida con dos pares simulados sin modificar <code>PetScreen</code> ni los otros juegos. Todos los juegos deberán permitir jugar con personas cercanas; la práctica individual será un extra.</p>
+    </section>
+
+    <section id="transicion" aria-labelledby="titulo-transicion">
+      <span class="etiqueta">05 · Del estado actual a la meta</span>
+      <h2 id="titulo-transicion">La transición ocurre por etapas</h2>
+      <div class="tarjeta">
+        <ol>
+          <li><strong>Fijar la referencia.</strong> Registrar pruebas y activar controles de dependencias antes de mover piezas.</li>
+          <li><strong>Consolidar lo compartido.</strong> Unificar utilidades y componentes, y verificar que las pantallas se actualicen al volver de segundo plano.</li>
+          <li><strong>Separar responsabilidades.</strong> Introducir fronteras por área y extraer las piezas de Michi, el chat y el contenedor sin perder sus recorridos actuales.</li>
+          <li><strong>Separar módulos Gradle.</strong> Aplicar en la compilación las fronteras que se verificaron en el código.</li>
+          <li><strong>Validar la entrega.</strong> Integrar las correcciones de la auditoría y probar en teléfonos un mismo APK firmado con R8.</li>
+        </ol>
+      </div>
+      <p class="detalle">El árbol de «Después» es la meta, no el estado actual. La reestructura sigue en <code>:app</code> mientras se preparan las fronteras para la modularización.</p>
+      <p><a href="../docs/PLAN_MEJORA_ESTRUCTURAL.md">Consultar el plan de mejora estructural</a> · <a href="../docs/PLAN_IMPLEMENTACION_AUDITORIA.md">Consultar el plan de auditoría y pruebas finales</a></p>
+    </section>
+  </main>
+  <footer class="contenedor">
+    <span>Aréte · Transición arquitectónica</span> · <a href="#inicio">Volver al inicio</a>
+  </footer>
+</body>
+</html>

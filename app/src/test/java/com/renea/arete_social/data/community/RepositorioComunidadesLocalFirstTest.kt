@@ -1,21 +1,39 @@
 package com.renea.arete_social.data.community
 
+import android.content.Context
 import com.renea.arete_social.data.identity.DeviceKeyManager
 import com.renea.arete_social.data.identity.IdentityManager
+import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.data.local.room.entity.CommunityEntity
+import com.renea.arete_social.data.mesh.sync.MiniaturaPublicacionMuro
+import com.renea.arete_social.data.protocol.OperationEnvelope
+import com.renea.arete_social.data.protocol.OwnerSpine
 import com.renea.arete_social.domain.model.Comunidad
 import com.renea.arete_social.domain.repository.RepositorioComunidades
+import com.renea.arete_social.domain.util.toHex
+import com.renea.arete_social.feature.comunidades.ArchivoComunidad
+import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.slot
+import io.mockk.unmockkObject
+import io.mockk.verify
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class RepositorioComunidadesLocalFirstTest {
+    @get:Rule val archivosTemporales = TemporaryFolder()
 
     private lateinit var localRepo: CommunityRepositoryLocal
     private lateinit var remoteRepo: RepositorioComunidades
@@ -70,6 +88,115 @@ class RepositorioComunidadesLocalFirstTest {
             localRepo.createCommunity("Cripto Comuna Cali", "Comunidad soberana P2P", any(), any(), any(), any(), "ABIERTA", null, "Arte")
         }
         coVerify(exactly = 0) { remoteRepo.crearComunidad(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `lider y administrador no preparan archivos de avatar`() = runBlocking {
+        val propietarioAjeno = "ab".repeat(65)
+        val comunidad = CommunityEntity("comunidad", "Nombre", "Descripción", propietarioAjeno, leaderIkHex = null)
+        coEvery { localRepo.getCommunity("comunidad") } returns comunidad
+        mockkObject(AlmacenMediaPerfil)
+        try {
+            val repositorio = repositorioConMedia()
+            for (rol in listOf("LEADER", "ADMIN")) {
+                coEvery { localRepo.getCommunity("comunidad") } returns comunidad.copy(
+                    leaderIkHex = identityManager.ikPublicBytes.toHex().takeIf { rol == "LEADER" }
+                )
+                val fallo = runCatching {
+                    repositorio.subirAvatarComunidad("comunidad", byteArrayOf(1), "jpg")
+                }.exceptionOrNull()
+                assertEquals("Solo el dueño puede cambiar los datos de la comunidad.", fallo?.message)
+            }
+            verify(exactly = 0) { AlmacenMediaPerfil.guardarAvatarComunidad(any()) }
+            coVerify(exactly = 0) { localRepo.updateCommunity(any()) }
+        } finally {
+            unmockkObject(AlmacenMediaPerfil)
+        }
+    }
+
+    @Test
+    fun `el duenio firma el hash de la variante que se aplica con la operacion`() = runBlocking {
+        val id = "ab".repeat(32)
+        val duenio = identityManager.ikPublicBytes
+        val comunidad = CommunityEntity(id, "Nombre", "Descripción", duenio.toHex(), leaderIkHex = null,
+            currentEpochIdHex = "00".repeat(32), tipo = "ABIERTA")
+        coEvery { localRepo.getCommunity(id) } returns comunidad
+        coEvery { localRepo.getLedger(id) } returns CommunityLedger(ByteArray(32) { 0xab.toByte() }, duenio)
+        val ruta = "/ruta/miniatura.jpg"
+        val foto = byteArrayOf(1, 2, 3)
+        val miniatura = byteArrayOf(4, 5)
+        val hash = AlmacenMediaPerfil.calcularHashSha256(miniatura)
+        val operacion = slot<OperationEnvelope>()
+        coEvery {
+            localRepo.applyOperation(id, capture(operacion), localPhotoUrl = ruta)
+        } returns OwnerSpine.EvaluationStatus.CONFIRMED
+        mockkObject(AlmacenMediaPerfil)
+        mockkObject(MiniaturaPublicacionMuro)
+        try {
+            every { MiniaturaPublicacionMuro.generarJpeg(foto, 4_000) } returns miniatura
+            every { AlmacenMediaPerfil.guardarAvatarComunidad(miniatura) } returns java.io.File(ruta)
+            every { AlmacenMediaPerfil.leerImagenLocal(ruta, CommunityLedger.AvatarComunidad.MAX_BYTES) } returns miniatura
+            val repositorio = repositorioConMedia()
+
+            assertEquals(ruta, repositorio.subirAvatarComunidad(id, foto))
+            coVerify(exactly = 0) { localRepo.updateCommunity(any()) }
+            coVerify(exactly = 0) { localRepo.applyOperation(any(), any(), localPhotoUrl = any()) }
+            repositorio.actualizarComunidad(id, "Nombre", "Descripción", "ABIERTA", ruta)
+
+            val firmada = operacion.captured
+            assertTrue(firmada.signatureBytes.isNotEmpty())
+            val cuerpo = Json.decodeFromString<CommunityLedger.RuleChangeBody>(firmada.bodyBytes.toString(Charsets.UTF_8))
+            assertEquals(CommunityLedger.AvatarComunidad(hash, miniatura.size), cuerpo.avatar)
+            assertEquals(null, cuerpo.fotoUrl)
+            coVerify(exactly = 0) { localRepo.updateCommunity(any()) }
+        } finally {
+            unmockkObject(MiniaturaPublicacionMuro)
+            unmockkObject(AlmacenMediaPerfil)
+        }
+    }
+
+    private fun repositorioConMedia() = RepositorioComunidadesLocalFirst(
+        localRepo = localRepo,
+        remoteRepo = remoteRepo,
+        identityManager = identityManager,
+        deviceKeyManager = deviceKeyManager,
+        almacenMedia = AlmacenMediaPerfil,
+        featureFlagP2p = true
+    )
+
+    @Test
+    fun `el archivo debe existir antes de anunciarlo y se limpia si no se publica`() = runBlocking {
+        val comunidadId = "ab".repeat(32)
+        val dueño = identityManager.ikPublicBytes.toHex()
+        coEvery { localRepo.getCommunity(comunidadId) } returns
+            CommunityEntity(comunidadId, "Nombre", "", dueño, tipo = "ABIERTA")
+        val contexto = mockk<Context>()
+        every { contexto.filesDir } returns archivosTemporales.root
+        val repositorio = RepositorioComunidadesLocalFirst(
+            localRepo, remoteRepo, identityManager, deviceKeyManager, context = contexto, featureFlagP2p = true
+        )
+        val bytes = byteArrayOf(3, 1, 4)
+        val publicados = mutableListOf<ArchivoComunidad>()
+        mockkObject(GestorMuroComunidades)
+        try {
+            every { GestorMuroComunidades.inicializar(contexto) } returns Unit
+            every { GestorMuroComunidades.guardarArchivo(comunidadId, any(), confirmarEscritura = true) } answers {
+                val archivo = secondArg<ArchivoComunidad>()
+                assertArrayEquals(bytes, java.io.File(archivo.url).readBytes())
+                if (archivo.nombre == "fallo.pdf") throw java.io.IOException("No se pudo guardar el inventario")
+                publicados += archivo
+            }
+
+            val publicado = repositorio.subirArchivoComunidad(comunidadId, dueño, "Ana", "correcto.pdf", bytes, "application/pdf")
+            val fallo = runCatching {
+                repositorio.subirArchivoComunidad(comunidadId, dueño, "Ana", "fallo.pdf", bytes, "application/pdf")
+            }.exceptionOrNull()
+            assertTrue(fallo is java.io.IOException)
+            assertEquals(listOf(publicado), publicados)
+            assertEquals(listOf("${publicado.id}.dat"), java.io.File(publicado.url).parentFile?.list()?.toList())
+        } finally {
+            unmockkObject(GestorMuroComunidades)
+        }
     }
 
     @Test

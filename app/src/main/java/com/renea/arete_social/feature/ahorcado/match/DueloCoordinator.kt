@@ -7,6 +7,7 @@ import com.renea.arete_social.feature.ahorcado.core.Jugada
 import com.renea.arete_social.feature.ahorcado.core.Reglas
 import com.renea.arete_social.feature.ahorcado.core.Resultado
 import com.renea.arete_social.feature.ahorcado.core.verificar
+import com.renea.arete_social.feature.juegos.partida.AdmisionRetosMichi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -53,8 +54,7 @@ class DueloCoordinator(
     private val lock = Mutex()
     private var machine: DueloMachine? = null
     private var seq = 0L
-    private val recentSessions = LinkedHashSet<String>()
-    private val lastBusyReplyAt = HashMap<String, Long>()
+    private val admisionRetos = AdmisionRetosMichi(monoMs)
     private var replySeq = 0L
     private val outbox = Channel<Pair<String, AhEnvelope>>(Channel.UNLIMITED)
     private var jobs: List<Job> = emptyList()
@@ -208,25 +208,27 @@ class DueloCoordinator(
         val edad = wallMs() - e.sentAt
         if (edad > DueloTimings.INVITE_MAX_AGE_MS || edad < -DueloTimings.INVITE_MAX_AGE_MS) return // quedó en una cola
         lock.withLock {
-            val actual = machine
-            if (actual != null && !actual.cerrado) {
-                if (actual.sessionId == e.sessionId) return@withLock // baliza repetida de la invitación que ya tengo
-                respuestaOcupado(e, me)
-                return@withLock
+            val activa = machine?.takeUnless { it.cerrado }?.sessionId
+            when (admisionRetos.evaluar(e.sessionId, e.senderPeerId, activa)) {
+                AdmisionRetosMichi.Decision.IGNORAR -> return@withLock
+                AdmisionRetosMichi.Decision.RESPONDER_OCUPADO -> {
+                    outbox.trySend(e.senderPeerId to responder(e.sessionId, me, AhType.LEFT, MotivoSalida.OCUPADO.wire))
+                    return@withLock
+                }
+                AdmisionRetosMichi.Decision.PREPARAR_INVITACION -> Unit
             }
-            if (e.sessionId in recentSessions) return@withLock // sesión ya cerrada: no se reabre
 
             val contenido = contenidoProvider()
             val lista = contenido?.bolsa(config.bolsa).orEmpty()
             if (contenido == null || lista.isEmpty()) {
                 outbox.trySend(e.senderPeerId to responder(e.sessionId, me, AhType.LEFT, MotivoSalida.ERROR.wire))
-                recordar(e.sessionId)
+                admisionRetos.registrarCierre(e.sessionId)
                 return@withLock
             }
             if (contenido.version(config.bolsa) != config.version) {
                 // Las palabras no son las mismas: la partida no empieza.
                 outbox.trySend(e.senderPeerId to responder(e.sessionId, me, AhType.LEFT, MotivoSalida.CONTENIDO.wire))
-                recordar(e.sessionId)
+                admisionRetos.registrarCierre(e.sessionId)
                 _notice.value = "El otro teléfono tiene otra versión de las palabras. Actualiza la app en los dos e inténtalo de nuevo."
                 return@withLock
             }
@@ -236,15 +238,6 @@ class DueloCoordinator(
             seq = 0
             publish(g)
         }
-    }
-
-    private fun respuestaOcupado(e: AhEnvelope, me: String) {
-        val ahora = monoMs()
-        val previo = lastBusyReplyAt[e.senderPeerId]
-        if (previo != null && ahora - previo < OCUPADO_MIN_GAP_MS) return
-        lastBusyReplyAt[e.senderPeerId] = ahora
-        if (lastBusyReplyAt.size > 32) lastBusyReplyAt.keys.take(16).forEach { lastBusyReplyAt.remove(it) }
-        outbox.trySend(e.senderPeerId to responder(e.sessionId, me, AhType.LEFT, MotivoSalida.OCUPADO.wire))
     }
 
     private fun responder(session: String, me: String, tipo: AhType, payload: String) =
@@ -262,7 +255,7 @@ class DueloCoordinator(
                 if (AhCodec.validEnvelope(env) && AhCodec.validPayload(env.type, env.payload)) outbox.trySend(m.peer to env)
             }
             EfectoDuelo.Empezar -> Unit // la pantalla arranca la partida al ver fase == JUGANDO
-            is EfectoDuelo.Cerrado -> recordar(m.sessionId)
+            is EfectoDuelo.Cerrado -> admisionRetos.registrarCierre(m.sessionId)
         }
     }
 
@@ -270,14 +263,8 @@ class DueloCoordinator(
         _session.value = m.vista(monoMs())
     }
 
-    private fun recordar(sessionId: String) {
-        recentSessions.add(sessionId)
-        while (recentSessions.size > 20) recentSessions.remove(recentSessions.first())
-    }
-
     companion object {
         const val TICK_MS = 500L
         private const val SALIDA_MS = 300L
-        private const val OCUPADO_MIN_GAP_MS = 10_000L
     }
 }

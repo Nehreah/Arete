@@ -28,6 +28,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import com.renea.arete_social.gui.media.ImportarImagen
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -68,10 +71,13 @@ fun CrearComunidadScreen(
     var tipo by remember { mutableStateOf("ABIERTA") }
     var categoria by remember { mutableStateOf("") }
     var avatarUri by remember { mutableStateOf<Uri?>(null) }
+    val scopeAvatar = rememberCoroutineScope()
+    var importandoAvatar by remember { mutableStateOf(false) }
+    var errorAvatar by remember { mutableStateOf<String?>(null) }
     val selectorAvatar = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) avatarUri = uri
     }
-    val guardando = estado is CrearComunidadUiState.Guardando
+    val guardando = estado is CrearComunidadUiState.Guardando || importandoAvatar
     val colores = MaterialTheme.colorScheme
 
     LaunchedEffect(estado) {
@@ -286,6 +292,7 @@ fun CrearComunidadScreen(
             }
         }
 
+        errorAvatar?.let { Text(it, color = colores.error) }
         if (guardando) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -306,10 +313,23 @@ fun CrearComunidadScreen(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
                     onClick = {
-                        val bytes = avatarUri?.let { uri ->
-                            runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+                        val avatar = avatarUri
+                        val titulo = nombre.trim()
+                        val detalle = descripcion.trim()
+                        val tipoElegido = tipo
+                        val categoriaElegida = categoria.trim()
+                        importandoAvatar = true
+                        errorAvatar = null
+                        scopeAvatar.launch {
+                            try {
+                                val bytes = avatar?.let { ImportarImagen.jpeg(context, it, 512, 512 * 1024) }
+                                viewModel.crear(titulo, detalle, tipoElegido, bytes, categoria = categoriaElegida)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                errorAvatar = e.message ?: "No se pudo leer el avatar."
+                            } finally { importandoAvatar = false }
                         }
-                        viewModel.crear(nombre.trim(), descripcion.trim(), tipo, bytes, categoria = categoria.trim())
                     },
                     enabled = nombre.isNotBlank() && !guardando,
                     modifier = Modifier.fillMaxWidth().height(52.dp),

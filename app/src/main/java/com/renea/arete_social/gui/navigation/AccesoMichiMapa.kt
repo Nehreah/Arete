@@ -21,8 +21,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.renea.arete_social.R
 import com.renea.arete_social.gui.theme.PixelArtImage
+import com.renea.arete_social.gui.theme.PixelUiArt
 
 /** Acceso a la mascota propia. El rostro es un recurso de marca, no un avatar de usuario. */
 @Composable
@@ -41,7 +41,7 @@ internal fun AccesoMichiMapa(onClick: () -> Unit, modifier: Modifier = Modifier)
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             PixelArtImage(
-                resource = R.drawable.ui_michi_nav_face,
+                resource = PixelUiArt.michiRostroMarca,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.size(44.dp).clip(CircleShape)
                     .background(scheme.primaryContainer)

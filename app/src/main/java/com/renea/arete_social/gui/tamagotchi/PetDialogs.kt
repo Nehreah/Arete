@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.renea.arete_social.feature.tamagotchi.logic.nombreMascotaValido
 import com.renea.arete_social.feature.tamagotchi.model.FoodType
 import com.renea.arete_social.feature.tamagotchi.model.PetBalance
+import com.renea.arete_social.gui.tamagotchi.theme.FormaTarjetaMichi
 import com.renea.arete_social.gui.tamagotchi.theme.PetPalette
 import com.renea.arete_social.gui.theme.RadarButton
 import com.renea.arete_social.gui.theme.RadarOutlinedButton
@@ -102,7 +103,7 @@ fun FoodSelectorDialog(
 @Composable
 private fun SnakeFoodRow(onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val forma = RoundedCornerShape(16.dp)
+    val forma = FormaTarjetaMichi
     val acento = scheme.primary
     Row(
         modifier = Modifier
@@ -146,7 +147,7 @@ private fun SnakeFoodRow(onClick: () -> Unit) {
 @Composable
 private fun FoodRow(food: FoodType, chispas: Int, usable: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val forma = RoundedCornerShape(16.dp)
+    val forma = FormaTarjetaMichi
     val alfa = if (usable) 1f else 0.5f
     val acento = if (food.costsSpark) PetPalette.Mood else PetPalette.Hunger
     Row(

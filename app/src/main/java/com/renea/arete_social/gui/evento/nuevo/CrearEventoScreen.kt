@@ -10,6 +10,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import com.renea.arete_social.gui.media.ImportarImagen
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -50,10 +53,8 @@ import com.renea.arete_social.gui.theme.RadarSectionTitle
 import com.renea.arete_social.gui.theme.RadarTextField
 import androidx.compose.material3.Text
 import androidx.compose.ui.unit.sp
-import java.text.SimpleDateFormat
-import java.util.Date
+import com.renea.arete_social.domain.util.formatearDiaEventoUtc
 import java.util.Locale
-import java.util.TimeZone
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,8 +72,14 @@ fun CrearEventoScreen(
     var hora by remember { mutableStateOf(HoraEvento.CUATRO_PM) }
     var visibilidad by remember { mutableStateOf(VisibilidadEvento.PUBLICO) }
     var portadaUri by remember { mutableStateOf<Uri?>(null) }
+    val scopeImportacion = rememberCoroutineScope()
+    var importandoPortada by remember { mutableStateOf(false) }
+    var errorPortada by remember { mutableStateOf<String?>(null) }
     val selectorPortada = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) portadaUri = uri
+        if (uri != null && !importandoPortada) {
+            portadaUri = uri
+            errorPortada = null
+        }
     }
     var mostrarSelectorFecha by remember { mutableStateOf(false) }
     val estadoFecha = rememberDatePickerState()
@@ -181,7 +188,7 @@ fun CrearEventoScreen(
 
         RadarSectionTitle("Fecha")
         RadarOutlinedButton(
-            texto = estadoFecha.selectedDateMillis?.let { formatearFecha(it) } ?: "Elegir fecha",
+            texto = estadoFecha.selectedDateMillis?.let(::formatearDiaEventoUtc) ?: "Elegir fecha",
             onClick = { mostrarSelectorFecha = true }
         )
 
@@ -239,7 +246,8 @@ fun CrearEventoScreen(
             )
         }
 
-        if (estado is CrearEventoUiState.Guardando) {
+        errorPortada?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (estado is CrearEventoUiState.Guardando || importandoPortada) {
             RadarLoading(modifier = Modifier.height(60.dp))
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -247,28 +255,27 @@ fun CrearEventoScreen(
                     texto = "Crear evento",
                     onClick = {
                         val fechaDia = estadoFecha.selectedDateMillis ?: System.currentTimeMillis()
-                        val bytes = portadaUri?.let { uri ->
-                            runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+                        val portada = portadaUri
+                        val titulo = nombre
+                        val detalle = descripcion
+                        val horaElegida = hora
+                        val audiencia = visibilidad
+                        importandoPortada = true
+                        errorPortada = null
+                        scopeImportacion.launch {
+                            try {
+                                val bytes = portada?.let { ImportarImagen.jpeg(context, it, 1200, 200 * 1024) }
+                                viewModel.crear(titulo, detalle, fechaDia, horaElegida, ubicacionInicial, audiencia, bytes)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                errorPortada = e.message ?: "No se pudo leer la portada."
+                            } finally { importandoPortada = false }
                         }
-                        viewModel.crear(
-                            nombre = nombre,
-                            descripcion = descripcion,
-                            fechaDiaMillis = fechaDia,
-                            hora = hora,
-                            ubicacion = ubicacionInicial,
-                            visibilidad = visibilidad,
-                            portadaBytes = bytes
-                        )
                     }
                 )
                 RadarOutlinedButton(texto = "Cancelar", onClick = onCancelar)
             }
         }
     }
-}
-
-private fun formatearFecha(millis: Long): String {
-    val formato = SimpleDateFormat("d 'de' MMMM", Locale.forLanguageTag("es-ES"))
-    formato.timeZone = TimeZone.getTimeZone("UTC")
-    return formato.format(Date(millis))
 }

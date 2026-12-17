@@ -1,12 +1,17 @@
 package com.renea.arete_social.gui.tamagotchi.theme
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 // Colores semánticos de aviso (se usan también en el dibujo de la mascota).
 val DangerRed = Color(0xFFE5484D)
 val WarningAmber = Color(0xFFF5A623)
 val SuccessGreen = Color(0xFF2EA043)
+
+/** Forma de tarjetas y opciones de cuidado de Michi. */
+internal val FormaTarjetaMichi = RoundedCornerShape(16.dp)
 
 /**
  * Paleta propia de la mascota en el sistema "Santuario Táctico".
@@ -22,6 +27,7 @@ object PetPalette {
     val NeonMint = Color(0xFF10B981)
     val NeonMagenta = Color(0xFFEC4899)
     val NeonGold = Color(0xFFEAB308)
+    val RestIndigo = Color(0xFF6366F1)
 
     // Fondos atmosféricos del hábitat (noche / fallback)
     val SceneTop = Color(0xFF131B2E)

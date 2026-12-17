@@ -1,31 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-   Reglas de respaldo (Auto Backup) para Android API 31+.
-   Excluye explícitamente todas las claves criptográficas, pines TOFU y bases de datos locales
-   para evitar fugas de identidad o corrupción del Keystore tras restauración.
+   Reglas de respaldo para versiones anteriores a Android 12.
+   Las preferencias incluyen archivos con nombres generados por cuenta.
 -->
 <full-backup-content>
-    <!-- Exclusión de preferencias compartidas que contienen claves, sesión o identidades -->
-    <exclude domain="sharedpref" path="antired_crypto_keystore.xml" />
-    <exclude domain="sharedpref" path="antired_crypto_keystore_enc.xml" />
-    <exclude domain="sharedpref" path="antired_crypto_identity.xml" />
-    <exclude domain="sharedpref" path="antired_crypto_identity_enc.xml" />
-    <exclude domain="sharedpref" path="antired_pines.xml" />
-    <exclude domain="sharedpref" path="antired_pines_cifrado.xml" />
-    <exclude domain="sharedpref" path="antired_identity_v1_prefs.xml" />
-    <exclude domain="sharedpref" path="antired_identity_v1_secure_prefs.xml" />
-    <exclude domain="sharedpref" path="arete_device_keys_legacy.xml" />
-    <exclude domain="sharedpref" path="antired_sesion_local_prefs.xml" />
-    <exclude domain="sharedpref" path="arete_relay_fetch_state.xml" />
-    <exclude domain="sharedpref" path="antired_muro_comunidades_prefs.xml" />
-    <exclude domain="sharedpref" path="antired_perfil_invitados_prefs.xml" />
-    <exclude domain="sharedpref" path="antired_intereses_prefs.xml" />
-    <exclude domain="sharedpref" path="antired_usuarios_cache_prefs.xml" />
-    <exclude domain="sharedpref" path="antired_regalos_mascota.xml" />
-    <exclude domain="sharedpref" path="antired_personajes_sociales.xml" />
-    <exclude domain="sharedpref" path="antired_tamagotchi_db.xml" />
-    <exclude domain="sharedpref" path="michi_personality_v1.xml" />
-    <exclude domain="sharedpref" path="michi_routine_v1.xml" />
+    <exclude domain="sharedpref" path="." />
 
     <!-- Exclusión de archivos privados y bases de datos locales (Room, Outbox, Descubrimientos) -->
     <exclude domain="file" path="crypto" />

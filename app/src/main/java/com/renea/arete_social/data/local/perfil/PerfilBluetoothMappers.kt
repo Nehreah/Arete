@@ -24,17 +24,24 @@ fun List<PublicacionPerfil>.aEstadosSnapshot(ahora: Long = System.currentTimeMil
                         AlmacenMediaPerfil.obtenerOGenerarHashMiniatura(ruta, esAvatar = false)
                     } else null
                     if (hash != null) {
-                        EstadoPerfilSnapshot(id = pub.id, texto = "", ts = pub.timestamp, fotoHash = hash)
+                        EstadoPerfilSnapshot(
+                            id = pub.id, texto = "", ts = pub.timestamp, fotoHash = hash,
+                            fotoLanHash = AlmacenMediaPerfil.hashFotoBitacoraLan(pub.usuarioId, ruta)
+                        )
                     } else null
                 }
             }
         }
 
-fun SnapshotPerfil.aPublicaciones(ahora: Long = System.currentTimeMillis()): List<PublicacionPerfil> =
+fun SnapshotPerfil.aPublicaciones(
+    ahora: Long = System.currentTimeMillis(),
+    resolverFoto: (String) -> String? = { AlmacenMediaPerfil.obtenerArchivoPorHashExacto(it)?.absolutePath },
+    resolverFotoLan: (String) -> String? = { null }
+): List<PublicacionPerfil> =
     estados
         .map {
             if (it.fotoHash != null) {
-                val rutaLocal = AlmacenMediaPerfil.obtenerArchivoPorHash(it.fotoHash)?.absolutePath ?: ""
+                val rutaLocal = (it.fotoLanHash?.let(resolverFotoLan) ?: resolverFoto(it.fotoHash)).orEmpty()
                 PublicacionPerfil(
                     id = it.id,
                     usuarioId = usuarioId,

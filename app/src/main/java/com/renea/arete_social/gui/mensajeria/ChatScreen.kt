@@ -70,9 +70,6 @@ import com.renea.arete_social.gui.moderacion.DialogoReportar
 import com.renea.arete_social.gui.theme.AvatarUsuario
 import com.renea.arete_social.gui.theme.RadarErrorScreen
 import com.renea.arete_social.gui.theme.RadarLoadingScreen
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

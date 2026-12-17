@@ -3,6 +3,8 @@ package com.renea.arete_social.data.mesh
 import android.annotation.SuppressLint
 import android.util.Base64
 import androidx.room.withTransaction
+import com.renea.arete_social.data.diagnostico.SyncLogger
+import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.data.local.room.AppLocalDatabase
 import com.renea.arete_social.data.local.room.entity.EventEntity
 import com.renea.arete_social.data.local.room.entity.EventParticipantEntity
@@ -12,7 +14,6 @@ import com.renea.arete_social.domain.model.FeatureFlags
 import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
 import com.renea.arete_social.domain.model.coordenadasValidas
 import com.renea.arete_social.domain.model.esVisibilidadEventoPublica
-import com.renea.arete_social.domain.util.SyncLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +59,15 @@ class GestorEventosBle(
     /** Último `emittedAtMs` procesado por peer remitente. Permite detectar resúmenes frescos
      *  aunque el evento ya exista localmente con la misma versión. */
     private val ultimoEmittedAtMsPorPeer = ConcurrentHashMap<String, Long>()
+    private class DescargaPortada(
+        val cuenta: String, val origen: String, val referencia: ProtocoloPortadaEvento.Referencia
+    ) {
+        val datos = java.io.ByteArrayOutputStream()
+        var indice = 0
+        var tamano = 0
+        var solicitado = 0L
+    }
+    private val portadas = ConcurrentHashMap<String, DescargaPortada>()
 
     /**
      * Se invoca cada vez que un evento es guardado/actualizado en Room por sincronización P2P.
@@ -154,6 +164,7 @@ class GestorEventosBle(
         job = null
         jobRsvp?.cancel()
         jobRsvp = null
+        portadas.clear()
     }
 
     /**
@@ -219,6 +230,12 @@ class GestorEventosBle(
         if (paquete.remitenteId == miId) return
 
         when {
+            paquete.contenido.startsWith(ProtocoloPortadaEvento.SOLICITUD) -> {
+                if (esMismoUsuario(paquete.destinatarioId, miId)) enviarTramoPortada(paquete, miId)
+            }
+            paquete.contenido.startsWith(ProtocoloPortadaEvento.TRAMO) -> {
+                if (esMismoUsuario(paquete.destinatarioId, miId)) recibirTramoPortada(paquete, miId)
+            }
             paquete.contenido.startsWith(PREFIX_SUMMARY) -> {
                 procesarResumen(paquete)
             }
@@ -251,6 +268,8 @@ class GestorEventosBle(
                     database.eventParticipantDao().upsertParticipant(
                         EventParticipantEntity(evento.id, ik, "EXPULSADO", System.currentTimeMillis())
                     )
+                    portadas.remove(evento.id)
+                    AlmacenMediaPerfil.borrarPortadaEventoRecibida(miId, evento.id, evento.fotoUrl)
                     true
                 }
                 if (guardada) onEventoActualizado?.invoke()
@@ -408,6 +427,8 @@ class GestorEventosBle(
             val necesitaSolicitar = local == null || summary.version > local.version
             if (necesitaSolicitar) {
                 solicitarEvento(summary.id, paquete.remitenteId)
+            } else if (local != null && summary.version == local.version) {
+                prepararDescargaPortada(local, paquete.remitenteId)
             }
         }
 
@@ -530,6 +551,7 @@ class GestorEventosBle(
         if (roles.any { (id, rol) -> id.isBlank() || (rol !in setOf("ASISTENTE", "ADMIN") &&
                     (rol != "EXPULSADO" || payload.privacy.esVisibilidadEventoPublica())) }) return
         val miId = miIdProveedor() ?: return
+        var portadaAnterior: String? = null
         val cambio = database.withTransaction {
             val local = database.eventDao().getEvent(payload.id)
             if (local != null && (esOrganizadorLocal(local) || !local.organizerIkHex.equals(payload.organizerIkHex, ignoreCase = true) ||
@@ -550,7 +572,7 @@ class GestorEventosBle(
                 updatedAtMs = payload.updatedAtMs,
                 firmaOrganizador = payload.firmaOrganizador,
                 version = payload.version,
-                fotoUrl = local?.fotoUrl?.takeIf { payload.fotoHash != null && local.fotoHash == payload.fotoHash },
+                fotoUrl = local?.fotoUrl?.takeIf { !payload.isCancelled && payload.fotoHash != null && local.fotoHash == payload.fotoHash },
                 fotoHash = payload.fotoHash
             )
             if (!esOrganizador(entity, paquete.remitenteId) &&
@@ -560,12 +582,112 @@ class GestorEventosBle(
                 entity,
                 roles.map { (id, rol) -> EventParticipantEntity(payload.id, id, rol, payload.updatedAtMs) }
             )
+            if (local?.fotoUrl != entity.fotoUrl) portadaAnterior = local?.fotoUrl
 
 
             SyncLogger.i(TAG, "Evento ${payload.id} ('${payload.title}') guardado/actualizado vía P2P (cancelado=${payload.isCancelled})")
             true
         }
-        if (cambio) onEventoActualizado?.invoke()
+        if (cambio) {
+            portadas.remove(payload.id)
+            AlmacenMediaPerfil.borrarPortadaEventoRecibida(miId, payload.id, portadaAnterior)
+            onEventoActualizado?.invoke()
+            if (firmaValida) database.eventDao().getEvent(payload.id)?.let {
+                prepararDescargaPortada(it, paquete.remitenteId)
+            }
+        }
+    }
+
+    private suspend fun prepararDescargaPortada(evento: EventEntity, origen: String) {
+        val cuenta = miIdProveedor() ?: return
+        val hash = evento.fotoHash ?: return
+        val referencia = ProtocoloPortadaEvento.Referencia(evento.id, evento.version, hash)
+        if (!referencia.esValida() || evento.isCancelled || esOrganizadorLocal(evento) ||
+            evento.firmaOrganizador?.startsWith(PREFIX_FIRMA) != true || !puedeAcceder(evento, cuenta) ||
+            evento.fotoUrl?.let(AlmacenMediaPerfil::archivoImagenLocal) != null
+        ) return
+        val previa = portadas[evento.id]
+        if (previa != null && System.currentTimeMillis() - previa.solicitado < REINTENTO_RSVP_MS) return
+        if (portadas.size >= 8) {
+            portadas.entries.removeIf { System.currentTimeMillis() - it.value.solicitado >= REINTENTO_RSVP_MS }
+            if (portadas.size >= 8) return
+        }
+        val descarga = previa?.takeIf { it.cuenta == cuenta && it.origen == origen && it.referencia == referencia }
+            ?: DescargaPortada(cuenta, origen, referencia)
+        portadas[evento.id] = descarga
+        pedirTramoPortada(descarga)
+    }
+
+    private suspend fun pedirTramoPortada(descarga: DescargaPortada) {
+        descarga.solicitado = System.currentTimeMillis()
+        val solicitud = ProtocoloPortadaEvento.Solicitud(descarga.referencia, descarga.indice)
+        enviarRsvp(descarga.cuenta, descarga.origen, ProtocoloPortadaEvento.SOLICITUD +
+            json.encodeToString(ProtocoloPortadaEvento.Solicitud.serializer(), solicitud))
+    }
+
+    private suspend fun enviarTramoPortada(paquete: PaqueteMesh, cuenta: String) {
+        val pedido = json.decodeFromString<ProtocoloPortadaEvento.Solicitud>(
+            paquete.contenido.removePrefix(ProtocoloPortadaEvento.SOLICITUD)
+        )
+        val ref = pedido.referencia
+        if (!ref.esValida()) return
+        val evento = database.eventDao().getEvent(ref.evento) ?: return
+        if (evento.isCancelled || evento.version != ref.version || evento.fotoHash != ref.hash ||
+            !puedeAcceder(evento, paquete.remitenteId) ||
+            (!evento.privacy.esVisibilidadEventoPublica() && !esOrganizadorLocal(evento))
+        ) return
+        val ruta = evento.fotoUrl ?: return
+        val foto = AlmacenMediaPerfil.leerImagenLocal(ruta, ProtocoloPortadaEvento.MAX_BYTES) ?: return
+        val cantidad = ProtocoloPortadaEvento.bytesDelTramo(pedido.indice, foto.size) ?: return
+        if (miIdProveedor() != cuenta || AlmacenMediaPerfil.calcularHashSha256(foto) != ref.hash) return
+        val offset = pedido.indice * ProtocoloPortadaEvento.BYTES_POR_TRAMO
+        val tramo = ProtocoloPortadaEvento.Tramo(ref, pedido.indice, foto.size,
+            Base64.encodeToString(foto.copyOfRange(offset, offset + cantidad), Base64.NO_WRAP))
+        val actual = database.eventDao().getEvent(ref.evento) ?: return
+        if (actual.version != ref.version || actual.fotoHash != ref.hash || actual.isCancelled ||
+            !puedeAcceder(actual, paquete.remitenteId)
+        ) return
+        enviarRsvp(cuenta, paquete.remitenteId, ProtocoloPortadaEvento.TRAMO +
+            json.encodeToString(ProtocoloPortadaEvento.Tramo.serializer(), tramo))
+    }
+
+    private suspend fun recibirTramoPortada(paquete: PaqueteMesh, cuenta: String) {
+        val tramo = json.decodeFromString<ProtocoloPortadaEvento.Tramo>(
+            paquete.contenido.removePrefix(ProtocoloPortadaEvento.TRAMO)
+        )
+        val ref = tramo.referencia
+        val descarga = portadas[ref.evento] ?: return
+        if (descarga.cuenta != cuenta || descarga.origen != paquete.remitenteId || descarga.referencia != ref ||
+            descarga.indice != tramo.indice || (descarga.tamano != 0 && descarga.tamano != tramo.tamano)
+        ) return
+        val esperado = ProtocoloPortadaEvento.bytesDelTramo(tramo.indice, tramo.tamano) ?: return
+        if (tramo.base64.length > 4 * ((esperado + 2) / 3)) return
+        val bytes = Base64.decode(tramo.base64, Base64.NO_WRAP)
+        if (bytes.size != esperado) return
+        val dao = database.eventDao()
+        val evento = dao.getEvent(ref.evento)
+        if (evento == null || evento.version != ref.version || evento.fotoHash != ref.hash || evento.isCancelled ||
+            !puedeAcceder(evento, cuenta) || (!evento.privacy.esVisibilidadEventoPublica() && !esOrganizador(evento, descarga.origen))
+        ) {
+            portadas.remove(ref.evento, descarga)
+            return
+        }
+        descarga.tamano = tramo.tamano
+        descarga.datos.write(bytes)
+        descarga.indice++
+        if (descarga.datos.size() < tramo.tamano) {
+            pedirTramoPortada(descarga)
+            return
+        }
+        portadas.remove(ref.evento, descarga)
+        val foto = AlmacenMediaPerfil.guardarPortadaEventoRecibida(cuenta, ref.evento, ref.hash, descarga.datos.toByteArray()) ?: return
+        val guardada = database.withTransaction {
+            val actual = dao.getEvent(ref.evento) ?: return@withTransaction false
+            miIdProveedor() == cuenta && puedeAcceder(actual, cuenta) &&
+                dao.guardarRutaPortadaVigente(ref.evento, ref.version, ref.hash, foto.absolutePath) > 0
+        }
+        if (guardada) onEventoActualizado?.invoke()
+        else AlmacenMediaPerfil.borrarPortadaEventoRecibida(cuenta, ref.evento, foto.absolutePath)
     }
 
     private fun datosFirmados(payload: EventoPayload): ByteArray {

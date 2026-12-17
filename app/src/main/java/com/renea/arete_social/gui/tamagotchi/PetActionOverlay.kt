@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.renea.arete_social.gui.tamagotchi.theme.DangerRed
+import com.renea.arete_social.gui.tamagotchi.theme.PetPalette
 import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.sin
@@ -43,13 +45,13 @@ import kotlin.math.sin
  * Acciones con animación. Textos cortos y claros con efectos visuales ligeros y orgánicos.
  */
 enum class PetActionType(val title: String, val subtitle: String, val color: Color) {
-    FEED("¡Ñam ñam!", "Se está llenando de energía", Color(0xFF16A34A)),
-    PLAY("¡A jugar!", "Se divierte contigo (+XP)", Color(0xFF0EA5E9)),
-    CLEAN("Análisis completo", "Quedó como nueva", Color(0xFF0284C7)),
-    SLEEP("Descansando", "Recargando energía", Color(0xFF6366F1)),
-    HEAL("Medicina", "Se siente mucho mejor", Color(0xFFE5484D)),
-    TRAIN("¡Modo turbo!", "Gana el doble de XP un rato", Color(0xFFEAB308)),
-    REBOOT("Reiniciando…", "Vuelve a estar en línea", Color(0xFFEC4899))
+    FEED("¡Ñam ñam!", "Se está llenando de energía", PetPalette.Health),
+    PLAY("¡A jugar!", "Se divierte contigo (+XP)", PetPalette.NeonCyan),
+    CLEAN("Análisis completo", "Quedó como nueva", PetPalette.Hygiene),
+    SLEEP("Descansando", "Recargando energía", PetPalette.RestIndigo),
+    HEAL("Medicina", "Se siente mucho mejor", DangerRed),
+    TRAIN("¡Modo turbo!", "Gana el doble de XP un rato", PetPalette.NeonGold),
+    REBOOT("Reiniciando…", "Vuelve a estar en línea", PetPalette.NeonMagenta)
 }
 
 /**

@@ -14,6 +14,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.renea.arete_social.ContenedorApp
 import com.renea.arete_social.feature.auth.GestorAmistades
 import com.renea.arete_social.feature.auth.PerfilViewModel
@@ -38,6 +39,7 @@ import com.renea.arete_social.domain.model.TipoNotificacionTactica
 import com.renea.arete_social.gui.mapa.PantallaSecundaria
 import com.renea.arete_social.gui.theme.BannerNotificacionTactica
 import com.renea.arete_social.gui.mapa.MapaScreen
+import com.renea.arete_social.gui.tamagotchi.PantallaInvitacionMichi
 import com.renea.arete_social.feature.identidad.IdentityViewModel
 import com.renea.arete_social.gui.identidad.PantallaIdentidad
 
@@ -50,7 +52,11 @@ import com.renea.arete_social.gui.identidad.PantallaIdentidad
  * de toda la navegación posterior al login (perfil, comunidades, chats, etc.).
  */
 @Composable
-fun AreteNavHost(contenedor: ContenedorApp) {
+fun AreteNavHost(
+    contenedor: ContenedorApp,
+    invitacionMichi: String? = null,
+    onInvitacionAbierta: (String) -> Unit = {}
+) {
     val navController = rememberNavController()
 
     val sesionViewModel: SesionViewModel = viewModel(
@@ -72,6 +78,13 @@ fun AreteNavHost(contenedor: ContenedorApp) {
     }
     val inicio: Any = remember { if (!onboardingCompletado) Bienvenida else Mapa }
 
+    LaunchedEffect(invitacionMichi, estadoSesion, onboardingCompletado) {
+        if (invitacionMichi != null && estadoSesion is SesionUiState.Autenticado && onboardingCompletado) {
+            navController.navigate(AbrirInvitacionMichi(invitacionMichi)) { launchSingleTop = true }
+            onInvitacionAbierta(invitacionMichi)
+        }
+    }
+
     LaunchedEffect(estadoSesion, onboardingCompletado) {
         if (estadoSesion is SesionUiState.Autenticado &&
             (onboardingCompletado || com.renea.arete_social.feature.auth.GestorSesionLocal.estaOnboardingCompletado())
@@ -85,6 +98,25 @@ fun AreteNavHost(contenedor: ContenedorApp) {
 
     Box(modifier = Modifier.fillMaxSize()) {
         NavHost(navController = navController, startDestination = inicio) {
+
+            composable<AbrirInvitacionMichi> { entrada ->
+                val cuenta = (estadoSesion as? SesionUiState.Autenticado)?.usuarioId
+                if (cuenta != null) {
+                    val id = entrada.toRoute<AbrirInvitacionMichi>().id
+                    PantallaInvitacionMichi(
+                        id = id,
+                        cuenta = cuenta,
+                        repository = contenedor.petRepository,
+                        consultar = { contenedor.consultarInvitacionMichi(id, cuenta) },
+                        interrumpirPorLlamada = llamadaActual != null,
+                        onCerrar = { navController.popBackStack() }
+                    )
+                } else {
+                    LaunchedEffect(estadoSesion) {
+                        if (estadoSesion !is SesionUiState.Cargando) navController.popBackStack()
+                    }
+                }
+            }
 
             composable<Bienvenida> {
                 val usuarioId = (estadoSesion as? SesionUiState.Autenticado)?.usuarioId

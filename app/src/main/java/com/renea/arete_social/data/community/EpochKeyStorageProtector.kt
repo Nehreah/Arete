@@ -2,6 +2,7 @@ package com.renea.arete_social.data.community
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import com.renea.arete_social.domain.util.hexToByteArray
 import java.security.KeyStore
 import java.util.Base64
 import javax.crypto.Cipher
@@ -118,11 +119,7 @@ class EpochKeyStorageProtector(
 
     private fun hexToBytes(hex: String): ByteArray {
         val clean = hex.trim()
-        val result = ByteArray(clean.length / 2)
-        for (i in result.indices) {
-            val idx = i * 2
-            result[i] = clean.substring(idx, idx + 2).toInt(16).toByte()
-        }
-        return result
+        // La lectura heredada ignoraba un último dígito sin pareja.
+        return clean.take(clean.length - clean.length % 2).hexToByteArray()
     }
 }

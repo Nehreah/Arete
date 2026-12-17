@@ -35,9 +35,7 @@ import com.renea.arete_social.gui.tamagotchi.PetIcons
 import com.renea.arete_social.gui.tamagotchi.theme.PetPalette
 import com.renea.arete_social.gui.theme.AreteDimens
 import com.renea.arete_social.gui.theme.RadarScaffold
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.renea.arete_social.domain.util.formatearFechaConMesAbreviadoLocal
 
 /**
  * Pantalla del centro de visitas y libro de recuerdos entre personajes.
@@ -194,8 +192,7 @@ private fun AmigoVisitaCard(
 @Composable
 private fun RecuerdoItemCard(recuerdo: Recuerdo) {
     val scheme = MaterialTheme.colorScheme
-    val formatoFecha = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
-    val fechaStr = formatoFecha.format(Date(recuerdo.fechaMillis))
+    val fechaStr = formatearFechaConMesAbreviadoLocal(recuerdo.fechaMillis)
     val forma = RoundedCornerShape(14.dp)
 
     Column(

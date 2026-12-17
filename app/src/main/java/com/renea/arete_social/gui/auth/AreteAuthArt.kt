@@ -10,10 +10,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
-import com.renea.arete_social.gui.theme.PixelArtImage
-import com.renea.arete_social.gui.theme.PixelUiArt
+import com.renea.arete_social.feature.tamagotchi.model.PetStage
+import com.renea.arete_social.gui.tamagotchi.theme.RetratoMichiEnReposo
 import com.renea.arete_social.gui.theme.pixelCorners
 
 /** Marca decorativa; no representa la identidad ni el estado de la mascota del usuario. */
@@ -24,6 +23,6 @@ internal fun AreteAuthArt(modifier: Modifier = Modifier) {
     Box(modifier.size(88.dp).clip(shape).background(scheme.primaryContainer)
         .border(1.dp, scheme.outlineVariant, shape)
         .pixelCorners(scheme.primary.copy(alpha = 0.32f)), contentAlignment = Alignment.Center) {
-        PixelArtImage(PixelUiArt.michiOriginal, Modifier.size(68.dp), ContentScale.Fit)
+        RetratoMichiEnReposo(PetStage.ADULTO, Modifier.size(68.dp))
     }
 }

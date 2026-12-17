@@ -1,9 +1,11 @@
 package com.renea.arete_social.data.mesh
 
 import com.renea.arete_social.domain.crypto.CifradorE2ee
+import com.renea.arete_social.data.crypto.MAX_SOBRECOSTE_CIFRADO_ANONIMO_BYTES
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
 import com.renea.arete_social.data.mesh.sync.CommunityMeshSyncManager
+import com.renea.arete_social.data.mesh.sync.PruebasAltaPrivada
 import java.util.Base64
 
 /** Cifra protocolos dirigidos antes de firmarlos. El contenido sigue opaco al retransmitirse. */
@@ -14,7 +16,7 @@ internal class ProteccionMesh(private val cifrador: CifradorE2ee) {
             canal == ProtocoloCanalesMesh.CANAL_CARTAS_MESH ||
             canal == ProtocoloCanalesMesh.CANAL_PERFIL_MEDIA ||
             canal == ProtocoloCanalesMesh.CANAL_PERFIL_SEC ||
-            canal.startsWith(ProtocoloCanalesMesh.CANAL_ARCHIVOS_LAN_PREFIX) ||
+            ProtocoloCanalesMesh.esCanalSoloLan(canal) ||
             (paquete.destinatarioId != null && (
                 paquete.contenido.startsWith(RepositorioMensajesHibrido.PREFIX_GRP_MSG) ||
                     paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_CIFRADO) ||
@@ -29,6 +31,8 @@ internal class ProteccionMesh(private val cifrador: CifradorE2ee) {
                              paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_PRIVATE_REVOCATION) ||
                              paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_DELIVERY_RECEIPT) ||
                              paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_PRIVATE_MEMBER_OP) ||
+                             paquete.contenido.startsWith(PruebasAltaPrivada.SOLICITUD) ||
+                             paquete.contenido.startsWith(PruebasAltaPrivada.PAGINA) ||
                              paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_PRIVATE_LEAVE)
                         )) ||
                     tieneSobre(paquete))) ||
@@ -65,5 +69,10 @@ internal class ProteccionMesh(private val cifrador: CifradorE2ee) {
 
     companion object {
         internal const val PREFIJO = "PRIV:1:"
+
+        /** Base64 usa cuatro caracteres por cada tres bytes, con relleno al final. */
+        internal val maxBytesContenidoClaro =
+            (PaqueteMesh.MAX_CONTENIDO_MESH_CHARS - PREFIJO.length) / 4 * 3 -
+                MAX_SOBRECOSTE_CIFRADO_ANONIMO_BYTES
     }
 }

@@ -56,6 +56,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import com.renea.arete_social.feature.auth.GestorPerfilEfemero
+import com.renea.arete_social.feature.auth.GestorAmistades
+import com.renea.arete_social.feature.auth.soloPublicacionesVigentes
 import com.renea.arete_social.gui.mapa.PantallaSecundaria
 
 /**
@@ -69,15 +72,24 @@ class ContenedorApp(private val context: Context) {
     val identityManager = IdentityManager()
 
     init {
+        val abrirPreferenciasPrivadas = com.renea.arete_social.data.local.prefs.MigracionPreferenciasPrivadas::abrir
+        GestorPerfilEfemero.configurarPreferencias(abrirPreferenciasPrivadas)
+        com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades.configurarPreferencias(abrirPreferenciasPrivadas)
         com.renea.arete_social.data.local.media.AlmacenMediaPerfil.inicializar(context.applicationContext)
         com.renea.arete_social.feature.auth.GestorPerfilDatosTemporales.inicializar(context.applicationContext)
         com.renea.arete_social.feature.auth.GestorAmistades.inicializar(context.applicationContext)
         com.renea.arete_social.feature.auth.GestorSesionLocal.inicializar(context.applicationContext)
         com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimoUsuario()?.let {
-            com.renea.arete_social.feature.auth.GestorPerfilEfemero.inicializar(context.applicationContext, it)
+            runCatching {
+                GestorPerfilEfemero.inicializar(
+                    context.applicationContext, it, com.renea.arete_social.data.local.media.AlmacenMediaPerfil
+                )
+            }.onFailure { android.util.Log.w("ContenedorApp", "No se pudo abrir la bitácora cifrada") }
             identityManager.abrirCuenta(context, it, puedeMigrarLegado = true)
         }
-        com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades.inicializar(context.applicationContext)
+        runCatching {
+            com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades.inicializar(context.applicationContext)
+        }.onFailure { android.util.Log.w("ContenedorApp", "No se pudo abrir el muro cifrado") }
     }
 
     /** True si el dispositivo tiene conectividad real a internet en este momento. */
@@ -307,9 +319,9 @@ class ContenedorApp(private val context: Context) {
     val recoveryManager = RecoveryManager(identityManager)
     val communityJoinRequests = CommunityJoinRequests(epochKeyManager)
     val repositorioMurales by lazy {
-        com.renea.arete_social.data.local.mural.RepositorioMuralesLocal(context.applicationContext) { id ->
-            repositorioComunidades.puedeLeerContenido(id)
-        }
+        com.renea.arete_social.data.local.mural.RepositorioMuralesLocal(
+            context.applicationContext, repositorioComunidades, resolverIdentidad::usuarioDe
+        )
     }
 
 
@@ -327,11 +339,16 @@ class ContenedorApp(private val context: Context) {
                 com.renea.arete_social.domain.model.Visibilidad.INVISIBLE
         },
         chatGrupalRestringido = ::chatGrupalRestringido
-    )
+    ).also { router ->
+        router.recibirComunidadRelay = { communityMeshSyncManager.procesarComunidadRelay(it) }
+    }
+
+    internal fun canalesLocalesAutenticados(usuarioId: String): Set<String> =
+        (messageRouter as MessageRouterMesh).canalesLocalesAutenticados(usuarioId)
 
 
     /** Gestor de sincronización P2P de comunidades sobre red mallada. */
-    val communityMeshSyncManager by lazy {
+    val communityMeshSyncManager: CommunityMeshSyncManager by lazy {
         CommunityMeshSyncManager(
             database                 = localDatabase,
             messageRouter            = messageRouter,
@@ -361,7 +378,8 @@ class ContenedorApp(private val context: Context) {
         publicacionesLegadas = { miId ->
             com.renea.arete_social.feature.auth.GestorPerfilEfemero.leerPublicacionesPropiasPersistidas(context, miId)
         },
-        cuentaRecibidosProveedor = usuarioIdConFallback
+        cuentaRecibidosProveedor = usuarioIdConFallback,
+        publicacionesLocalesActuales = GestorPerfilEfemero::publicacionesDeCuentaActiva
     ).also { c ->
         usuarioIdConFallback()?.let { miId ->
             val u = cacheUsuarios.obtener(miId)
@@ -400,10 +418,45 @@ class ContenedorApp(private val context: Context) {
 
     private val scopeApp = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
+    private val receptorInvitacionesMichi =
+        com.renea.arete_social.feature.juegos.mesh.NotificacionesInvitacionesMichi(context.applicationContext).let { avisos ->
+            com.renea.arete_social.feature.juegos.mesh.ReceptorInvitacionesMichi(
+                router = messageRouter,
+                lectores = lectoresInvitacionesMichi,
+                scope = scopeApp,
+                bloqueado = { id ->
+                    modulo.moderacion.obtenerUsuariosBloqueados().any { resolverIdentidad.mismoUsuario(it, id) }
+                },
+                relojMonotono = android.os.SystemClock::elapsedRealtime,
+                avisar = avisos::aplicar,
+                retirarTodos = avisos::retirarTodas
+            )
+        }
+
+    internal suspend fun consultarInvitacionMichi(
+        id: String,
+        cuentaId: String
+    ): com.renea.arete_social.feature.juegos.mesh.InvitacionMichiVigente? {
+        val invitacion = receptorInvitacionesMichi.consultar(id, cuentaId) ?: return null
+        val remitente = invitacion.paquete.remitenteId
+        if (modulo.moderacion.obtenerUsuariosBloqueados().any { resolverIdentidad.mismoUsuario(it, remitente) }) return null
+        if (usuarioIdConFallback() != cuentaId) return null
+        return receptorInvitacionesMichi.consultar(id, cuentaId)
+    }
+
     init {
         com.renea.arete_social.feature.auth.GestorAmistades.onAmigoEliminado = { exAmigoId ->
             scopeApp.launch { resolverPerfiles.revocarAccesoPerfil(exAmigoId) }
         }
+    }
+
+    private fun perfilPropioVisiblePara(solicitante: String): com.renea.arete_social.domain.model.SnapshotPerfil? {
+        val miId = usuarioIdConFallback() ?: return null
+        val perfil = cachePerfil.miSnapshot(miId) ?: return null
+        val amigo = GestorAmistades.esAmigo(solicitante) ||
+            resolverIdentidad.usuarioDe(solicitante)?.let(GestorAmistades::esAmigo) == true ||
+            resolverIdentidad.ikDe(solicitante)?.let(GestorAmistades::esAmigo) == true
+        return perfil.takeIf { !it.privado || amigo }
     }
 
     val gestorPerfilMediaBle = com.renea.arete_social.data.mesh.GestorPerfilMediaBle(
@@ -411,18 +464,36 @@ class ContenedorApp(private val context: Context) {
         resolverPerfiles = resolverPerfiles,
         miIdProveedor = usuarioIdConFallback,
         puedeServirMedio = medio@{ hash, solicitante ->
-            val miId = usuarioIdConFallback() ?: return@medio false
-            val perfil = cachePerfil.miSnapshot(miId) ?: return@medio false
-            val amigo = com.renea.arete_social.feature.auth.GestorAmistades.esAmigo(solicitante) ||
-                resolverIdentidad.usuarioDe(solicitante)?.let { com.renea.arete_social.feature.auth.GestorAmistades.esAmigo(it) } == true ||
-                resolverIdentidad.ikDe(solicitante)?.let { com.renea.arete_social.feature.auth.GestorAmistades.esAmigo(it) } == true
-            if (perfil.privado && !amigo) {
-                return@medio false
-            }
+            val perfil = perfilPropioVisiblePara(solicitante) ?: return@medio false
             hash.equals(perfil.fotoHash, ignoreCase = true) || hash.equals(perfil.portadaHash, ignoreCase = true) ||
                 perfil.estados.any { hash.equals(it.fotoHash, ignoreCase = true) }
         },
-        mismoUsuario = resolverIdentidad::mismoUsuario
+        mismoUsuario = resolverIdentidad::mismoUsuario,
+        guardarMedioRecibido = cachePerfil::guardarMediaPerfilRecibida,
+        podarMediosRecibidos = cachePerfil::podarFotosBitacoraRecibidas,
+        puedeServirFotoLan = { hash, solicitante ->
+            perfilPropioVisiblePara(solicitante)?.let { perfil ->
+                perfil.avatarLanHash == hash || perfil.portadaLanHash == hash ||
+                    perfil.estados.any { it.fotoLanHash == hash }
+            } == true
+        },
+        guardarFotoLan = { cuenta, autor, hash, bytes ->
+            cachePerfil.guardarFotoLanRecibida(cuenta, autor, hash, bytes)
+            if (usuarioIdConFallback() == cuenta) {
+                cachePerfil.recibido(autor)?.takeIf { it.avatarLanHash == hash || it.portadaLanHash == hash }
+                    ?.let { resolverPerfiles.registrarPerfilRecibido(it) }
+            }
+        },
+        leerOriginalLan = { cuenta, hash ->
+            val perfil = cachePerfil.miSnapshot(cuenta)
+            val almacen = com.renea.arete_social.data.local.media.AlmacenMediaPerfil
+            val bytes = when {
+                perfil?.avatarLanHash == hash -> almacen.leerOriginalPerfilLan(perfil.foto, "avatar_")
+                perfil?.portadaLanHash == hash -> almacen.leerOriginalPerfilLan(perfil.portada, "portada_")
+                else -> almacen.leerFotoBitacoraLan(cuenta, hash)
+            }
+            bytes?.takeIf { almacen.calcularHashSha256(it) == hash }
+        }
     ).also { it.iniciar() }
 
     val gestorPerfilBle = com.renea.arete_social.data.mesh.GestorPerfilBle(
@@ -433,6 +504,11 @@ class ContenedorApp(private val context: Context) {
         resolverIdentidad = resolverIdentidad,
         onPerfilRecibido = { snapshot ->
             resolverPerfiles.registrarPerfilRecibido(snapshot)
+            for (hash in listOfNotNull(snapshot.avatarLanHash, snapshot.portadaLanHash)) {
+                if (!cachePerfil.tieneFotoBitacoraRecibida(hash)) {
+                    gestorPerfilMediaBle.solicitarFotoLan(snapshot.usuarioId, hash)
+                }
+            }
             snapshot.fotoHash?.let { hash ->
                 gestorPerfilMediaBle.solicitarMedia(snapshot.usuarioId, hash)
             }
@@ -440,8 +516,15 @@ class ContenedorApp(private val context: Context) {
                 gestorPerfilMediaBle.solicitarMedia(snapshot.usuarioId, hash)
             }
             snapshot.estados.forEach { estado ->
+                estado.fotoLanHash?.let { hash ->
+                    if (!cachePerfil.tieneFotoBitacoraRecibida(hash)) {
+                        gestorPerfilMediaBle.solicitarFotoLan(snapshot.usuarioId, hash)
+                    }
+                }
                 estado.fotoHash?.let { hash ->
-                    gestorPerfilMediaBle.solicitarMedia(snapshot.usuarioId, hash)
+                    if (!cachePerfil.tieneFotoBitacoraRecibida(hash)) {
+                        gestorPerfilMediaBle.solicitarMedia(snapshot.usuarioId, hash)
+                    }
                 }
             }
         }
@@ -480,11 +563,15 @@ class ContenedorApp(private val context: Context) {
         context = context.applicationContext,
         router = messageRouter,
         miIdProveedor = usuarioIdConFallback,
-        esMiembroComunidad = communityMeshSyncManager::esMiembroConAcceso
+        esMiembroComunidad = communityMeshSyncManager::esMiembroConAcceso,
+        verificarDescriptor = com.renea.arete_social.data.community.DescriptorArchivoComunitario(identityManager)::verificar,
+        paresLanProveedor = ::paresArchivosLan
     ).also {
         com.renea.arete_social.feature.auth.GestorAmistades.configurarResolver(resolverIdentidad)
         it.iniciar()
     }
+
+    private fun paresArchivosLan(): List<String> = wifiLanMesh.dispositivos.value.mapNotNull { it.usuarioId }
 
     val gestorVisitasMesh = com.renea.arete_social.feature.personajes.logic.GestorVisitasMesh(
         router = messageRouter,
@@ -771,6 +858,8 @@ class ContenedorApp(private val context: Context) {
      * no está visible, y los peers dejan de verse entre sí.
      */
     private var jobBleApp: kotlinx.coroutines.Job? = null
+    private var jobBitacoraApp: kotlinx.coroutines.Job? = null
+    private var cuentaBitacoraApp: String? = null
 
     private fun tienePermisoDispositivoConectado(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
@@ -800,7 +889,25 @@ class ContenedorApp(private val context: Context) {
         // S-01: Cargar la identidad criptográfica del usuario actual antes de anunciar nada en mesh.
         val actualUid = usuarioIdConFallback() ?: return
         cachePerfil.actualizarCuentaRecibidos()
-        com.renea.arete_social.feature.auth.GestorPerfilEfemero.inicializar(context.applicationContext, actualUid)
+        runCatching {
+            GestorPerfilEfemero.inicializar(
+                context.applicationContext, actualUid, com.renea.arete_social.data.local.media.AlmacenMediaPerfil
+            )
+        }.onFailure { android.util.Log.w("ContenedorApp", "No se pudo abrir la bitácora cifrada") }
+        if (cuentaBitacoraApp != actualUid || jobBitacoraApp?.isActive != true) {
+            jobBitacoraApp?.cancel()
+            cuentaBitacoraApp = actualUid
+            GestorPerfilEfemero.publicacionesDeCuentaActiva(actualUid)?.let {
+                cachePerfil.actualizarMisEstados(actualUid, it)
+            }
+            jobBitacoraApp = scopeApp.launch {
+                GestorPerfilEfemero.publicaciones.soloPublicacionesVigentes().collect {
+                    if (usuarioIdConFallback() != actualUid || !GestorPerfilEfemero.depurarVencidas(actualUid)) return@collect
+                    val actuales = GestorPerfilEfemero.publicacionesDeCuentaActiva(actualUid) ?: return@collect
+                    if (cachePerfil.actualizarMisEstados(actualUid, actuales)) gestorPerfilBle.emitirPerfilActualizado()
+                }
+            }
+        }
         identityManager.abrirCuenta(context, actualUid)
         gestorIdentidad.cambiarUsuario(actualUid)
         com.renea.arete_social.data.local.perfil.GestorInteresesUsuario.establecerUsuario(actualUid)
@@ -813,6 +920,7 @@ class ContenedorApp(private val context: Context) {
         gestorEventosBle.iniciar()
         gestorArchivosLan.iniciar()
         gestorVisitasMesh.iniciar()
+        receptorInvitacionesMichi.iniciar(actualUid)
 
         // Android 14+ exige al menos un permiso de dispositivo conectado antes de iniciar un FGS
         // con foregroundServiceType="connectedDevice". Si se llama antes de los permisos, se pospone
@@ -847,6 +955,9 @@ class ContenedorApp(private val context: Context) {
      * usuario que ya cerró sesión.
      */
     fun detenerMesh() {
+        jobBitacoraApp?.cancel()
+        jobBitacoraApp = null
+        cuentaBitacoraApp = null
         com.renea.arete_social.feature.auth.GestorPerfilEfemero.limpiar()
         // Cancelar la suscripción BLE de nivel-app al cerrar sesión.
         jobBleApp?.cancel()
@@ -858,6 +969,7 @@ class ContenedorApp(private val context: Context) {
         gestorEventosBle.detener()
         gestorArchivosLan.detener()
         gestorVisitasMesh.detener()
+        receptorInvitacionesMichi.detener()
         com.renea.arete_social.feature.auth.GestorAmistades.limpiar()
         // Lo descubierto y los súper poderes son de la persona que cierra sesión.
         servicioVisionRegional.detener()

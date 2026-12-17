@@ -3,8 +3,7 @@ package com.renea.arete_social.data.crypto
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import com.renea.arete_social.data.local.prefs.PreferenciasCifradasFactory
 import com.renea.arete_social.domain.crypto.CifradoE2eeException
 import com.renea.arete_social.domain.crypto.CifradorE2ee
 import java.security.KeyFactory
@@ -33,6 +32,9 @@ private const val ALGORITMO_ACUERDO = "ECDH"
 private const val ALGORITMO_AES_GCM = "AES/GCM/NoPadding"
 private const val GCM_TAG_LENGTH = 128
 private const val GCM_IV_LENGTH = 12
+private const val MAX_CLAVE_EFIMERA_BYTES = 512
+internal const val MAX_SOBRECOSTE_CIFRADO_ANONIMO_BYTES =
+    2 + MAX_CLAVE_EFIMERA_BYTES + GCM_IV_LENGTH + GCM_TAG_LENGTH / Byte.SIZE_BITS
 private val BASE64_REGEX = Regex("^[A-Za-z0-9+/=]+$")
 
 /**
@@ -56,16 +58,7 @@ class CifradorE2eeAndroid(
 
     private fun abrirPrefsCifradas(ctx: Context): SharedPreferences {
         return runCatching {
-            val masterKey = MasterKey.Builder(ctx)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            EncryptedSharedPreferences.create(
-                ctx,
-                PREFS_NAME_CIFRADO,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
+            PreferenciasCifradasFactory.abrir(ctx, PREFS_NAME_CIFRADO)
         }.getOrElse { error ->
             Log.e(TAG, "Android Keystore no disponible para E2EE; fallando cerrado sin borrar claves: ${error.message}", error)
             throw CifradoE2eeException("Almacén seguro de claves Keystore no disponible temporalmente: ${error.message}", error)
@@ -448,7 +441,7 @@ class CifradorE2eeAndroid(
         if (sobreBytes.size < 2 + GCM_IV_LENGTH + 16) return null
         val buf = java.nio.ByteBuffer.wrap(sobreBytes)
         val epkLen = buf.short.toInt() and 0xFFFF
-        if (epkLen <= 0 || epkLen > 512 || sobreBytes.size < 2 + epkLen + GCM_IV_LENGTH + 16) return null
+        if (epkLen !in 1..MAX_CLAVE_EFIMERA_BYTES || sobreBytes.size < 2 + epkLen + GCM_IV_LENGTH + GCM_TAG_LENGTH / Byte.SIZE_BITS) return null
         val epkBytes = ByteArray(epkLen)
         buf.get(epkBytes)
         val iv = ByteArray(GCM_IV_LENGTH)

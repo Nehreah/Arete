@@ -21,6 +21,7 @@ import com.renea.arete_social.data.mesh.MessageRouterMesh
 import com.renea.arete_social.data.mesh.ProteccionMesh
 import com.renea.arete_social.data.mesh.sync.CommunityMeshSyncManager
 import com.renea.arete_social.data.mesh.sync.CommunitySyncProtocol
+import com.renea.arete_social.data.mesh.sync.PruebasAltaPrivada
 import com.renea.arete_social.data.remote.BuzonCiegoCripto
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.mesh.PeerConnection
@@ -171,6 +172,19 @@ class ComunidadPrivadaFlujoTest {
                 }
             }
             coEvery { ledgerDao.getOperation(any()) } answers { operations[firstArg()] }
+            coEvery { ledgerDao.operacionesAnterioresAlAlta(any(), any(), any(), any(), any()) } answers {
+                val comunidad = firstArg<String>()
+                val aprobacion = secondArg<String>()
+                val cursor = thirdArg<String?>()
+                val tipos = arg<List<Int>>(3)
+                val limite = arg<Int>(4)
+                operations.values.takeWhile { it.opIdHex != aprobacion }
+                    .let { anteriores ->
+                        if (cursor == null) anteriores else anteriores.dropWhile { it.opIdHex != cursor }.drop(1)
+                    }
+                    .filter { it.communityIdHex == comunidad && it.validationStatus == "CONFIRMED" && it.operationType in tipos }
+                    .take(limite)
+            }
             coEvery { ledgerDao.getOperationsForCommunity(any()) } answers {
                 val id = firstArg<String>()
                 operations.values.filter { it.communityIdHex == id }
@@ -341,6 +355,8 @@ class ComunidadPrivadaFlujoTest {
         }
 
         val sinConexion = mutableSetOf<String>()
+        var paginasParaLeo = 0
+        var paginasPerdidas = 0
         suspend fun drenarTodos(espia: MutableList<PaqueteMesh>) {
             var progreso: Boolean
             do {
@@ -353,13 +369,24 @@ class ComunidadPrivadaFlujoTest {
                         for ((dest, paq) in items) {
                             espia += paq
                             val destinos = if (dest != null) listOfNotNull(nodos[dest]) else nodos.values.filter { it !== n }
-                             for (rec in destinos) {
-                                 if (rec.usuarioId in sinConexion) continue
-                                 rec.router.enrutar(paq, "ble:${n.usuarioId}")
+                            for (rec in destinos) {
+                                if (rec.usuarioId in sinConexion) continue
+                                if (rec === leo && n === ana &&
+                                    ProteccionMesh(rec.cifrador).abrir(paq, rec.usuarioId)
+                                        ?.contenido?.startsWith(PruebasAltaPrivada.PAGINA) == true
+                                ) {
+                                    paginasParaLeo++
+                                    if (paginasParaLeo == 2) {
+                                        paginasPerdidas++
+                                        continue
+                                    }
+                                }
+                                rec.router.enrutar(paq, "ble:${n.usuarioId}")
                             }
                         }
                     }
                 }
+                testScheduler.runCurrent()
             } while (progreso)
         }
 
@@ -398,6 +425,9 @@ class ComunidadPrivadaFlujoTest {
         assertNull("Un génesis privado no debe importarse vía inventario ordinario", leo.repo.obtenerComunidad(comunidad.id))
 
         // 2. Ana invita a Leo y a Carol por canal dirigido protegido con PRIV:1:
+        repeat(8) { indice ->
+            ana.repo.actualizarComunidad(comunidad.id, comunidad.nombre, "Regla $indice", "PRIVADA", null)
+        }
         assertTrue(ana.repo.invitarMiembro(comunidad.id, leo.usuarioId))
         assertTrue(ana.repo.invitarMiembro(comunidad.id, carol.usuarioId))
         advanceUntilIdle()
@@ -436,8 +466,37 @@ class ComunidadPrivadaFlujoTest {
         drenarTodos(espiaRed)
         advanceUntilIdle()
 
+        val entregaLeo = ana.entregas.values.single { it.recipientIk == leoIk && it.epochId != null }
+        assertEquals(1, paginasPerdidas)
+        assertEquals(5, leo.operations.values.count {
+            it.operationType == com.renea.arete_social.data.protocol.OperationEnvelope.TYPE_RULE_CHANGE.toInt()
+        })
+        assertNull(leo.epochKeyManager.getCurrentEpochId(comunidad.id.hexToByteArray()))
+        assertNull(carol.epochKeyManager.getCurrentEpochId(comunidad.id.hexToByteArray()))
+        assertFalse(ana.syncManager.procesarPaqueteMesh(PaqueteMesh(
+            id = "solicitud-ajena",
+            chatId = "${CommunityMeshSyncManager.CHAT_PREFIX}${comunidad.id}",
+            remitenteId = eve.usuarioId,
+            destinatarioId = ana.usuarioId,
+            contenido = "${PruebasAltaPrivada.SOLICITUD}{\"aprobacion\":\"${entregaLeo.opId}\"}"
+        )))
+        ana.entregas.replaceAll { _, entrega -> entrega.copy(nextAttemptMs = 0) }
+        leo.localRepo.clearSessionCache()
+        ana.syncManager.reintentarEntregasPrivadas()
+        drenarTodos(espiaRed)
+        advanceUntilIdle()
+        assertNull("El historial no instala la clave que llegó antes de las pruebas",
+            leo.epochKeyManager.getCurrentEpochId(comunidad.id.hexToByteArray()))
+        ana.entregas.replaceAll { _, entrega -> entrega.copy(nextAttemptMs = 0) }
+        ana.syncManager.reintentarEntregasPrivadas()
+        drenarTodos(espiaRed)
+        advanceUntilIdle()
+
         assertTrue("Leo debe quedar activo tras aprobarse", leo.repo.esMiembro(comunidad.id, leo.usuarioId))
         assertTrue("Carol debe quedar activa tras aprobarse", carol.repo.esMiembro(comunidad.id, carol.usuarioId))
+        assertEquals(8, leo.operations.values.count {
+            it.operationType == com.renea.arete_social.data.protocol.OperationEnvelope.TYPE_RULE_CHANGE.toInt()
+        })
 
         val epoch0 = ana.epochKeyManager.getCurrentEpochId(comunidad.id.hexToByteArray())!!
         val ke0Ana = ana.epochKeyManager.getEpochKey(comunidad.id.hexToByteArray(), epoch0)!!
@@ -504,6 +563,22 @@ class ComunidadPrivadaFlujoTest {
             sobreNuevo, "tag-ep1", emptyList(), listOf(comunidad.id), epochKeyManager = epochSoloV0Leo
         )
         assertFalse(falloLeo is BuzonCiegoCripto.ResultadoDesenvolverSobre.Ok)
+
+        // Una cuenta aprobada después de la rotación necesita sus pruebas, pero no Ke_0.
+        assertTrue(ana.repo.invitarMiembro(comunidad.id, eve.usuarioId))
+        drenarTodos(espiaRed)
+        eve.repo.unirseAComunidad(comunidad.id, eve.usuarioId)
+        drenarTodos(espiaRed)
+        ana.repo.aprobarMiembro(comunidad.id, eve.resolver.miIkHex())
+        drenarTodos(espiaRed)
+        assertNull(eve.epochKeyManager.getCurrentEpochId(comunidad.id.hexToByteArray()))
+        assertFalse(eve.repo.esMiembro(comunidad.id, eve.usuarioId))
+        ana.entregas.replaceAll { _, entrega -> entrega.copy(nextAttemptMs = 0) }
+        ana.syncManager.reintentarEntregasPrivadas()
+        drenarTodos(espiaRed)
+        assertTrue(eve.repo.esMiembro(comunidad.id, eve.usuarioId))
+        assertArrayEquals(ke1Ana, eve.epochKeyManager.getEpochKey(comunidad.id.hexToByteArray(), epoch1))
+        assertNull(eve.epochKeyManager.getEpochKey(comunidad.id.hexToByteArray(), epoch0))
 
         jobs.forEach { it.cancel() }
     }

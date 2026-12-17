@@ -82,6 +82,16 @@
                 android:resource="@xml/mural_camara_paths" />
         </provider>
 
+        <provider
+            android:name=".gui.comunidad.ArchivosComunidadFileProvider"
+            android:authorities="${applicationId}.comunidad.archivos"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/comunidad_archivos_paths" />
+        </provider>
+
         <service
             android:name=".data.mesh.MeshForegroundService"
             android:foregroundServiceType="connectedDevice"

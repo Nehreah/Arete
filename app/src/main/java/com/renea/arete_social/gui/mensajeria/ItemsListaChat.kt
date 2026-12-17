@@ -1,6 +1,7 @@
 package com.renea.arete_social.gui.mensajeria
 
 import com.renea.arete_social.gui.theme.PixelArtImage
+import com.renea.arete_social.gui.theme.PixelUiArt
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.selectableGroup
@@ -40,9 +41,7 @@ import com.renea.arete_social.domain.model.Usuario
 import com.renea.arete_social.feature.auth.MensajeDirectoItem
 import com.renea.arete_social.feature.mensajeria.InterlocutorUi
 import com.renea.arete_social.gui.theme.AvatarUsuario
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.renea.arete_social.domain.util.formatearHoraLocal
 
 @Composable
 internal fun BarraSuperiorChat(
@@ -100,7 +99,7 @@ internal fun BarraSuperiorChat(
         }
 
         if (mostrarMichi) {
-            PixelArtImage(R.drawable.ui_michi_nav_face, Modifier.size(40.dp), ContentScale.Fit)
+            PixelArtImage(PixelUiArt.michiRostroMarca, Modifier.size(40.dp), ContentScale.Fit)
         }
         if (mostrarBotonSalas && onAccionDerecha != null) {
             Box(
@@ -332,7 +331,7 @@ internal fun ItemChatActivo(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (item.timestamp > 4_000_000_000_000L) "" else formatearHora(item.timestamp),
+                    text = if (item.timestamp > 4_000_000_000_000L) "" else formatearHoraLocal(item.timestamp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.5.sp
                 )
@@ -673,14 +672,5 @@ internal fun ItemAmigoChat(
                 fontWeight = FontWeight.Bold
             )
         }
-    }
-}
-
-internal fun formatearHora(timestamp: Long): String {
-    return try {
-        val sdf = SimpleDateFormat("HH:mm", Locale.getDefault())
-        sdf.format(Date(timestamp))
-    } catch (_: Exception) {
-        ""
     }
 }

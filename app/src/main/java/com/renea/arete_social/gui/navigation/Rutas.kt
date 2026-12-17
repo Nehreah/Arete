@@ -23,3 +23,4 @@ import kotlinx.serialization.Serializable
 @Serializable data class CrearEvento(val lugarId: String)
 @Serializable data class ComunidadDetalle(val comunidadId: String)
 @Serializable data class Chat(val chatId: String)
+@Serializable internal data class AbrirInvitacionMichi(val id: String)

@@ -29,9 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.renea.arete_social.feature.tamagotchi.mensajes.MensajeMichiLocal
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.renea.arete_social.domain.util.formatearHoraConDiaLocal
 
 /**
  * Buzón de notas de Michi (solo lectura), presentado como hoja inferior limpia.
@@ -149,16 +147,10 @@ fun DialogoChatMichi(
     }
 }
 
-private fun formatearHoraMichi(timestamp: Long): String = try {
-    SimpleDateFormat("h:mm a · d MMM", Locale.getDefault()).format(Date(timestamp))
-} catch (_: Exception) {
-    ""
-}
-
 @Composable
 private fun TarjetaBurbujaMensajeMichi(msg: MensajeMichiLocal) {
     val colores = MaterialTheme.colorScheme
-    val horaTexto = formatearHoraMichi(msg.timestamp)
+    val horaTexto = formatearHoraConDiaLocal(msg.timestamp)
     val forma = RoundedCornerShape(14.dp)
 
     Row(

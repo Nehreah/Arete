@@ -15,7 +15,8 @@ data class EstadoPerfilSnapshot(
     val id: String,
     val texto: String = "",
     val ts: Long,
-    val fotoHash: String? = null
+    val fotoHash: String? = null,
+    val fotoLanHash: String? = null
 )
 
 @Serializable
@@ -60,7 +61,9 @@ data class SnapshotPerfil(
     val serieFavorita: String? = null,
     val libroFavorito: String? = null,
     val signoZodiacal: String? = null,
-    val seccionesAplicadas: Map<String, SeccionHeader> = emptyMap()
+    val seccionesAplicadas: Map<String, SeccionHeader> = emptyMap(),
+    val avatarLanHash: String? = null,
+    val portadaLanHash: String? = null
 )
 
 /**

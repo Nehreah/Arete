@@ -8,8 +8,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import com.renea.arete_social.gui.media.ImportarImagen
 import android.net.Uri
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -65,15 +64,17 @@ import com.renea.arete_social.domain.model.PublicacionMural
 import com.renea.arete_social.domain.model.TipoReporte
 import com.renea.arete_social.domain.repository.RepositorioModeracion
 import com.renea.arete_social.gui.moderacion.DialogoReportar
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.text.DateFormat
-import java.util.Date
+import com.renea.arete_social.domain.util.formatearFechaHoraMural
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,40 +97,53 @@ fun MuralesScreen(
     var comunidadId by rememberSaveable(comunidadIdFija) { mutableStateOf<String?>(comunidadIdFija) }
     var muralAbierto by rememberSaveable(comunidadIdFija) { mutableStateOf(comunidadIdFija != null) }
     var texto by remember { mutableStateOf("") }
-    var publicaciones by remember { mutableStateOf<List<PublicacionMural>>(emptyList()) }
+    var publicaciones by remember(comunidadId, muralAbierto) { mutableStateOf<List<PublicacionMural>>(emptyList()) }
     var fotoBytes by remember(comunidadId, muralAbierto) { mutableStateOf<ByteArray?>(null) }
     var cargando by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var aviso by remember { mutableStateOf<String?>(null) }
+    var importacion by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var importando by remember { mutableStateOf(false) }
 
     fun recargar() {
+        val destino = comunidadId
         scope.launch {
             cargando = true
             error = null
-            runCatching { repositorio.listar(comunidadId) }
-                .onSuccess { publicaciones = it }
-                .onFailure { error = it.message ?: "No se pudieron cargar las publicaciones." }
-            cargando = false
+            try {
+                val lista = withContext(Dispatchers.IO) { repositorio.listar(destino) }
+                if (comunidadId == destino && muralAbierto) publicaciones = lista
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (comunidadId == destino && muralAbierto) error = e.message ?: "No se pudieron cargar las publicaciones."
+            } finally {
+                cargando = false
+            }
         }
     }
 
     val selectorFoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.use { input -> BitmapFactory.decodeStream(input) }
-                    ?: throw IllegalStateException("No se pudo abrir la foto")
-            }.onSuccess { bitmap ->
-                val escalada = if (bitmap.width > 1600 || bitmap.height > 1600) {
-                    val ratio = minOf(1600f / bitmap.width, 1600f / bitmap.height)
-                    Bitmap.createScaledBitmap(bitmap, (bitmap.width * ratio).toInt(), (bitmap.height * ratio).toInt(), true)
-                } else bitmap
-                val out = ByteArrayOutputStream()
-                escalada.compress(Bitmap.CompressFormat.JPEG, 82, out)
-                fotoBytes = out.toByteArray()
-                aviso = "Foto lista para publicar."
-                if (escalada !== bitmap) escalada.recycle()
-                bitmap.recycle()
-            }.onFailure { error = it.message ?: "No se pudo leer la foto." }
+            val destino = comunidadId
+            importacion?.cancel()
+            importando = true
+            importacion = scope.launch {
+                try {
+                    val bytes = ImportarImagen.jpeg(context, uri, 1600, 1024 * 1024, 82)
+                    if (comunidadId == destino && muralAbierto) {
+                        fotoBytes = bytes
+                        aviso = "Foto lista para publicar."
+                        error = null
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (comunidadId == destino && muralAbierto) error = e.message ?: "No se pudo leer la foto."
+                } finally {
+                    importando = false
+                }
+            }
         }
     }
 
@@ -160,7 +174,7 @@ fun MuralesScreen(
             } else {
                 scope.launch {
                     try {
-                        val bytes = withContext(Dispatchers.IO) { prepararFotoCamara(captura) }
+                        val bytes = ImportarImagen.jpeg(1600, 1024 * 1024, 82) { captura.inputStream() }
                         if (nombreCaptura == captura.name && muralAbierto) {
                             fotoBytes = bytes
                             aviso = "Foto tomada. Lista para publicar."
@@ -227,8 +241,15 @@ fun MuralesScreen(
         }
     }
 
-    LaunchedEffect(comunidadId, muralAbierto) {
-        if (muralAbierto) recargar()
+    val cicloVida = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(comunidadId, muralAbierto, cicloVida, repositorio) {
+        if (!muralAbierto) return@LaunchedEffect
+        val destino = comunidadId
+        cicloVida.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            repositorio.observar(destino)
+                .catch { error = "No se pudieron cargar las publicaciones." }
+                .collect { publicaciones = it }
+        }
     }
 
     PullToRefreshBox(
@@ -245,7 +266,7 @@ fun MuralesScreen(
                     "Elige un espacio para ver y compartir publicaciones.") }
                 item {
                     MuralSelectorCard(
-                        icono = "🏛️", titulo = "Mural Aréte", subtitulo = "Publicaciones visibles para toda la red de Aréte",
+                        icono = "🏛️", titulo = "Mural Aréte", subtitulo = "Publicaciones guardadas en este teléfono",
                         seleccionado = false, onClick = {
                             comunidadId = null
                             muralAbierto = true
@@ -333,25 +354,38 @@ fun MuralesScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.padding(top = 8.dp)
                     ) {
-                        val listo = !cargando && nombreCaptura == null
+                        val listo = !cargando && nombreCaptura == null && !importando
                         Button(onClick = { selectorFoto.launch("image/*") }, enabled = listo) { Text("🖼️ Galería") }
                         Button(onClick = { lanzarCamara() }, enabled = listo) { Text("📷 Cámara") }
                         Button(enabled = listo && (texto.isNotBlank() || fotoBytes != null), onClick = {
                             val bytes = fotoBytes
+                            val destino = comunidadId
+                            val borrador = texto
                             scope.launch {
                                 cargando = true
                                 error = null
                                 aviso = null
-                                runCatching {
-                                    if (bytes != null) repositorio.publicarFoto(usuarioId, autorNombre, bytes, comunidadId, texto)
-                                    else repositorio.publicarTexto(usuarioId, autorNombre, texto, comunidadId)
-                                }.onSuccess {
-                                    texto = ""
-                                    fotoBytes = null
-                                    aviso = "Publicado en el mural."
-                                    recargar()
-                                }.onFailure { error = it.message ?: "No se pudo publicar. Comprueba que perteneces a esa comunidad." }
-                                cargando = false
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        if (bytes != null) repositorio.publicarFoto(usuarioId, autorNombre, bytes, destino, borrador)
+                                        else repositorio.publicarTexto(usuarioId, autorNombre, borrador, destino)
+                                    }
+                                    if (comunidadId == destino && muralAbierto) {
+                                        texto = ""
+                                        fotoBytes = null
+                                        aviso = if (destino == null) "Guardado en este teléfono."
+                                            else "Guardado aquí. Réplica aún sin confirmar."
+                                        recargar()
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    if (comunidadId == destino && muralAbierto) {
+                                        error = e.message ?: "No se pudo publicar. Comprueba que perteneces a esa comunidad."
+                                    }
+                                } finally {
+                                    cargando = false
+                                }
                             }
                         }) { Text("Publicar") }
                     }
@@ -387,40 +421,6 @@ fun MuralesScreen(
             }
         }
     }
-    }
-}
-
-private fun prepararFotoCamara(archivo: File): ByteArray {
-    val maximo = 1600
-    val limites = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(archivo.path, limites)
-    if (limites.outWidth <= 0 || limites.outHeight <= 0) throw IOException("Captura inválida")
-
-    val proporcion = maxOf(limites.outWidth, limites.outHeight)
-    var muestra = 1
-    while (proporcion / muestra >= 2 * maximo) muestra *= 2
-    val bitmap = BitmapFactory.decodeFile(archivo.path, BitmapFactory.Options().apply { inSampleSize = muestra })
-        ?: throw IOException("No se pudo abrir la captura")
-    try {
-        val mayor = maxOf(bitmap.width, bitmap.height)
-        val escalada = if (mayor <= maximo) bitmap else {
-            val ratio = maximo.toFloat() / mayor
-            Bitmap.createScaledBitmap(
-                bitmap, (bitmap.width * ratio).toInt().coerceAtLeast(1),
-                (bitmap.height * ratio).toInt().coerceAtLeast(1), true
-            )
-        }
-        try {
-            val bytes = ByteArrayOutputStream()
-            if (!escalada.compress(Bitmap.CompressFormat.JPEG, 82, bytes)) {
-                throw IOException("No se pudo convertir la captura")
-            }
-            return bytes.toByteArray()
-        } finally {
-            if (escalada !== bitmap) escalada.recycle()
-        }
-    } finally {
-        bitmap.recycle()
     }
 }
 
@@ -477,7 +477,9 @@ private fun PublicacionMuralCard(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(post.autorNombre.ifBlank { "Alguien de Aréte" }, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(post.creadaEn)), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                    post.creadaEn?.let { fecha ->
+                        Text(formatearFechaHoraMural(fecha), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                    }
                 }
                 // Botón reportar solo en publicaciones ajenas
                 if (!esPropia && onReportar != null) {

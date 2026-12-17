@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.renea.arete_social.domain.model.PublicacionPerfil
 import com.renea.arete_social.domain.model.TipoPublicacionPerfil
 import com.renea.arete_social.domain.model.VIGENCIA_BITACORA_MS
+import com.renea.arete_social.domain.repository.AlmacenFotosBitacora
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -22,35 +23,62 @@ object GestorPerfilEfemero {
     private const val PREFS_NAME = "antired_perfil_efemero_prefs"
     private const val KEY_PUBLICACIONES = "publicaciones_semanales_json"
     private const val KEY_MIGRADA = "bitacora_legada_migrada"
+    private const val KEY_DEDUPLICADA = "bitacora_duplicados_exactos_migrados"
+    private const val KEY_BAJAS = "bitacora_bajas_por_id"
 
     private var prefs: SharedPreferences? = null
+    private var almacenFotos: AlmacenFotosBitacora? = null
     private var usuarioActualId: String? = null
+    private var abrirPreferencias: (Context, String) -> SharedPreferences = { contexto, nombre ->
+        contexto.getSharedPreferences(nombre, Context.MODE_PRIVATE)
+    }
     private val _publicaciones = MutableStateFlow<List<PublicacionPerfil>>(emptyList())
     val publicaciones: StateFlow<List<PublicacionPerfil>> = _publicaciones.asStateFlow()
 
     @Synchronized
-    fun inicializar(context: Context, usuarioId: String) {
+    internal fun configurarPreferencias(abrir: (Context, String) -> SharedPreferences) {
+        if (abrirPreferencias == abrir) return
+        limpiar()
+        abrirPreferencias = abrir
+    }
+
+    @Synchronized
+    fun inicializar(context: Context, usuarioId: String, fotos: AlmacenFotosBitacora) {
         if (prefs != null && usuarioActualId == usuarioId) return
         limpiar()
         if (usuarioId.isBlank() || usuarioId == "invitado") return
         val destino = preferencias(context, usuarioId)
         val migrar = !destino.getBoolean(KEY_MIGRADA, false)
-        val publicaciones = leerPublicacionesPropiasPersistidas(context, usuarioId)
-        if (migrar && !guardarEnPrefs(destino, publicaciones, marcarMigrada = true)) return
+        val previas = leerPublicaciones(destino)
+        val deduplicar = !destino.getBoolean(KEY_DEDUPLICADA, false)
+        val migradas = leerPublicacionesPropiasPersistidas(context, usuarioId).map { publicacion ->
+            if (publicacion.tipo != TipoPublicacionPerfil.FOTO_MATRIX) return@map publicacion
+            val ruta = fotos.guardarFotoBitacora(usuarioId, publicacion.contenido) ?: return@map publicacion
+            publicacion.copy(contenido = ruta)
+        }
+        val publicaciones = if (deduplicar) sinDuplicadosHistoricos(migradas) else migradas
+        val idsVigentes = publicaciones.mapTo(mutableSetOf()) { it.id }
+        val retiradas = (previas + migradas).filter { it.usuarioId == usuarioId && it.id !in idsVigentes }
+        if ((migrar || deduplicar || publicaciones != previas) &&
+            !guardarEnPrefs(destino, publicaciones, marcarMigrada = migrar, marcarDeduplicada = deduplicar, bajas = retiradas)
+        ) return
         prefs = destino
+        almacenFotos = fotos
         usuarioActualId = usuarioId
         _publicaciones.value = publicaciones
+        limpiarFotos(usuarioId, publicaciones)
     }
 
     @Synchronized
     fun limpiar() {
         _publicaciones.value = emptyList()
         prefs = null
+        almacenFotos = null
         usuarioActualId = null
     }
 
     private fun preferencias(context: Context, usuarioId: String): SharedPreferences =
-        context.applicationContext.getSharedPreferences("${PREFS_NAME}_$usuarioId", Context.MODE_PRIVATE)
+        abrirPreferencias(context.applicationContext, "${PREFS_NAME}_$usuarioId")
 
     @Synchronized
     internal fun leerPublicacionesPropiasPersistidas(context: Context, usuarioId: String): List<PublicacionPerfil> {
@@ -58,7 +86,7 @@ object GestorPerfilEfemero {
         val almacenes = if (propias.getBoolean(KEY_MIGRADA, false)) listOf(propias)
         else listOf(propias, preferencias(context, "invitado"))
         return almacenes.flatMap(::leerPublicaciones)
-            .filter { it.usuarioId == usuarioId }
+            .filter { it.usuarioId == usuarioId && it.estaVigenteSemanal() }
             .distinctBy { it.id }
     }
 
@@ -100,20 +128,44 @@ object GestorPerfilEfemero {
                     usuariosLike = usuariosLike
                 )
 
-                // Solo conservar publicaciones que tengan menos de 7 días (vigencia semanal)
-                if (pub.estaVigenteSemanal(ahora)) {
-                    lista.add(pub)
-                }
+                lista.add(pub)
             }
         }
 
         return lista
     }
 
+    private data class HuellaLegada(
+        val tipo: TipoPublicacionPerfil,
+        val contenido: String,
+        val timestamp: Long
+    )
+
+    /** Sin identificador de operación antiguo, solo unificamos coincidencias exactas de la misma cuenta. */
+    private fun sinDuplicadosHistoricos(publicaciones: List<PublicacionPerfil>): List<PublicacionPerfil> {
+        val unicas = linkedMapOf<HuellaLegada, PublicacionPerfil>()
+        for (publicacion in publicaciones) {
+            val clave = HuellaLegada(publicacion.tipo, publicacion.contenido, publicacion.timestamp)
+            val anterior = unicas[clave]
+            unicas[clave] = if (anterior == null) publicacion else {
+                val usuarios = anterior.usuariosLike + publicacion.usuariosLike
+                anterior.copy(usuariosLike = usuarios, likes = maxOf(anterior.likes, publicacion.likes, usuarios.size))
+            }
+        }
+        return unicas.values.toList()
+    }
+
     @Synchronized
-    fun agregarPublicacionTexto(usuarioId: String, autorNombre: String, texto: String): PublicacionPerfil? {
-        if (usuarioId != usuarioActualId || texto.isBlank()) return null
+    fun agregarPublicacionTexto(
+        usuarioId: String, autorNombre: String, texto: String, id: String = java.util.UUID.randomUUID().toString()
+    ): PublicacionPerfil? {
+        if (usuarioId != usuarioActualId || texto.isBlank() || id.isBlank()) return null
+        _publicaciones.value.firstOrNull { it.id == id }?.let {
+            return it.takeIf { it.tipo == TipoPublicacionPerfil.TEXTO_RETRO && it.estaVigenteSemanal() }
+        }
+        if (bajasVigentes().has(id)) return null
         val nueva = PublicacionPerfil(
+            id = id,
             usuarioId = usuarioId,
             autorNombre = autorNombre,
             tipo = TipoPublicacionPerfil.TEXTO_RETRO,
@@ -124,17 +176,47 @@ object GestorPerfilEfemero {
     }
 
     @Synchronized
-    fun agregarPublicacionFoto(usuarioId: String, autorNombre: String, fotoBase64OUrl: String): PublicacionPerfil? {
-        if (usuarioId != usuarioActualId || fotoBase64OUrl.isBlank()) return null
+    fun agregarPublicacionFoto(
+        usuarioId: String, autorNombre: String, fotoBase64OUrl: String, id: String = java.util.UUID.randomUUID().toString()
+    ): PublicacionPerfil? {
+        if (usuarioId != usuarioActualId || fotoBase64OUrl.isBlank() || id.isBlank()) return null
+        _publicaciones.value.firstOrNull { it.id == id }?.let {
+            return it.takeIf { it.tipo == TipoPublicacionPerfil.FOTO_MATRIX && it.estaVigenteSemanal() }
+        }
+        if (bajasVigentes().has(id)) return null
+        val ruta = almacenFotos?.guardarFotoBitacora(usuarioId, fotoBase64OUrl) ?: return null
         val nueva = PublicacionPerfil(
+            id = id,
             usuarioId = usuarioId,
             autorNombre = autorNombre,
             tipo = TipoPublicacionPerfil.FOTO_MATRIX,
-            contenido = fotoBase64OUrl,
+            contenido = ruta,
             timestamp = System.currentTimeMillis()
         )
-        return agregar(nueva)
+        return agregar(nueva).also { if (it == null) limpiarFotos(usuarioId, _publicaciones.value) }
     }
+
+    @Synchronized
+    fun editarPublicacion(id: String, autorId: String, tipo: TipoPublicacionPerfil, contenido: String): Boolean {
+        if (autorId != usuarioActualId || contenido.isBlank()) return false
+        val actual = _publicaciones.value.firstOrNull {
+            it.id == id && it.usuarioId == autorId && it.tipo == tipo && it.estaVigenteSemanal()
+        } ?: return false
+        val nuevo = when (tipo) {
+            TipoPublicacionPerfil.TEXTO_RETRO -> contenido.trim()
+            TipoPublicacionPerfil.FOTO_MATRIX -> almacenFotos?.guardarFotoBitacora(autorId, contenido) ?: return false
+        }
+        return actualizarPublicaciones(_publicaciones.value.map { if (it.id == id) actual.copy(contenido = nuevo) else it })
+            .also { if (!it && tipo == TipoPublicacionPerfil.FOTO_MATRIX) limpiarFotos(autorId, _publicaciones.value) }
+    }
+
+    @Synchronized
+    fun depurarVencidas(cuenta: String): Boolean =
+        cuenta == usuarioActualId && actualizarPublicaciones(_publicaciones.value.filter { it.estaVigenteSemanal() })
+
+    @Synchronized
+    internal fun publicacionesDeCuentaActiva(cuenta: String): List<PublicacionPerfil>? =
+        _publicaciones.value.takeIf { cuenta == usuarioActualId }
 
     private fun agregar(nueva: PublicacionPerfil): PublicacionPerfil? {
         val actualizadas = listOf(nueva) + _publicaciones.value.filter { it.estaVigenteSemanal() }
@@ -201,16 +283,38 @@ object GestorPerfilEfemero {
 
     private fun actualizarPublicaciones(lista: List<PublicacionPerfil>): Boolean {
         val sp = prefs ?: return false
+        val cuenta = usuarioActualId ?: return false
         if (_publicaciones.value == lista) return true
-        if (!guardarEnPrefs(sp, lista)) return false
+        val anteriores = _publicaciones.value
+        val ids = lista.mapTo(mutableSetOf()) { it.id }
+        val bajas = anteriores.filterNot { it.id in ids }
+        if (!guardarEnPrefs(sp, lista, bajas = bajas)) return false
         _publicaciones.value = lista
+        val fotos = rutasFotos(lista)
+        if (fotos != rutasFotos(anteriores)) almacenFotos?.limpiarFotosBitacora(cuenta, fotos)
         return true
+    }
+
+    private fun limpiarFotos(cuenta: String, publicaciones: List<PublicacionPerfil>) {
+        almacenFotos?.limpiarFotosBitacora(cuenta, rutasFotos(publicaciones))
+    }
+
+    private fun rutasFotos(publicaciones: List<PublicacionPerfil>): List<String> =
+        publicaciones.filter { it.tipo == TipoPublicacionPerfil.FOTO_MATRIX }.map { it.contenido }
+
+    private fun bajasVigentes(sp: SharedPreferences? = prefs): JSONObject {
+        val limite = System.currentTimeMillis() - VIGENCIA_BITACORA_MS
+        val bajas = runCatching { JSONObject(sp?.getString(KEY_BAJAS, "{}") ?: "{}") }.getOrElse { JSONObject() }
+        bajas.keys().asSequence().filter { bajas.optLong(it) <= limite }.toList().forEach(bajas::remove)
+        return bajas
     }
 
     private fun guardarEnPrefs(
         sp: SharedPreferences,
         lista: List<PublicacionPerfil>,
-        marcarMigrada: Boolean = false
+        marcarMigrada: Boolean = false,
+        marcarDeduplicada: Boolean = false,
+        bajas: List<PublicacionPerfil> = emptyList()
     ): Boolean =
         runCatching {
             val jsonArray = JSONArray()
@@ -230,13 +334,21 @@ object GestorPerfilEfemero {
                 jsonArray.put(obj)
             }
             val previo = sp.getString(KEY_PUBLICACIONES, null)
+            val bajasPrevias = sp.getString(KEY_BAJAS, null)
+            val ahora = System.currentTimeMillis()
+            val idsRetirados = bajasVigentes(sp)
+            bajas.forEach { idsRetirados.put(it.id, ahora) }
             val edit = sp.edit().putString(KEY_PUBLICACIONES, jsonArray.toString())
+                .putString(KEY_BAJAS, idsRetirados.toString())
             if (marcarMigrada) edit.putBoolean(KEY_MIGRADA, true)
+            if (marcarDeduplicada) edit.putBoolean(KEY_DEDUPLICADA, true)
             val persistido = edit.commit()
             if (!persistido) {
                 // commit también modifica la copia en memoria cuando falla la escritura.
                 val restaurar = sp.edit().putString(KEY_PUBLICACIONES, previo)
+                    .putString(KEY_BAJAS, bajasPrevias)
                 if (marcarMigrada) restaurar.remove(KEY_MIGRADA)
+                if (marcarDeduplicada) restaurar.remove(KEY_DEDUPLICADA)
                 restaurar.apply()
             }
             persistido

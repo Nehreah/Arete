@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.renea.arete_social.domain.model.EstadoMiniaturaPerfil
 import com.renea.arete_social.domain.model.PublicacionPerfil
 import com.renea.arete_social.gui.theme.RadarTextField
 import kotlinx.coroutines.launch
@@ -75,7 +77,10 @@ fun TarjetaFotoMatrix(
     esPropia: Boolean,
     usuarioIdActual: String,
     onLikeClick: () -> Unit,
-    onEliminarClick: () -> Unit = {}
+    onEliminarClick: () -> Unit = {},
+    onReemplazarClick: (() -> Unit)? = null,
+    estadoMiniatura: EstadoMiniaturaPerfil? = null,
+    onReintentarMiniatura: (() -> Unit)? = null
 ) {
     val yaDioLike = publicacion.usuariosLike.contains(usuarioIdActual)
     val bitmapDecodificado: Bitmap? = remember(publicacion.contenido) {
@@ -126,11 +131,19 @@ fun TarjetaFotoMatrix(
                             .background(MaterialTheme.colorScheme.surfaceVariant),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "Sincronizando imagen…",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            val mensaje = when (estadoMiniatura) {
+                                EstadoMiniaturaPerfil.Fallo -> "No se pudo descargar la imagen"
+                                is EstadoMiniaturaPerfil.Descargando -> estadoMiniatura.total?.let {
+                                    "Descargando imagen… ${estadoMiniatura.recibidos}/$it"
+                                } ?: "Sincronizando imagen…"
+                                null -> "Sincronizando imagen…"
+                            }
+                            Text(text = mensaje, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (estadoMiniatura == EstadoMiniaturaPerfil.Fallo && onReintentarMiniatura != null) {
+                                androidx.compose.material3.TextButton(onClick = onReintentarMiniatura) { Text("Reintentar") }
+                            }
+                        }
                     }
                 }
 
@@ -177,7 +190,12 @@ fun TarjetaFotoMatrix(
                 }
 
                 if (esPropia) {
-                    BotonEliminarCircular(onClick = onEliminarClick)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        onReemplazarClick?.let {
+                            androidx.compose.material3.TextButton(onClick = it) { Text("Cambiar foto") }
+                        }
+                        BotonEliminarCircular(onClick = onEliminarClick)
+                    }
                 }
             }
         }
@@ -193,7 +211,8 @@ fun TarjetaNotaRetro(
     esPropia: Boolean,
     usuarioIdActual: String,
     onLikeClick: () -> Unit,
-    onEliminarClick: () -> Unit = {}
+    onEliminarClick: () -> Unit = {},
+    onEditarClick: (() -> Unit)? = null
 ) {
     val yaDioLike = publicacion.usuariosLike.contains(usuarioIdActual)
 
@@ -262,11 +281,55 @@ fun TarjetaNotaRetro(
                 )
 
                 if (esPropia) {
-                    BotonEliminarCircular(onClick = onEliminarClick)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        onEditarClick?.let {
+                            androidx.compose.material3.TextButton(onClick = it) { Text("Editar") }
+                        }
+                        BotonEliminarCircular(onClick = onEliminarClick)
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+internal fun DialogoEditarNotaBitacora(
+    nota: PublicacionPerfil,
+    onGuardar: suspend (String) -> Boolean,
+    onCerrar: () -> Unit
+) {
+    var texto by remember(nota.id) { mutableStateOf(nota.contenido) }
+    var guardando by remember(nota.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { if (!guardando) onCerrar() },
+        title = { Text("Editar nota") },
+        text = {
+            RadarTextField(
+                valor = texto, onValorCambia = { texto = it }, etiqueta = "Nota", lineasMaximas = 4
+            )
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(
+                enabled = !guardando && texto.isNotBlank(),
+                onClick = {
+                    val borrador = texto
+                    guardando = true
+                    scope.launch {
+                        try {
+                            if (onGuardar(borrador)) onCerrar()
+                        } finally {
+                            guardando = false
+                        }
+                    }
+                }
+            ) { Text("Guardar") }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(enabled = !guardando, onClick = onCerrar) { Text("Cancelar") }
+        }
+    )
 }
 
 @Composable
@@ -327,10 +390,11 @@ private fun BotonEliminarCircular(onClick: () -> Unit) {
  */
 @Composable
 internal fun CajaEscribirNotaRetro(
-    onPublicar: suspend (String) -> Boolean,
+    onPublicar: suspend (String, String) -> Boolean,
     onSubirImagen: () -> Unit
 ) {
-    var texto by remember { mutableStateOf("") }
+    var texto by rememberSaveable { mutableStateOf("") }
+    var idBorrador by rememberSaveable { mutableStateOf<String?>(null) }
     var guardando by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     Surface(
@@ -344,7 +408,10 @@ internal fun CajaEscribirNotaRetro(
         Column(modifier = Modifier.padding(16.dp)) {
             RadarTextField(
                 valor = texto,
-                onValorCambia = { texto = it },
+                onValorCambia = {
+                    if (texto != it) idBorrador = null
+                    texto = it
+                },
                 etiqueta = "¿Qué quieres dejar en tu bitácora?",
                 lineasMaximas = 4,
                 estiloTexto = androidx.compose.ui.text.TextStyle(
@@ -389,10 +456,14 @@ internal fun CajaEscribirNotaRetro(
                 Surface(
                     modifier = Modifier.heightIn(min = 48.dp).clickable(enabled = habilitado) {
                         val borrador = texto
+                        val id = idBorrador ?: java.util.UUID.randomUUID().toString().also { idBorrador = it }
                         guardando = true
                         scope.launch {
                             try {
-                                if (onPublicar(borrador) && texto == borrador) texto = ""
+                                if (onPublicar(borrador, id) && idBorrador == id) {
+                                    texto = ""
+                                    idBorrador = null
+                                }
                             } finally {
                                 guardando = false
                             }

@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import com.renea.arete_social.feature.tamagotchi.model.PetBalance
 import com.renea.arete_social.feature.tamagotchi.model.PetEntity
 import com.renea.arete_social.feature.tamagotchi.model.PetMood
+import com.renea.arete_social.gui.tamagotchi.theme.FormaTarjetaMichi
 import com.renea.arete_social.gui.tamagotchi.theme.PetPalette
 
 // ============================================================================
@@ -61,9 +62,6 @@ import com.renea.arete_social.gui.tamagotchi.theme.PetPalette
 // Leen los tokens semánticos de MaterialTheme.colorScheme para integrarse
 // limpiamente tanto en modo claro como en modo oscuro.
 // ============================================================================
-
-/** Radio estándar de tarjetas y contenedores de Michi. */
-internal val RADIO_TARJETA = 16.dp
 
 /** "12:05" para esperas cortas, "1 h 05 min" para las largas. */
 internal fun formatearEspera(segundos: Long): String {
@@ -217,7 +215,7 @@ internal fun PetDockAction(
         else -> scheme.outline.copy(alpha = 0.18f)
     }
     val colorIcono = if (disponible) acento else scheme.onSurfaceVariant.copy(alpha = 0.45f)
-    val forma = RoundedCornerShape(16.dp)
+    val forma = FormaTarjetaMichi
 
     Column(
         modifier = modifier
@@ -376,7 +374,7 @@ internal fun PetEstadoPanel(
         enter = expandVertically(tween(220)) + fadeIn(tween(220)),
         exit = shrinkVertically(tween(180)) + fadeOut(tween(180))
     ) {
-        val forma = RoundedCornerShape(RADIO_TARJETA)
+        val forma = FormaTarjetaMichi
         Column(
             modifier = Modifier
                 .fillMaxWidth()

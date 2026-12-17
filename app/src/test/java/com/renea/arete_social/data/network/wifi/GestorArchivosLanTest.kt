@@ -1,18 +1,26 @@
 package com.renea.arete_social.data.network.wifi
 
+import com.renea.arete_social.data.community.DescriptorArchivoComunitario
+import com.renea.arete_social.data.identity.IdentityManager
 import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
+import com.renea.arete_social.domain.model.ProgresoArchivoLan
 import com.renea.arete_social.domain.util.toHex
+import com.renea.arete_social.feature.comunidades.ArchivoComunidad
+import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -70,7 +78,7 @@ class GestorArchivosLanTest {
             segundo.iniciar()
             segundo.descargarArchivo("comunidad", "archivo", "leo")
             runCurrent()
-            assertEquals("REQ_FILE:comunidad:archivo:1:$hash", solicitudes.last())
+            assertEquals("REQ_FILE_V2:comunidad:archivo:1:$hash", solicitudes.last())
             entrada.emit(tramo(1, datos.copyOfRange(8_000, datos.size), "0".repeat(64)))
             runCurrent()
             assertEquals("anterior", destino.readText())
@@ -80,6 +88,127 @@ class GestorArchivosLanTest {
         } finally {
             primero.detener()
             segundo.detener()
+        }
+    }
+
+    @Test
+    fun pideLaSiguienteVentanaSoloDespuesDeGuardarOchoTramosConsecutivos() = runTest {
+        val contexto = object : android.content.ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun getFilesDir(): File = carpeta.root
+        }
+        val entrada = MutableSharedFlow<PaqueteMesh>(extraBufferCapacity = 16)
+        val solicitudes = mutableListOf<String>()
+        val router = mockk<MessageRouter>()
+        every { router.todosLosPaquetesEntrantes() } returns entrada
+        coEvery { router.enviarPorTransporte("leo", any(), setOf("wifi")) } answers {
+            solicitudes += secondArg<PaqueteMesh>().contenido
+            true
+        }
+        val gestor = GestorArchivosLan(contexto, router, { "ana" }, { _, _ -> true }, StandardTestDispatcher(testScheduler))
+        val datos = ByteArray(8 * 8_000 + 24) { (it % 251).toByte() }
+        val hash = MessageDigest.getInstance("SHA-256").digest(datos).toHex()
+        suspend fun enviar(indice: Int) {
+            val bytes = datos.copyOfRange(indice * 8_000, minOf((indice + 1) * 8_000, datos.size))
+            entrada.emit(PaqueteMesh(
+                id = java.util.UUID.randomUUID().toString(), chatId = "com-files-lan:comunidad",
+                remitenteId = "leo", destinatarioId = "ana",
+                contenido = "CHUNK_FILE_V2:comunidad:archivo:$indice:9:$hash:" + Base64.getEncoder().encodeToString(bytes)
+            ))
+            runCurrent()
+        }
+        try {
+            gestor.iniciar()
+            gestor.descargarArchivo("comunidad", "archivo", "leo")
+            runCurrent()
+            assertEquals(listOf("REQ_FILE_V2:comunidad:archivo"), solicitudes)
+            for (indice in 0..5) enviar(indice)
+            enviar(7)
+            assertEquals(1, solicitudes.size)
+            enviar(6)
+            assertEquals(1, solicitudes.size)
+            enviar(7)
+            assertEquals("REQ_FILE_V2:comunidad:archivo:8:$hash", solicitudes.last())
+            enviar(8)
+            val destino = File(carpeta.root, "media/comunidades/comunidad/archivo.dat")
+            assertArrayEquals(datos, destino.readBytes())
+        } finally {
+            gestor.detener()
+        }
+    }
+
+    @Test
+    fun eligeElParQueAnuncioUnaCopiaYVerificaElHashFirmado() = runTest {
+        val contexto = object : android.content.ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun getFilesDir(): File = carpeta.root
+        }
+        val identidad = IdentityManager().apply {
+            loadFromPhrase(listOf("abandon", "ability", "able", "about", "above", "absent",
+                "absorb", "abstract", "absurd", "abuse", "access", "accident"))
+        }
+        val firmas = DescriptorArchivoComunitario(identidad)
+        val datos = ByteArray(8_024) { (it % 239).toByte() }
+        val archivo = firmas.firmar(ArchivoComunidad(
+            id = "informe", comunidadId = "comunidad-firmada", nombre = "Informe.pdf", tamanoBytes = datos.size.toLong(),
+            timestamp = 1_750_000_000_000L
+        ), datos)
+        assertTrue(firmas.verificar(archivo))
+        val descriptor = requireNotNull(archivo.descriptor)
+        val entrada = MutableSharedFlow<PaqueteMesh>(extraBufferCapacity = 16)
+        val solicitudes = mutableListOf<Pair<String, String>>()
+        val router = mockk<MessageRouter>()
+        every { router.todosLosPaquetesEntrantes() } returns entrada
+        every { router.canalesDePeer(any()) } returns setOf("wifi")
+        coEvery { router.enviarPorTransporte(any(), any(), setOf("wifi")) } answers {
+            solicitudes += firstArg<String>() to secondArg<PaqueteMesh>().contenido
+            true
+        }
+        val gestor = GestorArchivosLan(
+            contexto, router, { "ana" }, { _, _ -> true }, StandardTestDispatcher(testScheduler),
+            verificarDescriptor = firmas::verificar, paresLanProveedor = { listOf("lider", "vecino") }
+        )
+        suspend fun recibir(peer: String, contenido: String) {
+            entrada.emit(PaqueteMesh(
+                id = java.util.UUID.randomUUID().toString(), chatId = "com-files-lan:comunidad-firmada",
+                remitenteId = peer, destinatarioId = "ana", contenido = contenido
+            ))
+            runCurrent()
+        }
+        suspend fun anuncio(peer: String, ficha: ArchivoComunidad) {
+            val json = kotlinx.serialization.json.Json.encodeToString(
+                kotlinx.serialization.builtins.ListSerializer(ArchivoComunidad.serializer()), listOf(ficha)
+            )
+            recibir(peer, "RESP_LIST:comunidad-firmada:$json")
+        }
+        suspend fun tramo(indice: Int, hash: String) {
+            val bytes = if (indice == 0) datos.copyOfRange(0, 8_000) else datos.copyOfRange(8_000, datos.size)
+            recibir("vecino", "CHUNK_FILE_V2:comunidad-firmada:informe:$indice:2:$hash:" + Base64.getEncoder().encodeToString(bytes))
+        }
+        try {
+            gestor.iniciar()
+            runCurrent()
+            anuncio("lider", archivo.copy(nombre = "Manipulado.pdf"))
+            assertTrue(GestorMuroComunidades.obtenerArchivos(archivo.comunidadId).isEmpty())
+            gestor.solicitarInventarios(archivo.comunidadId)
+            runCurrent()
+            assertEquals(setOf("lider", "vecino"), solicitudes.filter { it.second.startsWith("REQ_LIST") }.map { it.first }.toSet())
+            anuncio("vecino", archivo)
+            assertEquals(listOf(archivo), GestorMuroComunidades.obtenerArchivos(archivo.comunidadId))
+            gestor.descargarArchivo(archivo.comunidadId, archivo.id)
+            runCurrent()
+            assertEquals(
+                listOf("vecino" to "REQ_FILE_V2:comunidad-firmada:informe:0:${descriptor.sha256}"),
+                solicitudes.filter { it.second.startsWith("REQ_FILE") }
+            )
+            tramo(0, descriptor.sha256)
+            assertEquals(ProgresoArchivoLan.Descargando(8_000, datos.size.toLong()), gestor.observarProgreso(archivo.comunidadId).first()[archivo.id])
+            val destino = File(carpeta.root, "media/comunidades/comunidad-firmada/informe.dat")
+            tramo(1, "0".repeat(64))
+            assertFalse(destino.exists())
+            tramo(1, descriptor.sha256)
+            assertArrayEquals(datos, destino.readBytes())
+            assertEquals(ProgresoArchivoLan.Completo, gestor.observarProgreso(archivo.comunidadId).first()[archivo.id])
+        } finally {
+            gestor.detener()
         }
     }
 }

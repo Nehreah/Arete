@@ -278,6 +278,79 @@ class MessageRouterMeshTest {
     }
 
     @Test
+    fun `las cargas LAN comparten presupuesto sin demorar un mensaje corto`() = runTest {
+        val router = crearRouter()
+        val salidas = mutableListOf<Pair<String, Long>>()
+        router.registrarPeer(crearPeerFake(id = "wifi:vecina", usuario = "vecina") {
+            salidas.add(it.id to testScheduler.currentTime)
+        })
+        val archivo = crearPaquete(
+            id = "archivo", chatId = "${ProtocoloCanalesMesh.CANAL_ARCHIVOS_LAN_PREFIX}comunidad",
+            contenido = "CHUNK_FILE_V2:prueba", destinatarioId = "vecina"
+        )
+        val foto = crearPaquete(
+            id = "foto", chatId = ProtocoloCanalesMesh.CANAL_FOTOS_BITACORA_LAN,
+            contenido = "[MEDIA_CHUNK:prueba]", destinatarioId = "vecina"
+        )
+        launch { router.enviarPorTransporte("vecina", archivo, setOf("wifi")) }
+        launch { router.enviarPorTransporte("vecina", foto, setOf("wifi")) }
+        testScheduler.runCurrent()
+        assertTrue(router.enviarPorTransporte("vecina", crearPaquete(id = "mensaje", destinatarioId = "vecina")))
+        assertEquals(listOf("mensaje" to 0L), salidas)
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf("mensaje" to 0L, "archivo" to 125L, "foto" to 250L), salidas)
+    }
+
+    @Test
+    fun `las fotos de bitacora de mayor calidad solo salen y entran por LAN dirigida`() = runTest {
+        val router = crearRouter()
+        val salidas = mutableListOf<String>()
+        val recibidos = mutableListOf<PaqueteMesh>()
+        val escucha = launch(UnconfinedTestDispatcher(testScheduler)) {
+            router.todosLosPaquetesEntrantes().collect { recibidos.add(it) }
+        }
+        val canal = ProtocoloCanalesMesh.CANAL_FOTOS_BITACORA_LAN
+        val salida = crearPaquete(chatId = canal, remitenteId = miUsuarioId, destinatarioId = "vecina", ttl = 1)
+        router.registrarPeer(crearPeerFake(id = "ble:vecina", usuario = "vecina") { salidas += "ble" })
+        assertFalse(router.enviarPorTransporte("vecina", salida))
+        assertFalse(router.reenviarLocal(salida))
+        router.registrarPeer(crearPeerFake(id = "wifi:vecina", usuario = "vecina") { salidas += "wifi" })
+        assertTrue(router.enviarPorTransporte("vecina", salida))
+        assertEquals(listOf("wifi"), salidas)
+
+        val entrada = crearPaquete(chatId = canal, remitenteId = "vecina", destinatarioId = miUsuarioId, ttl = 1)
+        router.enrutar(entrada, origenMac = "AA:BB:CC:01")
+        router.enrutar(entrada.copy(destinatarioId = "tercera"), origenMac = "wifi:vecina")
+        assertTrue(recibidos.isEmpty())
+        router.enrutar(entrada, origenMac = "wifi:vecina")
+        assertEquals(listOf(entrada), recibidos)
+        escucha.cancel()
+    }
+
+    @Test
+    fun `el desfase de reloj se admite en los canales de juego registrados y no en un canal parecido`() = runTest {
+        val router = crearRouter()
+        val entregados = mutableListOf<PaqueteMesh>()
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            router.todosLosPaquetesEntrantes().collect { entregados.add(it) }
+        }
+        val canales = listOf("miausnake-match", "ahorcado-match")
+        val timestampFuturo = System.currentTimeMillis() + PaqueteMesh.TOLERANCIA_FUTURO_MS + 60_000L
+
+        for (canal in canales + "ahorcado-match-otro") {
+            router.enrutar(
+                crearPaquete(chatId = canal, destinatarioId = miUsuarioId, ttl = 1, timestamp = timestampFuturo),
+                origenMac = "AA:BB:CC:01"
+            )
+        }
+
+        assertEquals(canales, entregados.map { it.chatId })
+        assertTrue(canales.all(ProtocoloCanalesMesh::esCanalP2P))
+        assertFalse(ProtocoloCanalesMesh.esCanalP2P("ahorcado-match-otro"))
+        job.cancel()
+    }
+
+    @Test
     fun `anti-replay - descarta paquetes con timestamp mayor a 24 horas en el pasado`() = runTest {
         val router = crearRouter()
         val entregados = mutableListOf<PaqueteMesh>()

@@ -22,10 +22,15 @@ class SnakeNoTocaLaMascotaTest {
     @Test fun `Jugar sigue siendo vm play y Snake esta en Comer sin tocar el repositorio`() {
         val t = src("gui/tamagotchi/PetScreen.kt").readText()
         assertTrue(t.contains("onClick = vm::play"))
-        assertTrue(t.contains("onSelectSnake = { dialogoComida = false; abrirJuego(PetGame.SNAKE) }"))
-        assertTrue(t.contains("val snakeAbierto = activeGame == PetGame.SNAKE"))
+        assertTrue(t.contains("onSelectSnake = { dialogoComida = false; abrirJuego(JuegosMichiIds.Snake) }"))
+        assertTrue(t.contains("val snakeAbierto = activeGame == JuegosMichiIds.Snake"))
+        assertTrue(t.contains("onTunnelEnter = { abrirJuego(JuegosMichiIds.Snake, desdeTunel = true) }"))
         assertTrue(!t.contains("repository.play("))
         assertTrue(!t.contains("repository.feed("))
+        val catalogo = src("gui/tamagotchi/JuegosMichi.kt").readText()
+        assertTrue(catalogo.contains("JuegosMichiIds.Snake to snake"))
+        assertTrue(catalogo.contains("MiauSnakeEnMichi("))
+        assertTrue(catalogo.contains("iniciarDirecto = entrada.desdeTunel"))
     }
 
     @Test fun `la Activity de debug de la Fase 2 ya no existe`() {

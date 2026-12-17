@@ -37,6 +37,8 @@ object BuzonCiegoCripto {
     private const val PREFIJO_COMUNIDAD = "arete:blind_mailbox:community:v1:"
 
     private val MAGIC_V2 = byteArrayOf(0x41, 0x52, 0x45, 0x32) // "ARE2"
+    private const val MAX_BYTES_ID_EPOCA = 255
+    internal val maxSobrecosteSobreComunidad = MAGIC_V2.size + 2 + MAX_BYTES_ID_EPOCA + 12 + 16
     private const val MODO_DM_EPHEMERAL_ECDH: Byte = 0x01
     private const val MODO_DM_TAG_AEAD: Byte = 0x02
     private const val MODO_COMM_EPOCH_KE: Byte = 0x03
@@ -49,6 +51,7 @@ object BuzonCiegoCripto {
         data object VersionAntiguaSinCifrar : ResultadoDesenvolverSobre
         data object AppPropiaDesactualizada : ResultadoDesenvolverSobre
         data object FalloDescifradoContacto : ResultadoDesenvolverSobre
+        data object FaltaClaveComunidad : ResultadoDesenvolverSobre
         data object Invalido : ResultadoDesenvolverSobre
     }
 
@@ -176,7 +179,7 @@ object BuzonCiegoCripto {
         }
         val epochId = epochKeyManager.getCurrentEpochId(commBytes) ?: return null
         val ke = epochKeyManager.getEpochKey(commBytes, epochId) ?: return null
-        if (epochId.size > 255) return null
+        if (epochId.size > MAX_BYTES_ID_EPOCA) return null
         val relaySubkey = epochKeyManager.deriveSubkey(ke, "relay_v2")
         val iv = ByteArray(12).also { secureRandom.nextBytes(it) }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -241,19 +244,20 @@ object BuzonCiegoCripto {
                 ResultadoDesenvolverSobre.FalloDescifradoContacto
             }
             MODO_COMM_EPOCH_KE -> {
-                if (epochKeyManager == null || cuerpo.size < 1 + 12 + 16) {
-                    return ResultadoDesenvolverSobre.FalloDescifradoContacto
-                }
+                if (cuerpo.size < 1 + 12 + 16) return ResultadoDesenvolverSobre.Invalido
                 val epLen = cuerpo[0].toInt() and 0xFF
                 if (epLen <= 0 || cuerpo.size < 1 + epLen + 12 + 16) {
                     return ResultadoDesenvolverSobre.Invalido
                 }
                 val epochId = cuerpo.copyOfRange(1, 1 + epLen)
+                if (epochKeyManager == null) return ResultadoDesenvolverSobre.FaltaClaveComunidad
                 val iv = cuerpo.copyOfRange(1 + epLen, 1 + epLen + 12)
                 val ct = cuerpo.copyOfRange(1 + epLen + 12, cuerpo.size)
+                var encontroClave = false
                 for (cid in comunidadesActivas.distinct()) {
                     val commBytes = runCatching { cid.hexToByteArray() }.getOrNull() ?: continue
                     val ke = epochKeyManager.getEpochKey(commBytes, epochId) ?: continue
+                    encontroClave = true
                     val relaySubkey = epochKeyManager.deriveSubkey(ke, "relay_v2")
                     val plain = runCatching {
                         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -263,7 +267,8 @@ object BuzonCiegoCripto {
                     }.getOrNull()
                     if (plain != null) return ResultadoDesenvolverSobre.Ok(plain)
                 }
-                ResultadoDesenvolverSobre.FalloDescifradoContacto
+                if (encontroClave || comunidadesActivas.isEmpty()) ResultadoDesenvolverSobre.Invalido
+                else ResultadoDesenvolverSobre.FaltaClaveComunidad
             }
             else -> ResultadoDesenvolverSobre.AppPropiaDesactualizada
         }

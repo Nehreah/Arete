@@ -56,6 +56,7 @@ fun DueloHub(
     cercanos: Flow<List<AhorcadoPeer>>,
     reglas: Reglas,
     dificultadInicial: Dificultad,
+    soloInvitacion: Boolean = false,
     onClose: () -> Unit
 ) {
     DisposableEffect(coordinator) {
@@ -66,7 +67,7 @@ fun DueloHub(
     val enlazados by coordinator.linkedPeers.collectAsState()
     val aviso by coordinator.notice.collectAsState()
     val v = vista
-    val buscando = v == null
+    val buscando = !soloInvitacion && v == null
     val fuente = remember(buscando) { if (buscando) cercanos else emptyFlow() }
     val peers by fuente.collectAsState(initial = emptyList())
     var dificultad by remember { mutableStateOf(dificultadInicial) }
@@ -130,7 +131,9 @@ fun DueloHub(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     aviso?.let { CajaAviso(it, onEntendido = { coordinator.clearNotice() }) }
-                    if (v == null) {
+                    if (v == null && soloInvitacion) {
+                        CajaAviso("No hay una invitación activa.", onEntendido = onClose)
+                    } else if (v == null) {
                         Inicio(
                             peers = peers,
                             enlazados = enlazados,

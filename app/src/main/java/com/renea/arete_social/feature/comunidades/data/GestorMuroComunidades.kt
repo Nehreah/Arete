@@ -3,6 +3,11 @@ package com.renea.arete_social.feature.comunidades.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.renea.arete_social.feature.comunidades.PublicacionMuro
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -19,11 +24,21 @@ object GestorMuroComunidades {
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private var prefs: SharedPreferences? = null
+    private var abrirPreferencias: (Context, String) -> SharedPreferences = { contexto, nombre ->
+        contexto.getSharedPreferences(nombre, Context.MODE_PRIVATE)
+    }
+
+    @Synchronized
+    internal fun configurarPreferencias(abrir: (Context, String) -> SharedPreferences) {
+        if (abrirPreferencias == abrir) return
+        prefs = null
+        abrirPreferencias = abrir
+    }
 
     @Synchronized
     fun inicializar(context: Context) {
         if (prefs == null) {
-            prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs = abrirPreferencias(context.applicationContext, PREFS_NAME)
         }
     }
 
@@ -41,8 +56,28 @@ object GestorMuroComunidades {
         }.getOrDefault(emptyList())
     }
 
+    internal fun observarCambios(comunidadId: String): Flow<Unit> =
+        observarPreferencia("$KEY_PUBLICACIONES_PREFIX$comunidadId")
+
+    internal fun observarCambiosArchivos(comunidadId: String): Flow<Unit> =
+        observarPreferencia("$KEY_ARCHIVOS_PREFIX$comunidadId")
+
+    private fun observarPreferencia(clave: String): Flow<Unit> = callbackFlow {
+        val sp = checkNotNull(prefs)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, modificada ->
+            if (modificada == clave || modificada == null) trySend(Unit)
+        }
+        sp.registerOnSharedPreferenceChangeListener(listener)
+        trySend(Unit)
+        awaitClose { sp.unregisterOnSharedPreferenceChangeListener(listener) }
+    }.buffer(Channel.CONFLATED)
+
     @Synchronized
-    fun guardarPublicacion(comunidadId: String, publicacion: PublicacionMuro): Boolean {
+    fun guardarPublicacion(
+        comunidadId: String,
+        publicacion: PublicacionMuro,
+        confirmarEscritura: Boolean = false
+    ): Boolean {
         val actuales = obtenerPublicaciones(comunidadId).toMutableList()
         val index = actuales.indexOfFirst { it.id == publicacion.id }
         if (index >= 0) {
@@ -50,27 +85,53 @@ object GestorMuroComunidades {
             if (publicacion.autorId != local.autorId) return false
             if (local.firmaAutor != null && (local.firmaAutor != publicacion.firmaAutor ||
                     local.imagenUri != null || publicacion.imagenUri == null)
-            ) return false
+            ) {
+                if (confirmarEscritura) confirmarEstadoActual()
+                return false
+            }
             val fusionada = publicacion.copy(likes = local.likes, likedPorMi = local.likedPorMi)
-            if (fusionada == local) return false
+            if (fusionada == local) {
+                if (confirmarEscritura) confirmarEstadoActual()
+                return false
+            }
             actuales[index] = fusionada
         } else {
             actuales.add(0, publicacion)
         }
-        // Blindaje: Acotar a un máximo de 200 publicaciones para evitar saturación de SharedPreferences
-        val limitadas = if (actuales.size > 200) actuales.take(200) else actuales
-        guardarLista(comunidadId, limitadas)
+        guardarListaInterna(comunidadId, actuales, confirmarEscritura)
         return true
     }
 
     @Synchronized
     fun guardarLista(comunidadId: String, publicaciones: List<PublicacionMuro>) {
-        val sp = prefs ?: return
-        runCatching {
-            val limitadas = if (publicaciones.size > 200) publicaciones.take(200) else publicaciones
-            val raw = json.encodeToString(limitadas)
-            sp.edit().putString("$KEY_PUBLICACIONES_PREFIX$comunidadId", raw).apply()
-        }
+        runCatching { guardarListaInterna(comunidadId, publicaciones, confirmarEscritura = false) }
+    }
+
+    private fun guardarListaInterna(comunidadId: String, publicaciones: List<PublicacionMuro>, confirmarEscritura: Boolean) {
+        val sp = prefs ?: throw java.io.IOException("Almacenamiento del muro no disponible")
+        val clave = "$KEY_PUBLICACIONES_PREFIX$comunidadId"
+        val limitadas = publicaciones.take(200)
+        val ids = limitadas.mapTo(mutableSetOf()) { it.id }
+        val rutas = limitadas.mapNotNullTo(mutableSetOf()) { it.imagenUri }
+        val anteriores = obtenerPublicaciones(comunidadId)
+        val fotosRetiradas = anteriores.mapNotNull { it.imagenUri }.filterNot { it in rutas }
+        val editor = sp.edit().putString(clave, json.encodeToString(limitadas))
+        val likesRetirados = anteriores.filter { it.id !in ids }
+            .map { "${KEY_LIKERS_PREFIX}${comunidadId}_${it.id}" }
+            .associateWith { sp.getString(it, null) }
+        likesRetirados.keys.forEach { editor.remove(it) }
+        if (confirmarEscritura || fotosRetiradas.isNotEmpty()) {
+            val anterior = sp.getString(clave, null)
+            if (!editor.commit()) {
+                val restaurar = sp.edit().putString(clave, anterior)
+                likesRetirados.forEach { (claveLikes, valor) -> restaurar.putString(claveLikes, valor) }
+                restaurar.apply()
+                throw java.io.IOException("No se pudo guardar el muro")
+            }
+            fotosRetiradas.forEach { ruta ->
+                com.renea.arete_social.data.local.media.AlmacenMediaPerfil.borrarFotoMural(ruta)
+            }
+        } else editor.apply()
     }
 
     @Synchronized
@@ -103,24 +164,55 @@ object GestorMuroComunidades {
      * sin alterar el estado `likedPorMi` del usuario local.
      */
     @Synchronized
-    fun registrarLikeRemoto(comunidadId: String, publicacionId: String, usuarioRemotoId: String): PublicacionMuro? {
+    fun registrarLikeRemoto(
+        comunidadId: String,
+        publicacionId: String,
+        usuarioRemotoId: String,
+        confirmarEscritura: Boolean = false
+    ): PublicacionMuro? {
         if (usuarioRemotoId.isBlank()) return null
         val actuales = obtenerPublicaciones(comunidadId).toMutableList()
         val index = actuales.indexOfFirst { it.id == publicacionId }
-        if (index < 0) return null
+        if (index < 0) {
+            if (confirmarEscritura) throw java.io.IOException("Todavía no está la publicación")
+            return null
+        }
 
         val likers = obtenerLikers(comunidadId, publicacionId).toMutableList()
         if (likers.contains(usuarioRemotoId)) {
+            if (confirmarEscritura) confirmarEstadoActual()
             return null // Idempotente: ya contamos el like de este usuario
         }
         likers.add(usuarioRemotoId)
-        guardarLikers(comunidadId, publicacionId, likers)
 
         val actual = actuales[index]
         val actualizada = actual.copy(likes = actual.likes + 1)
         actuales[index] = actualizada
-        guardarLista(comunidadId, actuales)
+        if (confirmarEscritura) {
+            val editor = editorParaConfirmar()
+            editor.putString("${KEY_LIKERS_PREFIX}${comunidadId}_$publicacionId",
+                json.encodeToString(likers.takeLast(MAX_LIKERS_POR_POST)))
+            editor.putString("$KEY_PUBLICACIONES_PREFIX$comunidadId", json.encodeToString(actuales))
+            confirmar(editor)
+        } else {
+            guardarLikers(comunidadId, publicacionId, likers)
+            guardarLista(comunidadId, actuales)
+        }
         return actualizada
+    }
+
+    // commit() puede fallar después de publicar el cambio en memoria. Un reintento
+    // que encuentra el dato duplicado aún debe confirmar que la generación llegó al disco.
+    @Synchronized
+    internal fun confirmarEstadoActual() {
+        confirmar(editorParaConfirmar())
+    }
+
+    private fun editorParaConfirmar(): SharedPreferences.Editor =
+        prefs?.edit() ?: throw java.io.IOException("Almacenamiento del muro no disponible")
+
+    private fun confirmar(editor: SharedPreferences.Editor) {
+        if (!editor.commit()) throw java.io.IOException("No se pudo guardar el muro")
     }
 
     private fun obtenerLikers(comunidadId: String, publicacionId: String): List<String> {
@@ -153,7 +245,11 @@ object GestorMuroComunidades {
     }
 
     @Synchronized
-    fun guardarArchivo(comunidadId: String, archivo: com.renea.arete_social.feature.comunidades.ArchivoComunidad) {
+    fun guardarArchivo(
+        comunidadId: String,
+        archivo: com.renea.arete_social.feature.comunidades.ArchivoComunidad,
+        confirmarEscritura: Boolean = false
+    ) {
         val actuales = obtenerArchivos(comunidadId).toMutableList()
         val index = actuales.indexOfFirst { it.id == archivo.id }
         if (index >= 0) {
@@ -161,11 +257,19 @@ object GestorMuroComunidades {
         } else {
             actuales.add(0, archivo)
         }
-        val sp = prefs ?: return
-        runCatching {
-            val limitados = if (actuales.size > 100) actuales.take(100) else actuales
-            val raw = json.encodeToString(limitados)
-            sp.edit().putString("$KEY_ARCHIVOS_PREFIX$comunidadId", raw).apply()
+        val clave = "$KEY_ARCHIVOS_PREFIX$comunidadId"
+        val limitados = actuales.take(100)
+        if (!confirmarEscritura) {
+            runCatching { prefs?.edit()?.putString(clave, json.encodeToString(limitados))?.apply() }
+            return
+        }
+        val sp = prefs ?: throw java.io.IOException("Almacenamiento de archivos no disponible.")
+        val anterior = sp.getString(clave, null)
+        val editor = sp.edit().putString(clave, json.encodeToString(limitados))
+        if (!editor.commit()) {
+            // SharedPreferences puede publicar el cambio en memoria aunque falle la escritura.
+            sp.edit().putString(clave, anterior).apply()
+            throw java.io.IOException("No se pudo publicar el archivo en el inventario.")
         }
     }
 

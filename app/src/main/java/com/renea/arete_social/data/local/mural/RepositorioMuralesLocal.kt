@@ -3,8 +3,14 @@ package com.renea.arete_social.data.local.mural
 import android.content.Context
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.domain.model.PublicacionMural
+import com.renea.arete_social.domain.repository.RepositorioComunidades
 import com.renea.arete_social.feature.comunidades.PublicacionMuro
 import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -13,56 +19,83 @@ import java.util.UUID
  */
 class RepositorioMuralesLocal(
     private val context: Context,
-    private val puedeLeerComunidad: suspend (String) -> Boolean = { false }
+    private val comunidades: RepositorioComunidades,
+    private val usuarioDeAutor: (String) -> String? = { null }
 ) {
 
     suspend fun listar(comunidadId: String? = null): List<PublicacionMural> {
-        if (comunidadId != null && !puedeLeerComunidad(comunidadId)) return emptyList()
-        val cid = comunidadId ?: "mural_global"
-        GestorMuroComunidades.inicializar(context)
-        return GestorMuroComunidades.obtenerPublicaciones(cid).map { pm ->
-            PublicacionMural(
-                id = pm.id,
-                autorId = pm.autorId,
-                autorNombre = pm.autor,
-                contenido = pm.texto,
-                imagenUrl = pm.imagenUri,
-                comunidadId = comunidadId,
-                creadaEn = System.currentTimeMillis()
-            )
-        }
+        val publicaciones = if (comunidadId == null) {
+            GestorMuroComunidades.inicializar(context)
+            GestorMuroComunidades.obtenerPublicaciones(MURAL_GLOBAL)
+        } else comunidades.listarPublicacionesMuro(comunidadId)
+        return publicaciones.map { convertir(it, comunidadId) }
     }
 
+    fun observar(comunidadId: String?): Flow<List<PublicacionMural>> {
+        if (comunidadId != null) {
+            return comunidades.observarPublicacionesMuro(comunidadId).map { publicaciones ->
+                publicaciones.map { convertir(it, comunidadId) }
+            }
+        }
+        GestorMuroComunidades.inicializar(context)
+        return GestorMuroComunidades.observarCambios(MURAL_GLOBAL)
+            .map { listar() }
+            .flowOn(Dispatchers.IO)
+    }
+
+    private fun convertir(pm: PublicacionMuro, comunidadId: String?) = PublicacionMural(
+        id = pm.id,
+        autorId = usuarioDeAutor(pm.autorId) ?: pm.autorId,
+        autorNombre = pm.autor,
+        contenido = pm.texto,
+        imagenUrl = pm.imagenUri,
+        comunidadId = comunidadId,
+        creadaEn = pm.fechaCreacionMillis()
+    )
+
     suspend fun publicarTexto(autorId: String, autorNombre: String, texto: String, comunidadId: String?) {
-        check(comunidadId == null || puedeLeerComunidad(comunidadId)) { "La comunidad no está disponible." }
         val limpio = texto.trim().take(2000)
         require(limpio.isNotEmpty()) { "Escribe algo antes de publicar." }
-        val cid = comunidadId ?: "mural_global"
+        if (comunidadId != null) {
+            comunidades.crearPublicacionMuro(comunidadId, autorId, autorNombre, limpio)
+            return
+        }
         GestorMuroComunidades.inicializar(context)
         val pm = PublicacionMuro(
             id = UUID.randomUUID().toString(),
             autorId = autorId,
             autor = autorNombre,
-            tiempo = "Ahora",
+            tiempo = Instant.now().toString(),
             texto = limpio
         )
-        GestorMuroComunidades.guardarPublicacion(cid, pm)
+        check(GestorMuroComunidades.guardarPublicacion(MURAL_GLOBAL, pm, confirmarEscritura = true))
     }
 
     suspend fun publicarFoto(autorId: String, autorNombre: String, jpeg: ByteArray, comunidadId: String?, texto: String = "") {
-        check(comunidadId == null || puedeLeerComunidad(comunidadId)) { "La comunidad no está disponible." }
         require(jpeg.isNotEmpty()) { "La foto está vacía." }
-        val cid = comunidadId ?: "mural_global"
+        if (comunidadId != null) {
+            comunidades.crearPublicacionMuro(comunidadId, autorId, autorNombre, texto.trim().take(2000), jpeg)
+            return
+        }
         GestorMuroComunidades.inicializar(context)
-        val res = AlmacenMediaPerfil.guardarImagen(jpeg, esAvatar = false, extension = "jpg")
+        val ruta = AlmacenMediaPerfil.guardarFotoMural(jpeg)
         val pm = PublicacionMuro(
             id = UUID.randomUUID().toString(),
             autorId = autorId,
             autor = autorNombre,
-            tiempo = "Ahora",
+            tiempo = Instant.now().toString(),
             texto = texto.trim().take(2000),
-            imagenUri = res.rutaArchivo
+            imagenUri = ruta
         )
-        GestorMuroComunidades.guardarPublicacion(cid, pm)
+        try {
+            check(GestorMuroComunidades.guardarPublicacion(MURAL_GLOBAL, pm, confirmarEscritura = true))
+        } catch (e: Exception) {
+            AlmacenMediaPerfil.borrarFotoMural(ruta)
+            throw e
+        }
+    }
+
+    private companion object {
+        const val MURAL_GLOBAL = "mural_global"
     }
 }

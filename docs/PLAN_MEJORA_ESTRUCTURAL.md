@@ -17,6 +17,26 @@ Este plan complementa la [arquitectura](ARQUITECTURA.md), la [guía de pruebas](
 5. **Cambios atómicos y reversibles.** Una tarea por commit/PR, con posibilidad de revertir sin arrastrar otras.
 6. **La suite manda.** CI verde (pruebas, lint, validadores, compilación reproducible) y chequeo manual/emulado cuando el cambio sea visual o de ciclo de vida.
 
+### 0.1 Arquitectura objetivo y criterios SOLID
+
+**La organización principal es por capacidad del producto.** Perfil y bitácora, chat, comunidades, eventos y cercanía tienen fronteras propias. Dentro de cada capacidad, las dependencias apuntan hacia sus reglas y contratos; la composición en `:app` conecta las implementaciones concretas.
+
+| Frontera | Responsabilidad | Dependencias permitidas |
+|---|---|---|
+| **Dominio** | Modelos, invariantes y políticas de negocio. Define los contratos de salida que necesita para persistir, sincronizar o consultar el entorno. | Kotlin y tipos de dominio. Android, Compose, Room, serialización de red y Keystore quedan en sus adaptadores. |
+| **Aplicación** | Coordina operaciones con reglas, como publicar y confirmar el guardado o sincronizar una revisión. Declara sus contratos de entrada y compone los contratos de salida. | Dominio y contratos necesarios para la operación. Una lectura directa puede usar un contrato existente sin añadir un caso de uso que solo delegue. |
+| **Presentación** | Renderiza estado, recoge acciones y gestiona navegación o permisos de UI. El ViewModel traduce entre acciones, operaciones y estado visible. | Contratos de aplicación, tipos de dominio y componentes de UI. `gui` conserva el tema, los componentes compartidos y la navegación transversal; la UI específica vive con su capacidad. |
+| **Infraestructura** | Implementa persistencia, BLE/LAN/relay, cifrado y acceso a Android. Convierte entidades Room y paquetes de red en tipos del contrato. | Contratos de aplicación/dominio y SDK necesarios. No depende de la UI ni de su ciclo de composición. |
+| **Composición (`:app`)** | Construye el grafo, define la vida de cada instancia y coordina arranque, cambio de cuenta y cierre. | Puede conocer implementaciones concretas para conectarlas. Las pantallas reciben sus dependencias sin buscar servicios en un contenedor global. |
+
+- **Responsabilidad única:** cada estado mutable tiene un dueño explícito y un alcance (proceso, cuenta, enlace o pantalla). Antes de extraer un coordinador, identificar quién crea y cancela sus trabajos y qué callbacks no pueden sobrevivir al cambio de sesión.
+- **Abierto/cerrado:** una variante de transporte o almacenamiento se agrega detrás de un contrato cuando comparte su semántica. Los límites reales —audiencia, alcance y confirmación remota— se expresan en el contrato.
+- **Sustitución:** reutilizar casos de prueba de contrato entre implementaciones cuando las haya. Fijar significado de resultados, errores, cancelación y reintentos; por ejemplo, aceptar un paquete en un enlace no equivale a guardarlo en el destinatario.
+- **Segregación e inversión de dependencias:** las interfaces se diseñan desde su consumidor y exponen solo la capacidad necesaria. Reutilizar los contratos existentes antes de crear otros; extraer una interfaz cuando desacople un efecto externo, represente variantes reales o permita probar una frontera. El código puro de una sola implementación puede permanecer concreto.
+- **Modularización gradual:** primero hacer cumplir la dirección dentro de `:app`. Separar módulos Gradle cuando haya una frontera estable y un beneficio verificable de aislamiento, pruebas o compilación. Mantener el grafo sin ciclos; evitar un módulo «común» que acumule utilidades específicas. Las integraciones entre capacidades usan contratos públicos o se coordinan en la composición.
+
+**Revisión por capacidad:** un cambio es mantenible si se puede localizar el dueño de la regla, seguir la operación desde su entrada hasta su resultado y probarla sin levantar capas ajenas. La verificación arquitectónica empieza por imports; al separar módulos, las dependencias de Gradle hacen cumplir la frontera. Revisar también las referencias calificadas y el uso de singletons: un chequeo de imports por sí solo no detecta todos los acoplamientos.
+
 ---
 
 ## 1. Línea base medida (15-dic-2026)
@@ -84,10 +104,10 @@ La columna "Riesgo" mide el riesgo de **romper comportamiento** al ejecutar la a
 | EST-ARQ-01 | A | **`ContenedorApp.kt` (1089 líneas) concentra DI, infraestructura, red, permisos, cifrado y sincronización.** Instancia BLE/LAN/relay/Room, registra `NetworkCallback` e `init` con bucles y sincronizaciones (p. ej. líneas 527–700) y contiene lógica de cifrado/audiencia de chats restringidos (158–275). | Extraer módulos de composición (`ModuloLocal`, `ModuloIdentidad`, `ModuloMesh`, `ModuloProximidad`) y un orquestador de arranque/sincronización. `ContenedorApp` queda como fachada estable que delega. Mantener exactamente los mismos objetos únicos y su orden de creación. | Medio |
 | EST-ARQ-02 | A | **Service locator / singletons ocultos.** `ContenedorApp` y otros puntos usan objetos globales (`GestorSesionLocal`, `GestorAmistades`) y hay ≥100 `object` en `feature`/`data`; dificulta pruebas y sustitución. | Introducir interfaces de dominio para sesión/amistades y pasar instancias desde el contenedor. Empezar por los consumidores del contenedor, sin cambiar firmas públicas de objetos hasta migrar todos los usos. | Medio |
 | EST-ARQ-03 | A | **Inversión de dependencias incompleta.** 15 archivos de `feature/` y 4 de `gui/` importan implementaciones concretas de `data/`. Ejemplos: `ChatViewModel` recibe `data.mesh.GestorPerfilMediaBle`; `MuralesScreen` importa `RepositorioMuralesLocal`. | Definir contratos en `domain/repository` para capacidades usadas por presentación (medios de perfil, murales, etc.) e inyectar implementaciones desde el contenedor. Nombres y comportamiento idénticos. | Medio |
-| EST-ARQ-04 | B | **Dominio con dependencia Android.** `domain/util/SyncLogger.kt:3` importa `android.util.Log` (23 usos de `SyncLogger`). | Crear interfaz `Logger` en dominio e implementación Android en `data`/`core`; o sustituir por logger JVM mientras se inyecta. Mantener formato y prefijo `SYNC` de los mensajes. | Bajo |
+| EST-ARQ-04 | B | **Dominio con dependencia Android.** El `SyncLogger` original importa `android.util.Log`, pero sus consumidores son todos de infraestructura. | Ubicar el logger en `data/diagnostico`. No hace falta un contrato en dominio mientras no tenga consumidores allí. Mantener formato y prefijo `SYNC` de los mensajes. | Bajo |
 | EST-ARQ-05 | A | **`ChatViewModel` (622 líneas) con demasiadas responsabilidades.** Constructor con 11 parámetros, 6 opcionales/nullables (líneas 31–42); mezcla E2EE, sondeo, moderación, estado UI, mapas mutables y jobs manuales. | Extraer casos de uso/colaboradores (`ObservarMensajes`, `EnviarMensaje`, `ResolverClaveE2ee`, `Moderar`, `SincronizarPendientes`) y reducer de estado. Contratos observables idénticos y mismas claves de deduplicación. | Medio |
 | EST-ARQ-06 | A | **Funciones gigantes y baja legibilidad.** 66 funciones >100 líneas; p. ej. `PetCanvas` (848), `ChatScreen` (774), `EditorImagenPerfilDialog` (495), `MiauSnakeEnMichi` (451), `MichiImmersiveScene` (418). | Extracción pura de subcomposables/funciones privadas, una pantalla por tarea. No cambiar árbol de composición ni parámetros visuales. | Bajo–Medio |
-| EST-ARQ-07 | B | **Frontera difusa entre `gui/` y `feature/`.** Existen `gui/auth` y `feature/auth`, ambos con lógica de auth; nombres mezclan español e inglés (`ChatScreen`, `ItemsListaChat`, `GestorLlamadasYAudio`). | Documentar y aplicar una convención: `feature/<área>` = estado/casos de uso/UI del área; `gui/theme` y `gui/navigation` = infraestructura de UI. Mover primero archivos sin dependencias cruzadas; renombrados en commits separados. | Medio |
+| EST-ARQ-07 | B | **Frontera difusa entre `gui/` y `feature/`.** Existen `gui/auth` y `feature/auth`, ambos con lógica de auth; nombres mezclan español e inglés (`ChatScreen`, `ItemsListaChat`, `GestorLlamadasYAudio`). | Organizar por capacidad según la §0.1. Separar presentación y reglas de sus adaptadores aunque pertenezcan al mismo área. Mover primero archivos sin dependencias cruzadas; renombrados en cambios separados. | Medio |
 | EST-ARQ-08 | B | **La arquitectura no está impuesta por el compilador.** Un solo módulo Gradle; nada impide que `domain` importe Android o que `feature` importe `data`. | Fase 0: reglas automáticas (Konsist/Detekt) sobre el módulo actual con línea base. Fase 4: modularización Gradle (`:core:domain`, `:core:data`, `:feature:*`) cuando el código ya respete las direcciones. | Bajo (reglas) / Medio (módulos) |
 | EST-ARQ-09 | C | **Acoplamiento de UI al contenedor.** `AreteNavHost` y pantallas reciben `ContenedorApp` como parámetro. | Tras ARQ-01/03, inyectar solo ViewModels/factorías; mantener el grafo de navegación igual. | Medio |
 | EST-ARQ-10 | C | **Manejo de errores silencioso.** 764 `runCatching` y varios `catch { /* ignorar */ }`. | No cambiarlos en bloque. Donde se toque una zona, registrar fallo con el logger existente sin alterar el valor de retorno ni el flujo. Un cambio de política de errores sería otro plan. | Bajo |
@@ -147,11 +167,83 @@ Sin crear módulos nuevos todavía; primero carpetas/objetos dentro de `:app`, l
 
 **Criterio de reutilización:** extraer solo lo que se repite en ≥2 lugares reales y tiene el mismo comportamiento. Si dos usos difieren en texto, tamaño o formato visible, se parametriza explícitamente o no se unifica.
 
+### 3.1 Reutilizar primero lo que ya funciona
+
+Para cada extracción, identificar la implementación existente que sirve de base, los consumidores reales y qué parte del comportamiento comparten. Conservar las diferencias que respondan al producto o a un contrato de seguridad.
+
+| Área | Base existente y mejora concreta | Límite de lo compartido |
+|---|---|---|
+| **Imágenes de perfil, Mural y portadas** | `EditorImagenPerfil` ya decodifica con muestreo; `AlmacenMediaPerfil` calcula SHA‑256, genera miniaturas y escribe de forma atómica. Aprovechar esas piezas al unificar la importación desde URI y el almacenamiento verificado. | Cada medio conserva sus límites, variantes, retención y audiencia. Aplicar límites nuevos, mover trabajo fuera del hilo de UI o cambiar el tratamiento de errores pertenece a `DAT-01`/`DAT-02`. |
+| **Perfil y bitácora** | Reutilizar `ResolverPerfiles`, `RepositorioPublicacionesPerfil` y el reemplazo transaccional de `PeerSectionDao`. Dar a presentación una sola fuente observable para cada sección en lugar de volver a mezclar copias heredadas. | La cuenta local, el autor y la revisión forman parte del alcance del dato. Cambios de comportamiento de baja o migración corresponden a `BIT-04`/`BIT-05`. |
+| **Mural, Gaceta y Archivos** | Reusar `PublicacionMural` si representa el mismo contenido y consultar `CommunityRepositoryLocal` como base de autoridad. Extraer operaciones comunes de almacenamiento y lectura verificable donde tengan los mismos requisitos. | Conservar las reglas de autoría, rol y visibilidad por canal. Un modelo de contenido compartido no implica el mismo permiso para leer, publicar o replicar. |
+| **Transferencia de medios** | `GestorPerfilMediaBle` y `GestorArchivosLan` ofrecen dos casos para comparar. Compartir validación de tamaño/hash y resultados de transferencia donde coincidan; usar `ProteccionMesh` como referencia para medir el tamaño final de los sobres protegidos. | Mantener independientes el reensamblado BLE y la reanudación LAN. Cambios en fragmentación, confirmaciones o reintentos se prueban como correcciones de `RED-01`–`RED-04` o de los hallazgos de medios correspondientes. |
+| **UI y utilidades** | Extender los componentes de `gui/theme` y las utilidades existentes antes de crear otro catálogo. Candidatos iniciales: hex, formateo de fechas, estados de carga/error y tarjetas que ya tengan variantes conocidas. | Unificar salidas equivalentes con pruebas. Dos iconos con el mismo nombre no tienen necesariamente el mismo trazo; tampoco se deben unificar dos formatos de fecha distintos. |
+
+**Qué mejorar aunque no haya duplicación:** separar operaciones que hoy mezclan persistencia, transporte y presentación; acortar el alcance de estado y trabajos que viven más de lo necesario; dar nombres explícitos a resultados que hoy se confunden, como «aceptado por el enlace» y «guardado por el destinatario». La extracción conserva los resultados actuales; corregir un resultado incorrecto requiere una prueba de regresión y un cambio funcional separado.
+
+### 3.2 Extensibilidad comprobable: agregar un juego a Michi
+
+**Todos los juegos de Michi deben tener juego con pares cercanos y un modo multijugador.** Pueden ofrecer además práctica individual. `PetScreen` conoce directamente los coordinadores, los diálogos y los resultados de Miau Snake y Ahorcado. Ya existen dos bases que conviene conservar: los contratos de transporte `MatchTransport` y `AhorcadoTransport`, y las sesiones de `PetRepository`, que registran la actividad de cuidado y evitan reclamar una recompensa dos veces.
+
+- **Anfitrión común:** Michi se encarga de abrir y cerrar el juego seleccionado, gestionar retroceso e interrupciones y mostrar el resultado. Un catálogo explícito, definido en la composición, registra cada juego con una clave estable, su nombre, cómo se presenta y desde qué entradas existentes puede abrirse (por ejemplo, Comer, Analizar o el túnel). Las entradas temáticas conservan su comportamiento y no se exige que todos los juegos aparezcan en todos los lugares.
+- **Cada juego es dueño de sus reglas:** conserva su pantalla, coordinador, guardado y política de resultado. El adaptador de cada juego traduce al anfitrión el resultado que necesita la UI. Las recompensas se tramitan por el contrato actual de sesiones; ni la pantalla del juego ni el catálogo escriben directamente en el estado de Michi.
+- **Servicios sociales compartidos:** reutilizar descubrimiento de pares cercanos y rutas verificadas, invitación/aceptación, estado de conexión y cierre de partida. El juego recibe esos servicios por contrato, sin implementar escaneo ni hablar directamente con BLE o Wi‑Fi LAN. La presencia de un par y la existencia de una ruta apta para jugar se muestran por separado. Cada juego conserva sus reglas y decide si la partida es cooperativa, competitiva o ambas; una partida por Internet sin cercanía no sustituye al modo cercano.
+- **Compatibilidad de la migración:** partir de los adaptadores y protocolos existentes; conservar recompensas y recuerdos persistidos. Si un juego no cumple el requisito social en alguna ruta prevista, registrar la brecha y resolverla como corrección funcional separada del refactor. El acceso directo desde el hábitat o los retos remotos pueden variar por juego.
+- **Criterio de aceptación:** migrar Miau Snake y Ahorcado con paridad y comprobar sus rutas actuales, incluido el túnel de Miau Snake, la interrupción por llamada y el cierre sin doble recompensa. Registrar un tercer juego ficticio y probar con dos pares simulados el descubrimiento, invitación, aceptación, intercambio de jugadas y desconexión. Para darlo de alta solo se añaden su implementación y su registro, sin tocar `PetScreen`, los otros juegos ni el almacén de sesiones. La verificación física de los juegos existentes se hace con el APK R8 final.
+
+**Avance del anfitrión:** el catálogo inicial de pantallas vive en `gui/tamagotchi/JuegosMichi.kt`. `PetScreen` monta la pantalla por ID y recibe un resultado común de presentación. Las dos entradas conservan sus coordinadores y claves de ViewModel; el giro, el túnel y la apertura del hábitat siguen en la pantalla hasta su siguiente extracción. Pasaron **1.356 pruebas JVM en 202 suites**, con las comprobaciones de las entradas Comer, Túnel y Analizar actualizadas al catálogo, y **una prueba instrumentada** de montaje y cierre de un juego ficticio registrado en Android 14. Aún falta la API social compartida y la partida entre dos pares simulados.
+
+**Primer servicio social compartido:** `feature/juegos/mesh/CanalLocalJuegoMichi.kt` reúne el envío y el filtro de destinatario de Miau Snake y Ahorcado. Firma una vez, usa solo rutas BLE/LAN y conserva el reenvío local en modo automático. Cada juego mantiene su canal, codec, acuerdos de partida y política de preparación de enlace. Pasaron **609 pruebas JVM en 67 suites**, incluidas cuatro pruebas específicas del canal y las regresiones de ambos juegos.
+
+**Descubrimiento compartido:** `feature/juegos/mesh/DescubrimientoJuegosMichi.kt` normaliza identidades y separa lo observado por BLE/LAN de los enlaces que informa el router. Miau Snake reutiliza la fusión y mantiene su orden y sus etiquetas; Ahorcado reutiliza la proyección del detector híbrido y mantiene su exclusión de pares solo por GPS. Pasaron **612 pruebas JVM en 68 suites**, incluidas las regresiones de ambos juegos y tres pruebas nuevas de fusión, identidad y filtrado GPS. Aún falta integrar el ciclo compartido de invitación, partida y desconexión.
+
+**Invitaciones fuera de Michi:** con sesión y transporte activo, una invitación recibida debe generar un aviso aunque la persona esté en otra pantalla de Aréte o la app esté en segundo plano y Android permita las notificaciones. El receptor de sesión filtra por cuenta y remitente, omite bloqueados y muestra un solo aviso por partida; lo retira al recibir la salida, al cerrar sesión o al caducar. El aviso abre el juego en la invitación, donde la persona puede aceptar o rechazar; abrir el aviso por sí solo no acepta nada. El intent lleva un identificador opaco, que se resuelve solo contra una invitación vigente de la cuenta actual.
+
+**Verificación:** Android 14 confirmó que se publica y retira el aviso sin abrir Michi. Tras agregar la navegación directa, compilaron los APK de depuración y de pruebas y pasaron **14 pruebas JVM**. La regresión del duelo comprueba que restaurar la invitación abre la fase de invitado y que el coordinador no envía la aceptación hasta invocar «Aceptar». El recorrido completo desde el aviso se mantiene en la matriz final con teléfonos.
+
+**Apertura de un reto concreto:** el canal se suscribe antes de entregar la invitación guardada, para poder recibir una cancelación mientras se monta el juego. Los adaptadores de acceso directo reciben únicamente la sesión y el remitente seleccionados; si ya no hay una invitación activa, la pantalla ofrece volver en lugar de abrir el vestíbulo general. Las regresiones de este lote comprueban cancelación durante la apertura y retos simultáneos. La prueba en Android 14 también confirmó que dos avisos simultáneos tienen destinos distintos y que retirar uno deja intacto el otro; tras el bloqueo de la instalación por streaming, el reintento con `adb install --no-streaming` completó la prueba en 2,3 s.
+
+**Registro de invitaciones:** `CatalogoInvitacionesMichi.kt` registra lectores por canal. Los adaptadores de Snake y Ahorcado interpretan sus propios sobres e identifican el juego y el modo; el receptor aplica las comprobaciones comunes y la notificación y la pantalla usan esos datos directamente. Para agregar un juego, su lector y su pantalla se registran en la composición. Pasaron **1.371 pruebas JVM en 205 suites**, sin fallos ni omisiones, incluidos cuatro casos del receptor y el registro de un lector ficticio. Se generaron los APK de depuración y de pruebas.
+
+**Canales de juego en mesh:** la lista exacta de `ProtocoloCanalesMesh` alimenta la clasificación como control P2P y la consultan el enrutador, GATT y Wi‑Fi LAN. Registrar un canal adicional allí evita repetir su ID en cada transporte. Snake y Ahorcado conservan los identificadores de sus protocolos; la vía HMAC y las reglas para giros y snapshots de Snake siguen limitadas a su canal. Pasaron **1.377 pruebas JVM en 207 suites**, sin fallos ni omisiones, y se generó el APK de depuración. Las nuevas pruebas verifican que los lectores de producción usen canales registrados y que el enrutador tolera el desfase de reloj en los canales de juego existentes, sin aplicar esa regla a un identificador parecido.
+
+**Verificación del registro en Android 14:** con los APK reconstruidos, pasaron por separado la publicación y retirada independiente de dos avisos con `PendingIntent` distintos, el montaje y cierre del juego ficticio y la lectura de los sprites empaquetados. El primer arranque agotó el tiempo antes de que el ejecutor emitiera un resultado. En el reintento se esperó a que las colas de difusión del sistema quedaran inactivas antes de reinstalar y ejecutar las pruebas.
+
+**Cierre compartido:** `feature/juegos/partida/SesionesCerradas.kt` reúne el historial de los 20 cierres recientes que usan Miau Snake y los modos duelo y cooperativo de Ahorcado. Cada coordinador conserva su propio historial y sus reglas de partida. Pasaron **27 pruebas JVM en cinco suites**, incluida la regresión que comprueba que una invitación tardía no reaparece tras rechazarla y cerrar la pantalla.
+
+**Admisión compartida:** `feature/juegos/partida/AdmisionRetosMichi.kt` usa ese historial para decidir si se presenta el reto al usuario, se ignora o corresponde responder «ocupado». Los tres coordinadores conservan su propio candado de partida y el código de respuesta de su protocolo. Pasaron **622 pruebas JVM en 70 suites**, sin fallos ni omisiones, incluidas las regresiones de los dos juegos y las comprobaciones de repetición, cierre y límite de respuestas «ocupado» por remitente.
+
+**Partida con dos pares simulados:** `PartidaMichiSimuladaTest` añade un juego ficticio con su propio canal y lector. Pasaron los recorridos por BLE y LAN simulados: descubrimiento mutuo, aviso, recuperación de la invitación sin enviar una aceptación, aceptación explícita, intercambio de dos jugadas y cierre con retirada del aviso. Tras cortar el enlace, el par deja de aparecer y no se puede enviar otra jugada. La suite completa pasó **1.375 pruebas JVM en 207 suites**, sin fallos ni omisiones. Los routers del ensayo simulan las radios; las rutas físicas y la apertura por toque del aviso siguen en la matriz del APK R8 final.
+
+### 3.3 Identidad compartida: recursos y componentes de Michi
+
+Los nuevos juegos y escenas deben poder usar la identidad de Michi sin copiar archivos ni depender del código privado de otra pantalla. La referencia visual es el [sistema pixel art de Michi](diseno/SISTEMA_MICHI_PIXEL_ART.md). Se parte de los recursos y comportamientos actuales, incluidos los manifiestos de arte de los juegos y el renderizado con filtrado desactivado de `PetCanvas` y `PixelHabitatBackground`.
+
+- **Catálogo público de Michi:** identificar los sprites, retratos, expresiones, iconos, animaciones, sonidos y elementos del hábitat que ya sean reutilizables. Exponerlos por significado —por ejemplo, retrato en reposo, reacción de celebración o icono de recompensa—, sin que el consumidor conozca rutas de archivo ni coordenadas de spritesheets. Usar referencias de recursos o manifiestos existentes donde ya resuelvan esa función; no convertir cada archivo en parte de la API. Mantener origen y créditos de cada recurso compartido.
+- **Presentación común:** ofrecer paleta semántica, tamaños, escala de píxel entero, tiempos de animación y componentes como cabecera, botones y tarjeta de resultado. El anfitrión facilita una representación de Michi con los rasgos que ya muestra (por ejemplo, pelaje, expresión o etapa, cuando correspondan), sin entregar al juego acceso al estado mutable de la mascota. Los sonidos y animaciones compartidos respetan los ajustes aplicables de Michi y se detienen al cerrar el juego.
+- **Propiedad de los recursos:** lo común vive en la capa de presentación compartida de Michi; tableros, niveles y variantes artísticas propias quedan en cada juego. No se duplican archivos idénticos ni se fuerza una sola paleta sobre juegos existentes. En la primera migración se conservan las rutas y los manifiestos que consumen los validadores; cualquier traslado posterior se verifica en el APK R8.
+- **Criterio de aceptación:** el tercer juego de prueba muestra a Michi, un icono y una tarjeta de resultado usando el catálogo y los componentes compartidos, sin copiar recursos ni cargar archivos privados de Miau Snake o Ahorcado. Comprobar que todos los recursos que declara el catálogo resuelven en el APK y comparar capturas de los dos juegos existentes antes y después. Verificar también escala sin desenfoque, ajustes de audio/movimiento y cierre de la escena.
+
+**Primeros recursos compartidos:** `gui/tamagotchi/theme/SpritesMichi.kt` expone la ilustración de reposo por etapa y orientación, extraída de la transición de evolución de `PetCanvas`. La comparación con el código previo conserva las **17 referencias** y confirma que los archivos existen. El acceso de Michi en el mapa y la cabecera del chat usan el mismo rostro de marca de `PixelUiArt`; conservan el tamaño y el filtrado anteriores. Ese lote pasó **46 pruebas JVM en 13 suites**.
+
+**Consumo del catálogo:** el arte de acceso y el juego ficticio utilizan `RetratoMichiEnReposo`; el arte de acceso conserva el recurso del adulto de frente, los 68 dp y `ContentScale.Fit`. El juego ficticio usa además el icono de trofeo y una tarjeta compartida. Tras un primer intento fuera de tiempo, pasaron por separado las dos pruebas en Android 14: lectura de los 17 sprites empaquetados y montaje y cierre del juego ficticio con los componentes compartidos. La comparación de capturas sigue pendiente.
+
+### 3.4 Extensión funcional propuesta: recompensas y trofeos de Michi
+
+Michi ya concede XP mediante las sesiones de juego y muestra logros sociales en el Mundo Social. La extensión aprovecharía esas piezas: la **recompensa** es lo que se obtiene por una partida válida; el **trofeo** queda guardado al alcanzar un hito. Se implementa en un cambio funcional separado, después de estabilizar el anfitrión y probar partidas entre dos pares simulados.
+
+- **Una galería en Progreso:** mostrar trofeos conseguidos y pendientes, de cada juego y de todo Michi, con iconos del catálogo compartido. Empezar por hitos que refuercen el juego social, como «Primera partida cercana» y «Completa una partida en dos juegos distintos». Reutilizar la presentación de logros sociales donde encaje y conservar los logros existentes.
+- **Un solo lugar que concede recompensas:** cada juego aporta el resultado; la lógica de Michi decide si concede XP o desbloquea un trofeo. La celebración de la pantalla solo muestra lo concedido. El juego no escribe directamente en el saldo, los trofeos ni el progreso de Michi.
+- **Registro por cuenta:** identificar de forma estable el juego, la sesión y el trofeo. Repetir el cierre, reconectar o reiniciar no debe conceder lo mismo dos veces. Guardar el resultado antes de anunciar el premio; una invitación aceptada o una partida sin resultado confirmado no basta para conceder un trofeo de partida completada.
+- **Primera entrega:** reutilizar el XP de juegos con sus límites actuales y añadir trofeos locales. Verificar desbloqueo, cierre duplicado, abandono, reinicio y cambio de cuenta. Si se incluye en el APK final, añadir estos casos a las regresiones del candidato.
+
 ---
 
 ## 4. Fases de ejecución
 
 Orden pensado para maximizar seguridad y reducir riesgo acumulado. Cada fase termina con CI completo y revisión de métricas.
+
+Las fases 0–4 se completan antes de la [verificación final con teléfonos](PLAN_IMPLEMENTACION_AUDITORIA.md#verificación-final-con-dos-teléfonos-del-release-con-r8). Las correcciones de auditoría pueden avanzar entre fases, en cambios separados de los refactors. Las comprobaciones automatizadas y en emulador se hacen durante la implementación; la validación física se reserva para un único release firmado con R8 que integre ambos planes.
 
 ### Fase 0 — Red de seguridad y medición
 
@@ -159,10 +251,12 @@ Orden pensado para maximizar seguridad y reducir riesgo acumulado. Cada fase ter
 - Acciones:
   1. Ejecutar y registrar línea base real: `testDebugUnitTest`, `lintDebug`, validadores y conteo de pruebas.
   2. Añadir pruebas de caracterización para lo que se va a extraer primero: hex (longitudes pares/impares/vacío/inválido), formatos de fecha (cada patrón y locale), iconos/estados visuales si es viable, y lectura de prefs cifradas existentes (instrumentada/Robolectric).
-  3. Configurar análisis estático no intrusivo (Detekt/ktlint o Konsist) con línea base para que solo fallen reglas nuevas; proponer reglas de dirección `domain` sin `android`, `feature`/`gui` sin `data` (activables cuando la fase 3 avance).
+  3. Validar en CI los imports de `domain` hacia `android`/`androidx` y de `feature`/`gui` hacia `data`. El script `scripts/validar-direccion-dependencias.py` permite los imports ya inventariados en su línea base y falla solo ante nuevas entradas. Al migrar un import, retirarlo de la línea base.
   4. Preparar medición de rendimiento mínima: benchmark unitario de `toHex`/`hexToByteArray`; perfiles de una pantalla de chat y una de radar.
 - Criterio de salida: pruebas nuevas pasan en el código actual; métricas iniciales archivadas en el PR/issue del plan.
 - Riesgo: bajo.
+
+**Avance del 16 de diciembre:** la suite base pasó con **1.346 pruebas JVM en 197 suites** (sin fallos, errores ni omisiones). `lintDebug` terminó con **0 errores y 344 avisos** en SARIF; el generador omitió algunas correcciones automáticas de `UseKtx`. Los validadores registraron integridad **10/10**, descentralización **4/4** y Miau Snake **13 OK**, con el aviso de cercanía pendiente de validación física. El validador de dirección de dependencias partió de **23 imports heredados y 0 nuevos**. Las **5 pruebas JVM de caracterización** de hexadecimal y del formateador compartido de fecha pasaron contra el código anterior a la extracción, por separado de la línea base. La prueba instrumentada de lectura de pines cifrados pasaba antes de la extracción en un emulador Android 14 con un AVD nuevo y aislado.
 
 ### Fase 1 — Utilidades, tokens y desacoplamientos de bajo riesgo
 
@@ -176,10 +270,28 @@ Orden pensado para maximizar seguridad y reducir riesgo acumulado. Cada fase ter
   - Pruebas de equivalencia de hex y fechas pasan; capturas de pantallas tocadas sin diferencias.
 - Riesgo: bajo–alto solo en EST-DUP-04; mitigado con prueba de compatibilidad y revisión manual de nombres de prefs.
 
+**Primer cambio (EST-DUP-05):** el codificador hexadecimal usa una tabla de dígitos y el decodificador evita cortar una cadena por cada byte válido. Inventarios mesh, lectura heredada de claves de época y relay HTTP reutilizan el decodificador. Se conservan sus políticas distintas ante longitudes impares: completar a la izquierda, ignorar el último dígito y devolver vacío, respectivamente. Pasaron **14 pruebas JVM en 6 suites**, incluidas las regresiones de hex, claves de época y sincronización comunitaria. Como medición local orientativa (JDK 21, mediana de siete muestras de 2.000 operaciones por caso), a 256 bytes la codificación pasó de **317 a 2,5 µs/op** y la decodificación de **11,4 a 3,1 µs/op**. La medición tuvo variación entre muestras y no representa latencia en Android.
+
+**EST-DUP-11 (comunidades):** `RepositorioComunidadesLocalFirst`, `CommunityRepositoryLocal` y `CommunityMeshSyncManager` usan directamente las extensiones hexadecimales compartidas. Pasaron **32 pruebas JVM en 13 suites** del lote de comunidades, claves de época y hexadecimal.
+
+**EST-DUP-09 (tema de Michi):** las acciones de cuidado y el aviso de enfermedad reutilizan la paleta de Michi. Las tarjetas y opciones de cuidado comparten la forma de 16 dp. Pasaron **34 pruebas JVM en 10 suites**, incluidas la equivalencia ARGB de las acciones y la forma de las tarjetas; queda pendiente la comparación de capturas.
+
+**EST-ARQ-04:** `SyncLogger` pasa de dominio a `data/diagnostico`; se conserva su implementación y el prefijo `SYNC`. El control estático registra **0 imports de Android en dominio y 22 imports heredados** de presentación o aplicación hacia adaptadores.
+
+**EST-DUP-04:** `PreferenciasCifradasFactory` centraliza la apertura. Los consumidores mantienen nombres de archivo, claves internas, reintentos y comportamiento ante fallos. La prueba instrumentada leyó pines escritos con el formato anterior tanto antes como después de la extracción en Android 14. Con la factoría nueva pasaron **1.351 pruebas JVM en 199 suites** y se generaron ambos APK de depuración.
+
+**EST-DUP-06 (horas):** la lista de chat y el panel de Michi comparten el formato `HH:mm`, que conserva el idioma y la zona horaria vigentes. La prueba de caracterización pasó antes y después de la extracción, con tres combinaciones de idioma y zona; también pasó la prueba de fecha corta.
+
+**EST-DUP-06 (fechas de pantalla):** los formatos inventariados de eventos, comunidades, visitas, Mural, cartas y Michi están reunidos en `domain/util/FormatoFecha.kt`. Cada salida conserva su patrón y su zona: el selector y el detalle de eventos siguen usando UTC y español de España; los formatos locales conservan los ajustes del dispositivo. Pasaron **4 pruebas JVM en 3 suites**, incluidos casos donde la fecha UTC y la local caen en días diferentes.
+
+**EST-REN-01 (piloto):** el detalle de lugar recoge su `StateFlow` visible con `collectAsStateWithLifecycle()`. Pasó la prueba instrumentada en Android 14: al detener la colección se mantiene la última vista y al regresar se muestra el estado actualizado. El mismo patrón se aplicó a la vista de identidad y al detalle de evento; el lote compiló en debug y pasó **1.354 pruebas JVM en 201 suites**, sin fallos, errores ni omisiones. La prueba instrumentada cubre Detalle de lugar; la migración de estados que disparan navegación o efectos de sesión requiere sus propias pruebas.
+
+**EST-REN-01 (segundo lote):** perfil propio, lista y detalle de comunidades y diálogo de descarga de mapa recogen su estado visible con ciclo de vida. Sus trabajos y colectores de avisos siguen a cargo de los mismos componentes. Pasaron **1.354 pruebas JVM en 201 suites**, sin fallos ni omisiones, y se generó el APK debug. El estado que dispara `iniciarMesh()` en navegación, los efectos de audio/recepción del chat y los efectos de sesión de juego requieren una migración separada: primero identificar el dueño del efecto, después separar su ejecución de la colección visual.
+
 ### Fase 2 — Componentización de UI y optimización medida
 
 - Objetivo: reducir duplicación visual y mejorar legibilidad/rendimiento con paridad comprobada.
-- Tareas: EST-DUP-01 (iconos), EST-DUP-02/10 (hubs y avisos), EST-DUP-03 (carga/error), EST-DUP-07 (tarjetas/cabeceras/chips/cartas), EST-DUP-08 (formularios/diálogos), EST-ARQ-06 (divisiones de pantallas prioritarias), EST-REN-02/04/05/06/07 según medición.
+- Tareas: EST-DUP-01 (iconos), EST-DUP-02/10 (hubs y avisos), EST-DUP-03 (carga/error), EST-DUP-07 (tarjetas/cabeceras/chips/cartas), EST-DUP-08 (formularios/diálogos), EST-ARQ-06 (divisiones de pantallas prioritarias), EST-REN-02/04/05/06/07 según medición. Preparar el catálogo de recursos y los componentes visuales compartidos del anfitrión de juegos de Michi (§3.2–3.3).
 - Orden sugerido: componentes compartidos primero → migrar pantallas de una en una → medir rendimiento → optimizar solo lo justificado.
 - Criterio de salida:
   - Cada componente reemplazado tiene comparación visual claro/oscuro (y día/noche donde aplique).
@@ -190,12 +302,12 @@ Orden pensado para maximizar seguridad y reducir riesgo acumulado. Cada fase ter
 ### Fase 3 — Refactor SOLID de orquestación y presentación
 
 - Objetivo: adelgazar el contenedor, invertir dependencias y ordenar ViewModels.
-- Tareas: EST-ARQ-01 (`ContenedorApp` → módulos + orquestador), EST-ARQ-02 (singletons a interfaces inyectadas), EST-ARQ-03 (contratos de dominio para dependencias concretas de presentación), EST-ARQ-05 (`ChatViewModel` en casos de uso/colaboradores), EST-ARQ-09 (UI sin contenedor), EST-ARQ-10 (logging donde se toque).
-- Orden: primero caracterizar `ChatViewModel` y creación de objetos del contenedor; luego extraer módulos sin cambiar el orden de inicialización; después interfaces.
+- Tareas: EST-ARQ-01 (`ContenedorApp` → módulos + orquestador), EST-ARQ-02 (singletons a interfaces inyectadas), EST-ARQ-03 (contratos de dominio para dependencias concretas de presentación), EST-ARQ-05 (`ChatViewModel` en casos de uso/colaboradores), EST-ARQ-09 (UI sin contenedor), EST-ARQ-10 (logging donde se toque). Integrar los dos juegos existentes al anfitrión y comprobar el alta del juego ficticio (§3.2).
+- Orden: primero caracterizar `ChatViewModel` y el grafo de arranque y cierre; luego extraer una capacidad de extremo a extremo sin cambiar el orden de inicialización. Introducir o reutilizar contratos en las fronteras de esa capacidad y comprobar la cancelación al cambiar de cuenta. Repetir por capacidad.
 - Criterio de salida:
-  - `ContenedorApp` ≤250 líneas y sin lógica de negocio.
-  - 0 imports `data.*` en `feature/` y `gui/`.
-  - `ChatViewModel` ≤200 líneas con estado inmutable y colaboradores probados.
+  - `ContenedorApp` compone dependencias y delega el ciclo de vida; la lógica de negocio tiene un dueño identificable.
+  - Presentación y aplicación consumen contratos, sin referencias directas a adaptadores de `data`; las excepciones heredadas se retiran al migrar cada capacidad.
+  - `ChatViewModel` expone estado inmutable y delega operaciones; los colaboradores y los efectos observables tienen pruebas.
   - Suite de pruebas existente + nuevas pruebas de ViewModel/casos de uso en verde.
 - Riesgo: medio–alto por concurrencia y orden de inicialización; mitigado con extracción incremental y pruebas de caracterización por flujo (envío, recepción, cifrado, pendientes, moderación).
 
@@ -204,8 +316,8 @@ Orden pensado para maximizar seguridad y reducir riesgo acumulado. Cada fase ter
 - Objetivo: que la arquitectura la imponga Gradle y cerrar deuda de consistencia.
 - Tareas: EST-ARQ-07 (convención `gui`/`feature`), EST-ARQ-08 (módulos `:core:domain`, `:core:data`, `:core:common`, `:feature:*`), EST-LEG-01 (textos, si se aprueba), EST-LEG-02/03/04 (guía y documentación), EST-REN-08 (opcional).
 - Criterio de salida:
-  - Compilación y suite completas en la nueva estructura.
-  - Reglas de arquitectura activas sin línea base en las direcciones ya migradas.
+  - Compilación y suite completas en la nueva estructura; el grafo Gradle queda sin ciclos y las dependencias públicas son explícitas.
+  - Reglas de arquitectura activas sin excepciones en las fronteras migradas. Antes de extraer cada módulo, registrar qué dependencia impide, qué código posee y qué prueba demuestra su independencia.
   - APK de release con mismas garantías de firma/versión y verificación reproducible.
 - Riesgo: medio (módulos y recursos); se hará cuando las fases previas estén estables.
 
@@ -243,6 +355,7 @@ Orden pensado para maximizar seguridad y reducir riesgo acumulado. Cada fase ter
 ./gradlew :app:lintDebug
 python3 scripts/validar-integridad-entrega.py
 python3 scripts/validar-descentralizacion-soberana.py
+python3 scripts/validar-direccion-dependencias.py
 python3 scripts/miausnake/phase7_check.py . --ci
 ```
 
@@ -265,7 +378,7 @@ Cuando el cambio lo justifique, añadir pruebas instrumentadas en dispositivo/em
 
 ## 7. Métricas de éxito
 
-Metas orientativas al completar todo el plan (se revisan por fase):
+Metas orientativas al completar todo el plan (se revisan por fase). El tamaño de los archivos y la cantidad de duplicación son señales para investigar; no justifican fragmentar código ni crean criterios de aprobación por sí solos:
 
 | Métrica | Actual | Meta |
 |---|---:|---:|

@@ -6,12 +6,10 @@ import androidx.compose.material3.MaterialTheme
 import com.renea.arete_social.gui.theme.ModoTema
 import com.renea.arete_social.gui.theme.PreferenciaTemaApp
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
-import androidx.core.graphics.scale
-import java.io.ByteArrayOutputStream
+import com.renea.arete_social.gui.media.ImportarImagen
+import kotlinx.coroutines.launch
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -52,11 +50,12 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.renea.arete_social.domain.model.PublicacionPerfil
+import com.renea.arete_social.domain.model.ProtocoloPerfilMediaBle.MAX_FOTO_BITACORA_LAN_BYTES
 import com.renea.arete_social.domain.model.TipoPublicacionPerfil
 import com.renea.arete_social.domain.model.Usuario
 import com.renea.arete_social.domain.model.Visibilidad
@@ -121,8 +121,8 @@ fun PerfilScreen(
     onCerrarSesion: () -> Unit = {},
     onEliminarCuenta: () -> Unit = {}
 ) {
-    val estado by viewModel.estado.collectAsState()
-    val amigos by viewModel.amigos.collectAsState()
+    val estado by viewModel.estado.collectAsStateWithLifecycle()
+    val amigos by viewModel.amigos.collectAsStateWithLifecycle()
     var refrescando by remember { mutableStateOf(false) }
     if (estado !is PerfilUiState.Cargando) refrescando = false
 
@@ -221,11 +221,11 @@ fun PerfilScreen(
             var pestanaSocial by remember { mutableIntStateOf(0) }
             var subPestanaAmigos by remember { mutableIntStateOf(0) }
             var mostrarAjustes by remember { mutableStateOf(false) }
-            val solicitudes by viewModel.solicitudes.collectAsState()
-            val mensajesRecibidos by viewModel.mensajesRecibidos.collectAsState()
-            val publicaciones by viewModel.publicaciones.collectAsState()
-            val estadoCartas by cartasViewModel.estado.collectAsState()
-            val estadoLibreria by libreriaViewModel.estado.collectAsState()
+            val solicitudes by viewModel.solicitudes.collectAsStateWithLifecycle()
+            val mensajesRecibidos by viewModel.mensajesRecibidos.collectAsStateWithLifecycle()
+            val publicaciones by viewModel.publicaciones.collectAsStateWithLifecycle()
+            val estadoCartas by cartasViewModel.estado.collectAsStateWithLifecycle()
+            val estadoLibreria by libreriaViewModel.estado.collectAsStateWithLifecycle()
             // Al entrar a Cartas se refresca el buzón (no hay empuje en tiempo real).
             LaunchedEffect(pestanaSocial) { if (pestanaSocial == PESTANA_CARTAS) cartasViewModel.recargar() }
 
@@ -236,33 +236,27 @@ fun PerfilScreen(
                     android.widget.Toast.makeText(context, aviso, android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
+            var fotoAReemplazar by rememberSaveable(actual.usuario.id) { mutableStateOf<String?>(null) }
+            var notaAEditar by rememberSaveable(actual.usuario.id) { mutableStateOf<String?>(null) }
+            val scopeImportacion = androidx.compose.runtime.rememberCoroutineScope()
+            var importacionBitacora by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
             val launcherFotoMatrix = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.PickVisualMedia()
             ) { uri ->
+                val idFoto = fotoAReemplazar
+                fotoAReemplazar = null
                 if (uri != null) {
-                    runCatching {
-                        val inputStream = context.contentResolver.openInputStream(uri) ?: return@runCatching
-                        val originalBitmap = BitmapFactory.decodeStream(inputStream)
-                        inputStream.close()
-                        if (originalBitmap != null) {
-                            val maxDim = 600
-                            val width = originalBitmap.width
-                            val height = originalBitmap.height
-                            val ratio = width.toFloat() / height.toFloat()
-                            val (targetW, targetH) = if (width > height) {
-                                val w = minOf(width, maxDim)
-                                Pair(w, (w / ratio).toInt())
-                            } else {
-                                val h = minOf(height, maxDim)
-                                Pair((h * ratio).toInt(), h)
-                            }
-                            val scaled = originalBitmap.scale(targetW.coerceAtLeast(1), targetH.coerceAtLeast(1))
-                            val out = ByteArrayOutputStream()
-                            scaled.compress(Bitmap.CompressFormat.JPEG, 70, out)
-                            val compressedBytes = out.toByteArray()
-                            val base64 = Base64.encodeToString(compressedBytes, Base64.NO_WRAP)
-                            val dataUrl = "data:image/jpeg;base64,$base64"
-                            viewModel.publicarFotoMatrix(dataUrl)
+                    importacionBitacora?.cancel()
+                    importacionBitacora = scopeImportacion.launch {
+                        try {
+                            val bytes = ImportarImagen.jpeg(context, uri, 1_200, MAX_FOTO_BITACORA_LAN_BYTES)
+                            val dataUrl = "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+                            if (idFoto == null) viewModel.publicarFotoMatrix(dataUrl)
+                            else viewModel.reemplazarFotoBitacora(idFoto, dataUrl)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            android.widget.Toast.makeText(context, e.message ?: "No se pudo leer la foto.", android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -277,6 +271,13 @@ fun PerfilScreen(
                 it.usuarioId == actual.usuario.id &&
                         it.tipo == TipoPublicacionPerfil.FOTO_MATRIX &&
                         it.estaVigenteSemanal()
+            }
+            misNotas.firstOrNull { it.id == notaAEditar }?.let { nota ->
+                DialogoEditarNotaBitacora(
+                    nota = nota,
+                    onGuardar = { viewModel.editarNotaBitacora(nota.id, it) },
+                    onCerrar = { notaAEditar = null }
+                )
             }
 
             Column(
@@ -347,8 +348,9 @@ fun PerfilScreen(
                     // BITÁCORA: el compositor y todas las publicaciones (texto e imagen)
                     // comparten una sola línea temporal.
                     CajaEscribirNotaRetro(
-                        onPublicar = { viewModel.publicarNotaTexto(it) },
-                        onSubirImagen = {
+                         onPublicar = viewModel::publicarNotaTexto,
+                         onSubirImagen = {
+                             fotoAReemplazar = null
                             launcherFotoMatrix.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
@@ -372,7 +374,10 @@ fun PerfilScreen(
                                         esPropia = true,
                                         usuarioIdActual = actual.usuario.id,
                                         onLikeClick = { viewModel.toggleLike(publicacion.id) },
-                                        onEliminarClick = { viewModel.eliminarPublicacion(publicacion.id) }
+                                        onEliminarClick = { viewModel.eliminarPublicacion(publicacion.id) },
+                                        onEditarClick = if (viewModel.permiteEditarBitacora) {
+                                            { notaAEditar = publicacion.id }
+                                        } else null
                                     )
                                 } else {
                                     TarjetaFotoMatrix(
@@ -380,7 +385,15 @@ fun PerfilScreen(
                                         esPropia = true,
                                         usuarioIdActual = actual.usuario.id,
                                         onLikeClick = { viewModel.toggleLike(publicacion.id) },
-                                        onEliminarClick = { viewModel.eliminarPublicacion(publicacion.id) }
+                                        onEliminarClick = { viewModel.eliminarPublicacion(publicacion.id) },
+                                        onReemplazarClick = if (viewModel.permiteEditarBitacora) {
+                                            {
+                                                fotoAReemplazar = publicacion.id
+                                                launcherFotoMatrix.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                )
+                                            }
+                                        } else null
                                     )
                                 }
                             }

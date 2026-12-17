@@ -31,9 +31,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import coil.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
 import com.renea.arete_social.domain.model.Evento
-import java.text.SimpleDateFormat
-import java.util.Locale
-import java.util.Date
+import com.renea.arete_social.domain.util.formatearFechaConDiaDeSemanaLocal
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -103,7 +101,7 @@ fun ComunidadesScreen(
     chatActivoExternoTitulo: String? = null,
     onLimpiarChatExterno: () -> Unit = {}
 ) {
-    val estado by viewModel.estado.collectAsState()
+    val estado by viewModel.estado.collectAsStateWithLifecycle()
     var refrescando by remember { mutableStateOf(false) }
     if (estado !is ComunidadesUiState.Cargando) refrescando = false
 
@@ -1198,7 +1196,7 @@ private fun ItemEventoParche(
 ) {
     val fechaFormateada = remember(evento.fecha) {
         runCatching {
-            SimpleDateFormat("EEE d MMM • HH:mm", Locale.getDefault()).format(Date(evento.fecha))
+            formatearFechaConDiaDeSemanaLocal(evento.fecha)
         }.getOrNull() ?: ""
     }
     Surface(

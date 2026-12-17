@@ -3,8 +3,7 @@ package com.renea.arete_social.data.crypto
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import com.renea.arete_social.data.local.prefs.PreferenciasCifradasFactory
 import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
@@ -62,29 +61,15 @@ class GestorIdentidadEcdsa(
     companion object {
         private fun abrirPrefsCifradas(context: Context): SharedPreferences {
             return runCatching {
-                crearEncryptedPrefs(context)
+                PreferenciasCifradasFactory.abrir(context, PREFS_NAME_CIFRADO)
             }.recoverCatching { primerError ->
                 Log.w(TAG, "Reintentando apertura de SharedPreferences cifradas tras fallo inicial", primerError)
                 // M-05: Reintentar una vez sin borrar el archivo a ciegas para evitar regeneración silenciosa de identidad
-                crearEncryptedPrefs(context)
+                PreferenciasCifradasFactory.abrir(context, PREFS_NAME_CIFRADO)
             }.getOrElse { error ->
                 Log.e(TAG, "Keystore no disponible para identidad ECDSA; fallando cerrado por seguridad", error)
                 throw SecurityException("Almacén seguro de claves Keystore no disponible: ${error.message}", error)
             }
-        }
-
-        private fun crearEncryptedPrefs(context: Context): SharedPreferences {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-
-            return EncryptedSharedPreferences.create(
-                context,
-                PREFS_NAME_CIFRADO,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
         }
     }
 

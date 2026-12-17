@@ -5,8 +5,7 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Log
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import com.renea.arete_social.data.local.prefs.PreferenciasCifradasFactory
 import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
@@ -118,16 +117,7 @@ class DeviceKeyManager(
 
             if (context != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
                 try {
-                    val masterKey = MasterKey.Builder(context)
-                        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                        .build()
-                    val prefs = EncryptedSharedPreferences.create(
-                        context,
-                        PREFS_LEGACY_KEYS,
-                        masterKey,
-                        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-                    )
+                    val prefs = PreferenciasCifradasFactory.abrir(context, PREFS_LEGACY_KEYS)
                     prefs.edit()
                         .remove("${dkaAlias}_priv")
                         .remove("${dkaAlias}_pub")
@@ -175,16 +165,7 @@ class DeviceKeyManager(
 
         val ctx = context
         if (ctx != null) {
-            val masterKey = MasterKey.Builder(ctx)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            val prefs = EncryptedSharedPreferences.create(
-                ctx,
-                PREFS_LEGACY_KEYS,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
+            val prefs = PreferenciasCifradasFactory.abrir(ctx, PREFS_LEGACY_KEYS)
             val privBase64 = prefs.getString("${alias}_priv", null)
             val pubBase64 = prefs.getString("${alias}_pub", null)
             if (privBase64 != null && pubBase64 != null) {

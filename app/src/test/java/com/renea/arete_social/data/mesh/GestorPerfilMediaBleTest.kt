@@ -6,6 +6,7 @@ import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.mesh.PeerConnection
+import com.renea.arete_social.domain.model.EstadoMiniaturaPerfil
 import com.renea.arete_social.domain.model.ProtocoloPerfilMediaBle
 import com.renea.arete_social.domain.repository.ResolverPerfiles
 import io.mockk.coVerify
@@ -19,8 +20,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -42,12 +48,13 @@ class GestorPerfilMediaBleTest {
     private class RouterMediaFalso : MessageRouter {
         val entrantes = MutableSharedFlow<PaqueteMesh>(extraBufferCapacity = 32)
         val enviados = mutableListOf<PaqueteMesh>()
+        val conectados = MutableStateFlow(1)
         override suspend fun enrutar(paquete: PaqueteMesh, origenMac: String?) {}
         override suspend fun reenviar(paquete: PaqueteMesh) { enviados += paquete }
         override fun paquetesEntrantes(chatId: String): Flow<PaqueteMesh> = emptyFlow()
         override fun todosLosPaquetesEntrantes(): Flow<PaqueteMesh> = entrantes
         override fun paquetesParaMi(miId: String): Flow<PaqueteMesh> = emptyFlow()
-        override val peersConectados: StateFlow<Int> = MutableStateFlow(1).asStateFlow()
+        override val peersConectados: StateFlow<Int> = conectados.asStateFlow()
         override fun registrarPeer(peer: PeerConnection) {}
         override fun removerPeer(dispositivoId: String) {}
     }
@@ -62,6 +69,133 @@ class GestorPerfilMediaBleTest {
         val out = ByteArrayOutputStream()
         javax.imageio.ImageIO.write(img, "png", out)
         return out.toByteArray()
+    }
+
+    @Test
+    fun `una transferencia pausada no retiene el flujo comun y avanza durante el juego`() = runTest {
+        val tempDir = Files.createTempDirectory("arete_media_ingreso").toFile()
+        AlmacenMediaPerfil.inicializarConDirectorio(tempDir)
+        val router = RouterMediaFalso()
+        val resolver = mockk<ResolverPerfiles>(relaxed = true)
+        val mio = AlmacenMediaPerfil.guardarImagen(crearImagenSintetica(Color.BLUE), esAvatar = true)
+        val gestor = GestorPerfilMediaBle(
+            router, resolver, miIdProveedor = { "yo" },
+            puedeServirMedio = { hash, par -> hash == mio.hashMiniatura && par == "amigo" },
+            mismoUsuario = { a, b -> a == b }, scope = backgroundScope,
+            relojMonotono = { testScheduler.currentTime }
+        )
+        gestor.configurarModoTiempoReal(true)
+        gestor.notificarActividadChat()
+        gestor.iniciar()
+        val recibidos = mutableListOf<String>()
+        backgroundScope.launch {
+            router.todosLosPaquetesEntrantes().collect {
+                if (it.chatId != ProtocoloPerfilMediaBle.CHAT_ID) recibidos += it.id
+            }
+        }
+
+        try {
+            runCurrent()
+            val peticion = PaqueteMesh(
+                id = "solicitud", chatId = ProtocoloPerfilMediaBle.CHAT_ID, remitenteId = "amigo",
+                destinatarioId = "yo", contenido = ProtocoloPerfilMediaBle.pedir(mio.hashMiniatura), ttl = 1
+            )
+            router.entrantes.emit(peticion)
+            runCurrent()
+            assertTrue(router.enviados.isEmpty())
+
+            val bytes = crearImagenSintetica(Color.RED)
+            val hash = AlmacenMediaPerfil.calcularHashSha256(bytes)
+            gestor.solicitarMedia("amigo", hash)
+            val trozo = peticion.copy(
+                id = "trozo-entrante", contenido = ProtocoloPerfilMediaBle.codificarTrozo(hash, 0, 1, bytes)
+            )
+            withTimeout(100L) {
+                repeat(180) { router.entrantes.emit(peticion.copy(id = "otra-$it")) }
+                runCurrent()
+                router.entrantes.emit(trozo)
+                router.entrantes.emit(peticion.copy(id = "mensaje", chatId = "local-dm-yo-amigo"))
+                router.entrantes.emit(peticion.copy(id = "recibo", chatId = "recibo-dm"))
+            }
+            runCurrent()
+            assertEquals(listOf("mensaje", "recibo"), recibidos)
+            coVerify { resolver.actualizarRutaMediaPar("amigo", hash, any()) }
+            assertTrue(router.enviados.none { ProtocoloPerfilMediaBle.parsearTrozo(it.contenido) != null })
+
+            advanceTimeBy(1_600L)
+            runCurrent()
+            val trozos = router.enviados.mapNotNull { ProtocoloPerfilMediaBle.parsearTrozo(it.contenido) }
+            assertEquals(listOf(mio.hashMiniatura), trozos.map { it.hashSha256 })
+
+            gestor.detener()
+            advanceTimeBy(4_000L)
+            runCurrent()
+            assertEquals(1, router.enviados.count { ProtocoloPerfilMediaBle.parsearTrozo(it.contenido) != null })
+        } finally {
+            gestor.detener()
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `reconexion pide solo fragmentos faltantes sin mezclar dos autores del mismo hash`() = runTest {
+        val temp = Files.createTempDirectory("arete-media-reintento").toFile()
+        AlmacenMediaPerfil.inicializarConDirectorio(temp)
+        val router = RouterMediaFalso()
+        val resolver = mockk<ResolverPerfiles>(relaxed = true)
+        val gestor = GestorPerfilMediaBle(
+            router, resolver, miIdProveedor = { "yo" }, puedeServirMedio = { _, _ -> false },
+            mismoUsuario = { a, b -> a == b }, scope = backgroundScope, relojMonotono = { testScheduler.currentTime }
+        )
+        val bytes = crearImagenSintetica(Color.BLUE)
+        val hash = AlmacenMediaPerfil.calcularHashSha256(bytes)
+        val primera = bytes.copyOfRange(0, bytes.size / 2)
+        val segunda = bytes.copyOfRange(bytes.size / 2, bytes.size)
+        fun trozo(autor: String, indice: Int, contenido: ByteArray) = PaqueteMesh(
+            id = "$autor-$indice", chatId = ProtocoloPerfilMediaBle.CHAT_ID, remitenteId = autor,
+            destinatarioId = "yo", contenido = ProtocoloPerfilMediaBle.codificarTrozo(hash, indice, 2, contenido), ttl = 1
+        )
+        try {
+            gestor.iniciar()
+            runCurrent()
+            gestor.solicitarMedia("ana", hash)
+            gestor.solicitarMedia("beto", hash)
+            runCurrent()
+            assertEquals(listOf("ana", "beto"), router.enviados.map { it.destinatarioId })
+
+            router.entrantes.emit(trozo("ana", 0, primera))
+            router.entrantes.emit(trozo("beto", 1, segunda))
+            runCurrent()
+            coVerify(exactly = 0) { resolver.actualizarRutaMediaPar(any(), any(), any()) }
+            assertNull(AlmacenMediaPerfil.obtenerArchivoPorHashExacto(hash))
+            assertEquals(EstadoMiniaturaPerfil.Descargando(1, 2), gestor.observarDescargas("yo", "ana").first()[hash])
+            assertTrue(gestor.observarDescargas("otra-cuenta", "ana").first().isEmpty())
+
+            router.conectados.value = 0
+            advanceTimeBy(6_000)
+            runCurrent()
+            assertEquals(2, router.enviados.size)
+            router.conectados.value = 1
+            advanceTimeBy(1_000)
+            runCurrent()
+            val faltantes = router.enviados.drop(2).associate {
+                it.destinatarioId to ProtocoloPerfilMediaBle.parsearFaltantes(it.contenido)?.indices
+            }
+            assertEquals(mapOf("ana" to listOf(1), "beto" to listOf(0)), faltantes)
+
+            router.entrantes.emit(trozo("ana", 1, segunda))
+            runCurrent()
+            coVerify(exactly = 1) { resolver.actualizarRutaMediaPar("ana", hash, any()) }
+            coVerify(exactly = 0) { resolver.actualizarRutaMediaPar("beto", hash, any()) }
+            assertTrue(bytes.contentEquals(requireNotNull(AlmacenMediaPerfil.obtenerArchivoPorHashExacto(hash)).readBytes()))
+            assertTrue(gestor.observarDescargas("yo", "ana").first().isEmpty())
+            advanceTimeBy(21_000)
+            runCurrent()
+            assertEquals(EstadoMiniaturaPerfil.Fallo, gestor.observarDescargas("yo", "beto").first()[hash])
+        } finally {
+            gestor.detener()
+            temp.deleteRecursively()
+        }
     }
 
     @Test
@@ -143,6 +277,7 @@ class GestorPerfilMediaBleTest {
                     ttl = 1
                 )
             )
+            runCurrent()
             assertTrue(router.enviados.isNotEmpty())
             assertEquals("amigo", router.enviados.first().destinatarioId)
 

@@ -1,6 +1,7 @@
 package com.renea.arete_social.data.mesh
 
 import android.util.Log
+import com.renea.arete_social.data.diagnostico.SyncLogger
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.data.local.perfil.CachePerfilLocal
 import com.renea.arete_social.domain.mesh.MessageRouter
@@ -14,6 +15,7 @@ import com.renea.arete_social.domain.model.SeccionHeader
 import com.renea.arete_social.domain.model.SnapshotPerfil
 import com.renea.arete_social.domain.model.TipoSeccionPerfil
 import com.renea.arete_social.domain.model.VIGENCIA_BITACORA_MS
+import com.renea.arete_social.domain.util.fragmentosUtf8
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,7 +30,6 @@ import java.util.concurrent.ConcurrentHashMap
 private const val TAG = "GestorPerfilBle"
 private const val ESPERA_RESPUESTA_MS = 8_000L
 private const val INTERVALO_MIN_RESPUESTA_MS = 15_000L
-private const val TAMANO_CHUNK_SECCION = 10_000
 private const val MAX_SECCIONES_CHUNKS = 64
 private const val MAX_OBRAS_CHUNKS = 256
 private const val MAX_BUFFER_CHUNKS = 64
@@ -356,7 +357,14 @@ class GestorPerfilBle(
         if (seccion == TipoSeccionPerfil.CARTAS && !amigo) return
 
         val jsonPayload = cache.obtenerDatosSeccion(miId, seccion) ?: return
-        val chunks = jsonPayload.chunked(TAMANO_CHUNK_SECCION)
+        val cabecera = ProtocoloPerfilV2.codificarSeccion(
+            miId, seccion, MAX_SECCIONES_CHUNKS - 1, MAX_SECCIONES_CHUNKS, ""
+        )
+        val limite = ProteccionMesh.maxBytesContenidoClaro - cabecera.toByteArray(Charsets.UTF_8).size
+        val chunks = jsonPayload.fragmentosUtf8(limite, MAX_SECCIONES_CHUNKS) ?: run {
+            avisar("Sección ${seccion.name} excede el tamaño que admite la malla")
+            return
+        }
         val total = chunks.size
 
         chunks.forEachIndexed { indice, chunk ->
@@ -444,11 +452,14 @@ class GestorPerfilBle(
         val obra = snapshot.obras.firstOrNull { it.id == obraId } ?: return
         // Si es PDF, solo viaja por Wi-Fi Local (Fase 4.3)
         if (obra.tipo.equals("PDF", ignoreCase = true)) {
-            com.renea.arete_social.domain.util.SyncLogger.d(TAG, "Obra $obraId es PDF: bloqueada por BLE, requiere Wi-Fi Local")
+            SyncLogger.d(TAG, "Obra $obraId es PDF: bloqueada por BLE, requiere Wi-Fi Local")
             return
         }
 
-        val chunks = obra.contenido.chunked(2000)
+        val chunks = obra.contenido.fragmentosUtf8(2_000, MAX_OBRAS_CHUNKS) ?: run {
+            avisar("Obra excede el tamaño que admite la malla")
+            return
+        }
         val total = chunks.size
         chunks.forEachIndexed { indice, chunk ->
             val codificado = ProtocoloPerfilV2.codificarObraChunk(
@@ -485,7 +496,7 @@ class GestorPerfilBle(
         )
         if (textoCompleto != null) {
             cache.actualizarContenidoObraRecibida(chunk.duenoId, chunk.obraId, textoCompleto)
-            com.renea.arete_social.domain.util.SyncLogger.i(TAG, "Obra ${chunk.obraId} recibida completa (${textoCompleto.length} caracteres)")
+            SyncLogger.i(TAG, "Obra ${chunk.obraId} recibida completa (${textoCompleto.length} caracteres)")
         }
     }
 

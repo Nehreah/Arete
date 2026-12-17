@@ -233,7 +233,9 @@ fun PantallaSecundariaHost(
                             cachePerfil = contenedor.cachePerfil,
                             cacheUsuariosLocal = contenedor.cacheUsuarios,
                             repositorioModeracion = contenedor.modulo.moderacion,
-                            resolverIdentidad = contenedor.resolverIdentidad
+                            resolverIdentidad = contenedor.resolverIdentidad,
+                            observarMiniaturas = contenedor.gestorPerfilMediaBle::observarDescargas,
+                            solicitarMiniatura = contenedor.gestorPerfilMediaBle::solicitarMedia
                         )
                     }
                 }

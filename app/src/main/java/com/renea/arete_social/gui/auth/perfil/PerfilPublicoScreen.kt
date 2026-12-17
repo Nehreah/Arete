@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.renea.arete_social.domain.model.Carta
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.renea.arete_social.domain.model.TipoPublicacionPerfil
 import com.renea.arete_social.domain.model.Usuario
 import com.renea.arete_social.feature.auth.BluetoothPerfilUiState
@@ -83,6 +84,7 @@ fun PerfilPublicoScreen(
 ) {
     val estado by viewModel.estado.collectAsState()
     val publicaciones by viewModel.publicaciones.collectAsState()
+    val miniaturas by viewModel.miniaturasBitacora.collectAsStateWithLifecycle()
     val cartasEstado by viewModel.cartas.collectAsState()
     val libreriaEstado by viewModel.libreria.collectAsState()
     val bluetoothEstado by viewModel.bluetooth.collectAsState()
@@ -245,7 +247,9 @@ fun PerfilPublicoScreen(
                                                 publicacion = publicacion,
                                                 esPropia = false,
                                                 usuarioIdActual = viewModel.usuarioIdActual,
-                                                onLikeClick = { viewModel.toggleLike(publicacion.id) }
+                                                onLikeClick = { viewModel.toggleLike(publicacion.id) },
+                                                estadoMiniatura = miniaturas[publicacion.id],
+                                                onReintentarMiniatura = { viewModel.reintentarMiniaturaBitacora(publicacion.id) }
                                             )
                                         }
                                     }

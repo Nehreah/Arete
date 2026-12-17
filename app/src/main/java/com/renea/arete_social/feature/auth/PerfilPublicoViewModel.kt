@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.renea.arete_social.domain.model.Carta
+import com.renea.arete_social.domain.model.EstadoMiniaturaPerfil
 import com.renea.arete_social.domain.model.NuevaCarta
 import com.renea.arete_social.domain.model.SolicitudAmistad
 import com.renea.arete_social.domain.model.MotivoReporte
@@ -12,7 +13,6 @@ import com.renea.arete_social.domain.model.ObraLibreria
 import com.renea.arete_social.domain.model.PublicacionPerfil
 import com.renea.arete_social.domain.model.TipoReporte
 import com.renea.arete_social.domain.model.aObras
-import com.renea.arete_social.data.local.perfil.aPublicaciones
 import com.renea.arete_social.data.local.perfil.CachePerfilLocal
 import com.renea.arete_social.data.mesh.GestorPerfilBle
 import com.renea.arete_social.data.mesh.ResultadoPerfilBle
@@ -27,6 +27,7 @@ import com.renea.arete_social.domain.repository.RepositorioMensajes
 import com.renea.arete_social.domain.repository.RepositorioUsuarios
 import com.renea.arete_social.domain.util.validarTextoCarta
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -34,6 +35,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -74,7 +77,9 @@ class PerfilPublicoViewModel(
     // Persistencia y caché local completa de perfiles (amigos y contactos) para visualización inmediata offline
     private val cacheUsuariosLocal: com.renea.arete_social.data.local.perfil.CacheUsuariosLocal? = null,
     private val repositorioModeracion: RepositorioModeracion? = null,
-    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
+    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
+    private val observarMiniaturas: ((String, String) -> Flow<Map<String, EstadoMiniaturaPerfil>>)? = null,
+    private val solicitarMiniatura: ((String, String) -> Unit)? = null
 ) : ViewModel() {
 
     private fun mismoId(a: String?, b: String?): Boolean {
@@ -102,6 +107,9 @@ class PerfilPublicoViewModel(
     /** Estados y fotos de este perfil (ya filtradas por el servidor o recibidas vía Bluetooth/Mesh). */
     val publicaciones: StateFlow<List<PublicacionPerfil>> = _publicaciones.soloPublicacionesVigentes()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _miniaturasBitacora = MutableStateFlow<Map<String, EstadoMiniaturaPerfil>>(emptyMap())
+    val miniaturasBitacora = _miniaturasBitacora.asStateFlow()
 
     private val _libreria = MutableStateFlow(LibreriaPerfilUiState())
     val libreria: StateFlow<LibreriaPerfilUiState> = _libreria.asStateFlow()
@@ -137,7 +145,15 @@ class PerfilPublicoViewModel(
                 buscarPorBluetooth()
             }
             viewModelScope.launch {
-                cachePerfil?.observarRecibido(usuarioId)?.collect {
+                val cache = cachePerfil ?: return@launch
+                val descargas = observarMiniaturas?.invoke(usuarioIdActual, usuarioId) ?: flowOf(emptyMap())
+                combine(cache.observarRecibido(usuarioId), descargas, cache.observarCambiosFotosBitacora()) { perfil, estados, _ ->
+                    perfil?.estados.orEmpty().mapNotNull { entrada ->
+                        val hash = entrada.fotoHash?.lowercase() ?: return@mapNotNull null
+                        estados[hash]?.let { entrada.id to it }
+                    }.toMap()
+                }.collect { miniaturas ->
+                    _miniaturasBitacora.value = miniaturas
                     aplicarCopiaBluetooth()
                 }
             }
@@ -490,7 +506,8 @@ class PerfilPublicoViewModel(
     /** Muestra la última copia en texto recibida por Bluetooth de esta persona, si hay una vigente. */
     private fun aplicarCopiaBluetooth() {
         if (!bluetoothDisponible) return
-        val copia = cachePerfil?.recibido(usuarioId)
+        val cache = cachePerfil ?: return
+        val copia = cache.recibido(usuarioId)
         if (copia == null) {
             if (_bluetooth.value.copiaRecibidaEn != null) {
                 _publicaciones.value = emptyList()
@@ -498,7 +515,7 @@ class PerfilPublicoViewModel(
             }
             return
         }
-        _publicaciones.value = copia.aPublicaciones()
+        _publicaciones.value = cache.publicacionesRecibidas(usuarioId, usuarioIdActual)
         _libreria.update { it.copy(cargando = false, error = false, obras = copia.aObras()) }
         _bluetooth.update { it.copy(copiaRecibidaEn = copia.actualizadoEn) }
         _estado.update { actual ->
@@ -518,6 +535,16 @@ class PerfilPublicoViewModel(
                     )
                 )
             } else actual
+        }
+    }
+
+    fun reintentarMiniaturaBitacora(publicacionId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val cache = cachePerfil ?: return@launch
+            if (cache.cuentaRecibidosActual() != usuarioIdActual) return@launch
+            val foto = cache.recibido(usuarioId)?.estados
+                ?.firstOrNull { it.id == publicacionId }?.fotoHash ?: return@launch
+            solicitarMiniatura?.invoke(usuarioId, foto)
         }
     }
 

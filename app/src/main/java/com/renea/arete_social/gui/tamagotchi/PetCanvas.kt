@@ -1,5 +1,6 @@
 package com.renea.arete_social.gui.tamagotchi
 
+import com.renea.arete_social.gui.tamagotchi.theme.spriteMichiEnReposo
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.FilterQuality
@@ -97,33 +98,7 @@ fun PetCanvas(
         MichiEvolutionMotion.canAnimate(it.ordinal, pet.stage.ordinal, stableEvolution)
     }
     val outgoingSpriteId = (pendingStage ?: outgoingStage.value)?.takeIf { stableEvolution && it.siguiente() == pet.stage }?.let { before ->
-        when (before) {
-            PetStage.HUEVO -> R.drawable.michi_huevo_idle_03
-            PetStage.BEBE -> when (habitatFacing ?: HabitatFacing.SOUTH) {
-                HabitatFacing.NORTH -> R.drawable.michi_bebe_idle_north
-                HabitatFacing.SOUTH -> R.drawable.michi_bebe_idle_south
-                HabitatFacing.EAST -> R.drawable.michi_bebe_idle_east
-                HabitatFacing.WEST -> R.drawable.michi_bebe_idle_west
-            }
-            PetStage.NINO -> when (habitatFacing ?: HabitatFacing.SOUTH) {
-                HabitatFacing.NORTH -> R.drawable.michi_nino_idle_north
-                HabitatFacing.SOUTH -> R.drawable.michi_nino_idle_south
-                HabitatFacing.EAST -> R.drawable.michi_nino_idle_east
-                HabitatFacing.WEST -> R.drawable.michi_nino_idle_west
-            }
-            PetStage.ADULTO -> when (habitatFacing ?: HabitatFacing.SOUTH) {
-                HabitatFacing.NORTH -> R.drawable.michi_adult_idle_north
-                HabitatFacing.SOUTH -> R.drawable.michi_adult_idle_south
-                HabitatFacing.EAST -> R.drawable.michi_adult_idle_east
-                HabitatFacing.WEST -> R.drawable.michi_adult_idle_west
-            }
-            PetStage.ANCIANO -> when (habitatFacing ?: HabitatFacing.SOUTH) {
-                HabitatFacing.NORTH -> R.drawable.michi_anciano_idle_north
-                HabitatFacing.SOUTH -> R.drawable.michi_anciano_idle_south
-                HabitatFacing.EAST -> R.drawable.michi_anciano_idle_east
-                HabitatFacing.WEST -> R.drawable.michi_anciano_idle_west
-            }
-        }
+        spriteMichiEnReposo(before, habitatFacing ?: HabitatFacing.SOUTH)
     }
     val outgoingSprite = if (outgoingSpriteId != null) ImageBitmap.imageResource(outgoingSpriteId) else null
     val spriteId = when (habitatFacing ?: HabitatFacing.SOUTH) {

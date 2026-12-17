@@ -56,6 +56,7 @@ import kotlinx.coroutines.flow.emptyFlow
 fun CoopHub(
     coordinator: CoopCoordinator,
     cercanos: Flow<List<AhorcadoPeer>>,
+    soloInvitacion: Boolean = false,
     onClose: () -> Unit
 ) {
     DisposableEffect(coordinator) {
@@ -66,7 +67,7 @@ fun CoopHub(
     val enlazados by coordinator.linkedPeers.collectAsState()
     val aviso by coordinator.notice.collectAsState()
     val v = vista
-    val buscando = v == null
+    val buscando = !soloInvitacion && v == null
     val fuente = remember(buscando) { if (buscando) cercanos else emptyFlow() }
     val peers by fuente.collectAsState(initial = emptyList())
     var dificultad by remember { mutableStateOf(DificultadCoop.FACIL) }
@@ -108,7 +109,9 @@ fun CoopHub(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     aviso?.let { CajaAviso(it, onEntendido = { coordinator.clearNotice() }) }
-                    if (v == null) {
+                    if (v == null && soloInvitacion) {
+                        CajaAviso("No hay una invitación activa.", onEntendido = onClose)
+                    } else if (v == null) {
                         InicioCoop(
                             peers = peers,
                             enlazados = enlazados,

@@ -37,7 +37,9 @@ data class ManifiestoPerfil(
     val fotoHash: String? = null,
     val portadaHash: String? = null,
     val secciones: Map<String, SeccionHeader> = emptyMap(),
-    val actualizadoEn: Long = 0L
+    val actualizadoEn: Long = 0L,
+    val avatarLanHash: String? = null,
+    val portadaLanHash: String? = null
 )
 
 @Serializable

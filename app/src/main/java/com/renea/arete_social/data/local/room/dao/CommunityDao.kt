@@ -20,6 +20,9 @@ interface CommunityDao {
     @Update
     suspend fun updateCommunity(community: CommunityEntity)
 
+    @Query("UPDATE community SET foto_url = :ruta WHERE community_id_hex = :id AND foto_hash = :hash AND is_dissolved = 0")
+    suspend fun guardarRutaAvatarVigente(id: String, hash: String, ruta: String): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCommunity(community: CommunityEntity)
 

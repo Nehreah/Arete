@@ -1,6 +1,8 @@
 package com.renea.arete_social.data.mesh
 
+import com.renea.arete_social.data.crypto.MAX_SOBRECOSTE_CIFRADO_ANONIMO_BYTES
 import com.renea.arete_social.data.local.perfil.CachePerfilLocal
+import com.renea.arete_social.domain.crypto.CifradorE2ee
 import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.mesh.PeerConnection
@@ -14,6 +16,8 @@ import com.renea.arete_social.domain.model.SnapshotPerfil
 import com.renea.arete_social.domain.model.TipoPublicacionPerfil
 import com.renea.arete_social.domain.model.TipoSeccionPerfil
 import com.renea.arete_social.testutils.FakeSharedPreferences
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -288,6 +292,66 @@ class GestorPerfilBleTest {
             assertEquals(com.renea.arete_social.domain.model.TipoSeccionPerfil.BASE, sec?.tipoSeccion)
         } finally {
             com.renea.arete_social.domain.model.FeatureFlags.SYNC_V2 = false
+        }
+    }
+
+    @Test fun `v2 conserva notas multibyte dentro del sobre final y la trama BLE minima`() = runTest {
+        FeatureFlags.SYNC_V2 = true
+        try {
+            miPerfil(privado = false)
+            val notas = List(3) { i ->
+                PublicacionPerfil(
+                    id = "nota-$i", usuarioId = "yo", tipo = TipoPublicacionPerfil.TEXTO_RETRO,
+                    contenido = "Aréte 🐈 y piñata, nota $i. ".repeat(750), timestamp = ahora
+                )
+            }
+            cache.actualizarMisEstados("yo", notas)
+            gestor()
+            val tipo = TipoSeccionPerfil.BITACORA
+            router.entrantes.emit(paquete(
+                "vecino", "yo", ProtocoloPerfilV2.pedirSeccion("yo", tipo, 1L), ProtocoloPerfilV2.CHAT_ID_SECCIONES
+            ))
+            assertTrue(router.enviados.size > 1)
+            val cifrador = mockk<CifradorE2ee>()
+            every { cifrador.obtenerClavePublicaConocida("vecino") } returns "clave"
+            every { cifrador.cifrarAnonimo(any(), "clave", any()) } answers {
+                ByteArray(firstArg<ByteArray>().size + MAX_SOBRECOSTE_CIFRADO_ANONIMO_BYTES)
+            }
+            val proteccion = ProteccionMesh(cifrador)
+            val fragmentos = router.enviados.map { enviado ->
+                val protegido = requireNotNull(proteccion.proteger(enviado)).copy(
+                    firma = "s".repeat(100), clavePublicaRemitente = "p".repeat(124)
+                )
+                val bytes = Json.encodeToString(PaqueteMesh.serializer(), protegido).toByteArray(Charsets.UTF_8)
+                assertTrue(GattFramer.soporta(bytes.size, maxTrama = 20))
+                val fragmento = requireNotNull(ProtocoloPerfilV2.parsearSeccion(enviado.contenido))
+                assertEquals(fragmento.payloadJson, fragmento.payloadJson.toByteArray(Charsets.UTF_8).toString(Charsets.UTF_8))
+                fragmento
+            }
+            assertEquals(fragmentos.indices.toList(), fragmentos.map { it.indice })
+            assertTrue(fragmentos.all { it.total == fragmentos.size })
+            assertEquals(cache.obtenerDatosSeccion("yo", tipo), fragmentos.joinToString("") { it.payloadJson })
+        } finally {
+            FeatureFlags.SYNC_V2 = false
+        }
+    }
+
+    @Test fun `v2 no envia una seccion que necesita mas fragmentos de los que admite el receptor`() = runTest {
+        FeatureFlags.SYNC_V2 = true
+        try {
+            miPerfil(privado = false)
+            cache.actualizarMisEstados("yo", listOf(PublicacionPerfil(
+                id = "larga", usuarioId = "yo", tipo = TipoPublicacionPerfil.TEXTO_RETRO,
+                contenido = "🐈".repeat(200_000), timestamp = ahora
+            )))
+            gestor()
+            router.entrantes.emit(paquete(
+                "vecino", "yo", ProtocoloPerfilV2.pedirSeccion("yo", TipoSeccionPerfil.BITACORA, 1L),
+                ProtocoloPerfilV2.CHAT_ID_SECCIONES
+            ))
+            assertTrue(router.enviados.isEmpty())
+        } finally {
+            FeatureFlags.SYNC_V2 = false
         }
     }
 

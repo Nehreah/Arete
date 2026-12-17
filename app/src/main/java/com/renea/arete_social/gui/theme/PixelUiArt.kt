@@ -47,6 +47,7 @@ internal object PixelUiTokens {
 internal object PixelUiArt {
     @DrawableRes val michiOriginal: Int = R.drawable.michi_adult_idle_south
     @DrawableRes val michiBack: Int = R.drawable.michi_adult_idle_north
+    @DrawableRes val michiRostroMarca: Int = R.drawable.ui_michi_nav_face
 }
 
 @Composable

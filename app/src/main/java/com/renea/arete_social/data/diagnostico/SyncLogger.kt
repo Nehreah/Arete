@@ -1,4 +1,4 @@
-package com.renea.arete_social.domain.util
+package com.renea.arete_social.data.diagnostico
 
 import android.util.Log
 

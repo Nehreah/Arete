@@ -3,6 +3,7 @@ package com.renea.arete_social.data.remote
 import android.util.Log
 import com.renea.arete_social.data.remote.RelayEnvelope
 import com.renea.arete_social.data.remote.RelayTransport
+import com.renea.arete_social.domain.util.hexToByteArray
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -223,12 +224,7 @@ class HttpRelayTransport(
     }
 
     private fun hexToBytes(hex: String): ByteArray {
-        val len = hex.length
-        if (len % 2 != 0) return ByteArray(0)
-        val result = ByteArray(len / 2)
-        for (i in result.indices) {
-            result[i] = hex.substring(i * 2, i * 2 + 2).toInt(16).toByte()
-        }
-        return result
+        if (hex.length % 2 != 0) return ByteArray(0)
+        return hex.hexToByteArray()
     }
 }

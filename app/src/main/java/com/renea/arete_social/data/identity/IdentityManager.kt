@@ -1,5 +1,6 @@
 package com.renea.arete_social.data.identity
 
+import com.renea.arete_social.data.local.prefs.PreferenciasCifradasFactory
 import java.math.BigInteger
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
@@ -513,16 +514,7 @@ class IdentityManager {
             val keystoreDisponible = java.security.Security.getProvider("AndroidKeyStore") != null
             return runCatching {
                 java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-                val masterKey = androidx.security.crypto.MasterKey.Builder(context)
-                    .setKeyScheme(androidx.security.crypto.MasterKey.KeyScheme.AES256_GCM)
-                    .build()
-                androidx.security.crypto.EncryptedSharedPreferences.create(
-                    context,
-                    PREFS_NAME_SECURE,
-                    masterKey,
-                    androidx.security.crypto.EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                    androidx.security.crypto.EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-                )
+                PreferenciasCifradasFactory.abrir(context, PREFS_NAME_SECURE)
             }.getOrElse { error ->
                 if (!keystoreDisponible) {
                     // Entorno JVM de pruebas unitarias sin proveedor AndroidKeyStore

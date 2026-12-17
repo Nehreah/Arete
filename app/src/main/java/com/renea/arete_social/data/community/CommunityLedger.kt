@@ -40,13 +40,27 @@ class CommunityLedger(
     )
 
     @Serializable
+    data class AvatarComunidad(val sha256: String, val tamanoBytes: Int) {
+        init {
+            require(sha256.matches(Regex("[0-9a-f]{64}")) && tamanoBytes in 1..MAX_BYTES) {
+                "Descriptor de avatar comunitario inválido."
+            }
+        }
+
+        companion object {
+            const val MAX_BYTES = 6_000
+        }
+    }
+
+    @Serializable
     data class GenesisBody(
         val name: String,
         val description: String,
         val initialEpochIdHex: String,
         val tipo: String = "PRIVADA",
         val fotoUrl: String? = null,
-        val categoria: String? = null
+        val categoria: String? = null,
+        val avatar: AvatarComunidad? = null
     )
 
     @Serializable
@@ -67,7 +81,8 @@ class CommunityLedger(
         val name: String,
         val description: String,
         val tipo: String = "PRIVADA",
-        val fotoUrl: String? = null
+        val fotoUrl: String? = null,
+        val avatar: AvatarComunidad? = null
     )
 
     fun getState(): CommunityState = state

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.renea.arete_social.gui.tamagotchi.theme.FormaTarjetaMichi
 import com.renea.arete_social.gui.tamagotchi.theme.PetPalette
 import com.renea.arete_social.gui.theme.RadarOutlinedButton
 
@@ -77,7 +77,7 @@ private fun TarjetaAnalizar(
     icono: @Composable () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    val forma = RoundedCornerShape(16.dp)
+    val forma = FormaTarjetaMichi
     Row(
         modifier = Modifier
             .fillMaxWidth()

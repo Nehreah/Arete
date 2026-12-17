@@ -3,12 +3,15 @@ package com.renea.arete_social.data.network.internet
 import android.content.Context
 import android.content.ContextWrapper
 import com.renea.arete_social.data.crypto.CifradorE2eeAndroid
+import com.renea.arete_social.data.community.EpochKeyManager
 import com.renea.arete_social.data.mesh.MessageRouterMesh
+import com.renea.arete_social.data.mesh.ResultadoComunidadRelay
 import com.renea.arete_social.data.remote.BuzonCiegoCripto
 import com.renea.arete_social.data.remote.RelayEnvelope
 import com.renea.arete_social.data.remote.RelayTransport
 import com.renea.arete_social.data.remote.ResultadoConsultaRelay
 import com.renea.arete_social.domain.mesh.PaqueteMesh
+import com.renea.arete_social.domain.util.toHex
 import com.renea.arete_social.testutils.FakeSharedPreferences
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -29,6 +32,7 @@ class InternetMeshRelayCursorsTest {
     ) : RelayTransport {
         val consultasRecibidas = mutableListOf<Map<String, Map<String, Long>>>()
         val acksRecibidos = mutableListOf<Pair<String, List<String>>>()
+        var aceptarAck = true
 
         override fun relaysActivosIds(): List<String> = relays
 
@@ -45,7 +49,7 @@ class InternetMeshRelayCursorsTest {
 
         override suspend fun ack(mailboxTagHex: String, envelopeIds: List<String>): Boolean {
             acksRecibidos += mailboxTagHex to envelopeIds
-            return true
+            return aceptarAck
         }
     }
 
@@ -82,6 +86,109 @@ class InternetMeshRelayCursorsTest {
             payloadBytes = BuzonCiegoCripto.aplicarPadding(sobre),
             timestampMs = tsMs
         )
+    }
+
+    @Test
+    fun comunidadRetieneElCursorSinClaveYOtorgaAckSoloTrasResolverElConsumidor() = runTest {
+        val ahora = 1_750_000_000_000L
+        val comunidad = ByteArray(32) { 1 }
+        val id = comunidad.toHex()
+        val epoca = ByteArray(32) { 2 }
+        val clave = ByteArray(32) { 3 }
+        val emisor = EpochKeyManager().apply { storeEpochKey(comunidad, epoca, clave) }
+        val receptor = EpochKeyManager()
+        val tag = BuzonCiegoCripto.tagsActivosParaComunidad(id, ahora).first()
+        val paquete = PaqueteMesh("op", "community:sync:$id", "beto", "ana", "PRIV:1:payload", timestamp = ahora - 1_000)
+        val protegido = requireNotNull(BuzonCiegoCripto.envolverSobreV2Comunidad(
+            Json.encodeToString(serializer<PaqueteMesh>(), paquete).toByteArray(), id, tag, emisor
+        ))
+        val sobre = RelayEnvelope("pendiente", tag, BuzonCiegoCripto.aplicarPadding(protegido), paquete.timestamp)
+        val relay = "wss://comunidad.local"
+        val transporte = FakeRelayTransportPorRelay(listOf(relay)) {
+            listOf(ResultadoConsultaRelay(relay, mapOf(tag to listOf(sobre)), completo = true))
+        }
+        val router = mockk<MessageRouterMesh>()
+        var resuelto = false
+        var intentos = 0
+        coEvery { router.recibirSincronizacionDesdeRelay(paquete) } answers {
+            intentos++
+            if (resuelto) ResultadoComunidadRelay.RESUELTO else ResultadoComunidadRelay.RECUPERABLE
+        }
+        val prefs = FakeSharedPreferences()
+        fun abrir() = InternetMeshBridge(
+            context = dummyContext, peerIdProvider = { "ana" }, router = router, esAmigo = { true },
+            relayTransport = transporte, prefsRelay = prefs, epochKeyManager = receptor,
+            comunidadesActivasProveedor = { listOf(id) }
+        )
+        abrir().use { puente ->
+            repeat(4) { puente.ejecutarCicloRelay(ahoraMs = ahora) }
+            assertEquals(0, intentos)
+            assertTrue(transporte.acksRecibidos.isEmpty())
+        }
+        receptor.storeEpochKey(comunidad, epoca, clave)
+        abrir().use { puente ->
+            repeat(4) { puente.ejecutarCicloRelay(ahoraMs = ahora) }
+            assertEquals(4, intentos)
+            assertTrue(transporte.acksRecibidos.isEmpty())
+            assertTrue(puente.obtenerCursorRelayTag(relay, tag) < sobre.timestampMs)
+        }
+        resuelto = true
+        abrir().use { puente ->
+            puente.ejecutarCicloRelay(ahoraMs = ahora)
+            assertEquals(listOf(tag to listOf(sobre.id)), transporte.acksRecibidos)
+            assertEquals(sobre.timestampMs, puente.obtenerCursorRelayTag(relay, tag))
+        }
+    }
+
+    @Test
+    fun inventarioDirigidoReintentaLaEscrituraYElAckSinAdelantarElCursor() = runTest {
+        val ahora = 1_750_000_000_000L
+        val receptor = CifradorE2eeAndroid(prefsOverride = FakeSharedPreferences())
+        val emisor = CifradorE2eeAndroid(prefsOverride = FakeSharedPreferences())
+        emisor.guardarClavePublicaConocida("ana", receptor.obtenerClavePublicaPropia("ana"), "verificado")
+        val tag = BuzonCiegoCripto.derivarTagBuzonUsuario("ana", ahora)
+        val comunidad = ByteArray(32) { 1 }.toHex()
+        val paquete = PaqueteMesh("inventario", "community:sync:$comunidad", "beto", "ana", "PRIV:1:payload",
+            timestamp = ahora - 2_000L)
+        val protegido = requireNotNull(BuzonCiegoCripto.envolverSobreV2Dm(
+            Json.encodeToString(serializer<PaqueteMesh>(), paquete).toByteArray(), "ana", tag, emisor
+        ))
+        val sobre = RelayEnvelope("dirigido", tag, BuzonCiegoCripto.aplicarPadding(protegido), paquete.timestamp)
+        val relay = "wss://comunidad.local"
+        var consultaCompleta = true
+        val transporte = FakeRelayTransportPorRelay(listOf(relay)) {
+            listOf(ResultadoConsultaRelay(relay, mapOf(tag to listOf(sobre)), completo = consultaCompleta))
+        }
+        val router = mockk<MessageRouterMesh>()
+        var discoDisponible = false
+        coEvery { router.recibirSincronizacionDesdeRelay(paquete) } answers {
+            if (!discoDisponible) throw java.io.IOException("Escritura temporalmente indisponible")
+            ResultadoComunidadRelay.RESUELTO
+        }
+        val prefs = FakeSharedPreferences()
+        fun abrir() = InternetMeshBridge(
+            context = dummyContext, peerIdProvider = { "ana" }, router = router, esAmigo = { true },
+            relayTransport = transporte, prefsRelay = prefs, cifradorE2ee = receptor
+        )
+        abrir().use { puente ->
+            repeat(4) { puente.ejecutarCicloRelay(ahoraMs = ahora) }
+            assertTrue(transporte.acksRecibidos.isEmpty())
+            assertTrue(puente.obtenerCursorRelayTag(relay, tag) < sobre.timestampMs)
+        }
+        discoDisponible = true
+        transporte.aceptarAck = false
+        abrir().use { puente ->
+            puente.ejecutarCicloRelay(ahoraMs = ahora)
+            assertEquals(listOf(tag to listOf(sobre.id)), transporte.acksRecibidos)
+            assertTrue(puente.obtenerCursorRelayTag(relay, tag) < sobre.timestampMs)
+            transporte.aceptarAck = true
+            consultaCompleta = false
+            puente.ejecutarCicloRelay(ahoraMs = ahora)
+            assertTrue(puente.obtenerCursorRelayTag(relay, tag) < sobre.timestampMs)
+            consultaCompleta = true
+            puente.ejecutarCicloRelay(ahoraMs = ahora)
+            assertEquals(sobre.timestampMs, puente.obtenerCursorRelayTag(relay, tag))
+        }
     }
 
     @Test

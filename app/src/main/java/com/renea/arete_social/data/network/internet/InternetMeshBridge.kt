@@ -18,6 +18,7 @@ import com.renea.arete_social.domain.mesh.TransporteMesh
 import com.renea.arete_social.domain.model.Dispositivo
 import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
 import com.renea.arete_social.data.mesh.MessageRouterMesh
+import com.renea.arete_social.data.mesh.ResultadoComunidadRelay
 import com.renea.arete_social.data.proximity.gps.RADIO_CERCANOS_METROS
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
@@ -161,6 +162,7 @@ class InternetMeshBridge private constructor(
 
     private val _conectadoAInternet = MutableStateFlow(false)
     val conectadoAInternet: StateFlow<Boolean> = _conectadoAInternet.asStateFlow()
+    internal val relayRegistrado: Boolean get() = peerConnectionRegistrado.get()
 
     private val _esWifi = MutableStateFlow(false)
     val esWifi: StateFlow<Boolean> = _esWifi.asStateFlow()
@@ -499,6 +501,8 @@ class InternetMeshBridge private constructor(
             while (isActive) {
                 try {
                     ejecutarCicloRelay(usuarioId = usuarioId)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.d(TAG, "Error en bucle relay: ${e.message}")
                 }
@@ -518,8 +522,10 @@ class InternetMeshBridge private constructor(
         val todosMisIds = (aliasesProveedor?.invoke() ?: emptyList()).plus(uid).filter { it.isNotBlank() }.distinct()
         val comunidadesActivas = (comunidadesActivasProveedor?.invoke() ?: emptyList()).filter { it.isNotBlank() }.distinct()
         val tagsUsuario = todosMisIds.flatMap { BuzonCiegoCripto.tagsActivosParaUsuario(it, ahoraMs) }
-        val tagsComunidad = comunidadesActivas.flatMap { BuzonCiegoCripto.tagsActivosParaComunidad(it, ahoraMs) }
-        val tagsAConsultar = (tagsUsuario + tagsComunidad).distinct()
+        val comunidadesPorTag = comunidadesActivas.flatMap { comunidad ->
+            BuzonCiegoCripto.tagsActivosParaComunidad(comunidad, ahoraMs).map { tag -> tag to comunidad }
+        }.groupBy({ it.first }, { it.second })
+        val tagsAConsultar = (tagsUsuario + comunidadesPorTag.keys).distinct()
         if (tagsAConsultar.isEmpty()) return
 
         val relaysActivos = relayTransport.relaysActivosIds()
@@ -537,7 +543,7 @@ class InternetMeshBridge private constructor(
         }
 
         val resultadosPorRelay = relayTransport.fetchManyPorRelay(cursorsPorRelay)
-        val evaluadosCiclo = HashMap<String, Boolean>()
+        val evaluadosCiclo = HashMap<Pair<String, String>, Boolean>()
 
         for (resRelay in resultadosPorRelay) {
             for (tag in tagsAConsultar) {
@@ -547,7 +553,8 @@ class InternetMeshBridge private constructor(
 
                 for (sobre in sobres) {
                     if (sobre.id in sobresIgnorados) continue
-                    val yaEvaluado = evaluadosCiclo[sobre.id]
+                    val claveEvaluacion = tag to sobre.id
+                    val yaEvaluado = evaluadosCiclo[claveEvaluacion]
                     val resuelto = if (yaEvaluado != null) {
                         yaEvaluado
                     } else {
@@ -557,24 +564,41 @@ class InternetMeshBridge private constructor(
                                 payloadSinPadding = sinPadding,
                                 tagHex = tag,
                                 misUsuarioIds = todosMisIds,
-                                comunidadesActivas = comunidadesActivas,
+                                comunidadesActivas = comunidadesPorTag[tag].orEmpty(),
                                 cifradorE2ee = cifradorE2ee,
                                 epochKeyManager = epochKeyManager
                             )
                         ) {
                             is BuzonCiegoCripto.ResultadoDesenvolverSobre.Ok -> {
                                 try {
-                                    val jsonStr = String(res.payloadBytes, Charsets.UTF_8)
-                                    val paquete = json.decodeFromString<PaqueteMesh>(jsonStr)
-                                    if (ingerirDesdeRelay(paquete)) {
+                                    val paquete = try {
+                                        json.decodeFromString<PaqueteMesh>(res.payloadBytes.toString(Charsets.UTF_8))
+                                    } catch (_: kotlinx.serialization.SerializationException) {
+                                        null
+                                    }
+                                    if (paquete == null) {
+                                        sobresIgnorados.add(sobre.id)
+                                        true
+                                    } else if (paquete.chatId.startsWith(ProtocoloCanalesMesh.CANAL_COMMUNITY_SYNC_PREFIX)) {
+                                        when (ingerirComunidadDesdeRelay(paquete)) {
+                                            ResultadoComunidadRelay.RESUELTO -> true
+                                            ResultadoComunidadRelay.RECUPERABLE -> false
+                                            ResultadoComunidadRelay.INVALIDO -> {
+                                                sobresIgnorados.add(sobre.id)
+                                                true
+                                            }
+                                        }
+                                    } else if (ingerirDesdeRelay(paquete)) {
                                         synchronized(intentosSobreFallido) { intentosSobreFallido.remove(sobre.id) }
                                         true
                                     } else {
                                         registrarFalloRecuperableSobre(sobre.id)
                                     }
-                                } catch (e: Exception) {
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
                                     Log.w(TAG, "Error procesando un sobre v2")
-                                    registrarFalloRecuperableSobre(sobre.id)
+                                    false
                                 }
                             }
                             is BuzonCiegoCripto.ResultadoDesenvolverSobre.VersionAntiguaSinCifrar -> {
@@ -612,13 +636,14 @@ class InternetMeshBridge private constructor(
                                 }
                                 registrarFalloRecuperableSobre(sobre.id)
                             }
+                            BuzonCiegoCripto.ResultadoDesenvolverSobre.FaltaClaveComunidad -> false
                             is BuzonCiegoCripto.ResultadoDesenvolverSobre.Invalido -> {
                                 Log.d(TAG, "Sobre inválido ignorado: ${sobre.id.take(8)}")
                                 sobresIgnorados.add(sobre.id)
                                 true
                             }
                         }
-                        evaluadosCiclo[sobre.id] = resultadoSobre
+                        evaluadosCiclo[claveEvaluacion] = resultadoSobre
                         resultadoSobre
                     }
                     if (resuelto) {
@@ -630,9 +655,9 @@ class InternetMeshBridge private constructor(
                         }
                     }
                 }
-                if (idsAck.isNotEmpty()) relayTransport.ack(tag, idsAck)
+                val ackRegistrado = idsAck.isEmpty() || relayTransport.ack(tag, idsAck)
 
-                if (resRelay.completo) {
+                if (resRelay.completo && ackRegistrado) {
                     val prevCursor = obtenerCursorRelayTag(resRelay.relayUrl, tag, seedInicial)
                     val nuevoCursor = when {
                         minTimestampFalloRecuperableMs != null ->
@@ -666,12 +691,21 @@ class InternetMeshBridge private constructor(
      * Esto permite que este nodo lo redistribuya por BLE hacia celulares sin conexión.
      */
     fun inyectarPaqueteDesdeInternet(paquete: PaqueteMesh) {
-        scope.launch { ingerirDesdeRelay(paquete) }
+        scope.launch {
+            if (paquete.chatId.startsWith(ProtocoloCanalesMesh.CANAL_COMMUNITY_SYNC_PREFIX)) ingerirComunidadDesdeRelay(paquete)
+            else ingerirDesdeRelay(paquete)
+        }
     }
 
     private suspend fun ingerirDesdeRelay(paquete: PaqueteMesh): Boolean {
         if (!permitidoPorInternet(paquete)) return false
         return (router as? MessageRouterMesh)?.recibirDesdeRelay(paquete) ?: false
+    }
+
+    private suspend fun ingerirComunidadDesdeRelay(paquete: PaqueteMesh): ResultadoComunidadRelay {
+        if (!permitidoPorInternet(paquete)) return ResultadoComunidadRelay.INVALIDO
+        return (router as? MessageRouterMesh)?.recibirSincronizacionDesdeRelay(paquete)
+            ?: ResultadoComunidadRelay.RECUPERABLE
     }
 
     private fun podarPrefsRelayObsoletas(ahoraMs: Long) {

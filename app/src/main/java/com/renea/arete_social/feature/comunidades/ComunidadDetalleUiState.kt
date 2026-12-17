@@ -25,7 +25,15 @@ data class PublicacionMuro(
     val pendiente: Boolean = false,
     val firmaAutor: String? = null,
     val miniaturaFirmada: String? = null
-)
+) {
+    fun fechaCreacionMillis(): Long? = try {
+        java.time.Instant.parse(tiempo).toEpochMilli()
+    } catch (_: java.time.DateTimeException) {
+        null
+    } catch (_: ArithmeticException) {
+        null
+    }
+}
 
 @Serializable
 data class MiembroComunidad(
@@ -52,6 +60,14 @@ data class EventoComunidad(
 )
 
 @Serializable
+data class FirmaArchivoComunidad(
+    val autorIk: String,
+    val sha256: String,
+    val revision: Long,
+    val firma: String = ""
+)
+
+@Serializable
 data class ArchivoComunidad(
     val id: String = "",
     val comunidadId: String = "",
@@ -60,8 +76,15 @@ data class ArchivoComunidad(
     val tamanoBytes: Long = 0L,
     val tipoMime: String = "",
     val autorNombre: String = "",
-    val timestamp: Long = System.currentTimeMillis()
-)
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault
+    val timestamp: Long = System.currentTimeMillis(),
+    val descriptor: FirmaArchivoComunidad? = null
+) {
+    companion object {
+        const val MAX_BYTES = 54_000_000
+    }
+}
 
 sealed interface ComunidadDetalleUiState {
     data object Cargando : ComunidadDetalleUiState

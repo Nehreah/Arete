@@ -1,6 +1,7 @@
 package com.renea.arete_social.data.mesh.sync
 
 import android.util.Base64
+import com.renea.arete_social.data.mesh.ResultadoComunidadRelay
 import com.renea.arete_social.data.local.room.AppLocalDatabase
 import com.renea.arete_social.data.local.room.dao.CommunityDao
 import com.renea.arete_social.data.local.room.dao.LedgerDao
@@ -205,5 +206,14 @@ class CommunityMeshSyncManagerTest {
         val opsRecibidas = evento as CommunityMeshSyncManager.SyncEvent.OperacionesRecibidas
         assertEquals(3, opsRecibidas.cantidad)
         assertEquals(communityIdHex, opsRecibidas.communityIdHex)
+
+        coEvery { ledgerDao.insertOperation(any()) } throws java.io.IOException("Disco no disponible")
+        assertEquals(ResultadoComunidadRelay.RECUPERABLE, syncManager.procesarComunidadRelay(paqueteResp))
+
+        coEvery { ledgerDao.insertOperation(any()) } returns 1L
+        assertEquals(ResultadoComunidadRelay.RESUELTO, syncManager.procesarComunidadRelay(paqueteResp))
+
+        val malFormado = paqueteResp.copy(contenido = "${CommunityMeshSyncManager.PREFIX_RESP}!")
+        assertEquals(ResultadoComunidadRelay.INVALIDO, syncManager.procesarComunidadRelay(malFormado))
     }
 }

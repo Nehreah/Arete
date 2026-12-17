@@ -32,9 +32,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /** Selector tipo píldora para sub-pestañas dentro de una sección del perfil. */
 @Composable
@@ -134,10 +131,6 @@ fun BotonPildora(
         Text(texto, color = contenido, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
     }
 }
-
-private val FORMATO_FECHA = ThreadLocal.withInitial { SimpleDateFormat("d MMM yyyy · HH:mm", Locale("es")) }
-
-fun formatearFechaCorta(epochMs: Long): String = FORMATO_FECHA.get()!!.format(Date(epochMs))
 
 
 /**

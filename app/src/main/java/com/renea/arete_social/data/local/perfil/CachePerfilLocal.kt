@@ -59,7 +59,8 @@ class CachePerfilLocal(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
     private val publicacionesLegadas: (String) -> List<PublicacionPerfil> = { emptyList() },
-    private val cuentaRecibidosProveedor: (() -> String?)? = null
+    private val cuentaRecibidosProveedor: (() -> String?)? = null,
+    private val publicacionesLocalesActuales: ((String) -> List<PublicacionPerfil>?)? = null
 ) {
     companion object {
         const val MAX_RECIBIDOS = 50
@@ -73,6 +74,8 @@ class CachePerfilLocal(
 
     private data class Recibidos(val cuenta: String?, val perfiles: Map<String, SnapshotPerfil>)
     private val recibidos = MutableStateFlow(Recibidos(null, emptyMap()))
+    private val cambiosFotosBitacora = MutableStateFlow(0L)
+    internal fun observarCambiosFotosBitacora(): Flow<Long> = cambiosFotosBitacora
     private val escrituraBitacoraRoom = Mutex()
 
     init {
@@ -134,7 +137,12 @@ class CachePerfilLocal(
         val estados = if (verificado || vigentes.isEmpty()) vigentes else {
             // Las copias anteriores no guardaban el autor de cada entrada.
             val ids = vigentes.map { it.id }.toSet()
-            publicacionesLegadas(miId).filter { it.usuarioId == miId && it.id in ids }.aEstadosSnapshot(ahora)
+            val propias = runCatching { publicacionesLegadas(miId) }.getOrElse {
+                // Si Keystore no está disponible no publicar una copia de autoría incierta
+                // ni marcar como migrado el snapshot que se podrá sanear después.
+                return@synchronized snapshot.copy(estados = emptyList())
+            }
+            propias.filter { it.usuarioId == miId && it.id in ids }.aEstadosSnapshot(ahora)
         }
         if (verificado && estados == snapshot.estados) return@synchronized snapshot
         val editor = prefs.edit().putBoolean(marca, true)
@@ -147,17 +155,30 @@ class CachePerfilLocal(
         saneado
     }
 
-    private fun modificarMio(miId: String, cambio: (SnapshotPerfil) -> SnapshotPerfil) = synchronized(this) {
+    private fun modificarMio(
+        miId: String,
+        persistirAntesDeAnunciar: Boolean = false,
+        cambio: (SnapshotPerfil) -> SnapshotPerfil
+    ): Boolean = synchronized(this) {
         val existente = miSnapshot(miId)
         val actual = existente ?: SnapshotPerfil(usuarioId = miId, privado = true)
         val actualizado = cambio(actual)
         if (actualizado != actual || existente == null) {
             val copia = actualizado.copy(actualizadoEn = reloj(), perfilVer = actual.perfilVer + 1)
-            prefs.edit()
-                .putString(PREFIJO_MIO + miId, json.encodeToString(SnapshotPerfil.serializer(), copia))
-                .putBoolean(PREFIJO_BITACORA_VERIFICADA + miId, true)
-                .apply()
+            val clave = PREFIJO_MIO + miId
+            val marca = PREFIJO_BITACORA_VERIFICADA + miId
+            val anterior = prefs.getString(clave, null)
+            val verificado = prefs.getBoolean(marca, false)
+            val editor = prefs.edit().putString(clave, json.encodeToString(SnapshotPerfil.serializer(), copia))
+                .putBoolean(marca, true)
+            if (persistirAntesDeAnunciar) {
+                if (!editor.commit()) {
+                    prefs.edit().putString(clave, anterior).putBoolean(marca, verificado).apply()
+                    return@synchronized false
+                }
+            } else editor.apply()
         }
+        true
     }
 
     /** [privado] decide a quién se entrega por Bluetooth: false = a cualquiera cercano, true = solo a amistades. */
@@ -186,6 +207,12 @@ class CachePerfilLocal(
             portada = if (reemplazarCamposOpcionales) portada else portada ?: it.portada,
             fotoHash = if (reemplazarCamposOpcionales) fotoHash else fotoHash ?: it.fotoHash,
             portadaHash = if (reemplazarCamposOpcionales) portadaHash else portadaHash ?: it.portadaHash,
+            avatarLanHash = if (reemplazarCamposOpcionales || foto != null) {
+                hashOriginalLan(foto, "avatar_", fotoHash)
+            } else it.avatarLanHash,
+            portadaLanHash = if (reemplazarCamposOpcionales || portada != null) {
+                hashOriginalLan(portada, "portada_", portadaHash)
+            } else it.portadaLanHash,
             hobby = if (reemplazarCamposOpcionales) hobby else hobby ?: it.hobby,
             deporte = if (reemplazarCamposOpcionales) deporte else deporte ?: it.deporte,
             ritmoMusical = if (reemplazarCamposOpcionales) ritmoMusical else ritmoMusical ?: it.ritmoMusical,
@@ -194,6 +221,10 @@ class CachePerfilLocal(
             signoZodiacal = if (reemplazarCamposOpcionales) signoZodiacal else signoZodiacal ?: it.signoZodiacal
         )
     }
+
+    private fun hashOriginalLan(ruta: String?, prefijo: String, miniatura: String?): String? =
+        AlmacenMediaPerfil.leerOriginalPerfilLan(ruta, prefijo)?.let(AlmacenMediaPerfil::calcularHashSha256)
+            ?.takeUnless { it == miniatura }
 
     /**
      * Asegura que el snapshot local esté inicializado con los datos de sesión/caché,
@@ -208,6 +239,18 @@ class CachePerfilLocal(
         privado: Boolean = false
     ) {
         val existente = miSnapshot(miId)
+        if (existente != null && (
+                existente.foto != null && existente.avatarLanHash == null ||
+                    existente.portada != null && existente.portadaLanHash == null
+                )
+        ) {
+            modificarMio(miId) { actual ->
+                actual.copy(
+                    avatarLanHash = actual.avatarLanHash ?: hashOriginalLan(actual.foto, "avatar_", actual.fotoHash),
+                    portadaLanHash = actual.portadaLanHash ?: hashOriginalLan(actual.portada, "portada_", actual.portadaHash)
+                )
+            }
+        }
         if (existente == null && !nombre.isNullOrBlank()) {
             val fotoHash = foto?.let { f ->
                 if (f.startsWith("/") || f.startsWith("file:")) {
@@ -232,10 +275,11 @@ class CachePerfilLocal(
         }
     }
 
-    fun actualizarMisEstados(miId: String, publicaciones: List<PublicacionPerfil>) =
-        modificarMio(miId) {
+    fun actualizarMisEstados(miId: String, publicaciones: List<PublicacionPerfil>): Boolean =
+        modificarMio(miId, persistirAntesDeAnunciar = true) {
             // El almacén antiguo puede contener entradas recibidas de otros autores.
-            val propias = publicaciones.filter { publicacion -> publicacion.usuarioId == miId }
+            val propias = (publicacionesLocalesActuales?.invoke(miId) ?: publicaciones)
+                .filter { publicacion -> publicacion.usuarioId == miId }
             it.copy(estados = propias.aEstadosSnapshot(reloj()))
         }
 
@@ -354,7 +398,9 @@ class CachePerfilLocal(
             fotoHash = snapshot.fotoHash,
             portadaHash = snapshot.portadaHash,
             secciones = secMap,
-            actualizadoEn = snapshot.actualizadoEn
+            actualizadoEn = snapshot.actualizadoEn,
+            avatarLanHash = snapshot.avatarLanHash,
+            portadaLanHash = snapshot.portadaLanHash
         )
     }
 
@@ -464,10 +510,16 @@ class CachePerfilLocal(
                 privado = false,
                 perfilVer = m.versionGlobal,
                 descripcion = previo.descripcion.takeIf { TipoSeccionPerfil.BASE.name in m.secciones }.orEmpty(),
-                foto = previo.foto.takeIf { m.fotoHash != null && m.fotoHash == previo.fotoHash },
-                portada = previo.portada.takeIf { m.portadaHash != null && m.portadaHash == previo.portadaHash },
+                foto = previo.foto.takeIf {
+                    m.fotoHash != null && m.fotoHash == previo.fotoHash && m.avatarLanHash == previo.avatarLanHash
+                },
+                portada = previo.portada.takeIf {
+                    m.portadaHash != null && m.portadaHash == previo.portadaHash && m.portadaLanHash == previo.portadaLanHash
+                },
                 fotoHash = m.fotoHash,
                 portadaHash = m.portadaHash,
+                avatarLanHash = m.avatarLanHash,
+                portadaLanHash = m.portadaLanHash,
                 estados = previo.estados.takeIf { TipoSeccionPerfil.BITACORA.name in aplicadasVigentes }.orEmpty(),
                 obras = previo.obras.takeIf { tieneLibreria }.orEmpty(),
                 intereses = previo.intereses.takeIf { tieneGustos },
@@ -580,7 +632,14 @@ class CachePerfilLocal(
             tieneGustos = !guardado.privado && guardado.intereses != null,
             tieneLibreria = !guardado.privado && guardado.obras.isNotEmpty()
         )
-        if (anterior == null || anterior.estados != guardado.estados) sincronizarBitacoraRoom(cuenta, guardado.usuarioId)
+        if (anterior == null || anterior.estados != guardado.estados) {
+            sincronizarBitacoraRoom(cuenta, guardado.usuarioId)
+        }
+        if (anterior == null || anterior.estados != guardado.estados ||
+            anterior.avatarLanHash != guardado.avatarLanHash || anterior.portadaLanHash != guardado.portadaLanHash
+        ) {
+            limpiarFotosBitacoraRecibidas(cuenta)
+        }
         podar(cuenta)
         true
     }
@@ -615,11 +674,82 @@ class CachePerfilLocal(
             }
             sincronizarBitacoraRoom(cuenta, clave)
         }
+        limpiarFotosBitacoraRecibidas(cuenta)
     }
 
     fun recibido(duenoId: String): SnapshotPerfil? = synchronized(this) {
         actualizarCuentaRecibidos()
         buscarRecibido(recibidos.value.perfiles, duenoId)
+    }
+
+    /** Conserva las miniaturas de bitácora en la cuenta receptora. Una respuesta tardía ya revocada no se escribe. */
+    internal fun guardarMediaPerfilRecibida(cuentaEsperada: String, autor: String, hash: String, bytes: ByteArray): java.io.File? =
+        synchronized(this) {
+            val cuenta = cuentaAceptada(cuentaEsperada) ?: return@synchronized null
+            val actual = buscarRecibido(recibidos.value.perfiles, autor) ?: return@synchronized null
+            if (actual.estados.any { it.ts > reloj() - VIGENCIA_BITACORA_MS && hash.equals(it.fotoHash, ignoreCase = true) }) {
+                AlmacenMediaPerfil.guardarFotoBitacoraRecibida(cuenta, hash, bytes)?.let {
+                    cambiosFotosBitacora.update { it + 1 }
+                }
+            }
+            if (hash.equals(actual.fotoHash, ignoreCase = true) || hash.equals(actual.portadaHash, ignoreCase = true)) {
+                AlmacenMediaPerfil.guardarBytesConHash(bytes, hash, esMiniatura = true)
+            } else null
+        }
+
+    internal fun tieneFotoBitacoraRecibida(hash: String): Boolean = synchronized(this) {
+        val cuenta = cuentaAceptada(cuentaRecibidosActual()) ?: return@synchronized false
+        AlmacenMediaPerfil.fotoBitacoraRecibida(cuenta, hash) != null
+    }
+
+    internal fun guardarFotoLanRecibida(cuentaEsperada: String, autor: String, hash: String, bytes: ByteArray): Unit =
+        synchronized(this) {
+            val cuenta = cuentaAceptada(cuentaEsperada) ?: return@synchronized
+            val perfil = buscarRecibido(recibidos.value.perfiles, autor) ?: return@synchronized
+            val esAvatar = perfil.avatarLanHash == hash
+            val esPortada = perfil.portadaLanHash == hash
+            if (!esAvatar && !esPortada &&
+                perfil.estados.none { it.ts > reloj() - VIGENCIA_BITACORA_MS && it.fotoLanHash == hash }
+            ) return@synchronized
+            val archivo = AlmacenMediaPerfil.guardarFotoBitacoraRecibida(cuenta, hash, bytes) ?: return@synchronized
+            if (esAvatar || esPortada) {
+                guardarRecibido(perfil.copy(
+                    foto = if (esAvatar) archivo.absolutePath else perfil.foto,
+                    portada = if (esPortada) archivo.absolutePath else perfil.portada
+                ), cuenta)
+            }
+            cambiosFotosBitacora.update { it + 1 }
+        }
+
+    internal fun publicacionesRecibidas(autor: String, cuentaEsperada: String? = cuentaRecibidosActual()): List<PublicacionPerfil> = synchronized(this) {
+        val cuenta = cuentaAceptada(cuentaEsperada) ?: return@synchronized emptyList()
+        val actual = buscarRecibido(recibidos.value.perfiles, autor) ?: return@synchronized emptyList()
+        actual.aPublicaciones(
+            reloj(),
+            resolverFoto = { hash ->
+                AlmacenMediaPerfil.fotoBitacoraRecibida(cuenta, hash)?.absolutePath
+                    ?: AlmacenMediaPerfil.obtenerArchivoPorHashExacto(hash)?.absolutePath
+            },
+            resolverFotoLan = { hash -> AlmacenMediaPerfil.fotoBitacoraRecibida(cuenta, hash)?.absolutePath }
+        )
+    }
+
+    internal fun podarFotosBitacoraRecibidas() = synchronized(this) {
+        val cuenta = cuentaAceptada(cuentaRecibidosActual()) ?: return@synchronized
+        limpiarFotosBitacoraRecibidas(cuenta)
+    }
+
+    private fun limpiarFotosBitacoraRecibidas(cuenta: String) {
+        val limite = reloj() - VIGENCIA_BITACORA_MS
+        val vigentes = recibidos.value.perfiles.values.asSequence().filterNot(::vencido)
+            .flatMap { perfil ->
+                sequenceOf(perfil.avatarLanHash, perfil.portadaLanHash) + perfil.estados.asSequence()
+                    .filter { it.ts > limite }
+                    .flatMap { sequenceOf(it.fotoHash, it.fotoLanHash) }
+            }
+            .mapNotNull { it?.lowercase() }
+            .toSet()
+        AlmacenMediaPerfil.limpiarBitacoraRecibida(cuenta, vigentes)
     }
 
     private fun buscarRecibido(perfiles: Map<String, SnapshotPerfil>, duenoId: String): SnapshotPerfil? {
@@ -645,10 +775,11 @@ class CachePerfilLocal(
         var foto = actual.foto
         var portada = actual.portada
         var modificado = false
-        if (actual.fotoHash == hashSha256) {
+        if (actual.fotoHash == hashSha256 && actual.avatarLanHash?.let { tieneFotoBitacoraRecibida(it) } != true) {
             foto = rutaArchivo
             modificado = true
-        } else if (actual.portadaHash == hashSha256) {
+        }
+        if (actual.portadaHash == hashSha256 && actual.portadaLanHash?.let { tieneFotoBitacoraRecibida(it) } != true) {
             portada = rutaArchivo
             modificado = true
         }
@@ -684,6 +815,7 @@ class CachePerfilLocal(
         val prefijo = prefijoRecibidos(cuenta)
         prefs.edit().also { ed -> sobrantes.forEach { ed.remove(prefijo + it) } }.apply()
         recibidos.update { it.copy(perfiles = it.perfiles - sobrantes) }
+        limpiarFotosBitacoraRecibidas(cuenta)
     }
 
     /** Limpia solo snapshots de terceros al cerrar sesión (conserva el perfil propio por cuenta). */
@@ -696,6 +828,7 @@ class CachePerfilLocal(
             ed.apply()
         }
         if (recibidos.value.cuenta == cuenta) recibidos.value = Recibidos(cuenta, emptyMap())
+        AlmacenMediaPerfil.limpiarBitacoraRecibida(cuenta, emptySet())
     }
 
     fun limpiarTodo() = synchronized(this) {

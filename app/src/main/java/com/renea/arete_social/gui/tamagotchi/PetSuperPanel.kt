@@ -28,11 +28,10 @@ import com.renea.arete_social.feature.tamagotchi.logic.RequisitoSuper
 import com.renea.arete_social.feature.tamagotchi.logic.momentoDespertar
 import com.renea.arete_social.feature.tamagotchi.logic.progresoSuper
 import com.renea.arete_social.feature.tamagotchi.model.PetEntity
+import com.renea.arete_social.gui.tamagotchi.theme.FormaTarjetaMichi
 import com.renea.arete_social.gui.tamagotchi.theme.PetPalette
+import com.renea.arete_social.domain.util.formatearHoraLocal
 import kotlinx.coroutines.delay
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * «Camino al Súper»: progreso limpio con las cinco estadísticas, la pista más útil
@@ -49,7 +48,7 @@ internal fun PetSuperPanel(pet: PetEntity) {
     val progreso = remember(pet, ahora) { pet.progresoSuper(ahora) }
     val despertar = remember(pet, ahora) { pet.momentoDespertar(ahora) }
     val scheme = MaterialTheme.colorScheme
-    val forma = RoundedCornerShape(RADIO_TARJETA)
+    val forma = FormaTarjetaMichi
 
     Column(
         modifier = Modifier
@@ -98,7 +97,7 @@ internal fun PetSuperPanel(pet: PetEntity) {
         }
 
         if (despertar != null) {
-            val hora = formatearHoraDespertar(despertar)
+            val hora = formatearHoraLocal(despertar)
             Text(
                 if (pet.isSleeping) "Despertará hacia las $hora." else "Si la duermes ahora, despertará hacia las $hora.",
                 color = scheme.onSurfaceVariant.copy(alpha = 0.85f),
@@ -106,12 +105,6 @@ internal fun PetSuperPanel(pet: PetEntity) {
             )
         }
     }
-}
-
-private fun formatearHoraDespertar(despertar: Long): String = try {
-    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(despertar))
-} catch (_: Exception) {
-    ""
 }
 
 @Composable

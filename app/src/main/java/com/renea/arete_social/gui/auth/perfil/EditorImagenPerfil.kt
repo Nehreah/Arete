@@ -1,12 +1,9 @@
 package com.renea.arete_social.gui.auth.perfil
 
-import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.net.Uri
-import android.os.Build
+import com.renea.arete_social.gui.media.ImportarImagen
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -214,7 +211,13 @@ internal fun EditorImagenPerfilDialog(
 
     LaunchedEffect(uri) {
         val cargado = withContext(Dispatchers.IO) {
-            runCatching { cargarBitmapAcotado(contexto, uri) }.getOrNull()
+            try {
+                ImportarImagen.bitmap(contexto, uri, LADO_MAX_ENTRADA_PX)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
         }
         if (cargado != null) {
             bitmap = cargado
@@ -724,31 +727,6 @@ private fun IconoCentrarVectorial(color: Color, modifier: Modifier = Modifier) {
         drawLine(color, Offset(0f, cy), Offset(tick, cy), trazo, StrokeCap.Round)
         drawLine(color, Offset(size.width - tick, cy), Offset(size.width, cy), trazo, StrokeCap.Round)
     }
-}
-
-/**
- * Carga la imagen limitando su resolución máxima para evitar errores de memoria y respetando la orientación EXIF.
- */
-private fun cargarBitmapAcotado(contexto: Context, uri: Uri): Bitmap? {
-    if (Build.VERSION.SDK_INT >= 28) {
-        return ImageDecoder.decodeBitmap(ImageDecoder.createSource(contexto.contentResolver, uri)) { decoder, info, _ ->
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            val mayor = max(info.size.width, info.size.height)
-            if (mayor > LADO_MAX_ENTRADA_PX) {
-                val factor = LADO_MAX_ENTRADA_PX.toFloat() / mayor
-                decoder.setTargetSize(
-                    (info.size.width * factor).roundToInt().coerceAtLeast(1),
-                    (info.size.height * factor).roundToInt().coerceAtLeast(1)
-                )
-            }
-        }
-    }
-    val limites = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    contexto.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, limites) }
-    var muestreo = 1
-    while (max(limites.outWidth, limites.outHeight) / muestreo > LADO_MAX_ENTRADA_PX) muestreo *= 2
-    val opciones = BitmapFactory.Options().apply { inSampleSize = muestreo }
-    return contexto.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opciones) }
 }
 
 private fun girarBitmap90(origen: Bitmap): Bitmap {

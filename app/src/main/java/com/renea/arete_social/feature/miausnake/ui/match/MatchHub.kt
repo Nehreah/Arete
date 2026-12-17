@@ -78,6 +78,7 @@ fun MatchHub(
     totalMaps: Int = 20,
     initialCollision: Boolean = settings.competitiveCollision,
     onRefreshNetwork: () -> Unit = {},
+    soloInvitacion: Boolean = false,
     onClose: () -> Unit
 ) {
     DisposableEffect(coordinator) {
@@ -96,7 +97,7 @@ fun MatchHub(
     var mapNoChoice by remember(selectedMapNo) { mutableIntStateOf(selectedMapNo.coerceIn(1, totalMaps.coerceAtLeast(1))) }
     var collisionChoice by remember(initialCollision) { mutableStateOf(initialCollision) }
 
-    val buscando = view == null && spike !is SpikeState.Running
+    val buscando = !soloInvitacion && view == null && spike !is SpikeState.Running
     val fuente = remember(buscando) { if (buscando) nearby else emptyFlow() }
     val allPeers by fuente.collectAsState(initial = emptyList())
     val visiblePeers = remember(allPeers, linkPref) {
@@ -231,6 +232,7 @@ fun MatchHub(
                 ) {
                     notice?.let { Caja(it, palette) }
                     when {
+                        v == null && soloInvitacion -> Caja("No hay una invitación activa.", palette)
                         v == null -> Inicio(
                             palette = palette,
                             coordinator = coordinator,
