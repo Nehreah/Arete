@@ -1,397 +1,17 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Política de privacidad de Aréte, red social móvil 100% local, descentralizada y libre para Android.">
 <title>Política de Privacidad | Aréte</title>
-<link rel="icon" type="image/png" href="assets/icono.png">
-<style>
-:root {
-  color-scheme: light dark;
-  --primary-deep: #431019;
-  --primary: #941b2c;
-  --primary-light: #c92a3b;
-  --primary-tint: #fbebee;
-  --primary-border: #f2cbd1;
-  --primary-glow: rgba(148, 27, 44, 0.16);
 
-  --bg: #f8f6f7;
-  --surface: #ffffff;
-  --surface-alt: #fdfafd;
-  --texto: #221d20;
-  --suave: #62585e;
-  --borde: #e8dfe3;
-  --borde-light: #f0e8eb;
-  --acento: #f7ebef;
-  --verde-badge: #1b7340;
-  --verde-bg: #eaf6ee;
-  --tag-bg: #f0ebed;
-  --tag-text: #5c4e54;
-  --shadow: 0 10px 30px rgba(67, 16, 25, 0.07);
-}
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --primary-deep: #1e060b;
-    --primary: #d92338;
-    --primary-light: #ff646e;
-    --primary-tint: #2a1116;
-    --primary-border: #4d1c25;
-    --primary-glow: rgba(255, 100, 110, 0.18);
+<link rel="icon" type="image/png" href="assets/icono-192.png"><link rel="apple-touch-icon" href="assets/icono-192.png"><link rel="stylesheet" href="assets/pages.css"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Instrument+Sans:wght@400;500;600;700&display=swap"><script>try{document.documentElement.dataset.theme=localStorage.getItem('arete-theme')||'dark'}catch(e){}</script><link rel="stylesheet" href="assets/arete.css"></head>
+<body data-page="privacidad" id="inicio"><nav id="sn"></nav><div data-toc></div>
 
-    --bg: #121316;
-    --surface: #1a1c22;
-    --surface-alt: #20232a;
-    --texto: #f2edf0;
-    --suave: #a99fa6;
-    --borde: #2c2f38;
-    --borde-light: #232630;
-    --acento: #26171b;
-    --verde-badge: #4ade80;
-    --verde-bg: #11291b;
-    --tag-bg: #272a33;
-    --tag-text: #cbd1db;
-    --shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
-  }
-}
-
-* { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--texto);
-  font: 16px/1.7 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  -webkit-font-smoothing: antialiased;
-}
-
-/* Header */
-header {
-  background: linear-gradient(135deg, var(--primary-deep) 0%, var(--primary) 65%, var(--primary-light) 100%);
-  color: #ffffff;
-  padding: 48px 20px 42px;
-  position: relative;
-  overflow: hidden;
-  box-shadow: 0 4px 20px rgba(0,0,0,0.15);
-}
-header::before {
-  content: "";
-  position: absolute;
-  top: -80px;
-  right: -80px;
-  width: 280px;
-  height: 280px;
-  background: radial-gradient(circle, rgba(255,255,255,0.15) 0%, rgba(255,255,255,0) 70%);
-  pointer-events: none;
-}
-.wrap {
-  width: min(940px, calc(100% - 36px));
-  margin: 0 auto;
-}
-.brand-header {
-  display: flex;
-  align-items: center;
-  gap: 22px;
-}
-.brand-logo {
-  width: 72px;
-  height: 72px;
-  border-radius: 18px;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.25);
-  border: 2px solid rgba(255, 255, 255, 0.25);
-  object-fit: cover;
-  background: #ffffff;
-  flex-shrink: 0;
-}
-.eyebrow {
-  text-transform: uppercase;
-  letter-spacing: .12em;
-  font-size: .78rem;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.88);
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  background: rgba(255, 255, 255, 0.14);
-  padding: 4px 12px;
-  border-radius: 20px;
-  backdrop-filter: blur(4px);
-  margin-bottom: 10px;
-}
-h1 {
-  line-height: 1.18;
-  margin: 6px 0 10px;
-  font-size: clamp(2rem, 5vw, 2.85rem);
-  font-weight: 800;
-  letter-spacing: -0.02em;
-}
-header p {
-  margin: 0;
-  max-width: 660px;
-  color: #faedf1;
-  font-size: 1.05rem;
-}
-
-/* Layout */
-main {
-  padding: 32px 0 56px;
-}
-article {
-  background: var(--surface);
-  border: 1px solid var(--borde);
-  border-radius: 20px;
-  padding: clamp(22px, 4.5vw, 44px);
-  box-shadow: var(--shadow);
-}
-
-/* Metadata Card */
-.meta-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 14px;
-  background: var(--surface-alt);
-  border: 1px solid var(--borde);
-  border-radius: 14px;
-  padding: 18px 20px;
-  margin-bottom: 28px;
-}
-.meta-item {
-  font-size: 0.92rem;
-  line-height: 1.45;
-}
-.meta-label {
-  display: block;
-  font-size: 0.76rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--suave);
-  font-weight: 700;
-  margin-bottom: 3px;
-}
-.meta-value {
-  color: var(--texto);
-  font-weight: 600;
-}
-.meta-value a {
-  color: var(--primary);
-  text-decoration: none;
-}
-.meta-value a:hover {
-  text-decoration: underline;
-}
-
-/* Table of Contents / Index chips */
-.toc-container {
-  background: var(--primary-tint);
-  border: 1px solid var(--primary-border);
-  border-radius: 14px;
-  padding: 18px 20px;
-  margin-bottom: 34px;
-}
-.toc-title {
-  margin: 0 0 12px 0;
-  font-size: 0.96rem;
-  font-weight: 700;
-  color: var(--primary);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.toc-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-.toc-chips li {
-  margin: 0;
-}
-.toc-chips a {
-  display: inline-block;
-  font-size: 0.82rem;
-  font-weight: 600;
-  padding: 5px 11px;
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--texto);
-  border: 1px solid var(--borde);
-  text-decoration: none;
-  transition: all 0.15s ease-in-out;
-}
-.toc-chips a:hover {
-  background: var(--primary);
-  color: #ffffff;
-  border-color: var(--primary);
-  transform: translateY(-1px);
-}
-
-/* Typography & Sections */
-h2 {
-  color: var(--primary);
-  font-size: 1.35rem;
-  margin: 38px 0 12px;
-  padding-bottom: 8px;
-  border-bottom: 2px solid var(--primary-border);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  scroll-margin-top: 24px;
-}
-h2:first-of-type {
-  margin-top: 0;
-}
-h3 {
-  color: var(--texto);
-  font-size: 1.1rem;
-  margin: 22px 0 8px;
-}
-p {
-  margin: 12px 0;
-}
-a {
-  color: var(--primary);
-  overflow-wrap: anywhere;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 2px;
-}
-a:hover {
-  color: var(--primary-light);
-}
-ul, ol {
-  padding-left: 1.4rem;
-  margin: 12px 0;
-}
-li {
-  margin: 6px 0;
-}
-strong {
-  color: var(--texto);
-}
-
-/* Callouts & Badges */
-.notice {
-  border-left: 4px solid var(--primary);
-  background: var(--acento);
-  padding: 16px 18px;
-  border-radius: 10px;
-  margin: 22px 0;
-  font-size: 0.95rem;
-}
-.notice-green {
-  border-left-color: var(--verde-badge);
-  background: var(--verde-bg);
-}
-.notice strong {
-  color: var(--primary);
-}
-.notice-green strong {
-  color: var(--verde-badge);
-}
-
-.badge {
-  display: inline-block;
-  font-size: 0.74rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: var(--tag-bg);
-  color: var(--tag-text);
-  vertical-align: middle;
-  margin-left: 6px;
-}
-.badge-green {
-  background: var(--verde-bg);
-  color: var(--verde-badge);
-  border: 1px solid var(--verde-badge);
-}
-
-/* Cards & Lists */
-.card-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 14px;
-  margin: 16px 0;
-}
-.card-box {
-  background: var(--surface-alt);
-  border: 1px solid var(--borde);
-  border-radius: 12px;
-  padding: 16px;
-}
-.card-box h4 {
-  margin: 0 0 6px 0;
-  font-size: 1rem;
-  color: var(--primary);
-}
-.card-box p {
-  margin: 0;
-  font-size: 0.92rem;
-  color: var(--suave);
-}
-
-/* Back to top button */
-.top-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 32px;
-  font-size: 0.88rem;
-  font-weight: 600;
-  color: var(--primary);
-  text-decoration: none;
-  padding: 8px 14px;
-  border-radius: 8px;
-  background: var(--surface-alt);
-  border: 1px solid var(--borde);
-  transition: all 0.2s ease;
-}
-.top-btn:hover {
-  background: var(--primary);
-  color: #fff;
-  border-color: var(--primary);
-}
-
-/* Footer */
-footer {
-  color: var(--suave);
-  text-align: center;
-  padding: 0 16px 40px;
-  font-size: 0.88rem;
-  line-height: 1.6;
-}
-footer strong {
-  color: var(--texto);
-}
-
-@media(max-width: 600px) {
-  header {
-    padding: 34px 16px 28px;
-  }
-  .brand-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 14px;
-  }
-  .brand-logo {
-    width: 60px;
-    height: 60px;
-  }
-  .meta-grid {
-    grid-template-columns: 1fr;
-    gap: 10px;
-  }
-}
-</style>
-</head>
-<body id="inicio">
-
-<header>
-  <div class="wrap">
+<header class="hero">
+  <div class="container">
     <div class="brand-header">
       <img src="assets/icono.png" alt="Aréte Logo" class="brand-logo" onerror="this.style.display='none'">
       <div>
@@ -403,7 +23,7 @@ footer strong {
   </div>
 </header>
 
-<main class="wrap">
+<main class="container">
   <article>
 
     <!-- Ficha de Datos del Responsable -->
@@ -465,7 +85,7 @@ footer strong {
     </div>
 
     <!-- SECCIÓN 1 -->
-    <h2 id="sec-1">1. Quiénes somos y a qué se aplica esta política</h2>
+    <h2 id="sec-1" data-nav="Quiénes somos">1. Quiénes somos y a qué se aplica esta política</h2>
     <p><strong>Aréte</strong> (en adelante, «la aplicación», «Aréte», «nosotros») es una aplicación móvil social para Android que permite descubrir y conectar con personas, lugares, eventos y comunidades cercanas, conversar, compartir contenido y cuidar a una mascota virtual llamada Michi.</p>
     <div class="notice">
       <strong>Información del responsable del tratamiento:</strong><br>
@@ -484,7 +104,7 @@ footer strong {
     <p>Para conocer en detalle nuestro protocolo de tolerancia cero ante el abuso sexual infantil y mecanismos de denuncia, consulta nuestros <a href="#seguridad-infantil"><strong>🛡️ Estándares de Seguridad Infantil (CSAM/CSAE)</strong></a>.</p>
 
     <!-- SECCIÓN 3 -->
-    <h2 id="sec-3">3. Datos que recogemos</h2>
+    <h2 id="sec-3" data-nav="Datos">3. Datos que recogemos</h2>
 
     <h3>3.1. Datos que tú nos proporcionas directamente</h3>
     <ul>
@@ -517,7 +137,7 @@ footer strong {
     </div>
 
     <!-- SECCIÓN 4 -->
-    <h2 id="sec-4">4. Permisos del dispositivo Android y su finalidad</h2>
+    <h2 id="sec-4" data-nav="Permisos">4. Permisos del dispositivo Android y su finalidad</h2>
     <p>La aplicación solicita únicamente los permisos estrictamente necesarios para su funcionamiento. Puedes revocar cualquiera de ellos cuando lo desees desde los Ajustes de Android:</p>
     <div class="card-list">
       <div class="card-box">
@@ -560,7 +180,7 @@ footer strong {
     </ol>
 
     <!-- SECCIÓN 6 -->
-    <h2 id="sec-6">6. Ubicación y visibilidad</h2>
+    <h2 id="sec-6" data-nav="Ubicación">6. Ubicación y visibilidad</h2>
     <p>Aréte te concede tres estados de visibilidad que tú controlas en todo momento:</p>
     <ul>
       <li><strong>Visible:</strong> permite anunciar tu presencia en el radar de cercanía según tu configuración.</li>
@@ -573,7 +193,7 @@ footer strong {
     </div>
 
     <!-- SECCIÓN 7 -->
-    <h2 id="sec-7">7. Mensajes, cartas y cifrado de extremo a extremo</h2>
+    <h2 id="sec-7" data-nav="Cifrado">7. Mensajes, cartas y cifrado de extremo a extremo</h2>
     <p>La privacidad de tus conversaciones personales es prioritaria:</p>
     <ul>
       <li><strong>Cifrado de Extremo a Extremo (E2EE):</strong> los mensajes directos entre dos personas se cifran en el dispositivo del remitente utilizando la clave pública del destinatario. La clave privada necesaria para descifrarlos vive exclusivamente en el dispositivo del destinatario. <em>Nosotros no podemos leer tus mensajes directos.</em></li>
@@ -590,7 +210,7 @@ footer strong {
     <p>El contenido que publicas en comunidades abiertas, murales, eventos, lugares o en tu perfil público será visible para otros usuarios según las opciones de privacidad elegidas. Te aconsejamos ser prudente y no divulgar información sensible o confidencial, ya que otros usuarios podrían capturar o reproducir el contenido visible fuera del alcance de la aplicación.</p>
 
     <!-- SECCIÓN 10 -->
-    <h2 id="sec-10">10. Con quién compartimos tus datos</h2>
+    <h2 id="sec-10" data-nav="Con quién se comparten">10. Con quién compartimos tus datos</h2>
     <p>Aréte no comercializa tus datos ni recopila telemetría. Estos son los destinatarios y servicios que pueden intervenir en tus conexiones:</p>
     <ul>
       <li><strong>Otros usuarios en la red de malla:</strong> pueden recibir anuncios de presencia, contenido de canales públicos y sobres cifrados, de acuerdo con tu visibilidad y la audiencia de cada canal.</li>
@@ -608,7 +228,7 @@ footer strong {
     <p>Aréte ofrece un modo de acceso invitado que permite explorar la interfaz de la aplicación sin suministrar correo electrónico ni crear una cuenta. En este modo, tus preferencias se almacenan localmente en tu teléfono. Si más adelante decides registrarte, tu cuenta formal quedará amparada por los términos completos de esta política.</p>
 
     <!-- SECCIÓN 13 -->
-    <h2 id="sec-13">13. Cuánto tiempo conservamos tus datos</h2>
+    <h2 id="sec-13" data-nav="Conservación">13. Cuánto tiempo conservamos tus datos</h2>
     <ul>
       <li><strong>Cuenta y perfil:</strong> mientras conserves tu cuenta activa.</li>
       <li><strong>Contenido público y mensajes:</strong> mientras la conversación o publicación exista y no la hayas eliminado, o hasta que canceles tu cuenta.</li>
@@ -619,7 +239,7 @@ footer strong {
 
     <!-- SECCIÓN 14 -->
     <h2 id="sec-14">14. Eliminación de cuenta y solicitud de borrado de datos</h2>
-    <div id="eliminacion-datos" class="card-box" style="background: color-mix(in srgb, var(--accent) 8%, transparent); border-left: 4px solid var(--accent); margin: 20px 0;">
+    <div id="eliminacion-datos" data-nav="Borrado" class="card-box" style="background: color-mix(in srgb, var(--accent) 8%, transparent); border-left: 4px solid var(--accent); margin: 20px 0;">
       <h3 style="margin-top: 0; color: var(--accent);">Mecanismo de solicitud de eliminación de datos</h3>
       <p>Puedes borrar los datos locales desde la app o el sistema Android. El contacto de privacidad atiende solicitudes sobre datos que custodie el proyecto:</p>
       <ul>
@@ -639,7 +259,7 @@ footer strong {
     </div>
 
     <!-- SECCIÓN 15 -->
-    <h2 id="sec-15">15. Tus derechos como titular (Ley 1581 de 2012)</h2>
+    <h2 id="sec-15" data-nav="Tus derechos">15. Tus derechos como titular (Ley 1581 de 2012)</h2>
     <p>Como titular de datos personales según la legislación colombiana de Hábeas Data, gozas de los siguientes derechos:</p>
     <ul>
       <li><strong>Conocer, actualizar y rectificar</strong> tus datos personales frente a información parcial, inexacta o incompleta.</li>
@@ -660,7 +280,7 @@ footer strong {
     <p>Aréte no requiere ni condiciona su uso a la entrega de datos sensibles (origen racial, convicciones religiosas o filosóficas, pertenencia a sindicatos, datos de salud o vida sexual). Algunos campos opcionales del perfil (como gustos, descripción o signo zodiacal) son suministrados bajo tu propia y libre decisión. No estás obligado en ningún caso a diligenciar información de carácter sensible.</p>
 
     <!-- SECCIÓN 17 -->
-    <h2 id="sec-17">17. Medidas de seguridad técnica</h2>
+    <h2 id="sec-17" data-nav="Seguridad">17. Medidas de seguridad técnica</h2>
     <p>Implementamos salvaguardas técnicas y operativas diseñadas para proteger la confidencialidad de tus datos:</p>
     <ul>
       <li>Cifrado de extremo a extremo (E2EE) en los mensajes directos con curvas elípticas ECDH y AES-256-GCM.</li>
@@ -688,7 +308,7 @@ footer strong {
     <p>Podemos modificar esta política para reflejar evoluciones tecnológicas o regulatorias. Publicaremos siempre la versión actualizada con su correspondiente fecha de entrada en vigencia. Cuando los cambios sean sustanciales, te notificaremos mediante un aviso destacado en la aplicación antes de que comiencen a regir.</p>
 
     <!-- SECCIÓN 22 -->
-    <h2 id="sec-22">22. Canales de contacto y autoridad de control</h2>
+    <h2 id="sec-22" data-nav="Contacto">22. Canales de contacto y autoridad de control</h2>
     <p>Para formular preguntas, sugerencias o formular reclamos sobre esta Política de Privacidad o el tratamiento de tus datos personales, puedes contactar al responsable:</p>
     <div class="card-box" style="margin: 16px 0;">
       <p style="margin: 4px 0;"><strong>Responsable:</strong> Proyecto Aréte (Comunidad de Software Libre)</p>
@@ -707,7 +327,7 @@ footer strong {
   <!-- ═══════════════════════════════════════════════════════
        SECCIÓN 2: TÉRMINOS Y CONDICIONES DE USO (EULA)
        ═══════════════════════════════════════════════════════ -->
-  <article id="eula" style="margin-top: 48px; border-top: 2px solid var(--accent); padding-top: 32px;">
+  <article id="eula" data-nav="Términos" style="margin-top: 48px; border-top: 2px solid var(--accent); padding-top: 32px;">
     <div class="doc-header" style="margin-bottom: 32px;">
       <div class="brand-row">
         <img src="assets/icono.png" alt="Aréte Logo" class="brand-logo" onerror="this.style.display='none'">
@@ -820,7 +440,7 @@ footer strong {
        SECCIÓN 3: ESTÁNDARES DE SEGURIDAD INFANTIL (CSAM / CSAE)
        Protección Legal, Ética y Comunitaria
        ═══════════════════════════════════════════════════════ -->
-  <article id="seguridad-infantil" style="margin-top: 48px; border-top: 3px solid #d92338; padding-top: 32px;">
+  <article id="seguridad-infantil" data-nav="Seguridad infantil" style="margin-top: 48px; border-top: 3px solid #d92338; padding-top: 32px;">
     <div class="doc-header" style="margin-bottom: 32px;">
       <div class="brand-row">
         <img src="assets/icono.png" alt="Aréte Logo" class="brand-logo" onerror="this.style.display='none'">
@@ -919,13 +539,9 @@ footer strong {
   </article>
 </main>
 
-<footer>
-  <div class="wrap">
-    <p><strong>Aréte</strong> · Red Social Local y Privada para Android.<br>
+<div class="legal-note"><p><strong>Aréte</strong> · Red Social Local y Privada para Android.<br>
     Desarrollado como Software Libre bajo licencia GNU GPL-3.0 por la Comunidad del Proyecto Aréte.<br>
-    Última actualización: 13 de diciembre de 2026.</p>
-  </div>
-</footer>
+    Última actualización: 13 de diciembre de 2026.</p></div><footer id="sf"></footer>
 
-</body>
+<script src="assets/arete.js"></script></body>
 </html>

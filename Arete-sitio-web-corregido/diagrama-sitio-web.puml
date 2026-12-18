@@ -1,0 +1,49 @@
+@startuml diagrama-sitio-web
+title Aréte · sitio web (docs/) — componentes y relaciones
+skinparam classAttributeIconSize 0
+class "arete.js" as JS <<módulo>> {
+  +P : Página[]   (mapa del sitio)
+  +G : Grupos     (entender, actuar)
+  +R : Relaciones (id#ancla -> motivo)
+  +L : Legal[]    (eula, privacidad)
+  +ICON : data-URI (respaldo del icono)
+  --
+  +construirBarraSuperior()
+  +construirBarraDePagina()
+  +construirRecorrido()
+  +construirRelacionadas()
+  +construirMapaRed()
+  +construirPie()
+  +alternarTema()
+}
+class "arete.css" as CSS <<estilos>> {
+  tokens · barra común · barra de página
+  portada · tarjetas · legal · responsive
+}
+class "pages.css" as PCSS <<estilos>>
+class Pagina <<HTML>> {
+  body[data-page]
+  nav#sn
+  div[data-toc]
+  main > section[id][data-nav]
+  footer#sf
+}
+class "index.html" as Index
+class "Subpáginas (8)" as Sub
+class "eula.html" as Eula
+class "politica_privacidad.html" as Priv
+class "icono-192.png" as Icon
+Pagina <|-- Index
+Pagina <|-- Sub
+Pagina <|-- Eula
+Pagina <|-- Priv
+Pagina ..> JS : carga
+Pagina ..> CSS : carga (al final del head)
+Sub ..> PCSS
+Eula ..> PCSS
+Priv ..> PCSS
+JS ..> Icon : usa (si falta -> ICON incrustado)
+JS --> Pagina : inyecta barra, TOC y pie
+Index --> Eula : enlaza
+Index --> Priv : enlaza
+@enduml

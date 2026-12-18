@@ -1,293 +1,21 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Términos de Servicio, Acuerdo de Licencia de Usuario Final (EULA) y Normas Comunitarias de Aréte.">
   <title>Términos de Servicio y EULA | Aréte</title>
-  <link rel="icon" type="image/png" href="assets/icono.png">
-  <style>
-    :root {
-      color-scheme: light dark;
-      --primary-deep: #431019;
-      --primary: #941b2c;
-      --primary-light: #c92a3b;
-      --primary-tint: #fbebee;
-      --primary-border: #f2cbd1;
-      --primary-glow: rgba(148, 27, 44, 0.16);
-      --bg: #f8f6f7;
-      --surface: #ffffff;
-      --surface-alt: #fdfafd;
-      --card-bg: #ffffff;
-      --texto: #221d20;
-      --suave: #62585e;
-      --borde: #e8dfe3;
-      --borde-light: #f0e8eb;
-      --acento: #f7ebef;
-      --verde-badge: #1b7340;
-      --verde-bg: #eaf6ee;
-      --shadow: 0 10px 30px rgba(67, 16, 25, 0.07);
-      --shadow-hover: 0 16px 40px rgba(67, 16, 25, 0.14);
-      --gradient-hero: linear-gradient(135deg, #431019 0%, #781523 60%, #941b2c 100%);
-    }
-
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --primary-deep: #1e060b;
-        --primary: #d92338;
-        --primary-light: #ff646e;
-        --primary-tint: #2a1116;
-        --primary-border: #4d1c25;
-        --primary-glow: rgba(255, 100, 110, 0.18);
-        --bg: #0f1013;
-        --surface: #18191f;
-        --surface-alt: #1e2027;
-        --card-bg: #1c1e24;
-        --texto: #f2edf0;
-        --suave: #a99fa6;
-        --borde: #2c2f38;
-        --borde-light: #232630;
-        --acento: #26171b;
-        --verde-badge: #4ade80;
-        --verde-bg: #11291b;
-        --shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
-        --shadow-hover: 0 20px 48px rgba(0, 0, 0, 0.75);
-        --gradient-hero: linear-gradient(135deg, #1e060b 0%, #3d0e16 60%, #61121d 100%);
-      }
-    }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; }
-    body {
-      background: var(--bg);
-      color: var(--texto);
-      font: 16px/1.7 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    .wrap {
-      width: min(900px, calc(100% - 36px));
-      margin: 0 auto;
-    }
-
-    /* Navbar */
-    nav {
-      position: sticky;
-      top: 0;
-      z-index: 100;
-      background: rgba(var(--surface), 0.85);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border-bottom: 1px solid var(--borde);
-    }
-    .nav-inner {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 12px 0;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      text-decoration: none;
-      color: var(--texto);
-      font-weight: 700;
-      font-size: 1.15rem;
-    }
-    .brand img {
-      width: 32px;
-      height: 32px;
-      border-radius: 8px;
-    }
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 16px;
-      list-style: none;
-    }
-    .nav-links a {
-      text-decoration: none;
-      color: var(--suave);
-      font-size: 0.92rem;
-      font-weight: 500;
-      transition: color 0.2s;
-    }
-    .nav-links a:hover {
-      color: var(--primary);
-    }
-    .nav-btn-back {
-      background: var(--primary-tint);
-      color: var(--primary) !important;
-      padding: 6px 14px;
-      border-radius: 999px;
-      font-weight: 600 !important;
-      border: 1px solid var(--primary-border);
-    }
-
-    /* Header */
-    header {
-      background: var(--gradient-hero);
-      color: #ffffff;
-      padding: 55px 0 45px;
-      position: relative;
-      overflow: hidden;
-    }
-    .eyebrow {
-      text-transform: uppercase;
-      letter-spacing: .12em;
-      font-size: .8rem;
-      font-weight: 700;
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      background: rgba(255, 255, 255, 0.16);
-      padding: 4px 14px;
-      border-radius: 20px;
-      margin-bottom: 14px;
-    }
-    h1 {
-      font-size: clamp(2rem, 4.5vw, 2.7rem);
-      font-weight: 800;
-      line-height: 1.2;
-      margin-bottom: 12px;
-    }
-    header p {
-      font-size: 1.05rem;
-      color: rgba(255, 255, 255, 0.9);
-      max-width: 680px;
-    }
-
-    /* Content Area */
-    main {
-      padding: 40px 0 70px;
-    }
-    .article-card {
-      background: var(--surface);
-      border: 1px solid var(--borde);
-      border-radius: 20px;
-      padding: 40px;
-      box-shadow: var(--shadow);
-    }
-    @media (max-width: 600px) {
-      .article-card { padding: 24px 18px; }
-    }
-
-    .alert-banner {
-      background: var(--primary-tint);
-      border-left: 5px solid var(--primary);
-      border-radius: 12px;
-      padding: 20px;
-      margin-bottom: 30px;
-    }
-    .alert-banner h3 {
-      color: var(--primary);
-      font-size: 1.1rem;
-      font-weight: 800;
-      margin-bottom: 6px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .alert-banner p {
-      color: var(--texto);
-      font-size: 0.95rem;
-      line-height: 1.6;
-    }
-
-    .section-block {
-      margin-bottom: 32px;
-      padding-bottom: 28px;
-      border-bottom: 1px solid var(--borde-light);
-    }
-    .section-block:last-child {
-      border-bottom: none;
-      margin-bottom: 0;
-      padding-bottom: 0;
-    }
-    .section-block h2 {
-      font-size: 1.35rem;
-      font-weight: 700;
-      color: var(--texto);
-      margin-bottom: 12px;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-    .section-block p {
-      font-size: 1rem;
-      color: var(--texto);
-      line-height: 1.7;
-      margin-bottom: 12px;
-    }
-    .section-block ul {
-      margin: 10px 0 14px 24px;
-      color: var(--texto);
-    }
-    .section-block li {
-      margin-bottom: 8px;
-      font-size: 0.98rem;
-    }
-
-    .highlight-badge {
-      display: inline-block;
-      background: var(--primary-tint);
-      color: var(--primary);
-      font-weight: 700;
-      padding: 2px 8px;
-      border-radius: 6px;
-      font-size: 0.9rem;
-    }
-
-    /* Footer */
-    footer {
-      background: var(--surface);
-      border-top: 1px solid var(--borde);
-      padding: 40px 0 30px;
-      color: var(--suave);
-      font-size: 0.9rem;
-    }
-    .footer-inner {
-      display: flex;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 20px;
-      align-items: center;
-    }
-    .footer-links {
-      display: flex;
-      gap: 16px;
-      flex-wrap: wrap;
-    }
-    .footer-links a {
-      color: var(--suave);
-      text-decoration: none;
-    }
-    .footer-links a:hover {
-      color: var(--primary);
-    }
-  </style>
-</head>
-<body>
+  
+  
+<link rel="icon" type="image/png" href="assets/icono-192.png"><link rel="apple-touch-icon" href="assets/icono-192.png"><link rel="stylesheet" href="assets/pages.css"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Instrument+Sans:wght@400;500;600;700&display=swap"><script>try{document.documentElement.dataset.theme=localStorage.getItem('arete-theme')||'dark'}catch(e){}</script><link rel="stylesheet" href="assets/arete.css"></head>
+<body data-page="eula">
 
   <!-- Barra Superior -->
-  <nav>
-    <div class="wrap nav-inner">
-      <a href="index.html" class="brand">
-        <img src="assets/icono.png" alt="Aréte Logo">
-        <span>Aréte</span>
-      </a>
-      <ul class="nav-links">
-        <li><a href="index.html">Inicio</a></li>
-        <li><a href="politica_privacidad.html">Privacidad</a></li>
-        <li><a href="index.html#descarga" class="nav-btn-back">📥 Descargar APK</a></li>
-      </ul>
-    </div>
-  </nav>
+  <nav id="sn"></nav><div data-toc></div>
 
   <!-- Header -->
-  <header>
-    <div class="wrap">
+  <header class="hero">
+    <div class="container">
       <div class="eyebrow">📜 Términos de Servicio y Licencia</div>
       <h1>Acuerdo de Licencia de Usuario Final (EULA) y Normas</h1>
       <p>Reglas claras, transparentes y orientadas al respeto y la protección humana mutua en la red libre de Aréte.</p>
@@ -296,7 +24,7 @@
 
   <!-- Contenido -->
   <main>
-    <div class="wrap">
+    <div class="container">
       <article class="article-card">
 
         <!-- Banner de Advertencia Importante -->
@@ -307,7 +35,7 @@
           </p>
         </div>
 
-        <section class="section-block">
+        <section class="section-block" id="e1" data-nav="Propósito">
           <h2>1. Propósito, Visión Emancipadora y Naturaleza de Aréte</h2>
           <p>
             <strong>Aréte</strong> es una aplicación para Android 100% de Software Libre (GPL-3.0), descentralizada, colectiva y emancipadora. Concebida por un estudiante de Tecnología en Desarrollo de Software en colaboración con Inteligencia Artificial, está puesta <strong>100% al servicio de la comunidad</strong> para comunicarse libremente sin que sus datos sean recolectados ni comercializados, y sin la necesidad de algoritmos de manipulación de atención. Funciona comunicando teléfonos directamente entre sí a través de Bluetooth y Wi-Fi sin necesidad de servidores corporativos centrales ni conexión obligatoria a internet.
@@ -317,7 +45,7 @@
           </p>
         </section>
 
-        <section class="section-block">
+        <section class="section-block" id="e2" data-nav="Edad +18">
           <h2>2. Restricción Estricta de Edad (+18 Años)</h2>
           <p>
             • La descarga y uso de Aréte está estrictamente prohibida a menores de 18 años.<br>
@@ -326,7 +54,7 @@
           </p>
         </section>
 
-        <section class="section-block">
+        <section class="section-block" id="e3" data-nav="Encuentros">
           <h2>3. Responsabilidad en Encuentros Presenciales</h2>
           <p>
             Aréte facilita herramientas de descubrimiento de proximidad y salas de chat locales. <strong>Aréte y su equipo de desarrollo NO organizan, no avalan, no supervisan ni asumen responsabilidad alguna por citas, encuentros físicos o eventos presenciales entre usuarios.</strong>
@@ -336,14 +64,14 @@
           </p>
         </section>
 
-        <section class="section-block">
+        <section class="section-block" id="e4" data-nav="Contenido (UGC)">
           <h2>4. Contenido Compartido por los Usuarios (UGC)</h2>
           <p>
             Cada persona es la única y exclusiva responsable legal de los textos, fotos, cartas y opiniones que comparta en las salas públicas y el radar. Aréte protege tus mensajes directos mediante <strong>cifrado de extremo a extremo (E2EE v4)</strong>, por lo que nadie fuera de los participantes puede leerlos.
           </p>
         </section>
 
-        <section class="section-block">
+        <section class="section-block" id="e5" data-nav="Prohibido">
           <h2>5. Conductas y Contenidos Terminantemente Prohibidos</h2>
           <p>Al unirte a la red, te comprometes a respetar a la comunidad y a <strong>NO</strong> emitir:</p>
           <ul>
@@ -354,7 +82,7 @@
           </ul>
         </section>
 
-        <section class="section-block">
+        <section class="section-block" id="e6" data-nav="Protección infantil">
           <h2>6. Protección Infantil Estricta (Tolerancia Cero CSAM/CSAE)</h2>
           <p>
             Prohibimos sin excepción todo material o acto de abuso, acoso o explotación sexual infantil. Cualquier infracción genera la expulsión irrevocable inmediata y la denuncia penal ante las autoridades competentes (Fiscalía General, Policía Judicial, Te Protejo y NCMEC).
@@ -364,7 +92,7 @@
           </p>
         </section>
 
-        <section class="section-block">
+        <section class="section-block" id="e7" data-nav="Reportar y bloquear">
           <h2>7. Herramientas de Protección: Reporte y Bloqueo</h2>
           <p>
             Dispones en todo momento del botón de <strong>Reporte (🚩)</strong> y del botón de <strong>Bloqueo (🚫)</strong>. Al bloquear a un usuario, cesa al instante cualquier mensaje mutuo y ambos se vuelven invisibles en el radar de proximidad.
@@ -374,24 +102,24 @@
           </p>
         </section>
 
-        <section class="section-block">
+        <section class="section-block" id="e8" data-nav="Moderación">
           <h2>8. Moderación Humana (< 24 Horas)</h2>
           <p>
             Todas las denuncias comunitarias son atendidas por moderadores en un plazo menor a 24 horas, priorizando de inmediato cualquier reporte que involucre riesgos para la seguridad de personas.
           </p>
         </section>
 
-        <section class="section-block">
+        <section class="section-block" id="e9" data-nav="Privacidad">
           <h2>9. Privacidad Local y Ley de Datos</h2>
           <p>
             Aréte no opera un servidor central de cuentas y no usa publicidad ni rastreadores comerciales. La <a href="politica_privacidad.html">política de privacidad</a> describe el uso opcional de relays y mapas en línea. Desde Ajustes puedes borrar los datos de la app en este dispositivo.
           </p>
         </section>
 
-        <section class="section-block">
+        <section class="section-block" id="e10" data-nav="Licencia">
           <h2>10. Licencia GPLv3, Carácter Colectivo y Exención de Garantías</h2>
           <p>
-            Aréte se distribuye como Software Libre bajo la licencia <strong>GNU General Public License v3.0</strong>. Es un proyecto concebido para la emancipación digital y el desarrollo comunitario colectivo, sin extracción comercial de datos y sin algoritmos opacos. Se provee «tal cual» (as is) para beneficio social comunitario. Para más detalles, consulta el archivo <a href="../LICENSE" style="color:var(--primary);">LICENSE</a> del repositorio.
+            Aréte se distribuye como Software Libre bajo la licencia <strong>GNU General Public License v3.0</strong>. Es un proyecto concebido para la emancipación digital y el desarrollo comunitario colectivo, sin extracción comercial de datos y sin algoritmos opacos. Se provee «tal cual» (as is) para beneficio social comunitario. Para más detalles, consulta el archivo <a href="https://github.com/Nehreah/Arete/blob/main/LICENSE" style="color:var(--primary);">LICENSE</a> del repositorio.
           </p>
         </section>
 
@@ -400,20 +128,8 @@
   </main>
 
   <!-- Footer -->
-  <footer>
-    <div class="wrap footer-inner">
-      <div>
-        <strong>Aréte</strong> — Software Libre bajo <a href="../LICENSE" style="color:var(--primary);">GNU GPL-3.0</a>
-        <br><small>Contacto de soporte y reportes: <a href="mailto:politicaarete@gmail.com" style="color:var(--primary);">politicaarete@gmail.com</a></small>
-      </div>
-      <div class="footer-links">
-        <a href="index.html">Inicio</a>
-        <a href="index.html#descarga">Descargar APK</a>
-        <a href="politica_privacidad.html">Privacidad</a>
-        <a href="https://github.com/Nehreah/Arete" target="_blank" rel="noopener">GitHub</a>
-      </div>
-    </div>
-  </footer>
+  <div class="legal-note"><strong>Aréte</strong> — Software Libre bajo <a href="https://github.com/Nehreah/Arete/blob/main/LICENSE" style="color:var(--primary);">GNU GPL-3.0</a>
+        <br><small>Contacto de soporte y reportes: <a href="mailto:politicaarete@gmail.com" style="color:var(--primary);">politicaarete@gmail.com</a></small></div><footer id="sf"></footer>
 
-</body>
+<script src="assets/arete.js"></script></body>
 </html>

@@ -7,6 +7,12 @@ y este proyecto se adhiere a [Semantic Versioning](https://semver.org/lang/es/).
 
 ## Sin publicar
 
+- Sitio web: barra superior compartida en todas las páginas (con grupo Legal), barra propia de secciones por página, diseño unificado, EULA y política de privacidad integrados al sitio y vinculados desde la portada, icono con respaldo (`assets/icono-192.png`) y enlaces a `.md`/`LICENSE` corregidos para GitHub Pages.
+- Sitio web ampliado en `docs/`: nuevas páginas `sombras.html`, `problema-algoritmo.html`, `salud-mental.html`, `escandalos.html`, `software-libre.html`, `red-local.html` y `que-hacer.html`, organizadas en las secciones *Entender* y *Actuar*, con menú, pie, recorrido y mapa de la red generados desde `docs/assets/arete.js`.
+- Nueva portada `docs/index.html` con bloque «Explora por tema», descarga del APK, preguntas frecuentes y enlaces a las páginas nuevas. La portada anterior se conserva en `docs/index_anterior.html`.
+- Nuevos recursos compartidos `docs/assets/arete.css` y `docs/assets/pages.css`.
+- Documentación del sitio en `docs/INSTRUCCIONES_WEB.md`; `README.md` y `docs/INDICE.md` actualizados con la sección del sitio web.
+- Nota editorial: `escandalos.html` cita hechos de prensa y los juicios de 2026 pueden tener novedades; `red-local.html` contiene visualizaciones conceptuales, no pruebas de conectividad.
 - La cancelación de un encuentro retira la invitación pendiente; una confirmación en curso no vuelve a activar una sesión que ya se cerró.
 - Pruebas de regresión para rutas locales antes del relay, recibos y deduplicación de mensajes directos y cancelación de encuentros.
 - Documentación técnica centralizada en `docs/`, con [guía de pruebas](PRUEBAS.md) y [resultados de campo](PLAN_IMPLEMENTACION_AUDITORIA.md#matriz-de-validación-y-medición).
