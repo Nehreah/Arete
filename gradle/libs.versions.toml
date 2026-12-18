@@ -17,13 +17,13 @@ kotlinxCoroutines = "1.11.0"
 osmdroid = "6.1.20"
 navigationCompose = "2.10.2"
 # Librerías de testing adicionales
-mockkVersion = "1.14.11"
+mockkVersion = "1.14.13"
 turbine = "1.2.1"
 robolectric = "4.17"
 # SDK 34 preinstrumentado que usa Robolectric 4.17 para @Config(sdk = [34]).
 androidAllInstrumented = "14-robolectric-10818077-i7"
 foundationLayout = "1.12.1"
-room = "2.8.4"
+room = "2.8.5"
 
 [libraries]
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coilCompose" }
@@ -71,4 +71,4 @@ android-library = { id = "com.android.library", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
-ksp = { id = "com.google.devtools.ksp", version = "2.3.6" }
+ksp = { id = "com.google.devtools.ksp", version = "2.3.15" }
