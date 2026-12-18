@@ -6,14 +6,19 @@ import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.data.local.room.AppLocalDatabase
 import com.renea.arete_social.data.local.room.dao.CommunityDao
 import com.renea.arete_social.data.local.room.entity.CommunityEntity
+import com.renea.arete_social.data.local.room.entity.CommunityMemberEntity
+import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.model.PublicacionMuro
+import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -99,6 +104,62 @@ class MiniaturaPublicacionMuroTest {
         assertTrue(manager.procesarPaqueteMesh(respuesta(jpeg)))
         coVerify(exactly = 1) {
             dao.guardarRutaAvatarVigente(comunidadId, hash, match { it.endsWith("com_avatar_$hash.jpg") })
+        }
+    }
+
+    @Test
+    fun `solo un recibo de miembro para la publicacion guardada confirma su replica`() = runTest {
+        val comunidadId = "ac".repeat(32)
+        val canal = "${CommunityMeshSyncManager.CHAT_PREFIX}$comunidadId"
+        val dao = mockk<CommunityDao>()
+        val db = mockk<AppLocalDatabase>()
+        val router = mockk<MessageRouter>()
+        val recibo = slot<PaqueteMesh>()
+        val publicada = PublicacionMuro(id = "post", autorId = "ana", texto = "Hola")
+        every { db.communityDao() } returns dao
+        coEvery { dao.getCommunity(comunidadId) } returns CommunityEntity(comunidadId, "Nombre", "", "ana", tipo = "ABIERTA")
+        coEvery { dao.getMember(comunidadId, "beto") } returns CommunityMemberEntity(comunidadId, "beto", "MEMBER", joinedAtOwnerSeq = 1)
+        coEvery { dao.getMember(comunidadId, "tercero") } returns null
+        coEvery { router.enviarADestino("ana", capture(recibo)) } coAnswers {
+            assertEquals(publicada, GestorMuroComunidades.obtenerPublicaciones(comunidadId).single())
+            true
+        }
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val lector = CommunityMeshSyncManager(db, router, { "beto" }, ioDispatcher = dispatcher)
+        val autora = CommunityMeshSyncManager(db, router, { "ana" }, ioDispatcher = dispatcher)
+        GestorMuroComunidades.inicializar(RuntimeEnvironment.getApplication())
+        GestorMuroComunidades.limpiarTodo()
+        try {
+            assertTrue(lector.procesarPaqueteMesh(PaqueteMesh(
+                id = "publicacion",
+                chatId = canal,
+                remitenteId = "ana",
+                contenido = "${CommunityMeshSyncManager.PREFIX_POST_NEW}$comunidadId|" +
+                    Json.encodeToString(PublicacionMuro.serializer(), publicada),
+                firma = "firma"
+            )))
+            assertEquals("beto", recibo.captured.remitenteId)
+            assertEquals("ana", recibo.captured.destinatarioId)
+
+            // El autor tiene su propio almacén; el fixture comparte el singleton de preferencias.
+            GestorMuroComunidades.limpiarTodo()
+            val pendiente = publicada.copy(pendiente = true)
+            GestorMuroComunidades.guardarPublicacion(comunidadId, pendiente)
+            val firmado = recibo.captured.copy(firma = "firma")
+            assertFalse(autora.procesarPaqueteMesh(firmado.copy(remitenteId = "tercero")))
+            assertTrue(autora.procesarPaqueteMesh(firmado.copy(
+                contenido = "${CommunityMeshSyncManager.PREFIX_POST_RECEIPT}post|${"0".repeat(64)}"
+            )))
+            assertEquals(pendiente, GestorMuroComunidades.obtenerPublicaciones(comunidadId).single())
+
+            assertTrue(autora.procesarPaqueteMesh(firmado))
+            assertTrue(autora.procesarPaqueteMesh(firmado))
+            assertEquals(
+                publicada.copy(replicada = true),
+                GestorMuroComunidades.obtenerPublicaciones(comunidadId).single()
+            )
+        } finally {
+            GestorMuroComunidades.limpiarTodo()
         }
     }
 

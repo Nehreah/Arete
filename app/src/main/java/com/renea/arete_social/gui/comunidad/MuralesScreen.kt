@@ -373,8 +373,7 @@ fun MuralesScreen(
                                     if (comunidadId == destino && muralAbierto) {
                                         texto = ""
                                         fotoBytes = null
-                                        aviso = if (destino == null) "Guardado en este teléfono."
-                                            else "Guardado aquí. Réplica aún sin confirmar."
+                                        aviso = "Guardado en este teléfono."
                                         recargar()
                                     }
                                 } catch (e: CancellationException) {
@@ -484,6 +483,13 @@ private fun PublicacionMuralCard(
                     Text(post.autorNombre.ifBlank { "Alguien de Aréte" }, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     post.creadaEn?.let { fecha ->
                         Text(formatearFechaHoraMural(fecha), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                    }
+                    if (esPropia && (post.pendiente || post.replicada)) {
+                        Text(
+                            if (post.pendiente) "Pendiente de réplica" else "Réplica confirmada",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp
+                        )
                     }
                 }
                 // Botón reportar solo en publicaciones ajenas

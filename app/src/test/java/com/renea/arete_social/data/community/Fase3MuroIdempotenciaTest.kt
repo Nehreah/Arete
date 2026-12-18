@@ -8,6 +8,7 @@ import com.renea.arete_social.testutils.FakeSharedPreferences
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -69,5 +70,21 @@ class Fase3MuroIdempotenciaTest {
         assertNull(GestorMuroComunidades.registrarLikeRemoto("comm-1", "pub-idemp-1", "peer-c", confirmarEscritura = true))
         assertTrue(confirmaciones > intentosPrevios)
         assertEquals(3, GestorMuroComunidades.obtenerPublicaciones("comm-1").single().likes)
+
+        val pendiente = pub.copy(id = "pendiente", pendiente = true)
+        assertTrue(GestorMuroComunidades.guardarPublicacion("comm-1", pendiente))
+        assertFalse(GestorMuroComunidades.confirmarReplica("comm-1", pendiente.id) { false })
+        discoDisponible = false
+        assertThrows(java.io.IOException::class.java) {
+            GestorMuroComunidades.confirmarReplica("comm-1", pendiente.id) { it.texto == pendiente.texto }
+        }
+        assertEquals(pendiente, GestorMuroComunidades.obtenerPublicaciones("comm-1").first())
+        discoDisponible = true
+        assertTrue(GestorMuroComunidades.confirmarReplica("comm-1", pendiente.id) { it.texto == pendiente.texto })
+        assertEquals(
+            pendiente.copy(pendiente = false, replicada = true),
+            GestorMuroComunidades.obtenerPublicaciones("comm-1").first()
+        )
+        assertFalse(GestorMuroComunidades.confirmarReplica("comm-1", pendiente.id) { true })
     }
 }

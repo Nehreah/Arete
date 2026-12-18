@@ -809,7 +809,7 @@ class RepositorioComunidadesLocalFirst(
                 val media = checkNotNull(almacenMedia) { "No se pudo abrir el almacenamiento de fotos." }
                 media.guardarFotoMural(bytes)
             }
-            val pub = (preparada ?: borrador).copy(imagenUri = fotoGuardadaPath)
+            val pub = (preparada ?: borrador).copy(imagenUri = fotoGuardadaPath, pendiente = preparada != null)
             try {
                 GestorMuroComunidades.inicializar(ctx)
                 check(GestorMuroComunidades.guardarPublicacion(comunidadId, pub, confirmarEscritura = true)) {

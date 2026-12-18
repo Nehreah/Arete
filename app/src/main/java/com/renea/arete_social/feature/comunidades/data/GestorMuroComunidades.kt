@@ -90,7 +90,9 @@ object GestorMuroComunidades {
                 if (confirmarEscritura) confirmarEstadoActual()
                 return false
             }
-            val fusionada = publicacion.copy(likes = local.likes, likedPorMi = local.likedPorMi)
+            val fusionada = publicacion.copy(
+                likes = local.likes, likedPorMi = local.likedPorMi, pendiente = local.pendiente, replicada = local.replicada
+            )
             if (fusionada == local) {
                 if (confirmarEscritura) confirmarEstadoActual()
                 return false
@@ -100,6 +102,20 @@ object GestorMuroComunidades {
             actuales.add(0, publicacion)
         }
         guardarListaInterna(comunidadId, actuales, confirmarEscritura)
+        return true
+    }
+
+    @Synchronized
+    internal fun confirmarReplica(
+        comunidadId: String,
+        publicacionId: String,
+        coincide: (PublicacionMuro) -> Boolean
+    ): Boolean {
+        val publicaciones = obtenerPublicaciones(comunidadId).toMutableList()
+        val index = publicaciones.indexOfFirst { it.id == publicacionId && it.pendiente && coincide(it) }
+        if (index == -1) return false
+        publicaciones[index] = publicaciones[index].copy(pendiente = false, replicada = true)
+        guardarListaInterna(comunidadId, publicaciones, confirmarEscritura = true)
         return true
     }
 
@@ -116,7 +132,8 @@ object GestorMuroComunidades {
         val rutas = limitadas.mapNotNullTo(mutableSetOf()) { it.imagenUri }
         val anteriores = obtenerPublicaciones(comunidadId)
         val fotosRetiradas = anteriores.mapNotNull { it.imagenUri }.filterNot { it in rutas }
-        val editor = sp.edit().putString(clave, json.encodeToString(limitadas))
+        val editor = sp.edit()
+        editor.putString(clave, json.encodeToString(limitadas))
         val likesRetirados = anteriores.filter { it.id !in ids }
             .map { "${KEY_LIKERS_PREFIX}${comunidadId}_${it.id}" }
             .associateWith { sp.getString(it, null) }

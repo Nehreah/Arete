@@ -50,7 +50,9 @@ class RepositorioMuralesLocal(
         contenido = pm.texto,
         imagenUrl = pm.imagenUri,
         comunidadId = comunidadId,
-        creadaEn = pm.fechaCreacionMillis()
+        creadaEn = pm.fechaCreacionMillis(),
+        pendiente = pm.pendiente,
+        replicada = pm.replicada
     )
 
     suspend fun publicarTexto(autorId: String, autorNombre: String, texto: String, comunidadId: String?) {

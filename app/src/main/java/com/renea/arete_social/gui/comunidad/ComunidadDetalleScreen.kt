@@ -1520,10 +1520,10 @@ private fun PublicacionMuroCardItem(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 10.sp
                             )
-                            if (pub.pendiente) {
+                            if (pub.pendiente || pub.replicada) {
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "⏳ Pendiente de envío",
+                                    text = if (pub.pendiente) "Pendiente de réplica" else "Réplica confirmada",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Medium

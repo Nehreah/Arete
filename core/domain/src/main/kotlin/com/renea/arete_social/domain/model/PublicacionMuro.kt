@@ -19,14 +19,17 @@ data class PublicacionMuro(
     val comentarios: Int = 0,
     val esEvento: Boolean = false,
     val categoria: String = "Todos",
-    /** La publicación todavía no se ha sincronizado localmente o por mesh. */
+    /** La publicación propia se guardó aquí y aún no tiene un recibo de réplica. */
     val pendiente: Boolean = false,
     val firmaAutor: String? = null,
     val miniaturaFirmada: String? = null,
     // Mantener la representación canónica de las publicaciones firmadas antes de separar la Gaceta.
     @OptIn(ExperimentalSerializationApi::class)
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val oficial: Boolean = false
+    val oficial: Boolean = false,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val replicada: Boolean = false
 ) {
     fun fechaCreacionMillis(): Long? = try {
         java.time.Instant.parse(tiempo).toEpochMilli()

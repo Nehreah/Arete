@@ -25,7 +25,8 @@ internal class FirmaPublicacionMuro(private val identidad: IdentityManager) {
 
     private fun datos(comunidadId: String, publicacion: PublicacionMuro): ByteArray {
         val canonica = publicacion.copy(
-            imagenUri = null, likes = 0, likedPorMi = false, comentarios = 0, pendiente = false, firmaAutor = null
+            imagenUri = null, likes = 0, likedPorMi = false, comentarios = 0, pendiente = false,
+            firmaAutor = null, replicada = false
         )
         return ("ARETE-MURO-V1|$comunidadId|" + json.encodeToString(PublicacionMuro.serializer(), canonica))
             .toByteArray(Charsets.UTF_8)

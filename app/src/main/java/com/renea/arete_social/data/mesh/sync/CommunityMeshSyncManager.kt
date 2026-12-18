@@ -145,9 +145,10 @@ class CommunityMeshSyncManager(
         const val PREFIX_MEMBERS_SYNC = "COMM_SYNC_MEMBERS:"
         const val PREFIX_POST_NEW = "COMM_SYNC_POST:"
         const val PREFIX_POSTS_SYNC = "COMM_SYNC_POSTS:"
+        internal const val PREFIX_POST_RECEIPT = "COMM_POST_RECEIPT:"
         private const val PREFIX_AVATAR_REQ = "COMM_AVATAR_REQ:"
         private const val PREFIX_AVATAR_RESP = "COMM_AVATAR_RESP:"
-        private val HASH_AVATAR = Regex("[0-9a-f]{64}")
+        private val HASH_SHA256 = Regex("[0-9a-f]{64}")
         private const val PREFIX_POSTS_REQ = "COMM_SYNC_POSTS_REQ"
         const val PREFIX_POST_LIKE = "COMM_SYNC_LIKE:"
         const val PREFIX_CIFRADO = "COMM_CIFRADO:"
@@ -632,11 +633,16 @@ class CommunityMeshSyncManager(
     }
 
     private fun paraTransmision(pub: PublicacionMuro) =
-        pub.copy(imagenUri = null, likes = 0, likedPorMi = false, comentarios = 0, pendiente = false)
+        pub.copy(imagenUri = null, likes = 0, likedPorMi = false, comentarios = 0, pendiente = false, replicada = false)
+
+    private fun huellaPublicacion(pub: PublicacionMuro): String =
+        AlmacenMediaPerfil.calcularHashSha256(
+            json.encodeToString(PublicacionMuro.serializer(), paraTransmision(pub)).toByteArray(Charsets.UTF_8)
+        )
 
     private suspend fun solicitarAvatarPendiente(comunidadId: String, local: String, origen: String) {
         val comunidad = database.communityDao().getCommunity(comunidadId) ?: return
-        val hash = comunidad.fotoHash?.takeIf(HASH_AVATAR::matches) ?: return
+        val hash = comunidad.fotoHash?.takeIf(HASH_SHA256::matches) ?: return
         if (comunidad.isDissolved || comunidad.fotoUrl?.let(AlmacenMediaPerfil::archivoImagenLocal) != null) return
         enviarComunidad(PaqueteMesh(
             id = UUID.randomUUID().toString(),
@@ -659,7 +665,7 @@ class CommunityMeshSyncManager(
                 )
         ) return false
 
-        val hash = comunidad.fotoHash?.takeIf(HASH_AVATAR::matches) ?: return false
+        val hash = comunidad.fotoHash?.takeIf(HASH_SHA256::matches) ?: return false
         if (paquete.contenido.startsWith(PREFIX_AVATAR_REQ)) {
             if (paquete.contenido.removePrefix(PREFIX_AVATAR_REQ) != hash) return false
             val ruta = comunidad.fotoUrl ?: return false
@@ -729,20 +735,18 @@ class CommunityMeshSyncManager(
      * Procesa una publicación recibida de la malla: si incluye una data URL Base64
      * en imagenUri, la guarda en el almacenamiento local permanente de este dispositivo.
      */
-    private fun procesarPublicacionRecibida(pub: PublicacionMuro, confirmarEscritura: Boolean): PublicacionMuro {
+    private fun procesarPublicacionRecibida(pub: PublicacionMuro): PublicacionMuro {
         val uri = (if (pub.firmaAutor == null) pub.imagenUri else pub.miniaturaFirmada)
             ?: return pub.copy(imagenUri = null)
         val bytes = MiniaturaPublicacionMuro.decodificar(uri) ?: return pub.copy(imagenUri = null)
-        val guardada = runCatching { AlmacenMediaPerfil.guardarFotoMural(bytes) }
-        val imagen = if (confirmarEscritura) guardada.getOrThrow() else guardada.getOrNull()
-        return pub.copy(imagenUri = imagen)
+        return pub.copy(imagenUri = AlmacenMediaPerfil.guardarFotoMural(bytes))
     }
 
     private suspend fun guardarPublicacionRecibida(
         comunidad: CommunityEntity,
         pub: PublicacionMuro,
         remitente: String,
-        confirmarEscritura: Boolean
+        local: String
     ): Boolean {
         val id = comunidad.communityIdHex
         if (!ID_SAFE_REGEX.matches(pub.id) || comunidad.isDissolved) return false
@@ -761,19 +765,50 @@ class CommunityMeshSyncManager(
         }
         val anterior = GestorMuroComunidades.obtenerPublicaciones(id).firstOrNull { it.id == pub.id }
         if (anterior?.firmaAutor != null && (anterior.imagenUri != null || pub.miniaturaFirmada == null)) {
-            if (confirmarEscritura) GestorMuroComunidades.confirmarEstadoActual()
+            if (huellaPublicacion(anterior) == huellaPublicacion(pub)) {
+                GestorMuroComunidades.confirmarEstadoActual()
+                emitirReciboPublicacion(comunidad, pub, local, remitente, anterior)
+            }
             return false
         }
         val segura = procesarPublicacionRecibida(
-            pub.copy(likes = 0, likedPorMi = false, comentarios = 0, pendiente = false), confirmarEscritura
+            pub.copy(likes = 0, likedPorMi = false, comentarios = 0, pendiente = false, replicada = false)
         )
         var guardada = false
         try {
-            guardada = GestorMuroComunidades.guardarPublicacion(id, segura, confirmarEscritura)
-            return guardada
+            guardada = GestorMuroComunidades.guardarPublicacion(id, segura, confirmarEscritura = true)
         } finally {
             if (!guardada) segura.imagenUri?.let(AlmacenMediaPerfil::borrarFotoMural)
         }
+        val persistida = if (guardada) segura else anterior
+        if (persistida != null && huellaPublicacion(persistida) == huellaPublicacion(pub)) {
+            emitirReciboPublicacion(comunidad, pub, local, remitente, persistida)
+        }
+        return guardada
+    }
+
+    private suspend fun emitirReciboPublicacion(
+        comunidad: CommunityEntity,
+        pub: PublicacionMuro,
+        local: String,
+        remitente: String,
+        persistida: PublicacionMuro
+    ) {
+        val adjunto = if (pub.firmaAutor == null) pub.imagenUri else pub.miniaturaFirmada
+        if (adjunto != null && persistida.imagenUri == null) return
+        val id = comunidad.communityIdHex
+        if (!esMiembroAutorizado(id, local, comunidad, soloAdmin = false)) return
+        val autor = if (pub.firmaAutor == null || pub.autorId == remitente ||
+            resolverIdentidad?.mismoUsuario(pub.autorId, remitente) == true
+        ) remitente else usuarioConocidoDeIk(pub.autorId) ?: return
+        if (autor == local || resolverIdentidad?.esMio(autor) == true || miUsuarioIdProveedor() != local) return
+        enviarComunidad(PaqueteMesh(
+            id = UUID.randomUUID().toString(),
+            chatId = "$CHAT_PREFIX$id",
+            remitenteId = local,
+            destinatarioId = autor,
+            contenido = "$PREFIX_POST_RECEIPT${pub.id}|${huellaPublicacion(pub)}"
+        ))
     }
 
     /**
@@ -1341,11 +1376,31 @@ class CommunityMeshSyncManager(
                         }
                         var guardada = false
                         for (pub in publicaciones) {
-                            if (guardarPublicacionRecibida(comunidad, pub, paquete.remitenteId, confirmarRelay != null)) {
+                            if (guardarPublicacionRecibida(comunidad, pub, paquete.remitenteId, remitenteId)) {
                                 guardada = true
                             }
                         }
                         if (guardada) _eventosSincronizacion.emit(SyncEvent.PublicacionesActualizadas(communityIdHex))
+                        true
+                    }
+
+                    paquete.contenido.startsWith(PREFIX_POST_RECEIPT) -> {
+                        if (paquete.firma.isNullOrBlank()) return@withContext false
+                        val destino = paquete.destinatarioId ?: return@withContext false
+                        if (destino != remitenteId && resolverIdentidad?.esMio(destino) != true) return@withContext false
+                        val datos = paquete.contenido.removePrefix(PREFIX_POST_RECEIPT).split('|', limit = 2)
+                        if (datos.size != 2 || !ID_SAFE_REGEX.matches(datos[0]) || !HASH_SHA256.matches(datos[1])) {
+                            return@withContext false
+                        }
+                        val comunidad = database.communityDao().getCommunity(communityIdHex) ?: return@withContext false
+                        if (!esMiembroAutorizado(communityIdHex, paquete.remitenteId, comunidad, soloAdmin = false) ||
+                            !esMiembroAutorizado(communityIdHex, remitenteId, comunidad, soloAdmin = false)
+                        ) return@withContext false
+                        val cambiada = GestorMuroComunidades.confirmarReplica(communityIdHex, datos[0]) { pub ->
+                            (pub.autorId == remitenteId || pub.autorId == miIkHexSeguro() ||
+                                resolverIdentidad?.esMio(pub.autorId) == true) && huellaPublicacion(pub) == datos[1]
+                        }
+                        if (cambiada) _eventosSincronizacion.emit(SyncEvent.PublicacionesActualizadas(communityIdHex))
                         true
                     }
 
