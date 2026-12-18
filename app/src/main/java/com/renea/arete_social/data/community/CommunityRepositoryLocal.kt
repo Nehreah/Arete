@@ -136,6 +136,13 @@ class CommunityRepositoryLocal(
     internal suspend fun memberStatus(communityId: String, ik: String): String? =
         communityDao.getMember(communityId, ik)?.status
 
+    internal suspend fun puedePublicarGaceta(communityIdHex: String, autorIk: String): Boolean {
+        val estado = getLedger(communityIdHex).getState()
+        val miembro = estado.members[autorIk.lowercase()] ?: return false
+        return !estado.isDissolved && miembro.status == CommunityMemberState.MemberStatus.ACTIVE &&
+            miembro.role in setOf(CommunityAuthority.Role.OWNER, CommunityAuthority.Role.LEADER, CommunityAuthority.Role.ADMIN)
+    }
+
     /**
      * Obtiene o rehidrata el `CommunityLedger` en memoria desde Room.
      */

@@ -50,13 +50,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import com.renea.arete_social.feature.miausnake.core.Cell
 import com.renea.arete_social.feature.miausnake.core.CompetitiveEngine
 import com.renea.arete_social.feature.miausnake.core.CompetitiveStatus
 import com.renea.arete_social.feature.miausnake.core.Direction
 import com.renea.arete_social.feature.miausnake.core.Level
 import com.renea.arete_social.feature.miausnake.core.ScheduledCompetitiveTurn
-import com.renea.arete_social.feature.miausnake.core.SnakeCompetitor
 import com.renea.arete_social.feature.miausnake.core.TurnInput
 import com.renea.arete_social.feature.miausnake.levels.formatTime
 import com.renea.arete_social.feature.miausnake.match.LiveCompetitiveSnapshot
@@ -448,38 +446,15 @@ fun MiauSnakeCompetitiveScreen(
     }
 }
 
-private const val LIVE_SNAPSHOT_TIMEOUT_MS = 850L
-
 private data class PendingTurn(val turn: ScheduledCompetitiveTurn, val sentAtMs: Long, var retried: Boolean = false)
 
 private fun monotonicMs(): Long = System.nanoTime() / 1_000_000L
-
-private class LiveSnakeMotion {
-    private var movedAtMs = 0L
-    var prevTail: Cell? = null
-        private set
-
-    fun update(previous: SnakeCompetitor, current: SnakeCompetitor, nowMs: Long) {
-        if (previous.snake == current.snake && previous.ticksMoved == current.ticksMoved &&
-            previous.crashes == current.crashes
-        ) return
-        val movedOne = current.crashes == previous.crashes && current.ticksMoved == previous.ticksMoved + 1 &&
-            current.snake.drop(1).take(previous.snake.size - 1) == previous.snake.dropLast(1)
-        prevTail = previous.snake.lastOrNull().takeIf { movedOne }
-        movedAtMs = nowMs
-    }
-
-    fun alpha(nowMs: Long, interpolationMs: Long): Float =
-        if (prevTail == null) 1f else ((nowMs - movedAtMs).toFloat() / interpolationMs).coerceIn(0f, 1f)
-}
 
 private class GuestBoardClock {
     var receivedAtMs = 0L
     var guestEatingUntilMs = 0L
     var hostEatingUntilMs = 0L
     val pendingTurns = mutableListOf<PendingTurn>()
-    val guestMotion = LiveSnakeMotion()
-    val hostMotion = LiveSnakeMotion()
 }
 
 @Composable
@@ -509,8 +484,10 @@ fun MiauSnakeLiveGuestScreen(
     val model = remember(level) { RenderModel(level) }
     val backdropCache = remember(model, theme) { BoardBackdropCache() }
     val clock = remember(initial) { GuestBoardClock() }
+    val presentation = remember(initial, level) { LiveGuestPresentation(initialBoard, level.speed::tickMs) }
     val haptic = LocalHapticFeedback.current
     val vibrate by rememberUpdatedState(settings.vibration)
+    val interpolate by rememberUpdatedState(settings.interpolate)
     val finishedCallback by rememberUpdatedState(onFinished)
     val sendTurn by rememberUpdatedState(onSendTurn)
 
@@ -522,15 +499,14 @@ fun MiauSnakeLiveGuestScreen(
     var drawTimeMs by remember(initial) { mutableLongStateOf(monotonicMs()) }
 
     // El invitado interpola únicamente movimientos confirmados. No genera fruta ni simula choques.
-    LaunchedEffect(clock, liveSnapshots) {
+    LaunchedEffect(clock, presentation, liveSnapshots) {
         liveSnapshots.collect { next ->
             val snap = next ?: return@collect
             val previous = latestBoard ?: initialBoard
             val now = monotonicMs()
             clock.receivedAtMs = now
             clock.pendingTurns.removeAll { it.turn.crashes != snap.guest.crashes || it.turn.tick <= snap.guest.ticksMoved }
-            clock.guestMotion.update(previous.guest, snap.guest, now)
-            clock.hostMotion.update(previous.host, snap.host, now)
+            presentation.receive(snap, now, interpolate)
             latestBoard = snap
             waiting = false
 
@@ -559,10 +535,11 @@ fun MiauSnakeLiveGuestScreen(
         }
     }
 
-    LaunchedEffect(clock) {
+    LaunchedEffect(clock, presentation) {
         while (true) {
             withFrameNanos {
                 val now = monotonicMs()
+                presentation.advance(now)
                 drawTimeMs = now
                 val snap = latestBoard ?: return@withFrameNanos
                 if (snap.status != CompetitiveStatus.Running) return@withFrameNanos
@@ -642,7 +619,8 @@ fun MiauSnakeLiveGuestScreen(
                 }
             ) {
                 val layout = backdropCache.layoutFor(size.width, size.height, level.cols, level.rows)
-                val st = (latestBoard ?: initialBoard).toState(goal, snakeCollision)
+                val visualBoard = if (settings.interpolate) presentation.board else board
+                val st = visualBoard.toState(goal, snakeCollision)
                 val viewState = st.copy(player = st.rival, rival = st.player)
                 val now = drawTimeMs
                 val guestMood = when {
@@ -662,10 +640,10 @@ fun MiauSnakeLiveGuestScreen(
                     layout = layout,
                     playerTheme = theme,
                     rivalTheme = rivalTheme,
-                    playerAlpha = clock.guestMotion.alpha(now, timing.interpolationMs),
-                    rivalAlpha = clock.hostMotion.alpha(now, timing.interpolationMs),
-                    prevPlayerTail = clock.guestMotion.prevTail,
-                    prevRivalTail = clock.hostMotion.prevTail,
+                    playerAlpha = presentation.guestMotion.alpha(now),
+                    rivalAlpha = presentation.hostMotion.alpha(now),
+                    prevPlayerTail = presentation.guestMotion.prevTail,
+                    prevRivalTail = presentation.hostMotion.prevTail,
                     playerMood = guestMood,
                     rivalMood = hostMood,
                     interpolate = settings.interpolate,

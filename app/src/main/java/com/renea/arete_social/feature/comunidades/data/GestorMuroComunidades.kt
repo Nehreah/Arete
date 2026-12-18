@@ -2,7 +2,8 @@ package com.renea.arete_social.feature.comunidades.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.renea.arete_social.feature.comunidades.PublicacionMuro
+import com.renea.arete_social.domain.model.ArchivoComunidad
+import com.renea.arete_social.domain.model.PublicacionMuro
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -236,18 +237,18 @@ object GestorMuroComunidades {
     private const val KEY_ARCHIVOS_PREFIX = "archivos_comunidad_"
 
     @Synchronized
-    fun obtenerArchivos(comunidadId: String): List<com.renea.arete_social.feature.comunidades.ArchivoComunidad> {
+    fun obtenerArchivos(comunidadId: String): List<ArchivoComunidad> {
         val sp = prefs ?: return emptyList()
         val raw = sp.getString("$KEY_ARCHIVOS_PREFIX$comunidadId", null) ?: return emptyList()
         return runCatching {
-            json.decodeFromString<List<com.renea.arete_social.feature.comunidades.ArchivoComunidad>>(raw)
+            json.decodeFromString<List<ArchivoComunidad>>(raw)
         }.getOrDefault(emptyList())
     }
 
     @Synchronized
     fun guardarArchivo(
         comunidadId: String,
-        archivo: com.renea.arete_social.feature.comunidades.ArchivoComunidad,
+        archivo: ArchivoComunidad,
         confirmarEscritura: Boolean = false
     ) {
         val actuales = obtenerArchivos(comunidadId).toMutableList()

@@ -330,9 +330,10 @@ fun AreteNavHost(
                         )
                     }
                     TipoNotificacionTactica.MENSAJE -> {
-                        if (!notif.chatId.isNullOrBlank()) {
+                        val chatId = notif.chatId
+                        if (!chatId.isNullOrBlank()) {
                             contenedor.solicitudNavegacionSecundaria.tryEmit(
-                                PantallaSecundaria.AbrirChat(notif.chatId, "Chat: ${notif.remitenteNombre}")
+                                PantallaSecundaria.AbrirChat(chatId, "Chat: ${notif.remitenteNombre}")
                             )
                         } else {
                             contenedor.solicitudNavegacionSecundaria.tryEmit(

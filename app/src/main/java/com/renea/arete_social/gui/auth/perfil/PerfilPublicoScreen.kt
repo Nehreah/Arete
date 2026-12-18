@@ -83,10 +83,10 @@ fun PerfilPublicoScreen(
     onEncontrarnos: (usuarioId: String, nombre: String, ubicacion: com.renea.arete_social.domain.model.Ubicacion?) -> Unit = { _, _, _ -> }
 ) {
     val estado by viewModel.estado.collectAsState()
-    val publicaciones by viewModel.publicaciones.collectAsState()
+    val publicaciones by viewModel.publicaciones.collectAsStateWithLifecycle()
     val miniaturas by viewModel.miniaturasBitacora.collectAsStateWithLifecycle()
-    val cartasEstado by viewModel.cartas.collectAsState()
-    val libreriaEstado by viewModel.libreria.collectAsState()
+    val cartasEstado by viewModel.cartas.collectAsStateWithLifecycle()
+    val libreriaEstado by viewModel.libreria.collectAsStateWithLifecycle()
     val bluetoothEstado by viewModel.bluetooth.collectAsState()
     var refrescando by remember { mutableStateOf(false) }
     if (estado !is PerfilPublicoUiState.Cargando) refrescando = false

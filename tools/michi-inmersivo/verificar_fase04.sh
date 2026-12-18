@@ -10,7 +10,7 @@ package kotlinx.serialization
 annotation class Serializable
 annotation class SerialName(val value: String)
 KT
-python3 - "$p/domain/util/FormatoDuracion.kt" "$tmp/Duration.kt" <<'PY'
+python3 - core/domain/src/main/kotlin/com/renea/arete_social/domain/util/FormatoDuracion.kt "$tmp/Duration.kt" <<'PY'
 import sys
 from pathlib import Path
 s=Path(sys.argv[1]).read_text(); start=s.index('fun duracionLegible('); end=s.index('\n}',start)+2

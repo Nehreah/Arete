@@ -4,7 +4,7 @@ import android.content.Intent
 import android.provider.OpenableColumns
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.renea.arete_social.feature.comunidades.ArchivoComunidad
+import com.renea.arete_social.domain.model.ArchivoComunidad
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

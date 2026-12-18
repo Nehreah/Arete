@@ -6,7 +6,6 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
-    alias(libs.plugins.ksp)
 }
 
 val keystoreProperties = Properties().apply {
@@ -95,10 +94,6 @@ android {
     }
 }
 
-ksp {
-    arg("room.schemaLocation", "$projectDir/schemas")
-}
-
 // Resuelve el SDK de Robolectric con Gradle sin añadirlo al classpath de las pruebas.
 val robolectricSdk by configurations.creating {
     isCanBeConsumed = false
@@ -106,17 +101,21 @@ val robolectricSdk by configurations.creating {
 }
 
 dependencies {
+    implementation(project(":core:domain"))
+    implementation(project(":core:data"))
+    implementation(project(":feature:chat"))
+    implementation(project(":feature:juegos"))
+    implementation(project(":feature:ahorcado"))
+    implementation(project(":feature:miausnake"))
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.foundation.layout)
     implementation(libs.coil.compose)
 
-    // Room para persistencia local-first (auditoría v3: registro de operaciones, comunidades, claves de época)
-    implementation(libs.androidx.room.runtime)
+    // Los repositorios locales de la app aún coordinan transacciones Room.
     implementation(libs.androidx.room.ktx)
-    ksp(libs.androidx.room.compiler)
 
-    // security-crypto para cifrado de preferencias locales
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    // Compatibilidad: la instrumentación abre directamente el formato de preferencias legado.
+    androidTestImplementation(libs.androidx.security.crypto)
 
     // lifecycle-process: monitorea el estado del proceso completo (foreground/background)
     implementation(libs.androidx.lifecycle.process)

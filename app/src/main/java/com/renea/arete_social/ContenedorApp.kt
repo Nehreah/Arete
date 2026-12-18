@@ -1,18 +1,16 @@
 package com.renea.arete_social
 
-import android.Manifest
 import android.app.ActivityManager
 import android.content.Context
-import android.content.pm.PackageManager
 import android.bluetooth.BluetoothManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.os.Build
-import androidx.core.content.ContextCompat
 import com.renea.arete_social.data.crypto.CifradorE2eeAndroid
+import com.renea.arete_social.data.mesh.CicloTransportesMesh
 import com.renea.arete_social.data.mesh.MessageRouterMesh
 import com.renea.arete_social.data.mesh.RepositorioMensajesHibrido
+import com.renea.arete_social.data.mesh.sync.CicloSincronizacionComunidades
 import com.renea.arete_social.data.mesh.sync.CommunityMeshSyncManager
 import com.renea.arete_social.data.network.wifi.WifiLanMeshBridge
 import com.renea.arete_social.data.proximity.ble.ProximityManagerBle
@@ -49,16 +47,18 @@ import com.renea.arete_social.domain.util.toHex
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import com.renea.arete_social.feature.auth.GestorPerfilEfemero
 import com.renea.arete_social.feature.auth.GestorAmistades
+import com.renea.arete_social.feature.auth.SincronizacionPerfilBitacora
 import com.renea.arete_social.feature.auth.soloPublicacionesVigentes
+import com.renea.arete_social.feature.mensajeria.FabricaChat
 import com.renea.arete_social.gui.mapa.PantallaSecundaria
 
 /**
@@ -120,6 +120,12 @@ class ContenedorApp(private val context: Context) {
         )
     }
 
+    private val moderacionLocal by lazy {
+        RepositorioModeracionLocal(context.applicationContext, usuarioIdConFallback)
+    }
+
+    internal fun bloqueosMichiActuales(): Set<String>? = moderacionLocal.bloqueosMichiActuales()
+
     val modulo by lazy {
         ModuloLocal(
             lugares = RepositorioLugaresLocal(context.applicationContext),
@@ -130,7 +136,7 @@ class ContenedorApp(private val context: Context) {
             encuentros = RepositorioEncuentrosLocal(usuarioIdConFallback),
             publicacionesPerfil = RepositorioPublicacionesPerfilLocal(),
             regiones = RepositorioRegionesLocal(),
-            moderacion = RepositorioModeracionLocal(context.applicationContext, usuarioIdConFallback)
+            moderacion = moderacionLocal
         )
     }
 
@@ -345,6 +351,21 @@ class ContenedorApp(private val context: Context) {
 
     internal fun canalesLocalesAutenticados(usuarioId: String): Set<String> =
         (messageRouter as MessageRouterMesh).canalesLocalesAutenticados(usuarioId)
+
+    internal suspend fun puedeEncontrarseCon(miId: String, otroId: String): Boolean =
+        usuarioIdConFallback() == miId && GestorAmistades.esAmigo(otroId) &&
+            modulo.moderacion.obtenerUsuariosBloqueados().none { resolverIdentidad.mismoUsuario(it, otroId) }
+
+    internal suspend fun recuperarEnlaceEncuentro(miId: String, otroId: String): Boolean =
+        withTimeoutOrNull(6_000L) {
+            if (canalesLocalesAutenticados(otroId).isEmpty()) {
+                gattMensajeria?.forzarConexionConPeer(otroId)
+                while (usuarioIdConFallback() == miId && canalesLocalesAutenticados(otroId).isEmpty()) {
+                    delay(250L)
+                }
+            }
+            usuarioIdConFallback() == miId
+        } == true
 
 
     /** Gestor de sincronización P2P de comunidades sobre red mallada. */
@@ -632,6 +653,20 @@ class ContenedorApp(private val context: Context) {
     )
 
     val mensajes: RepositorioMensajes = mensajesHibrido
+    internal val fabricaChat by lazy {
+        FabricaChat(
+            mensajes = mensajes,
+            usuarios = repositorioUsuarios,
+            cifrador = cifradorE2ee,
+            router = messageRouter,
+            perfiles = resolverPerfiles,
+            identidad = resolverIdentidad,
+            moderacion = modulo.moderacion
+        )
+    }
+    private val cicloSincronizacionComunidades = CicloSincronizacionComunidades(
+        scopeApp, messageRouter, { communityMeshSyncManager }, communityRepositoryLocal
+    )
 
     /**
      * Al recuperar conectividad (o al arrancar con ella) se republica la Outbox pendiente por la red.
@@ -648,37 +683,7 @@ class ContenedorApp(private val context: Context) {
             })
         }
 
-        // Suscripción al flujo P2P de sincronización de comunidades sobre mesh
-        scopeApp.launch {
-            messageRouter.todosLosPaquetesEntrantes()
-                .filter { it.chatId.startsWith(CommunityMeshSyncManager.CHAT_PREFIX) }
-                .catch { /* ignorar errores individuales, no detener el flujo */ }
-                .collect { paquete -> communityMeshSyncManager.procesarPaqueteMesh(paquete) }
-        }
-
-        // Anuncio reactivo de comunidades locales cuando se conectan pares por Bluetooth/LAN
-        scopeApp.launch {
-            messageRouter.peersConectados
-                .filter { it > 0 }
-                .catch { /* ignorar errores de emisión */ }
-                .collect {
-                    runCatching {
-                        communityMeshSyncManager.reintentarEntregasPrivadas()
-                        val comunidades = localDatabase.communityDao().getAllCommunities()
-                        for (c in comunidades) {
-                            val bytes = c.communityIdHex.hexToByteArray()
-                            communityMeshSyncManager.emitirResumenInventario(bytes)
-                            communityMeshSyncManager.emitirTodosLosMiembros(c.communityIdHex)
-                        }
-                    }
-                }
-        }
-        scopeApp.launch {
-            while (true) {
-                kotlinx.coroutines.delay(15_000L)
-                runCatching { communityMeshSyncManager.reintentarEntregasPrivadas() }
-            }
-        }
+        cicloSincronizacionComunidades.iniciarObservacion()
     }
 
     // ─── Wi-Fi LAN: NSD/mDNS + TCP integrado en el mismo MessageRouter ───
@@ -821,6 +826,8 @@ class ContenedorApp(private val context: Context) {
                 bluetoothAdapter = adapter,
                 detectorProximidad = detectorBle,
                 messageRouter = messageRouter,
+                estadoPublicoProveedor = { com.renea.arete_social.data.local.ajustes.AjustesParche.estadoPublico(context) },
+                diagnosticoConexion = BuildConfig.DEBUG,
                 puedeCompartirEstadoPublico = ::puedeCompartirEstadoPublico,
                 onEstadoPeerRecibido = { autor, estado ->
                     gestorLlamadas.recibirEstadoMascotaAutenticado(autor, estado)
@@ -851,40 +858,20 @@ class ContenedorApp(private val context: Context) {
         }
     // ─────────────────────────────────────────────────────────────────────────
 
-    /**
-     * Job de nivel-app que mantiene el BLE scan+advertise activo mientras el mesh esté
-     * iniciado, independientemente de si el MapaViewModel está en el foreground.
-     * Sin esto el SharedFlow WhileSubscribed detiene el BLE cuando la pantalla del mapa
-     * no está visible, y los peers dejan de verse entre sí.
-     */
-    private var jobBleApp: kotlinx.coroutines.Job? = null
-    private var jobBitacoraApp: kotlinx.coroutines.Job? = null
-    private var cuentaBitacoraApp: String? = null
+    private val cicloTransportesMesh = CicloTransportesMesh(
+        context, scopeApp, detectorBle, gattMensajeria, detectorProximidad, wifiLanMesh, internetMesh
+    )
+    private val sincronizacionPerfilBitacora = SincronizacionPerfilBitacora(
+        scope = scopeApp,
+        cuentaActual = usuarioIdConFallback,
+        publicacionesVigentes = GestorPerfilEfemero.publicaciones.soloPublicacionesVigentes(),
+        leerPublicaciones = GestorPerfilEfemero::publicacionesDeCuentaActiva,
+        depurarVencidas = GestorPerfilEfemero::depurarVencidas,
+        actualizarCopia = cachePerfil::actualizarMisEstados,
+        anunciarPerfil = gestorPerfilBle::emitirPerfilActualizado
+    )
 
-    private fun tienePermisoDispositivoConectado(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
-        val btOk = ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED
-        val wifiOk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
-        return btOk || wifiOk
-    }
-
-    private fun tienePermisoBleMinimo(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            return ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        }
-        return ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-    }
-
-    private fun tienePermisoWifiLocal(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
-
-    /** Arranca/reanuda los transportes disponibles. Cada transporte falla de forma aislada. */
+    /** Prepara la cuenta y arranca los transportes disponibles. */
     fun iniciarMesh(iniciarServicio: Boolean = true) {
         // S-01: Cargar la identidad criptográfica del usuario actual antes de anunciar nada en mesh.
         val actualUid = usuarioIdConFallback() ?: return
@@ -894,25 +881,12 @@ class ContenedorApp(private val context: Context) {
                 context.applicationContext, actualUid, com.renea.arete_social.data.local.media.AlmacenMediaPerfil
             )
         }.onFailure { android.util.Log.w("ContenedorApp", "No se pudo abrir la bitácora cifrada") }
-        if (cuentaBitacoraApp != actualUid || jobBitacoraApp?.isActive != true) {
-            jobBitacoraApp?.cancel()
-            cuentaBitacoraApp = actualUid
-            GestorPerfilEfemero.publicacionesDeCuentaActiva(actualUid)?.let {
-                cachePerfil.actualizarMisEstados(actualUid, it)
-            }
-            jobBitacoraApp = scopeApp.launch {
-                GestorPerfilEfemero.publicaciones.soloPublicacionesVigentes().collect {
-                    if (usuarioIdConFallback() != actualUid || !GestorPerfilEfemero.depurarVencidas(actualUid)) return@collect
-                    val actuales = GestorPerfilEfemero.publicacionesDeCuentaActiva(actualUid) ?: return@collect
-                    if (cachePerfil.actualizarMisEstados(actualUid, actuales)) gestorPerfilBle.emitirPerfilActualizado()
-                }
-            }
-        }
+        sincronizacionPerfilBitacora.iniciar(actualUid)
         identityManager.abrirCuenta(context, actualUid)
         gestorIdentidad.cambiarUsuario(actualUid)
         com.renea.arete_social.data.local.perfil.GestorInteresesUsuario.establecerUsuario(actualUid)
         com.renea.arete_social.feature.auth.GestorAmistades.inicializar(context.applicationContext, actualUid)
-        scopeApp.launch { runCatching { communityRepositoryLocal.rehydrateAllEpochKeys() } }
+        cicloSincronizacionComunidades.cargarClavesDeSesion()
         gestorAutoPausaUbicacion.iniciar()
         gestorPerfilBle.iniciar()
         gestorPerfilMediaBle.iniciar()
@@ -922,31 +896,7 @@ class ContenedorApp(private val context: Context) {
         gestorVisitasMesh.iniciar()
         receptorInvitacionesMichi.iniciar(actualUid)
 
-        // Android 14+ exige al menos un permiso de dispositivo conectado antes de iniciar un FGS
-        // con foregroundServiceType="connectedDevice". Si se llama antes de los permisos, se pospone
-        // hasta que MapaScreen vuelva a invocar iniciarMesh() tras concederlos.
-        if (iniciarServicio && tienePermisoDispositivoConectado()) {
-            com.renea.arete_social.data.mesh.MeshForegroundService.iniciar(context.applicationContext)
-        }
-        if (tienePermisoBleMinimo()) {
-            detectorBle.iniciar()
-            gattMensajeria?.iniciar()
-            // Mantener el BLE activo a nivel de app: una suscripción persistente al flujo compartido
-            // garantiza que el scan+advertise no se detenga cuando el MapaViewModel se destruye.
-            if (jobBleApp?.isActive != true) {
-                jobBleApp = scopeApp.launch {
-                    detectorProximidad.descubrir()
-                        .catch { android.util.Log.w("AntiRedBle", "Error en suscripción BLE de app: ${it.message}") }
-                        .collect { /* solo mantener la suscripción viva */ }
-                }
-            }
-        }
-        if (tienePermisoWifiLocal()) {
-            runCatching { wifiLanMesh.start() }
-                .onFailure { android.util.Log.w("AntiRedNetwork", "No se pudo iniciar Wi-Fi LAN", it) }
-        }
-        runCatching { internetMesh.start() }
-            .onFailure { android.util.Log.w("AntiRedInternet", "No se pudo iniciar Internet Mesh", it) }
+        cicloTransportesMesh.iniciar(iniciarServicio)
     }
 
     /**
@@ -955,13 +905,9 @@ class ContenedorApp(private val context: Context) {
      * usuario que ya cerró sesión.
      */
     fun detenerMesh() {
-        jobBitacoraApp?.cancel()
-        jobBitacoraApp = null
-        cuentaBitacoraApp = null
+        sincronizacionPerfilBitacora.detener()
         com.renea.arete_social.feature.auth.GestorPerfilEfemero.limpiar()
-        // Cancelar la suscripción BLE de nivel-app al cerrar sesión.
-        jobBleApp?.cancel()
-        jobBleApp = null
+        cicloTransportesMesh.cancelarDescubrimiento()
         gestorAutoPausaUbicacion.detener()
         gestorPerfilBle.detener()
         gestorPerfilMediaBle.detener()
@@ -976,13 +922,11 @@ class ContenedorApp(private val context: Context) {
         servicioModoSuper.detener()
         gestorPasesBle.reiniciar()
         scopeApp.launch { runCatching { servicioDescubrimiento.limpiar() } }
-        gattMensajeria?.detener()
-        detectorBle.detener()
+        cicloTransportesMesh.detenerBle()
         detectorProximidad.limpiarEstadosMichi()
         ultimoDescubrimientoPorPar.clear()
         ultimoNombreDescubiertoPorPar.clear()
-        wifiLanMesh.close()
-        internetMesh.close()
+        cicloTransportesMesh.detenerRed()
         messageRouter.reiniciar()
         mensajesHibrido.reiniciarSesion()
         com.renea.arete_social.data.local.perfil.GestorInteresesUsuario.limpiarSesion()
@@ -991,14 +935,14 @@ class ContenedorApp(private val context: Context) {
             runCatching { resolverPerfiles.limpiarAlCerrarSesion() }
         }
         // S-01: Descargar claves de identidad mesh y épocas de memoria para que no persistan entre cuentas.
-        communityRepositoryLocal.clearSessionCache()
+        cicloSincronizacionComunidades.limpiarClavesDeSesion()
         identityManager.liberarCuenta()
         gestorIdentidad.limpiarIdentidad()
         // S-05: Colgar llamada activa y limpiar estado de audio/sesión de llamadas.
         gestorLlamadas.limpiarSesion()
         // S-06: Limpiar ajustes de parche efímeros (compartidos entre usuarios si no se borran).
         com.renea.arete_social.data.local.ajustes.AjustesParche.limpiar(context.applicationContext)
-        com.renea.arete_social.data.mesh.MeshForegroundService.detener(context.applicationContext)
+        cicloTransportesMesh.detenerServicio()
     }
 
     /** Equivale a «Borrar datos» en Android. El sistema detiene el proceso y borra el sandbox. */

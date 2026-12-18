@@ -11,7 +11,7 @@ import com.renea.arete_social.data.protocol.OwnerSpine
 import com.renea.arete_social.domain.model.Comunidad
 import com.renea.arete_social.domain.repository.RepositorioComunidades
 import com.renea.arete_social.domain.util.toHex
-import com.renea.arete_social.feature.comunidades.ArchivoComunidad
+import com.renea.arete_social.domain.model.ArchivoComunidad
 import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
 import io.mockk.coEvery
 import io.mockk.coVerify

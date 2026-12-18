@@ -15,6 +15,8 @@ import com.renea.arete_social.domain.model.SeccionHeader
 import com.renea.arete_social.domain.model.SnapshotPerfil
 import com.renea.arete_social.domain.model.TipoSeccionPerfil
 import com.renea.arete_social.domain.model.VIGENCIA_BITACORA_MS
+import com.renea.arete_social.domain.repository.ConsultarPerfilCercano
+import com.renea.arete_social.domain.repository.ResultadoConsultaPerfilCercano
 import com.renea.arete_social.domain.util.fragmentosUtf8
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -66,7 +68,7 @@ class GestorPerfilBle(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val onPerfilRecibido: (suspend (SnapshotPerfil) -> Unit)? = null,
     private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
-) {
+) : ConsultarPerfilCercano {
     private class EntradaChunks(
         val chunks: Array<String?>,
         val creadoMs: Long = System.currentTimeMillis()
@@ -97,7 +99,7 @@ class GestorPerfilBle(
                 }
                 .collect { paquete ->
                     runCatching { procesar(paquete) }
-                        .onFailure { avisar("Paquete de perfil ignorado: ${it.message}") }
+                        .onFailure { avisar("Paquete de perfil ignorado (${it.javaClass.simpleName})") }
                 }
         }
     }
@@ -167,7 +169,7 @@ class GestorPerfilBle(
                 enviar(paquete)
                 Log.d(TAG, "Perfil actualizado emitido por broadcast (manifiesto v2, peers=${router.peersConectados.value})")
             }.onFailure { e ->
-                Log.w(TAG, "No se pudo emitir perfil actualizado: ${e.message}")
+                Log.w(TAG, "No se pudo emitir perfil actualizado (${e.javaClass.simpleName})")
             }
         }
     }
@@ -216,7 +218,8 @@ class GestorPerfilBle(
 
             // 2. Respuesta de Manifiesto v2 (directa o broadcast a peers)
             ProtocoloPerfilV2.decodificarManifiesto(p.contenido)?.let { manifiesto ->
-                val paraMi = p.destinatarioId == null || p.destinatarioId.isBlank() || coinciden(p.destinatarioId, miId)
+                val destinatario = p.destinatarioId
+                val paraMi = destinatario.isNullOrBlank() || coinciden(destinatario, miId)
                 if (paraMi && (coinciden(manifiesto.usuarioId, p.remitenteId) || manifiesto.usuarioId == p.remitenteId)) {
                     procesarManifiestoEntrante(manifiesto, p, miId)
                 }
@@ -277,7 +280,7 @@ class GestorPerfilBle(
         if (!coinciden(p.destinatarioId, miId)) return
         val datos = ProtocoloPerfilBle.decodificarDatos(p.contenido) ?: return
         if (!coinciden(datos.usuarioId, p.remitenteId)) {
-            avisar("Perfil de ${datos.usuarioId} enviado por ${p.remitenteId}: descartado")
+            avisar("Perfil descartado: el remitente no coincide con el autor")
             return
         }
         val persistido = cache.recibido(datos.usuarioId)
@@ -630,6 +633,14 @@ class GestorPerfilBle(
      * Pide por Bluetooth el perfil de [duenoId] y espera su respuesta unos segundos.
      * En v2 emite petición de manifiesto; en v1 emite petición tradicional.
      */
+    override suspend fun consultar(usuarioId: String): ResultadoConsultaPerfilCercano =
+        when (solicitar(usuarioId)) {
+            is ResultadoPerfilBle.Recibido, is ResultadoPerfilBle.ManifiestoRecibido ->
+                ResultadoConsultaPerfilCercano.Actualizado
+            ResultadoPerfilBle.SinDispositivos -> ResultadoConsultaPerfilCercano.SinDispositivos
+            ResultadoPerfilBle.SinRespuesta -> ResultadoConsultaPerfilCercano.SinRespuesta
+        }
+
     suspend fun solicitar(duenoId: String): ResultadoPerfilBle {
         val miId = miIdProveedor() ?: return ResultadoPerfilBle.SinDispositivos
         if (router.peersConectados.value == 0) return ResultadoPerfilBle.SinDispositivos

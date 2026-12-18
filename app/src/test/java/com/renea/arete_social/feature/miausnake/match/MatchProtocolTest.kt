@@ -1,5 +1,7 @@
 package com.renea.arete_social.feature.miausnake.match
 
+import com.renea.arete_social.feature.miausnake.FuentesMiauSnake
+
 import com.renea.arete_social.feature.miausnake.core.Challenge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -51,9 +53,10 @@ class MatchProtocolTest {
 
     /** match/ (salvo nada) no usa Android ni Compose: se prueba en JVM y se puede mover. */
     @Test fun `el paquete match no importa Android`() {
-        val dir = listOf(File("src/main/java/com/renea/arete_social/feature/miausnake/match"), File("app/src/main/java/com/renea/arete_social/feature/miausnake/match")).firstOrNull { it.exists() }
-        if (dir == null || !dir.exists()) return
-        for (f in dir.listFiles { x -> x.extension == "kt" }!!) {
+        val dir = File(FuentesMiauSnake.biblioteca, "match")
+        val archivos = dir.listFiles { x -> x.extension == "kt" }.orEmpty()
+        assertTrue(archivos.isNotEmpty())
+        for (f in archivos) {
             val bad = f.readLines().filter { it.startsWith("import android.") || it.startsWith("import androidx.") }
             assertTrue("${f.name}: $bad", bad.isEmpty())
         }

@@ -13,7 +13,7 @@ class AhorcadoFase3GuardTest {
     private fun raiz(): File = File(modulo(), "src/main/java/com/renea/arete_social/feature/ahorcado")
 
     private fun fuentes(sub: String? = null): List<File> =
-        (if (sub == null) raiz() else File(raiz(), sub)).walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+        FuentesAhorcado(modulo()).listar(sub ?: ".")
 
     private fun imports(f: File) = f.readLines().filter { it.trim().startsWith("import ") }
 

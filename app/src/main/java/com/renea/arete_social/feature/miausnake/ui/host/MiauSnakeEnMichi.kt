@@ -88,6 +88,7 @@ import com.renea.arete_social.feature.miausnake.ui.play.SnakeIconButton
 import com.renea.arete_social.feature.miausnake.ui.play.SnakeIcons
 import com.renea.arete_social.feature.miausnake.ui.play.SnakeProgressBar
 import com.renea.arete_social.feature.miausnake.ui.play.SnakeText
+import com.renea.arete_social.feature.miausnake.ui.play.SnakeNotice
 import com.renea.arete_social.feature.miausnake.ui.spike.CellSizeSpike
 import com.renea.arete_social.feature.miausnake.ui.theme.GamePalette
 import com.renea.arete_social.feature.miausnake.ui.theme.PixelArtTheme
@@ -651,13 +652,13 @@ private fun MenuSnake(
 
         when (estado) {
             is SnakeSesionUi.NoDisponible -> Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Aviso(
+                SnakeNotice(
                     estado.motivo.texto(nombre) + " Puedes jugar en modo práctica sin recompensa.",
                     palette
                 )
             }
             is SnakeSesionUi.ErrorCarga -> Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Aviso(
+                SnakeNotice(
                     "No se pudo abrir Miau Snake. Inténtalo de nuevo o vuelve a $nombre." +
                         (estado.causa.message?.takeIf { it.isNotBlank() }?.let { "\n($it)" } ?: ""),
                     palette
@@ -1068,7 +1069,7 @@ private fun TabMapas(
 
             val cat = catalogo.getOrNull()
             if (cat == null) {
-                Aviso(
+                SnakeNotice(
                     "No se pudieron cargar los mapas." + (catalogo.exceptionOrNull()?.message?.let { "\n($it)" } ?: ""),
                     palette
                 )
@@ -1426,20 +1427,5 @@ private fun SnakeBottomNav(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun Aviso(texto: String, palette: GamePalette) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .border(1.dp, palette.food.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-            .background(palette.accentSoft)
-            .padding(12.dp),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        SnakeText(texto, palette, size = 13)
     }
 }

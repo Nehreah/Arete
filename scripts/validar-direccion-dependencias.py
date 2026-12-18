@@ -6,23 +6,58 @@ from pathlib import Path
 
 
 SCRIPTS = Path(__file__).resolve().parent
-FUENTES = SCRIPTS.parent / "app/src/main/java/com/renea/arete_social"
+ROOT = SCRIPTS.parent
+FUENTES_APP = ROOT / "app/src/main/java/com/renea/arete_social"
+FUENTES_DOMINIO = ROOT / "core/domain/src/main/kotlin/com/renea/arete_social"
+FUENTES_DATOS = ROOT / "core/data/src/main/kotlin/com/renea/arete_social"
+FUENTES_CHAT = ROOT / "feature/chat/src/main/kotlin/com/renea/arete_social"
+FUENTES_JUEGOS = ROOT / "feature/juegos/src/main/kotlin/com/renea/arete_social"
+FUENTES_AHORCADO = ROOT / "feature/ahorcado/src/main/kotlin/com/renea/arete_social"
+FUENTES_SNAKE = ROOT / "feature/miausnake/src/main/kotlin/com/renea/arete_social"
 PAQUETE = "com.renea.arete_social."
 IMPORT = re.compile(r"^[ \t]*import[ \t]+([^\s;]+)", re.MULTILINE)
 REGLAS = {
-    "domain": ("android.", "androidx."),
-    "feature": (PAQUETE + "data.",),
-    "gui": (PAQUETE + "data.",),
+    (FUENTES_DOMINIO, "domain"): ("android.", "androidx.", PAQUETE + "data.", PAQUETE + "feature.", PAQUETE + "gui."),
+    (FUENTES_DATOS, "data"): (PAQUETE + "feature.", PAQUETE + "gui."),
+    (FUENTES_DATOS, "util"): (PAQUETE + "feature.", PAQUETE + "gui."),
+    (FUENTES_CHAT, "feature"): (PAQUETE + "data.", PAQUETE + "gui."),
+    (FUENTES_JUEGOS, "feature"): ("android.", "androidx.", PAQUETE + "data.", PAQUETE + "gui.",
+                                 PAQUETE + "feature.ahorcado.", PAQUETE + "feature.miausnake."),
+    (FUENTES_AHORCADO, "feature"): ("android.", "androidx.", PAQUETE + "data.", PAQUETE + "gui.",
+                                    PAQUETE + "feature.miausnake.", PAQUETE + "feature.tamagotchi."),
+    (FUENTES_SNAKE, "feature"): ("android.", "androidx.", PAQUETE + "data.", PAQUETE + "gui.",
+                                PAQUETE + "feature.ahorcado.", PAQUETE + "feature.tamagotchi."),
+    (FUENTES_APP, "feature"): (PAQUETE + "data.",),
+    (FUENTES_APP, "gui"): (PAQUETE + "data.",),
 }
 
 
 def main():
+    if not (FUENTES_DOMINIO / "domain").is_dir() or (FUENTES_APP / "domain").exists():
+        print("El código de dominio debe vivir en :core:domain.")
+        return 1
+    if not (FUENTES_DATOS / "data").is_dir():
+        print("No se encontraron las fuentes de :core:data.")
+        return 1
+    if not (FUENTES_CHAT / "feature").is_dir():
+        print("No se encontraron las fuentes de :feature:chat.")
+        return 1
+    if not (FUENTES_JUEGOS / "feature").is_dir():
+        print("No se encontraron las fuentes de :feature:juegos.")
+        return 1
+    if not (FUENTES_AHORCADO / "feature").is_dir():
+        print("No se encontraron las fuentes de :feature:ahorcado.")
+        return 1
+    if not (FUENTES_SNAKE / "feature").is_dir():
+        print("No se encontraron las fuentes de :feature:miausnake.")
+        return 1
+
     actuales = set()
-    for capa, prefijos in REGLAS.items():
-        for archivo in (FUENTES / capa).rglob("*.kt"):
+    for (fuentes, capa), prefijos in REGLAS.items():
+        for archivo in (fuentes / capa).rglob("*.kt"):
             for dependencia in IMPORT.findall(archivo.read_text(encoding="utf-8")):
                 if dependencia.startswith(prefijos):
-                    ruta = archivo.relative_to(FUENTES).as_posix()
+                    ruta = archivo.relative_to(fuentes).as_posix()
                     actuales.add(f"{ruta}\t{dependencia.removeprefix(PAQUETE)}")
 
     permitidos = set((SCRIPTS / "direccion-dependencias-baseline.tsv").read_text(

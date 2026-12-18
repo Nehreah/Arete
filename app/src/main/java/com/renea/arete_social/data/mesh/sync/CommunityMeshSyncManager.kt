@@ -48,7 +48,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.builtins.ListSerializer
-import com.renea.arete_social.feature.comunidades.PublicacionMuro
+import com.renea.arete_social.domain.model.PublicacionMuro
 import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
 import java.security.KeyFactory
 import java.security.MessageDigest
@@ -454,14 +454,16 @@ class CommunityMeshSyncManager(
             for (item in dao.pendingDeliveries(senderIk, now)) {
                 if (miUsuarioIdProveedor() != remitente || miIkHexSeguro() != senderIk) return@withLock
                 val comunidad = database.communityDao().getCommunity(item.communityId)
-                val solicitudIngreso = item.controlPayload?.startsWith(PREFIX_PRIVATE_JOIN_REQ) == true
-                val retiro = item.controlPayload?.startsWith(PREFIX_PRIVATE_LEAVE) == true
+                val controlPayload = item.controlPayload
+                val epochId = item.epochId
+                val solicitudIngreso = controlPayload?.startsWith(PREFIX_PRIVATE_JOIN_REQ) == true
+                val retiro = controlPayload?.startsWith(PREFIX_PRIVATE_LEAVE) == true
                 val puedeEnviar = comunidad != null && !comunidad.isDissolved && if (solicitudIngreso) {
                     database.communityDao().getMember(item.communityId, senderIk)?.status == "REQUESTED"
                 } else if (retiro) {
                     database.communityDao().getMember(item.communityId, senderIk)?.status == "LEFT"
                 } else esMiembroAutorizado(item.communityId, remitente, comunidad, soloAdmin = true)
-                val comprobarReceptor = item.epochId != null || item.controlPayload?.startsWith(PREFIX_PRIVATE_MEMBER_OP) == true
+                val comprobarReceptor = epochId != null || controlPayload?.startsWith(PREFIX_PRIVATE_MEMBER_OP) == true
                 val puedeRecibir = !comprobarReceptor || comunidad != null &&
                     esMiembroAutorizado(item.communityId, item.recipientIk, comunidad, soloAdmin = false)
                 if (!puedeEnviar || !puedeRecibir) {
@@ -471,18 +473,18 @@ class CommunityMeshSyncManager(
                 dao.deferDelivery(item.opId, item.recipientIk, now + 15_000L)
                 val destino = if (item.recipientIk.startsWith(RECIPIENT_USER)) item.recipientIk.removePrefix(RECIPIENT_USER)
                     else usuarioConocidoDeIk(item.recipientIk) ?: continue
-                if (item.controlPayload != null) {
+                if (controlPayload != null) {
                     enviarPorMalla(PaqueteMesh(
                         id = UUID.randomUUID().toString(),
                         chatId = "$CHAT_PREFIX${item.communityId}",
                         remitenteId = remitente,
                         destinatarioId = destino,
-                        contenido = item.controlPayload
+                        contenido = controlPayload
                     ))
                     continue
                 }
                 val operacion = dao.getOperation(item.opId)?.let(::entityToEnvelope) ?: continue
-                if (item.epochId == null) {
+                if (epochId == null) {
                     enviarPorMalla(PaqueteMesh(
                         id = UUID.randomUUID().toString(),
                         chatId = "$CHAT_PREFIX${item.communityId}",
@@ -491,12 +493,12 @@ class CommunityMeshSyncManager(
                         contenido = "$PREFIX_PRIVATE_REVOCATION${operacion.encodeFullOperation().toHex()}"
                     ))
                 } else {
-                    val key = repo.readDeliveryKey(item.communityId, item.epochId) ?: continue
+                    val key = repo.readDeliveryKey(item.communityId, epochId) ?: continue
                     val previa = item.precedingOpId?.let { dao.getOperation(it) }?.let(::entityToEnvelope)
                     if (item.precedingOpId != null && previa == null) continue
                     try {
                         entregarClaveEpocaAMiembro(
-                            item.communityId, item.epochId.hexToByteArray(), key, item.recipientIk,
+                            item.communityId, epochId.hexToByteArray(), key, item.recipientIk,
                             targetUsuarioId = destino, opsIncluidas = listOfNotNull(previa, operacion)
                         )
                     } finally {
@@ -752,6 +754,10 @@ class CommunityMeshSyncManager(
             if (pub.miniaturaFirmada != null || !esMiembroAutorizado(id, remitente, comunidad, soloAdmin = false) ||
                 (pub.autorId != remitente && resolverIdentidad?.mismoUsuario(pub.autorId, remitente) != true)
             ) return false
+        }
+        if (pub.oficial) {
+            val autorIk = if (pub.firmaAutor != null) pub.autorId else resolverIdentidad?.ikDe(pub.autorId) ?: pub.autorId
+            if (communityRepositoryLocal?.puedePublicarGaceta(id, autorIk) != true) return false
         }
         val anterior = GestorMuroComunidades.obtenerPublicaciones(id).firstOrNull { it.id == pub.id }
         if (anterior?.firmaAutor != null && (anterior.imagenUri != null || pub.miniaturaFirmada == null)) {

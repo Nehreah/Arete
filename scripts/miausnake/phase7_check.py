@@ -16,10 +16,11 @@ def add(ok, nombre, detalle="", nivel="BLOQUEO"):
     res.append(("OK" if ok else nivel, nombre, detalle))
 
 def kt_files():
-    for d, _, fs in os.walk(SRC):
-        for f in fs:
-            if f.endswith(".kt"):
-                yield os.path.join(d, f)
+    for ruta in (SRC, os.path.join(ROOT, "feature", "miausnake", "src")):
+        for d, _, fs in os.walk(ruta):
+            for f in fs:
+                if f.endswith(".kt"):
+                    yield os.path.join(d, f)
 
 def read(p):
     with open(p, encoding="utf8") as h:
@@ -113,7 +114,7 @@ infr = check_assets(ROOT)
 add(not infr, "Assets pixel art inventariados e íntegros", "; ".join(infr))
 
 # 4. Función cercana apagada por defecto
-ff = read(os.path.join(SRC, "main/java/com/renea/arete_social/domain/model/FeatureFlags.kt"))
+ff = read(os.path.join(ROOT, "core/domain/src/main/kotlin/com/renea/arete_social/domain/model/FeatureFlags.kt"))
 add(bool(re.search(r"var\s+MIAUSNAKE_CERCANIA\s*:\s*Boolean\s*=\s*false", ff)),
     "MIAUSNAKE_CERCANIA = false (la Fase 6 no pasó su puerta)",
     "Pendiente de validación física antes de distribuir", "AVISO" if "--ci" in sys.argv[2:] else "BLOQUEO")

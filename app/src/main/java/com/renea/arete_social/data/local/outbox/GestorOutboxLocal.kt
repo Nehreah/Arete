@@ -251,16 +251,18 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
             AND r.id_mensaje = $TABLA_OUTBOX.id AND r.pendiente = 1)
         """.trimIndent()
 
-    suspend fun obtenerPendientes(miId: String, limite: Int): List<MensajeOutbox> =
+    suspend fun obtenerPendientes(miId: String, limite: Int, destinatario: String? = null): List<MensajeOutbox> =
         withContext(Dispatchers.IO) {
+            val filtroDestinatario = if (destinatario == null) "" else "AND destinatario_id = ? COLLATE NOCASE"
             consultar(
                 """
                 remitente_id = ? AND cuenta_local IN ('', ?) AND proximo_intento <= ? AND (
                     estado IN ('PENDIENTE', 'ACEPTADO_POR_ENLACE', 'PUBLICADO_POR_ENLACE')
                     OR (estado = 'REPLICADO' AND $replicaPendiente)
                 )
+                $filtroDestinatario
                 """.trimIndent(),
-                arrayOf(miId, miId, System.currentTimeMillis().toString()),
+                (listOf(miId, miId, System.currentTimeMillis().toString()) + listOfNotNull(destinatario)).toTypedArray(),
                 orden = "proximo_intento ASC, timestamp ASC, id ASC",
                 limite = limite.toString()
             )

@@ -13,11 +13,12 @@ import com.renea.arete_social.domain.model.ObraLibreria
 import com.renea.arete_social.domain.model.PublicacionPerfil
 import com.renea.arete_social.domain.model.TipoReporte
 import com.renea.arete_social.domain.model.aObras
-import com.renea.arete_social.data.local.perfil.CachePerfilLocal
-import com.renea.arete_social.data.mesh.GestorPerfilBle
-import com.renea.arete_social.data.mesh.ResultadoPerfilBle
 import com.renea.arete_social.domain.model.conLikeDe
 import com.renea.arete_social.domain.repository.AmistadesServidor
+import com.renea.arete_social.domain.repository.ConsultarPerfilCercano
+import com.renea.arete_social.domain.repository.CopiasPerfilCercano
+import com.renea.arete_social.domain.repository.PerfilesLocales
+import com.renea.arete_social.domain.repository.ResultadoConsultaPerfilCercano
 import com.renea.arete_social.domain.repository.RepositorioAmistades
 import com.renea.arete_social.domain.repository.RepositorioCartas
 import com.renea.arete_social.domain.repository.RepositorioLibreria
@@ -72,10 +73,10 @@ class PerfilPublicoViewModel(
     private val repositorioPublicaciones: RepositorioPublicacionesPerfil? = null,
     private val repositorioLibreria: RepositorioLibreria? = null,
     // Perfil en texto por Bluetooth (sin internet; sin fotos ni PDF).
-    private val gestorPerfilBle: GestorPerfilBle? = null,
-    private val cachePerfil: CachePerfilLocal? = null,
+    private val consultarPerfilCercano: ConsultarPerfilCercano? = null,
+    private val cachePerfil: CopiasPerfilCercano? = null,
     // Persistencia y caché local completa de perfiles (amigos y contactos) para visualización inmediata offline
-    private val cacheUsuariosLocal: com.renea.arete_social.data.local.perfil.CacheUsuariosLocal? = null,
+    private val cacheUsuariosLocal: PerfilesLocales? = null,
     private val repositorioModeracion: RepositorioModeracion? = null,
     private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
     private val observarMiniaturas: ((String, String) -> Flow<Map<String, EstadoMiniaturaPerfil>>)? = null,
@@ -93,8 +94,7 @@ class PerfilPublicoViewModel(
 
     private val sesionLocal = usuarioIdActual.startsWith("invitado-local-")
     private val amistadesEnServidor = repositorioAmistades != null && !sesionLocal
-    private val publicacionesEnServidor = repositorioPublicaciones != null && !sesionLocal &&
-        repositorioPublicaciones !is com.renea.arete_social.data.local.perfil.RepositorioPublicacionesPerfilLocal
+    private val publicacionesEnServidor = repositorioPublicaciones?.disponibleEnServidor == true && !sesionLocal
 
     // Las cartas funcionan P2P entre amistades sobre la malla local o en servidor.
     private val cartasDisponibles = repositorioCartas != null && usuarioId != usuarioIdActual
@@ -119,7 +119,7 @@ class PerfilPublicoViewModel(
 
     // Bluetooth disponible mirando a otra persona cuando el gestor está activo
     private val bluetoothDisponible: Boolean
-        get() = gestorPerfilBle != null && cachePerfil != null && usuarioId != usuarioIdActual
+        get() = consultarPerfilCercano != null && cachePerfil != null && usuarioId != usuarioIdActual
 
     init {
         cargarCartas()
@@ -332,11 +332,19 @@ class PerfilPublicoViewModel(
                 _estado.update {
                     if (it is PerfilPublicoUiState.Listo) it.copy(
                         estaBloqueado = if (bloquearTambien) true else it.estaBloqueado,
-                        avisoModeracion = "Reporte enviado. Nuestro equipo lo revisará en menos de 24 horas."
+                        avisoModeracion = "Reporte enviado.",
+                        error = null
                     ) else it
                 }
-            }.onFailure {
-                avisar(it.message ?: "No se pudo enviar el reporte.")
+            }.onFailure { fallo ->
+                val bloqueado = if (bloquearTambien) runCatching { repo.estaBloqueado(usuarioId) }.getOrNull() else null
+                _estado.update {
+                    if (it is PerfilPublicoUiState.Listo) it.copy(
+                        estaBloqueado = bloqueado ?: it.estaBloqueado,
+                        avisoModeracion = null,
+                        error = fallo.message ?: "No se pudo enviar el reporte."
+                    ) else it
+                }
             }
         }
     }
@@ -553,21 +561,20 @@ class PerfilPublicoViewModel(
      * misma y si su perfil es público, o privado y eres su amistad; llega únicamente texto (sin fotos ni PDF).
      */
     fun buscarPorBluetooth() {
-        val gestor = gestorPerfilBle ?: return
+        val consulta = consultarPerfilCercano ?: return
         if (!bluetoothDisponible || _bluetooth.value.buscando) return
         _bluetooth.update { it.copy(buscando = true, mensaje = null) }
         viewModelScope.launch {
-            val resultado = runCatching { gestor.solicitar(usuarioId) }.getOrNull()
+            val resultado = runCatching { consulta.consultar(usuarioId) }.getOrNull()
             when (resultado) {
-                is ResultadoPerfilBle.Recibido,
-                is ResultadoPerfilBle.ManifiestoRecibido -> {
+                ResultadoConsultaPerfilCercano.Actualizado -> {
                     aplicarCopiaBluetooth()
                     _bluetooth.update { it.copy(buscando = false, mensaje = null) }
                 }
-                ResultadoPerfilBle.SinDispositivos -> _bluetooth.update {
+                ResultadoConsultaPerfilCercano.SinDispositivos -> _bluetooth.update {
                     it.copy(buscando = false, mensaje = "No hay dispositivos cercanos conectados por Bluetooth.")
                 }
-                ResultadoPerfilBle.SinRespuesta, null -> _bluetooth.update {
+                ResultadoConsultaPerfilCercano.SinRespuesta, null -> _bluetooth.update {
                     it.copy(
                         buscando = false,
                         mensaje = "No respondió. Debe estar cerca, con la app abierta y, si su perfil es privado, ser tu amistad."

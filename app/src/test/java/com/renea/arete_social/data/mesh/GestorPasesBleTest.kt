@@ -28,12 +28,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Router de mentira: guarda lo que se envía y permite «recibir» paquetes. */
-internal class RouterFalso : MessageRouter {
+internal class RouterFalso(private val parDirigido: String? = null) : MessageRouter {
     val enviados = mutableListOf<PaqueteMesh>()
+    val enviadosDirigidos = mutableListOf<PaqueteMesh>()
     val entrantes = MutableSharedFlow<PaqueteMesh>(extraBufferCapacity = 16)
 
     override suspend fun enrutar(paquete: PaqueteMesh, origenMac: String?) = Unit
     override suspend fun reenviar(paquete: PaqueteMesh) { enviados += paquete }
+    override suspend fun enviarPorTransporte(
+        destinatarioId: String,
+        paquete: PaqueteMesh,
+        canalesPermitidos: Set<String>?
+    ): Boolean {
+        if (destinatarioId != parDirigido || paquete.destinatarioId != parDirigido ||
+            canalesPermitidos?.contains("ble") != true
+        ) return false
+        enviadosDirigidos += paquete
+        return true
+    }
     override fun paquetesEntrantes(chatId: String): Flow<PaqueteMesh> = entrantes.asSharedFlow().filter { it.chatId == chatId }
     override fun todosLosPaquetesEntrantes(): Flow<PaqueteMesh> = entrantes.asSharedFlow()
     override fun paquetesParaMi(miId: String): Flow<PaqueteMesh> = entrantes.asSharedFlow()

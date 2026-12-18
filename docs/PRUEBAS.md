@@ -13,7 +13,7 @@ Ejecuta los comandos desde la raíz con JDK 21 y el Android SDK que declara [`ap
 | Datos y migraciones | `AppLocalDatabaseMigrationTest` y pruebas instrumentadas de Keystore, alta de comunidad, RSVP, outbox y borrado desde Ajustes. | Actualizaciones desde instalaciones previas con datos representativos y cambios de cuenta. |
 
 ```sh
-./gradlew :app:testDebugUnitTest
+./gradlew :core:domain:test :feature:juegos:test :feature:ahorcado:test :feature:miausnake:test testDebugUnitTest
 ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
 python3 scripts/validar-integridad-entrega.py
 python3 scripts/validar-descentralizacion-soberana.py

@@ -66,12 +66,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.renea.arete_social.domain.model.Comunidad
-import com.renea.arete_social.feature.comunidades.ArchivoComunidad
+import com.renea.arete_social.domain.model.ArchivoComunidad
 import com.renea.arete_social.feature.comunidades.ComunidadDetalleUiState
 import com.renea.arete_social.feature.comunidades.ComunidadDetalleViewModel
 import com.renea.arete_social.feature.comunidades.EventoComunidad
 import com.renea.arete_social.feature.comunidades.MiembroComunidad
-import com.renea.arete_social.feature.comunidades.PublicacionMuro
+import com.renea.arete_social.domain.model.PublicacionMuro
 
 /**
  * Pantalla de Detalle de Comunidad profesional y conectada a datos reales:
@@ -735,7 +735,8 @@ private fun ComunidadDetalleContenido(
                 }
 
                 // FEED DE PUBLICACIONES DE LA GACETA
-                if (publicaciones.isEmpty()) {
+                val oficiales = publicaciones.filter { it.oficial }
+                if (oficiales.isEmpty()) {
                     item {
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
@@ -753,7 +754,7 @@ private fun ComunidadDetalleContenido(
                         }
                     }
                 } else {
-                    items(publicaciones, key = { it.id }) { pub ->
+                    items(oficiales, key = { it.id }) { pub ->
                         PublicacionMuroCardItem(
                             pub = pub,
                             onToggleLike = { onToggleLike(pub.id) }

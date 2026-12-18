@@ -3,7 +3,7 @@ package com.renea.arete_social.data.mesh.sync
 import com.renea.arete_social.data.identity.IdentityManager
 import com.renea.arete_social.domain.util.hexToByteArray
 import com.renea.arete_social.domain.util.toHex
-import com.renea.arete_social.feature.comunidades.PublicacionMuro
+import com.renea.arete_social.domain.model.PublicacionMuro
 import kotlinx.serialization.json.Json
 
 internal class FirmaPublicacionMuro(private val identidad: IdentityManager) {

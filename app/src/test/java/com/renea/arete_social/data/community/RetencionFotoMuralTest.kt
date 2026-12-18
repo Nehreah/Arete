@@ -2,7 +2,7 @@ package com.renea.arete_social.data.community
 
 import android.graphics.Bitmap
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
-import com.renea.arete_social.feature.comunidades.PublicacionMuro
+import com.renea.arete_social.domain.model.PublicacionMuro
 import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
 import java.io.ByteArrayOutputStream
 import java.io.File

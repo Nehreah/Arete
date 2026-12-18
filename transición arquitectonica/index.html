@@ -182,11 +182,12 @@
 :feature:eventos     creación y participación
 :feature:cercania    radar y pares cercanos
 :feature:michi       cuidado, hábitat y juegos
-:feature:miausnake   reglas y pantallas del juego
-:feature:ahorcado    reglas y pantallas del juego</code></pre>
+ :feature:miausnake   motor, retos y partidas del juego
+ :feature:ahorcado    reglas, contenido y partidas del juego</code></pre>
         </div>
       </div>
       <p class="nota"><strong>Quién conoce a quién:</strong> la pantalla y la lógica de aplicación usan contratos. Los adaptadores implementan esos contratos para hablar con Room, BLE, Wi‑Fi o el relay. <code>:app</code> conecta ambas partes. Así la pantalla puede probarse con una implementación de prueba, sin abrir una base de datos ni encender Bluetooth.</p>
+      <p><strong>Ya en el código:</strong> <code>:core:domain</code> contiene contratos, modelos y reglas compartidas y se compila sin Android. <code>:core:data</code> contiene Room, el almacén de medios, las preferencias cifradas, los repositorios locales de cartas, encuentros, lugares, moderación, regiones y salas, y los adaptadores de criptografía, Wi‑Fi LAN, Bluetooth GATT, detección de cercanía, entrega por relay y cálculo de rutas. <code>:feature:chat</code> contiene el estado y la lógica de conversación y se compila sin acceso a <code>:core:data</code>. <code>:feature:juegos</code> contiene el descubrimiento local, la admisión y las invitaciones comunes de Michi; Ahorcado y Miau Snake tienen módulos para sus reglas y partidas. <code>:app</code> compone las pantallas, gobierna el ciclo de los transportes y conserva el enrutador mesh y los repositorios que coordinan las escrituras de Room.</p>
     </section>
 
     <section id="ejemplo" aria-labelledby="titulo-ejemplo">
@@ -250,7 +251,7 @@
           <li><strong>Validar la entrega.</strong> Integrar las correcciones de la auditoría y probar en teléfonos un mismo APK firmado con R8.</li>
         </ol>
       </div>
-      <p class="detalle">El árbol de «Después» es la meta, no el estado actual. La reestructura sigue en <code>:app</code> mientras se preparan las fronteras para la modularización.</p>
+      <p class="detalle">El árbol de «Después» muestra la meta. Ya se compilan por separado <code>:core:domain</code>, <code>:core:data</code>, <code>:feature:chat</code>, <code>:feature:juegos</code>, <code>:feature:ahorcado</code> y <code>:feature:miausnake</code>. El perfil público consume contratos de dominio; <code>:app</code> compone los adaptadores concretos.</p>
       <p><a href="../docs/PLAN_MEJORA_ESTRUCTURAL.md">Consultar el plan de mejora estructural</a> · <a href="../docs/PLAN_IMPLEMENTACION_AUDITORIA.md">Consultar el plan de auditoría y pruebas finales</a></p>
     </section>
   </main>

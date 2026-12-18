@@ -2,7 +2,7 @@ package com.renea.arete_social.feature.auth
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.renea.arete_social.data.local.perfil.RepositorioPublicacionesPerfilLocal
+import com.renea.arete_social.domain.repository.PerfilesLocales
 import com.renea.arete_social.domain.model.Visibilidad
 import com.renea.arete_social.domain.repository.RepositorioUsuarios
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,7 +62,7 @@ class PerfilViewModel(
     // Para abrir el último mensaje cifrado y mostrar su texto real en la lista de chats.
     private val cifradorE2ee: com.renea.arete_social.domain.crypto.CifradorE2ee? = null,
     // Persistencia y caché local completa de perfiles (propio y amigos) para uso offline inmediato
-    private val cacheUsuariosLocal: com.renea.arete_social.data.local.perfil.CacheUsuariosLocal? = null,
+    private val cacheUsuariosLocal: PerfilesLocales? = null,
     // Callback invocado tras cada guardado de perfil para disparar el broadcast BLE/LAN inmediato.
     private val onPerfilGuardado: (() -> Unit)? = null
 ) : ViewModel() {
@@ -70,8 +70,7 @@ class PerfilViewModel(
     // Con sesión local (sin cuenta en el servidor) todo sigue funcionando solo en el teléfono.
     private val sesionLocal = usuarioId.startsWith("invitado-local-")
     private val amistadesEnServidor = repositorioAmistades != null && !sesionLocal
-    private val publicacionesEnServidor = repositorioPublicaciones != null && !sesionLocal &&
-        repositorioPublicaciones !is RepositorioPublicacionesPerfilLocal
+    private val publicacionesEnServidor = repositorioPublicaciones?.disponibleEnServidor == true && !sesionLocal
     val permiteEditarBitacora: Boolean get() = !publicacionesEnServidor
 
     private val _avisos = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -141,7 +140,11 @@ class PerfilViewModel(
 
     @Synchronized
     private fun guardarCopiaBluetoothEstados(): Boolean {
-        val pubs = if (publicacionesEnServidor) _publicaciones.value else GestorPerfilEfemero.publicaciones.value
+        val pubs = if (publicacionesEnServidor) {
+            _publicaciones.value
+        } else {
+            GestorPerfilEfemero.publicacionesDeCuentaActiva(usuarioId) ?: return false
+        }
         return runCatching { cachePerfil?.actualizarMisEstados(usuarioId, pubs) != false }.getOrDefault(false)
     }
 

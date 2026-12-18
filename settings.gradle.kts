@@ -25,4 +25,9 @@ dependencyResolutionManagement {
 
 rootProject.name = "Arete_Social"
 include(":app")
- 
+include(":core:domain")
+include(":core:data")
+include(":feature:chat")
+include(":feature:juegos")
+include(":feature:ahorcado")
+include(":feature:miausnake")

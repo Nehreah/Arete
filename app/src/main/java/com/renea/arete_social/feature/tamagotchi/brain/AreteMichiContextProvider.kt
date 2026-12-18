@@ -34,13 +34,12 @@ class AreteMichiContextProvider(private val app: ContenedorApp, private val map:
         if (!com.renea.arete_social.BuildConfig.DEBUG || candidate.kind != MichiContextKind.FRIEND ||
             !MichiAccessPolicy.eligible(candidate, System.currentTimeMillis())) return null
         val router = app.messageRouter as? com.renea.arete_social.data.mesh.MessageRouterMesh ?: return null
-        val moderation = app.modulo.moderacion as? com.renea.arete_social.data.local.moderacion.RepositorioModeracionLocal ?: return null
         val remote = candidate.sourceId
         fun permitted(): Boolean {
             if (!consent.live() || GestorSesionLocal.obtenerUltimoUsuario() != local.owner ||
                 GestorSesionLocal.obtenerUltimaVisibilidad() == Visibilidad.INVISIBLE ||
                 !com.renea.arete_social.feature.auth.GestorAmistades.amistadMichiActual(local.owner, remote)) return false
-            val blocks = moderation.bloqueosMichiActuales() ?: return false
+            val blocks = app.bloqueosMichiActuales() ?: return false
             if (blocks.any { app.resolverIdentidad.mismoUsuario(it, remote) }) return false
             val profile = app.cachePerfil.recibido(remote) ?: return false
             return !profile.privado && app.resolverIdentidad.mismoUsuario(profile.usuarioId, remote) &&
@@ -97,12 +96,13 @@ class AreteMichiContextProvider(private val app: ContenedorApp, private val map:
                     if (e.visibilidad != VisibilidadEvento.PUBLICO || denied(e.creadorId) || e.fecha <= now) continue
                     val current = map() as? MapaUiState.Listo
                     val access = current?.visibilidad?.get("EVENTO:$id")
+                    val expiresAt = access?.venceEn
                     val onMap = current?.eventosCercanos?.any { it.id == id && it.visibilidad == VisibilidadEvento.PUBLICO } == true &&
-                        access != null && (access.venceEn == null || access.venceEn > now) &&
+                        access != null && (expiresAt == null || expiresAt > now) &&
                         (access.origen != OrigenVisibilidad.SUPER || current?.modoSuperActivo == true)
                     val isMine = id in mine && (same(e.creadorId, ownerId) || e.participantesIds.any { same(it, ownerId) })
                     if (isMine) ownEvents.add(id)
-                    if (onMap || isMine) add(MichiContextKind.EVENT, id, e.nombre, if (isMine) now + MichiAccessPolicy.VIEW_MS else access?.venceEn ?: now + MichiAccessPolicy.VIEW_MS, eventAt = e.fecha)
+                    if (onMap || isMine) add(MichiContextKind.EVENT, id, e.nombre, if (isMine) now + MichiAccessPolicy.VIEW_MS else expiresAt ?: now + MichiAccessPolicy.VIEW_MS, eventAt = e.fecha)
                 }
             }
             if (MichiContextKind.COMMUNITY in kinds) {
@@ -117,9 +117,10 @@ class AreteMichiContextProvider(private val app: ContenedorApp, private val map:
                     val actual = app.modulo.lugares.obtenerPorId(l.id) ?: continue
                     val current = map() as? MapaUiState.Listo ?: continue
                     val access = current.visibilidad["LUGAR:${l.id}"] ?: continue
-                    if (current.lugaresCercanos.none { it.id == l.id } || (access.venceEn != null && access.venceEn <= now) ||
+                    val expiresAt = access.venceEn
+                    if (current.lugaresCercanos.none { it.id == l.id } || (expiresAt != null && expiresAt <= now) ||
                         (access.origen == OrigenVisibilidad.SUPER && !current.modoSuperActivo)) continue
-                    add(MichiContextKind.PLACE, actual.id, actual.nombre, access.venceEn ?: now + MichiAccessPolicy.VIEW_MS)
+                    add(MichiContextKind.PLACE, actual.id, actual.nombre, expiresAt ?: now + MichiAccessPolicy.VIEW_MS)
                 }
             }
             // Recheck session and locally known blocks/relationships after suspend reads.
@@ -136,13 +137,15 @@ class AreteMichiContextProvider(private val app: ContenedorApp, private val map:
             facts.removeAll { f ->
                 if (f.kind == MichiContextKind.EVENT && f.sourceId !in ownEvents) {
                     val access = finalMap?.visibilidad?.get("EVENTO:${f.sourceId}")
+                    val expiresAt = access?.venceEn
                     finalMap?.eventosCercanos?.none { it.id == f.sourceId && it.visibilidad == VisibilidadEvento.PUBLICO } != false || access == null ||
-                        (access.venceEn != null && access.venceEn <= end) ||
+                        (expiresAt != null && expiresAt <= end) ||
                         (access.origen == OrigenVisibilidad.SUPER && finalMap?.modoSuperActivo != true)
                 } else if (f.kind != MichiContextKind.PLACE) false else {
                     val access = finalMap?.visibilidad?.get("LUGAR:${f.sourceId}")
+                    val expiresAt = access?.venceEn
                     finalMap?.lugaresCercanos?.none { it.id == f.sourceId } != false || access == null ||
-                        (access.venceEn != null && access.venceEn <= end) ||
+                        (expiresAt != null && expiresAt <= end) ||
                         (access.origen == OrigenVisibilidad.SUPER && finalMap?.modoSuperActivo != true)
                 }
             }

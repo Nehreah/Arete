@@ -153,6 +153,39 @@ class CachePerfilLocalTest {
         assertEquals(listOf("o"), s.obras.map { it.id })
     }
 
+    @Test fun `editar el perfil con Keystore caido conserva la bitacora para revalidarla`() {
+        val nota = PublicacionPerfil(
+            id = "propia", usuarioId = "yo", tipo = TipoPublicacionPerfil.TEXTO_RETRO,
+            contenido = "Nota original", timestamp = ahora
+        )
+        val antigua = SnapshotPerfil(
+            usuarioId = "yo", nombre = "Ana", perfilVer = 3L, actualizadoEn = ahora,
+            estados = listOf(
+                EstadoPerfilSnapshot("propia", "Nota original", ahora),
+                EstadoPerfilSnapshot("ajena", "Nota ajena", ahora)
+            )
+        )
+        prefs.edit().putString("mio_yo", Json.encodeToString(SnapshotPerfil.serializer(), antigua)).apply()
+        var disponible = false
+        fun abrir() = CachePerfilLocal(prefs, reloj = { ahora }, publicacionesLegadas = {
+            if (!disponible) throw java.io.IOException("Keystore no disponible")
+            listOf(nota, nota.copy(id = "ajena", usuarioId = "otra"))
+        })
+
+        val inicial = abrir()
+        assertTrue(inicial.miSnapshot("yo")!!.estados.isEmpty())
+        assertTrue(inicial.actualizarMiPerfil("yo", "Ana editada", "", privado = true))
+        val reabierta = abrir()
+        val sinBitacora = reabierta.miManifiesto("yo", esAmigo = true)!!
+        assertFalse(TipoSeccionPerfil.BITACORA.name in sinBitacora.secciones)
+
+        disponible = true
+        val recuperada = reabierta.miSnapshot("yo")!!
+        assertEquals("Ana editada", recuperada.nombre)
+        assertEquals(listOf(EstadoPerfilSnapshot("propia", "Nota original", ahora)), recuperada.estados)
+        assertEquals(sinBitacora.versionGlobal + 1, recuperada.perfilVer)
+    }
+
     @Test fun `cambiar la privacidad se refleja de inmediato`() {
         val c = cache()
         c.actualizarMiPerfil("yo", "Ana", "", privado = true)

@@ -4,7 +4,7 @@ import android.content.Context
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.domain.model.PublicacionMural
 import com.renea.arete_social.domain.repository.RepositorioComunidades
-import com.renea.arete_social.feature.comunidades.PublicacionMuro
+import com.renea.arete_social.domain.model.PublicacionMuro
 import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -28,13 +28,13 @@ class RepositorioMuralesLocal(
             GestorMuroComunidades.inicializar(context)
             GestorMuroComunidades.obtenerPublicaciones(MURAL_GLOBAL)
         } else comunidades.listarPublicacionesMuro(comunidadId)
-        return publicaciones.map { convertir(it, comunidadId) }
+        return publicaciones.filterNot { it.oficial }.map { convertir(it, comunidadId) }
     }
 
     fun observar(comunidadId: String?): Flow<List<PublicacionMural>> {
         if (comunidadId != null) {
             return comunidades.observarPublicacionesMuro(comunidadId).map { publicaciones ->
-                publicaciones.map { convertir(it, comunidadId) }
+                publicaciones.filterNot { it.oficial }.map { convertir(it, comunidadId) }
             }
         }
         GestorMuroComunidades.inicializar(context)

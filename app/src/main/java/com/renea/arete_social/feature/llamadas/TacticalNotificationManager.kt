@@ -120,9 +120,10 @@ class TacticalNotificationManager(
         synchronized(lock) {
             if (_notificacionActiva.value?.id == notif.id) return
 
-            if (!notif.claveDedupe.isNullOrBlank()) {
-                if (clavesVistas.containsKey(notif.claveDedupe)) return
-                clavesVistas[notif.claveDedupe] = ahora
+            val claveDedupe = notif.claveDedupe
+            if (!claveDedupe.isNullOrBlank()) {
+                if (clavesVistas.containsKey(claveDedupe)) return
+                clavesVistas[claveDedupe] = ahora
             }
 
             if (esDuplicadoSemanticoLocked(notif, ahora)) return

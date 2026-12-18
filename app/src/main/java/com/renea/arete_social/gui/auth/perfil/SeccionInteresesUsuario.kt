@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.renea.arete_social.domain.model.CatalogoIntereses
 import com.renea.arete_social.domain.model.CategoriaInteres
 import com.renea.arete_social.data.local.perfil.GestorInteresesUsuario
@@ -40,7 +41,7 @@ import com.renea.arete_social.data.local.perfil.GestorInteresesUsuario
 fun SeccionInteresesUsuario(
     modifier: Modifier = Modifier
 ) {
-    val perfilIntereses by GestorInteresesUsuario.intereses.collectAsState()
+    val perfilIntereses by GestorInteresesUsuario.intereses.collectAsStateWithLifecycle()
     var categoriaDesplegadaId by remember { mutableStateOf<String?>(null) }
     var nuevoGustoTexto by remember { mutableStateOf("") }
 

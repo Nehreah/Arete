@@ -6,8 +6,9 @@ import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.model.ProgresoArchivoLan
 import com.renea.arete_social.domain.util.toHex
-import com.renea.arete_social.feature.comunidades.ArchivoComunidad
+import com.renea.arete_social.domain.model.ArchivoComunidad
 import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
+import com.renea.arete_social.gui.comunidad.archivoComunitarioLocal
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -15,6 +16,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
@@ -37,6 +39,41 @@ import java.util.Base64
 @OptIn(ExperimentalCoroutinesApi::class)
 class GestorArchivosLanTest {
     @get:Rule val carpeta = TemporaryFolder()
+
+    @Test
+    fun limpiaMarcadoresHuerfanosVencidosSinBorrarOriginalesNiTemporalesRecientes() = runTest {
+        val contexto = object : android.content.ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun getFilesDir(): File = carpeta.root
+        }
+        val directorio = File(carpeta.root, "media/comunidades/comunidad").apply { mkdirs() }
+        val antiguo = System.currentTimeMillis() - 31 * 60_000L
+        fun escribir(nombre: String, fecha: Long = antiguo) = File(directorio, nombre).apply {
+            writeText("datos")
+            assertTrue(setLastModified(fecha))
+        }
+        val huerfano = "arete-${"1".repeat(64)}.part.meta"
+        val vencidos = listOf(escribir(huerfano), escribir("$huerfano.new"), escribir("$huerfano.bak"))
+        val reanudable = "arete-${"2".repeat(64)}.part"
+        val conservados = listOf(
+            escribir("original.dat"),
+            escribir("legado.part.meta"),
+            escribir(reanudable),
+            escribir("$reanudable.meta", System.currentTimeMillis())
+        )
+        val router = mockk<MessageRouter>()
+        every { router.todosLosPaquetesEntrantes() } returns MutableSharedFlow()
+        val gestor = GestorArchivosLan(contexto, router, { "ana" }, ioDispatcher = StandardTestDispatcher(testScheduler))
+
+        try {
+            gestor.iniciar()
+            advanceTimeBy(15_000L)
+            runCurrent()
+            assertTrue(vencidos.none(File::exists))
+            assertTrue(conservados.all(File::isFile))
+        } finally {
+            gestor.detener()
+        }
+    }
 
     @Test
     fun conservaElArchivoAnteriorYReanudaDesdeElTramoGuardado() = runTest {
@@ -201,11 +238,21 @@ class GestorArchivosLanTest {
             )
             tramo(0, descriptor.sha256)
             assertEquals(ProgresoArchivoLan.Descargando(8_000, datos.size.toLong()), gestor.observarProgreso(archivo.comunidadId).first()[archivo.id])
-            val destino = File(carpeta.root, "media/comunidades/comunidad-firmada/informe.dat")
+            val directorio = File(carpeta.root, "media/comunidades/comunidad-firmada")
+            val destino = File(directorio, "informe.${descriptor.sha256}.replica.dat")
+            val legado = File(directorio, "informe.dat").apply { writeText("original o legado") }
+            val replicaAnterior = File(directorio, "informe.${"a".repeat(64)}.replica.dat").apply { writeText("replica anterior") }
+            val otraReplica = File(directorio, "otro.${"a".repeat(64)}.replica.dat").apply { writeText("otro archivo") }
             tramo(1, "0".repeat(64))
             assertFalse(destino.exists())
+            assertTrue(replicaAnterior.isFile)
             tramo(1, descriptor.sha256)
             assertArrayEquals(datos, destino.readBytes())
+            val guardado = GestorMuroComunidades.obtenerArchivos(archivo.comunidadId).single()
+            assertEquals(destino, archivoComunitarioLocal(contexto, archivo.comunidadId, guardado))
+            assertEquals("original o legado", legado.readText())
+            assertTrue(otraReplica.isFile)
+            assertFalse(replicaAnterior.exists())
             assertEquals(ProgresoArchivoLan.Completo, gestor.observarProgreso(archivo.comunidadId).first()[archivo.id])
         } finally {
             gestor.detener()

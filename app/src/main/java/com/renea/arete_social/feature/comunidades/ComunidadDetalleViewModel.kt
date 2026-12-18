@@ -1,5 +1,8 @@
 package com.renea.arete_social.feature.comunidades
 
+import com.renea.arete_social.domain.model.ArchivoComunidad
+import com.renea.arete_social.domain.model.PublicacionMuro
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.renea.arete_social.domain.model.RolComunidad
@@ -317,7 +320,7 @@ class ComunidadDetalleViewModel(
     ) {
         val actual = _estado.value
         val textoLimpio = texto.trim()
-        if (actual !is ComunidadDetalleUiState.Listo || (textoLimpio.isEmpty() && foto == null)) {
+        if (actual !is ComunidadDetalleUiState.Listo || !actual.puedeGestionar || (textoLimpio.isEmpty() && foto == null)) {
             alTerminar(false)
             return
         }
@@ -335,7 +338,8 @@ class ComunidadDetalleViewModel(
                     autorNombre = miNombre,
                     contenido = textoLimpio,
                     imagenBytes = foto,
-                    categoria = categoria
+                    categoria = categoria,
+                    oficial = true
                 )
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

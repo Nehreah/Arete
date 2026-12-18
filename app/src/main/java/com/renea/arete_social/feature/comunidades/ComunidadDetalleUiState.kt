@@ -3,37 +3,9 @@ package com.renea.arete_social.feature.comunidades
 import com.renea.arete_social.domain.model.RolComunidad
 import com.renea.arete_social.domain.model.Comunidad
 import com.renea.arete_social.domain.model.Evento
+import com.renea.arete_social.domain.model.ArchivoComunidad
+import com.renea.arete_social.domain.model.PublicacionMuro
 import kotlinx.serialization.Serializable
-
-@Serializable
-data class PublicacionMuro(
-    val id: String = "",
-    val autorId: String = "",
-    val autor: String = "",
-    val tiempo: String = "",
-    val texto: String = "",
-    val imagenUri: String? = null,
-    val likes: Int = 0,
-    val likedPorMi: Boolean = false,
-    val comentarios: Int = 0,
-    val esEvento: Boolean = false,
-    val categoria: String = "Todos",
-    /**
-     * true → la publicación no se ha sincronizado local/mesh todavía.
-     * Se muestra al autor con etiqueta "Pendiente de envío".
-     */
-    val pendiente: Boolean = false,
-    val firmaAutor: String? = null,
-    val miniaturaFirmada: String? = null
-) {
-    fun fechaCreacionMillis(): Long? = try {
-        java.time.Instant.parse(tiempo).toEpochMilli()
-    } catch (_: java.time.DateTimeException) {
-        null
-    } catch (_: ArithmeticException) {
-        null
-    }
-}
 
 @Serializable
 data class MiembroComunidad(
@@ -58,33 +30,6 @@ data class EventoComunidad(
     val eventoReal: Evento? = null,
     val puedeCambiarAsistencia: Boolean = true
 )
-
-@Serializable
-data class FirmaArchivoComunidad(
-    val autorIk: String,
-    val sha256: String,
-    val revision: Long,
-    val firma: String = ""
-)
-
-@Serializable
-data class ArchivoComunidad(
-    val id: String = "",
-    val comunidadId: String = "",
-    val nombre: String = "",
-    val url: String = "",
-    val tamanoBytes: Long = 0L,
-    val tipoMime: String = "",
-    val autorNombre: String = "",
-    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
-    @kotlinx.serialization.EncodeDefault
-    val timestamp: Long = System.currentTimeMillis(),
-    val descriptor: FirmaArchivoComunidad? = null
-) {
-    companion object {
-        const val MAX_BYTES = 54_000_000
-    }
-}
 
 sealed interface ComunidadDetalleUiState {
     data object Cargando : ComunidadDetalleUiState

@@ -467,6 +467,9 @@ class ComunidadPrivadaFlujoTest {
         advanceUntilIdle()
 
         val entregaLeo = ana.entregas.values.single { it.recipientIk == leoIk && it.epochId != null }
+        assertTrue(ana.localRepo.puedePublicarGaceta(comunidad.id, ana.resolver.miIkHex()))
+        assertFalse(ana.localRepo.puedePublicarGaceta(comunidad.id, leoIk))
+        assertFalse(ana.localRepo.puedePublicarGaceta(comunidad.id, eve.resolver.miIkHex()))
         assertEquals(1, paginasPerdidas)
         assertEquals(5, leo.operations.values.count {
             it.operationType == com.renea.arete_social.data.protocol.OperationEnvelope.TYPE_RULE_CHANGE.toInt()

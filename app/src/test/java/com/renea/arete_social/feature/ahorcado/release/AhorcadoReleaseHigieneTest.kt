@@ -22,8 +22,7 @@ class AhorcadoReleaseHigieneTest {
     private fun raiz(): File = File(modulo(), "src/main/java/com/renea/arete_social/feature/ahorcado")
 
     private fun fuentes(sub: String? = null): List<File> =
-        (if (sub == null) raiz() else File(raiz(), sub))
-            .walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+        FuentesAhorcado(modulo()).listar(sub ?: ".")
 
     private fun imports(f: File) = f.readLines().filter { it.trim().startsWith("import ") }
 
@@ -66,8 +65,8 @@ class AhorcadoReleaseHigieneTest {
 
     @Test fun `el cooperativo nunca da recompensa a Michi ni arranca su coordinador fuera de CoopHub`() {
         val coopArchivos = listOf(
-            File(raiz(), "match/CoopMachine.kt"),
-            File(raiz(), "match/CoopCoordinator.kt"),
+            FuentesAhorcado(modulo()).archivo("match/CoopMachine.kt"),
+            FuentesAhorcado(modulo()).archivo("match/CoopCoordinator.kt"),
             File(raiz(), "ui/CoopHub.kt")
         )
         val culpables = coopArchivos.filter { f ->

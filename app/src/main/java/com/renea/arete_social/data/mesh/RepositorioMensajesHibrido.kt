@@ -106,6 +106,11 @@ class RepositorioMensajesHibrido(
         (messageRouter as? MessageRouterMesh)?.let { router ->
             router.recibirDirecto = ::recibirDirecto
             router.guardarDifusionLocal = ::guardarDifusion
+            scope.launch {
+                router.rutasLocalesDisponibles.collect { ruta ->
+                    runCatching { republicarPendientesPorMesh(ruta) }
+                }
+            }
         }
         // Receptor global: ningún paquete se pierde por estar la pantalla del chat cerrada.
         scope.launch {
@@ -113,7 +118,7 @@ class RepositorioMensajesHibrido(
                 runCatching { persistirPaqueteEntrante(paquete) }
             }
         }
-        // Al aparecer un peer BLE, republicar por Mesh lo que sigue sin sincronizar.
+        // También drenar grupos y otros transportes cuando cambia el conteo global.
         scope.launch {
             messageRouter.peersConectados.collect { n ->
                 if (n > 0) runCatching { republicarPendientesPorMesh() }
@@ -237,7 +242,7 @@ class RepositorioMensajesHibrido(
                 // Garantizar coherencia criptográfica: la clave de firma anunciada debe coincidir
                 // con la clave pública que firmó el paquete mesh.
                 if (p.clavePublicaRemitente != null && firmaPub != p.clavePublicaRemitente) {
-                    Log.w("RepositorioHibrido", "IDENT:v2 rechazado de ${p.remitenteId}: firmaPub no coincide con clavePublicaRemitente")
+                    Log.w("RepositorioHibrido", "IDENT:v2 rechazado: firmaPub no coincide con clavePublicaRemitente")
                     return
                 }
 
@@ -293,7 +298,7 @@ class RepositorioMensajesHibrido(
 
         // Ignorar formato legado IDENT v1 sin modificar claves
         if (p.contenido.startsWith("[IDENT:") && p.contenido.endsWith("]")) {
-            Log.d("RepositorioHibrido", "Ignorando paquete IDENT legado v1 de ${p.remitenteId}")
+            Log.d("RepositorioHibrido", "Ignorando paquete IDENT legado v1")
             return
         }
 
@@ -540,19 +545,23 @@ class RepositorioMensajesHibrido(
     }
 
     /** Store-and-forward PERSISTENTE: reemite por Mesh lo pendiente (sobrevive a reinicios del proceso). */
-    suspend fun republicarPendientesPorMesh() = mutexDrenaje.withLock {
+    suspend fun republicarPendientesPorMesh() = republicarPendientesPorMesh(ruta = null)
+
+    private suspend fun republicarPendientesPorMesh(ruta: MessageRouterMesh.RutaLocalDisponible?) = mutexDrenaje.withLock {
         val outbox = gestorOutboxLocal ?: return@withLock
         val miId = miUsuarioIdProveedor() ?: return@withLock
+        if (ruta != null && miId != ruta.cuenta) return@withLock
         val ahoraMs = System.currentTimeMillis()
         if (ahoraMs - ultimaRetencionOutboxMs >= 10 * 60_000L) {
             ultimaRetencionOutboxMs = ahoraMs
             outbox.aplicarRetencionYCuotas(ahoraMs = ahoraMs)
         }
         if (messageRouter.peersConectados.value == 0) return@withLock
-        outbox.obtenerPendientes(miId, MAX_PENDIENTES_REPUBLICAR)
+        outbox.obtenerPendientes(miId, MAX_PENDIENTES_REPUBLICAR, destinatario = ruta?.destinatario)
             .forEach { item ->
                 if (miUsuarioIdProveedor() != miId) return@withLock
                 if (chatGrupalRestringido(item.chatId)) {
+                    if (ruta != null) return@forEach
                     if (ahoraMs - item.timestamp >= VIGENCIA_REPLICA_PRIVADA_MS ||
                         item.contenido.length > PaqueteMesh.MAX_CONTENIDO_MESH_CHARS
                     ) {
@@ -630,9 +639,15 @@ class RepositorioMensajesHibrido(
                     reintentoDifusion = item.intentos.takeIf { it > 0 && item.destinatarioId == null }
                 )
                 val destino = item.destinatarioId
-                val directo = item.intentos == 0 && destino != null &&
-                    messageRouter.enviarADestino(destino, paquete)
-                outbox.registrarIntento(item, directo || messageRouter.reenviarConConfirmacion(paquete))
+                if (ruta != null && destino != null) {
+                    if (messageRouter.enviarPorTransporte(destino, paquete, setOf(ruta.canal))) {
+                        outbox.registrarIntento(item, aceptado = true)
+                    }
+                } else {
+                    val directo = item.intentos == 0 && destino != null &&
+                        messageRouter.enviarADestino(destino, paquete)
+                    outbox.registrarIntento(item, directo || messageRouter.reenviarConConfirmacion(paquete))
+                }
             }
     }
 
@@ -661,7 +676,7 @@ class RepositorioMensajesHibrido(
         if (destinatario != null) {
             val cifrado = cifradorE2ee?.esCifrado(contenido) == true
             if (!cifrado) {
-                Log.e("RepositorioHibrido", "H-03: Intento de enviar DM sin cifrar a $destinatario en chat $chatId bloqueado.")
+                Log.e("RepositorioHibrido", "H-03: se bloqueó un intento de enviar un DM sin cifrar")
                 throw IllegalStateException("DM sin cifrar bloqueado por seguridad")
             }
         }

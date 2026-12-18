@@ -188,7 +188,7 @@ class LiveCompetitiveMatchTest {
     }
 
     @Test
-    fun `transporte respeta preferencia de bluetooth wifi o ambos sin mezclar canales`() = runBlocking {
+    fun `transporte respeta preferencia de bluetooth wifi o ambos sin difundir`() = runBlocking {
         var canalesUsados: Set<String>? = null
         var broadcastUsado = false
         val router = object : MessageRouter {
@@ -207,7 +207,7 @@ class LiveCompetitiveMatchTest {
                 canalesPermitidos: Set<String>?
             ): Boolean {
                 canalesUsados = canalesPermitidos
-                return false // Simula falta de enlace para probar no-fallback en BT/Wi-Fi estricto
+                return false // Sin enlace dirigido, ningún modo debe difundir la jugada.
             }
         }
         val transport = AreteMatchTransport(router, { "yo" })
@@ -227,9 +227,10 @@ class LiveCompetitiveMatchTest {
         assertFalse("En modo Wi-Fi estricto no debe hacer broadcast", broadcastUsado)
 
         transport.setLinkPreference(MatchLinkPreference.AUTO)
-        assertTrue(transport.send("amigo", env))
+        assertFalse(transport.send("amigo", env))
         assertEquals(setOf("wifi", "ble"), canalesUsados)
-        assertTrue(broadcastUsado)
+        assertEquals(setOf("wifi", "ble"), transport.activeChannelsFor("amigo"))
+        assertFalse(broadcastUsado)
     }
 
     @Test

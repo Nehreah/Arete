@@ -1,5 +1,7 @@
 package com.renea.arete_social.feature.miausnake.social
 
+import com.renea.arete_social.feature.miausnake.FuentesMiauSnake
+
 import com.renea.arete_social.feature.miausnake.core.Challenge
 import com.renea.arete_social.feature.miausnake.core.ChallengePacket
 import com.renea.arete_social.feature.miausnake.core.ChallengeResult
@@ -107,8 +109,8 @@ class SocialTest {
 
     // ---- aislamiento ----
     @Test fun `social solo importa java, kotlin, core y social`() {
-        val ruta = "src/main/java/com/renea/arete_social/feature/miausnake/social"
-        val dir = listOf(File(ruta), File("app/$ruta")).first { it.isDirectory }
+        val dir = File(FuentesMiauSnake.biblioteca, "social")
+        assertTrue(dir.isDirectory)
         val base = "com.renea.arete_social.feature.miausnake"
         val malos = dir.walkTopDown().filter { it.extension == "kt" }.flatMap { f ->
             f.readLines().map { it.trim() }.filter { it.startsWith("import ") }.map { it.removePrefix("import ") }

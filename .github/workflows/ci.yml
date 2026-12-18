@@ -111,7 +111,7 @@ jobs:
         run: ./gradlew :app:compileDebugKotlin
 
       - name: Pruebas Unitarias
-        run: ./gradlew testDebugUnitTest
+        run: ./gradlew :core:domain:test :feature:juegos:test :feature:ahorcado:test :feature:miausnake:test testDebugUnitTest
 
       - name: Análisis estático (Lint)
         run: ./gradlew lintDebug

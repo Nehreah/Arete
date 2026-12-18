@@ -68,7 +68,7 @@ internal class ProteccionMesh(private val cifrador: CifradorE2ee) {
         paquete.copy(contenido = "").datosFirmados().toByteArray(Charsets.UTF_8)
 
     companion object {
-        internal const val PREFIJO = "PRIV:1:"
+        internal const val PREFIJO = ProtocoloCanalesMesh.PREFIJO_SOBRE_DIRIGIDO
 
         /** Base64 usa cuatro caracteres por cada tres bytes, con relleno al final. */
         internal val maxBytesContenidoClaro =

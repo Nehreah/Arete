@@ -1,8 +1,8 @@
 package com.renea.arete_social.gui.mapa
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -229,7 +229,7 @@ fun PantallaSecundariaHost(
                             repositorioAmistades = contenedor.modulo.amistades,
                             repositorioPublicaciones = contenedor.modulo.publicacionesPerfil,
                             repositorioLibreria = contenedor.libreria,
-                            gestorPerfilBle = contenedor.gestorPerfilBle,
+                            consultarPerfilCercano = contenedor.gestorPerfilBle,
                             cachePerfil = contenedor.cachePerfil,
                             cacheUsuariosLocal = contenedor.cacheUsuarios,
                             repositorioModeracion = contenedor.modulo.moderacion,
@@ -278,23 +278,9 @@ fun PantallaSecundariaHost(
         is PantallaSecundaria.AbrirChat -> {
             val vm: ChatViewModel = viewModel(
                 key = pantalla.toString(),
-                factory = viewModelFactory {
-                    initializer {
-                        ChatViewModel(
-                            contenedor.mensajes,
-                            contenedor.repositorioUsuarios,
-                            contenedor.cifradorE2ee,
-
-                            pantalla.chatId,
-                            usuarioIdActual,
-                            contenedor.gestorLlamadas,
-                            contenedor.messageRouter,
-                            contenedor.modulo.moderacion,
-                            contenedor.resolverPerfiles,
-                            resolverIdentidad = contenedor.resolverIdentidad
-                        )
-                    }
-                }
+                factory = contenedor.fabricaChat.para(
+                    pantalla.chatId, usuarioIdActual, usarAliasIdentidad = true, habilitarModeracion = true
+                )
             )
             RadarScaffold(titulo = pantalla.titulo, onAtras = onAtras) {
                 val comunVM: com.renea.arete_social.feature.comunidades.ComunidadesViewModel = viewModel(
@@ -303,7 +289,7 @@ fun PantallaSecundariaHost(
                         initializer { com.renea.arete_social.feature.comunidades.ComunidadesViewModel(contenedor.repositorioComunidades, contenedor.communityMeshSyncManager) }
                     }
                 )
-                val comState by comunVM.estado.collectAsState()
+                val comState by comunVM.estado.collectAsStateWithLifecycle()
 
                 ChatScreen(
                     viewModel = vm,

@@ -5,7 +5,7 @@ No modifica archivos; los colores detectados requieren interpretación manual.
 from pathlib import Path
 import re
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 GUI = ROOT / "app/src/main/java/com/renea/arete_social/gui"
 TARGETS = ["comunidad", "auth", "evento", "lugar"]
 PATTERN = re.compile(r"Color\s*\(\s*0x[0-9A-Fa-f]{8}\s*\)|Color\.(?:White|Black|Red|Green|Blue|Yellow|Cyan|Magenta)")

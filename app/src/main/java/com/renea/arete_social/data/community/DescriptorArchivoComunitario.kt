@@ -3,8 +3,8 @@ package com.renea.arete_social.data.community
 import com.renea.arete_social.data.identity.IdentityManager
 import com.renea.arete_social.domain.util.hexToByteArray
 import com.renea.arete_social.domain.util.toHex
-import com.renea.arete_social.feature.comunidades.ArchivoComunidad
-import com.renea.arete_social.feature.comunidades.FirmaArchivoComunidad
+import com.renea.arete_social.domain.model.ArchivoComunidad
+import com.renea.arete_social.domain.model.FirmaArchivoComunidad
 import kotlinx.serialization.json.Json
 import java.security.MessageDigest
 

@@ -37,8 +37,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import com.renea.arete_social.ContenedorApp
 import com.renea.arete_social.domain.repository.ID_CHAT_GENERAL
 import com.renea.arete_social.domain.repository.ID_SALA_GENERAL
@@ -394,20 +392,7 @@ private fun ComunidadesContenido(
                     if (chatActivoId != null && contenedor != null) {
                         val chatVm: ChatViewModel = viewModel(
                             key = "chat_parche_$chatActivoId",
-                            factory = viewModelFactory {
-                                initializer {
-                                    ChatViewModel(
-                                        contenedor.mensajes,
-                                        contenedor.repositorioUsuarios,
-                                        contenedor.cifradorE2ee,
-                                        chatActivoId!!,
-                                        usuarioId,
-                                        contenedor.gestorLlamadas,
-                                        contenedor.messageRouter,
-                                        resolverPerfiles = contenedor.resolverPerfiles
-                                    )
-                                }
-                            }
+                            factory = contenedor.fabricaChat.para(chatActivoId!!, usuarioId)
                         )
                         ChatScreen(
                             viewModel = chatVm,
@@ -497,20 +482,7 @@ private fun ComunidadesContenido(
                         // CHAT IN-SITU
                         val chatVm: ChatViewModel = viewModel(
                             key = "chat_parche_$chatActivoId",
-                            factory = viewModelFactory {
-                                initializer {
-                                    ChatViewModel(
-                                        contenedor.mensajes,
-                                        contenedor.repositorioUsuarios,
-                                        contenedor.cifradorE2ee,
-                                        chatActivoId!!,
-                                        usuarioId,
-                                        contenedor.gestorLlamadas,
-                                        contenedor.messageRouter,
-                                        resolverPerfiles = contenedor.resolverPerfiles
-                                    )
-                                }
-                            }
+                            factory = contenedor.fabricaChat.para(chatActivoId!!, usuarioId)
                         )
                         ChatScreen(
                             viewModel = chatVm,

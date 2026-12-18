@@ -2,7 +2,6 @@ package com.renea.arete_social.feature.miausnake.ui.render
 
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
@@ -21,6 +20,7 @@ import com.renea.arete_social.feature.miausnake.ui.theme.GamePalette
 import com.renea.arete_social.feature.miausnake.ui.theme.PixelArtTheme
 import com.renea.arete_social.feature.miausnake.ui.theme.GameTheme
 import com.renea.arete_social.feature.miausnake.ui.theme.ProgrammaticTheme
+import kotlin.math.abs
 
 /**
  * Caché de fondo estático del tablero (fondo, damero, paredes y túneles) en un [ImageBitmap]
@@ -292,21 +292,28 @@ private fun DrawScope.drawSnakeBody(
     if (snake.isEmpty()) return
     val cell = layout.cellPx.toFloat()
     val last = snake.lastIndex
-    // Las curvas se dibujan como una sola pieza cardinal. Interpolar únicamente
-    // extremos rectos, de forma independiente, evita puentes diagonales y cabezas dobles.
+    // Cada extremo avanza por su tramo cardinal. En el giro se reserva el
+    // lado de entrada del cuello para que el conector quede visible.
     if (pixel && interpolate && last >= 2) {
         val tailCell = snake[last]
         val td = dirTo(lv, tailCell, snake[last - 1])
-        val headSlides = pixelHeadSlides(snake, dir, lv.cols, lv.rows)
-        val tailSlides = pixelTailSlides(prevTail, tailCell, snake[last - 1], td, lv.cols, lv.rows)
-        val shift = ((1f - alpha.coerceIn(0f, 1f)) * cell).roundToInt().toFloat()
+        val headCell = snake[0]
         val neck = snake[1]
-        val headRect = layout.cellRect(snake[0]).translate(-dir.dx * (if (headSlides) shift else 0f), -dir.dy * (if (headSlides) shift else 0f))
-        val tailRect = layout.cellRect(tailCell).translate(-td.dx * (if (tailSlides) shift else 0f), -td.dy * (if (tailSlides) shift else 0f))
-        val hx = neck.x - (snake[0].x - dir.dx)
-        val hy = neck.y - (snake[0].y - dir.dy)
-        val tx = if (tailSlides && prevTail != null) prevTail.x - (tailCell.x - td.dx) else 0
-        val ty = if (tailSlides && prevTail != null) prevTail.y - (tailCell.y - td.dy) else 0
+        val headSlides = pixelAdjacent(neck, headCell, dir, lv.cols, lv.rows)
+        val headTurns = headSlides && !pixelAdjacent(snake[2], neck, dir, lv.cols, lv.rows)
+        val tailArrival = prevTail?.takeIf { it != tailCell }?.let { old ->
+            dirTo(lv, old, tailCell).takeIf { pixelAdjacent(old, tailCell, it, lv.cols, lv.rows) }
+        }
+        val headCellRect = layout.cellRect(headCell)
+        val tailCellRect = layout.cellRect(tailCell)
+        val headRect = if (headSlides) pixelEndRect(headCellRect, dir, alpha) else headCellRect
+        val tailRect = tailArrival?.let { pixelEndRect(tailCellRect, it, alpha) } ?: tailCellRect
+        val hx = (neck.x - (headCell.x - dir.dx)) * cell
+        val hy = (neck.y - (headCell.y - dir.dy)) * cell
+        val headClip = if (headTurns) {
+            val neckOnExit = layout.cellRect(neck).translate(-hx, -hy)
+            pixelHeadCornerClip(headRect, neckOnExit, dir)
+        } else headRect
         fun DrawScope.remaining(r: Rect, moving: Rect, d: Direction, before: Boolean, shape: BodyShape) {
             val positive = (d.dx + d.dy > 0) == before
             val cut = if (d.dx != 0) {
@@ -324,14 +331,48 @@ private fun DrawScope.drawSnakeBody(
             for (i in 1 until last) {
                 val shape = bodyShape(dirTo(lv, snake[i], snake[i+1]), dirTo(lv, snake[i], snake[i-1]))
                 val r = layout.cellRect(snake[i])
-                if (i == 1 && headSlides) remaining(r, headRect.translate(hx * cell, hy * cell), dir, true, shape)
+                if (i == 1 && headSlides) remaining(r, headClip.translate(hx, hy), dir, true, shape)
                 else body(r, shape)
             }
-            if (tailSlides) remaining(layout.cellRect(tailCell), tailRect, td, false, bodyShape(td, td.opposite))
-            tail(tailRect, td)
-            if (tailSlides && shift > 0f && (tx != 0 || ty != 0)) tail(tailRect.translate(tx * cell, ty * cell), td)
-            head(headRect, dir, mood)
-            if (headSlides && shift > 0f && (hx != 0 || hy != 0)) head(headRect.translate(hx * cell, hy * cell), dir, mood)
+            if (tailArrival == null || tailRect == tailCellRect) {
+                tail(tailCellRect, td)
+            } else {
+                val oldRect = layout.cellRect(prevTail)
+                val wrapX = (prevTail.x - (tailCell.x - tailArrival.dx)) * cell
+                val wrapY = (prevTail.y - (tailCell.y - tailArrival.dy)) * cell
+                if (tailArrival == td) {
+                    remaining(tailCellRect, tailRect, td, false, bodyShape(td, td.opposite))
+                    tail(tailRect, td)
+                    if (wrapX != 0f || wrapY != 0f) tail(tailRect.translate(wrapX, wrapY), td)
+                } else {
+                    val retreat = abs(tailRect.left - tailCellRect.left) + abs(tailRect.top - tailCellRect.top)
+                    val cornerWidth = pixelTailCornerWidth(cell, retreat)
+                    if (cornerWidth > 0f) {
+                        val corner = pixelEntryStrip(tailCellRect, tailArrival, cornerWidth)
+                        clipRect(corner.left, corner.top, corner.right, corner.bottom) {
+                            body(tailCellRect, bodyShape(tailArrival.opposite, td))
+                        }
+                        clipRect(oldRect.left, oldRect.top, oldRect.right, oldRect.bottom) {
+                            tail(tailRect.translate(wrapX, wrapY), tailArrival)
+                        }
+                    }
+                    if (cornerWidth < cell) {
+                        val settled = pixelEntryStrip(tailCellRect, tailArrival.opposite, cell - cornerWidth)
+                        clipRect(settled.left, settled.top, settled.right, settled.bottom) {
+                            tail(tailCellRect, td)
+                        }
+                    }
+                }
+            }
+            if (headTurns) clipRect(headClip.left, headClip.top, headClip.right, headClip.bottom) {
+                head(headRect, dir, mood)
+            } else head(headRect, dir, mood)
+            if (headRect != headCellRect && (hx != 0f || hy != 0f)) {
+                val wrapped = headClip.translate(hx, hy)
+                clipRect(wrapped.left, wrapped.top, wrapped.right, wrapped.bottom) {
+                    head(headRect.translate(hx, hy), dir, mood)
+                }
+            }
         }
         return
     }

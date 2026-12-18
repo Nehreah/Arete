@@ -2,7 +2,6 @@ package com.renea.arete_social.feature.miausnake.ui.match
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -27,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.renea.arete_social.feature.miausnake.core.Challenge
 import com.renea.arete_social.feature.miausnake.core.RULES_VERSION
@@ -55,6 +52,7 @@ import com.renea.arete_social.feature.miausnake.ui.play.SnakeCard
 import com.renea.arete_social.feature.miausnake.ui.play.SnakeIconButton
 import com.renea.arete_social.feature.miausnake.ui.play.SnakeIcons
 import com.renea.arete_social.feature.miausnake.ui.play.SnakeText
+import com.renea.arete_social.feature.miausnake.ui.play.SnakeNotice
 import com.renea.arete_social.feature.miausnake.ui.theme.GamePalette
 import com.renea.arete_social.feature.miausnake.ui.theme.GameTheme
 import kotlinx.coroutines.flow.Flow
@@ -230,9 +228,9 @@ fun MatchHub(
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    notice?.let { Caja(it, palette) }
+                    notice?.let { SnakeNotice(it, palette, opacidadBorde = 0.35f) }
                     when {
-                        v == null && soloInvitacion -> Caja("No hay una invitación activa.", palette)
+                        v == null && soloInvitacion -> SnakeNotice("No hay una invitación activa.", palette, opacidadBorde = 0.35f)
                         v == null -> Inicio(
                             palette = palette,
                             coordinator = coordinator,
@@ -256,21 +254,6 @@ fun MatchHub(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun Caja(texto: String, palette: GamePalette) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(palette.accentSoft)
-            .border(1.dp, palette.food.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-            .padding(12.dp),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        SnakeText(texto, palette, size = 13)
     }
 }
 

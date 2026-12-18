@@ -75,6 +75,69 @@ class GestorEncuentrosTest {
     }
 
     @Test
+    fun `la invitacion conserva su id al reintentar tras recuperar el enlace local`() = runBlocking {
+        val amigo = "amistad-ble"
+        val salientes = Channel<PaqueteMesh>(Channel.UNLIMITED)
+        val enlaceDisponible = CompletableDeferred<Boolean>()
+        val router = mockk<MessageRouter>()
+        every { router.todosLosPaquetesEntrantes() } returns MutableSharedFlow()
+        coEvery { router.enviarPorTransporte(amigo, any(), setOf("ble", "wifi")) } coAnswers {
+            val disponible = enlaceDisponible.isCompleted
+            salientes.send(secondArg())
+            disponible
+        }
+        GestorEncuentros.detener()
+        GestorEncuentros.iniciar(
+            FakeRepo, FakeCalculador, "yo-ble", { null }, router,
+            recuperarEnlaceLocal = { destino ->
+                assertEquals(amigo, destino)
+                enlaceDisponible.await()
+            }
+        )
+
+        withTimeout(5_000L) {
+            GestorEncuentros.solicitarEncuentro(amigo, "Amistad")
+            val primerIntento = salientes.receive()
+            assertEquals(EstadoEncuentro.PENDIENTE, GestorEncuentros.sesionActiva.value?.estado)
+            enlaceDisponible.complete(true)
+            val reintento = salientes.receive()
+            fun idEncuentro(paquete: PaqueteMesh) = Json.parseToJsonElement(paquete.contenido)
+                .jsonObject.getValue("encuentroId").jsonPrimitive.content
+            assertEquals(idEncuentro(primerIntento), idEncuentro(reintento))
+            assertEquals(idEncuentro(reintento), GestorEncuentros.sesionActiva.value?.id)
+        }
+    }
+
+    @Test
+    fun `se acepta una invitacion con desfase de reloj breve y se descarta una caducada`() = runBlocking {
+        val yo = "yo-reloj"
+        val amigo = "amistad-reloj"
+        val entrantes = MutableSharedFlow<PaqueteMesh>()
+        val router = mockk<MessageRouter>()
+        every { router.todosLosPaquetesEntrantes() } returns entrantes
+        GestorEncuentros.detener()
+        GestorEncuentros.iniciar(FakeRepo, FakeCalculador, yo, { null }, router)
+
+        fun invitacion(id: String, desfaseMs: Long) =
+            paqueteEncuentro("ENCUENTRO_SOLICITUD", id, amigo, yo).copy(contenido = buildJsonObject {
+                put("type", "ENCUENTRO_SOLICITUD")
+                put("encuentroId", id)
+                put("remitenteId", amigo)
+                put("targetId", yo)
+                put("timestamp", System.currentTimeMillis() + desfaseMs)
+            }.toString())
+
+        withTimeout(5_000L) {
+            entrantes.subscriptionCount.first { it > 0 }
+            entrantes.emit(invitacion("caducada", -125_000L))
+            entrantes.emit(invitacion("demasiado-adelantada", 60_000L))
+            entrantes.emit(invitacion("vigente", 10_000L))
+            val recibidas = GestorEncuentros.solicitudesRecibidas.first { it.isNotEmpty() }
+            assertEquals(listOf("vigente"), recibidas.map { it.id })
+        }
+    }
+
+    @Test
     fun `cancelar mientras se envia la confirmacion no reactiva el encuentro`() = runBlocking {
         val yo = "solicitante"
         val amigo = "invitado"

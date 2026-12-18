@@ -29,6 +29,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.renea.arete_social.feature.miausnake.ui.theme.GamePalette
+import com.renea.arete_social.gui.theme.AvisoJuego
+
+@Composable
+internal fun SnakeNotice(texto: String, palette: GamePalette, opacidadBorde: Float = 0.4f) {
+    AvisoJuego(palette.accentSoft, palette.food.copy(alpha = opacidadBorde)) {
+        SnakeText(texto, palette, size = 13)
+    }
+}
 
 /** Botón minimalista del juego: ≥ 48 dp de alto, rol Button y texto legible. */
 @Composable

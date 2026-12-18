@@ -7,6 +7,8 @@ import com.renea.arete_social.feature.auth.GestorPerfilEfemero
 
 class RepositorioPublicacionesPerfilLocal : RepositorioPublicacionesPerfil {
 
+    override val disponibleEnServidor: Boolean = false
+
     override suspend fun listar(autorId: String): List<PublicacionPerfil> {
         return GestorPerfilEfemero.publicaciones.value.filter { it.usuarioId == autorId && it.estaVigenteSemanal() }
     }

@@ -7,8 +7,8 @@ import com.renea.arete_social.data.local.room.entity.CommunityEntity
 import com.renea.arete_social.domain.model.Comunidad
 import com.renea.arete_social.domain.model.esTipoComunidadAbierta
 import com.renea.arete_social.domain.repository.RepositorioComunidades
-import com.renea.arete_social.feature.comunidades.ArchivoComunidad
-import com.renea.arete_social.feature.comunidades.PublicacionMuro
+import com.renea.arete_social.domain.model.ArchivoComunidad
+import com.renea.arete_social.domain.model.PublicacionMuro
 import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
 import com.renea.arete_social.data.protocol.OwnerSpine
 import kotlinx.coroutines.flow.Flow
@@ -778,12 +778,16 @@ class RepositorioComunidadesLocalFirst(
         contenido: String,
         imagenBytes: ByteArray?,
         extension: String,
-        categoria: String
+        categoria: String,
+        oficial: Boolean
     ): PublicacionMuro = withContext(Dispatchers.IO) {
         val local = localRepo.getCommunity(comunidadId)
         if (local != null) {
             check(puedeLeer(local) && esMiembro(comunidadId, autorId)) { "Solo los miembros activos pueden publicar." }
             check(resolverIdentidad?.esMio(autorId) != false) { "No puedes publicar en nombre de otra persona." }
+            check(!oficial || localRepo.puedePublicarGaceta(comunidadId, identityManager.ikPublicBytes.toHex())) {
+                "Solo las personas autorizadas pueden publicar en la Gaceta."
+            }
             val ctx = checkNotNull(context) { "No se pudo abrir el almacenamiento de la comunidad." }
             val borrador = PublicacionMuro(
                 id = UUID.randomUUID().toString(),
@@ -792,6 +796,7 @@ class RepositorioComunidadesLocalFirst(
                 tiempo = java.time.Instant.now().toString(),
                 texto = contenido,
                 categoria = categoria,
+                oficial = oficial,
                 likes = 0,
                 likedPorMi = false
             )
@@ -818,7 +823,7 @@ class RepositorioComunidadesLocalFirst(
             return@withContext pub
         }
         remoteRepo?.crearPublicacionMuro(
-            comunidadId, autorId, autorNombre, contenido, imagenBytes, extension, categoria
+            comunidadId, autorId, autorNombre, contenido, imagenBytes, extension, categoria, oficial
         ) ?: error("La comunidad no está disponible.")
     }
 

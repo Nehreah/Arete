@@ -6,8 +6,8 @@ import android.util.Log
 import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.model.ProgresoArchivoLan
-import com.renea.arete_social.feature.comunidades.ArchivoComunidad
-import com.renea.arete_social.feature.comunidades.FirmaArchivoComunidad
+import com.renea.arete_social.domain.model.ArchivoComunidad
+import com.renea.arete_social.domain.model.FirmaArchivoComunidad
 import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
 import com.renea.arete_social.data.mesh.ProteccionMesh
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +63,7 @@ class GestorArchivosLan(
         private const val ESPERA_INVENTARIO_MS = 6_000L
         private val SAFE_ID_REGEX = Regex("^[a-zA-Z0-9_-]{1,64}$")
         private val SHA256_REGEX = Regex("^[a-f0-9]{64}$")
+        private val ARCHIVO_TEMPORAL_LAN = Regex("(arete-[0-9a-f]{64}\\.part)(?:\\.meta(?:\\.(?:new|bak))?)?")
         private val SOLO_LAN = setOf("wifi")
     }
 
@@ -95,14 +96,14 @@ class GestorArchivosLan(
         jobEscucha = scope.launch {
             router.todosLosPaquetesEntrantes()
                 .filter { it.chatId.startsWith(CHAT_PREFIX) }
-                .catch { Log.w(TAG, "Error en flujo de archivos LAN", it) }
+                .catch { Log.w(TAG, "Error en flujo de archivos LAN (${it.javaClass.simpleName})") }
                 .collect { paquete ->
                     try {
                         procesarPaquete(paquete)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        Log.w(TAG, "No se pudo procesar una transferencia LAN", e)
+                        Log.w(TAG, "No se pudo procesar una transferencia LAN (${e.javaClass.simpleName})")
                     }
                 }
         }
@@ -188,7 +189,7 @@ class GestorArchivosLan(
                             try {
                                 enviarArchivoEnChunks(miId, comunidadId, archivoId, paquete.remitenteId, desde, hash, conVentanas)
                             } catch (e: java.io.IOException) {
-                                Log.w(TAG, "Se interrumpió el envío LAN", e)
+                                Log.w(TAG, "Se interrumpió el envío LAN (${e.javaClass.simpleName})")
                             } finally {
                                 cuposEnvio.release()
                             }
@@ -371,17 +372,28 @@ class GestorArchivosLan(
         android.util.AtomicFile(descarga.marca).delete()
     }
 
-    private fun archivosParciales(): Sequence<File> {
+    private fun archivosTemporalesLan(incluirMarcas: Boolean = false): Sequence<File> {
         val base = File(context.filesDir, "media/comunidades").canonicalFile
         return base.listFiles().orEmpty().asSequence().filter { it.isDirectory && it.canonicalFile.parentFile == base }
             .flatMap { dir -> dir.listFiles().orEmpty().asSequence() }
-            .filter { it.name.matches(Regex("arete-[0-9a-f]{64}\\.part")) && it.isFile && it.canonicalFile == it }
+            .filter {
+                (incluirMarcas || it.name.endsWith(".part")) &&
+                    ARCHIVO_TEMPORAL_LAN.matches(it.name) && it.isFile && it.canonicalFile == it
+            }
     }
 
     private fun limpiarParcialesExpirados(ahora: Long) {
-        val activos = descargasSolicitadas.values.mapTo(mutableSetOf()) { it.archivo }
-        archivosParciales().filter { it !in activos && ahora - it.lastModified() > SOLICITUD_TTL_MS }
-            .forEach { borrarParcial(Descarga(it)) }
+        val grupos = archivosTemporalesLan(incluirMarcas = true).groupBy { archivo ->
+            File(archivo.parentFile, archivo.name.substringBefore(".meta"))
+        }
+        synchronized(descargasSolicitadas) {
+            val activos = descargasSolicitadas.values.mapTo(mutableSetOf()) { it.archivo }
+            for ((parcial, archivos) in grupos) {
+                if (parcial !in activos && archivos.all { ahora - it.lastModified() > SOLICITUD_TTL_MS }) {
+                    borrarParcial(Descarga(parcial))
+                }
+            }
+        }
     }
 
     private suspend fun solicitarTramo(id: DescargaId, descarga: Descarga) {
@@ -422,8 +434,8 @@ class GestorArchivosLan(
         }
         for (archivo in GestorMuroComunidades.obtenerArchivos(comunidadId)) {
             if (archivo.comunidadId != comunidadId || !esIdSeguro(archivo.id) || !descriptorAutorizado(archivo)) continue
-            val local = archivoLocal(comunidadId, archivo.id) ?: continue
-            if (archivo.url != local.absolutePath || !local.isFile || local.length() != archivo.tamanoBytes) continue
+            val local = archivoPublicado(archivo) ?: continue
+            if (local.length() != archivo.tamanoBytes) continue
             val ficha = json.encodeToString(archivo.copy(url = ""))
             val bytes = ficha.toByteArray(Charsets.UTF_8).size
             if (baseBytes + bytes > ProteccionMesh.maxBytesContenidoClaro) continue
@@ -473,11 +485,28 @@ class GestorArchivosLan(
         }
     }
 
-    private fun archivoLocal(comunidadId: String, archivoId: String): File? {
+    private fun archivoLocal(comunidadId: String, archivoId: String, nombre: String = "$archivoId.dat"): File? {
+        if (!esIdSeguro(comunidadId) || !esIdSeguro(archivoId)) return null
         val baseDir = File(context.filesDir, "media/comunidades").canonicalFile
-        val dir = File(baseDir, comunidadId).canonicalFile
-        val file = File(dir, "$archivoId.dat").canonicalFile
-        return file.takeIf { dir.parentFile == baseDir && file.parentFile == dir }
+        val dir = File(baseDir, comunidadId)
+        val file = File(dir, nombre)
+        return file.takeIf { dir.canonicalFile == dir && file.canonicalFile == file }
+    }
+
+    private fun archivoPublicado(archivo: ArchivoComunidad): File? {
+        val nombre = File(archivo.url).name
+        if (nombre != "${archivo.id}.dat" && nombre != archivo.nombreReplicaLan()) return null
+        return archivoLocal(archivo.comunidadId, archivo.id, nombre)
+            ?.takeIf { archivo.url == it.absolutePath && it.isFile }
+    }
+
+    private fun retirarReplicasAnteriores(destino: File, archivoId: String) {
+        val patron = Regex("${Regex.escape(archivoId)}\\.[0-9a-f]{64}\\.replica\\.dat")
+        destino.parentFile?.listFiles().orEmpty().forEach { anterior ->
+            if (anterior != destino && patron.matches(anterior.name) && anterior.isFile && anterior.canonicalFile == anterior) {
+                anterior.delete()
+            }
+        }
     }
 
     private fun hashArchivo(file: File): String {
@@ -502,9 +531,11 @@ class GestorArchivosLan(
         miId: String, comunidadId: String, archivoId: String, destinatarioId: String,
         desde: Int, hashEsperado: String, conVentanas: Boolean
     ) {
-        val file = archivoLocal(comunidadId, archivoId)?.takeIf { it.isFile } ?: return
+        val descriptor = descriptorGuardado(comunidadId, archivoId)?.takeIf { it.comunidadId == comunidadId }
+        val file = if (verificarDescriptor == null) archivoLocal(comunidadId, archivoId)?.takeIf { it.isFile }
+        else descriptor?.let(::archivoPublicado)
+        file ?: return
         val tamano = file.length().takeIf { it in 0L..CHUNK_SIZE_BYTES.toLong() * MAX_TOTAL_CHUNKS } ?: return
-        val descriptor = descriptorGuardado(comunidadId, archivoId)
         val hash = if (verificarDescriptor != null) {
             if (descriptor == null || descriptor.tamanoBytes != tamano || !descriptorAutorizado(descriptor)) return
             val firmado = descriptor.descriptor?.sha256 ?: return
@@ -567,7 +598,7 @@ class GestorArchivosLan(
         if (descarga.usaVentanas == true && !conVentanas) return
         val temporal = descarga.archivo
         // Solo el receptor modifica el contenido de los parciales; contar en disco en lugar de reservar RAM.
-        if (archivosParciales().sumOf { it.length() } + bytes.size > MAX_TEMP_BYTES) return
+        if (archivosTemporalesLan().sumOf { it.length() } + bytes.size > MAX_TEMP_BYTES) return
         temporal.parentFile?.mkdirs()
         RandomAccessFile(temporal, "rw").use { salida ->
             val posicion = chunkIndex.toLong() * CHUNK_SIZE_BYTES
@@ -604,7 +635,6 @@ class GestorArchivosLan(
                 actualizarProgreso(id.archivoId(), ProgresoArchivoLan.Fallo)
                 return
             }
-            val destFile = archivoLocal(id.comunidad, id.archivo) ?: return
             val tamano = temporal.length()
             val vigente = descriptorGuardado(id.comunidad, id.archivo)
             if (esperado != null && (vigente == null || vigente.descriptor != esperado.descriptor ||
@@ -613,6 +643,8 @@ class GestorArchivosLan(
                 actualizarProgreso(id.archivoId(), ProgresoArchivoLan.Fallo)
                 return
             }
+            val replica = esperado?.let { it.nombreReplicaLan() ?: return }
+            val destFile = archivoLocal(id.comunidad, id.archivo, replica ?: "${id.archivo}.dat") ?: return
             Files.move(temporal.toPath(), destFile.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             vigente?.let {
                 try {
@@ -620,9 +652,13 @@ class GestorArchivosLan(
                         id.comunidad, it.copy(url = destFile.absolutePath, tamanoBytes = tamano), confirmarEscritura = true
                     )
                 } catch (e: java.io.IOException) {
-                    if (it.url.isBlank()) destFile.delete()
+                    if (it.url.isBlank() || (replica != null && it.url != destFile.absolutePath)) destFile.delete()
                     throw e
                 }
+            }
+            if (replica != null) {
+                runCatching { retirarReplicasAnteriores(destFile, id.archivo) }
+                    .onFailure { Log.w(TAG, "No se pudieron retirar las réplicas anteriores (${it.javaClass.simpleName})") }
             }
             actualizarProgreso(id.archivoId(), ProgresoArchivoLan.Completo)
         } catch (e: Exception) {

@@ -92,9 +92,8 @@ import com.renea.arete_social.feature.mensajeria.ChatViewModel
 import com.renea.arete_social.feature.tamagotchi.regalos.TipoRegalo
 import com.renea.arete_social.gui.mensajeria.ChatScreen
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import com.renea.arete_social.gui.theme.LocalCicloDia
 import com.renea.arete_social.gui.navigation.AccesoMichiMapa
 import kotlin.math.abs
@@ -114,16 +113,14 @@ fun ContenidoRadar(
     usuarioIdActual: String,
     onAbrirPantallaSecundaria: (PantallaSecundaria) -> Unit,
     onIrMichi: () -> Unit,
+    onAbrirDiagnosticoRed: () -> Unit,
     seleccionEvento: PantallaSecundaria.SeleccionarLugarEvento? = null,
     onConfirmarLugarEvento: (Ubicacion) -> Unit = {},
     onCancelarSeleccionEvento: () -> Unit = {},
     focoCoordenadas: PuntoMapa? = null,
     onConsumirFocoCoordenadas: () -> Unit = {},
     modifier: Modifier = Modifier,
-    mapaVisible: Boolean = true,
-    permisoBle: Boolean = false,
-    bluetoothActivo: Boolean = false,
-    permisoLan: Boolean = false
+    mapaVisible: Boolean = true
 ) {
     val estadoPerfil by perfilViewModel.estado.collectAsState()
 
@@ -151,21 +148,7 @@ fun ContenidoRadar(
                 try {
                     val vm = androidx.lifecycle.ViewModelProvider(
                         almacen,
-                        viewModelFactory {
-                            initializer {
-                                ChatViewModel(
-                                    contenedor.mensajes,
-                                    contenedor.repositorioUsuarios,
-                                    contenedor.cifradorE2ee,
-                                    chatId,
-                                    usuarioIdActual,
-                                    contenedor.gestorLlamadas,
-                                    contenedor.messageRouter,
-                                    resolverPerfiles = contenedor.resolverPerfiles,
-                                    resolverIdentidad = contenedor.resolverIdentidad
-                                )
-                            }
-                        }
+                        contenedor.fabricaChat.para(chatId, usuarioIdActual, usarAliasIdentidad = true)
                     )[ChatViewModel::class.java]
                     vm.enviarSinAbrir("↩ Respuesta a tu estado «$estadoTexto»:\n${respuesta.trim()}")
                 } finally {
@@ -261,7 +244,7 @@ fun ContenidoRadar(
 
     // Marcadores, ruta y punto propio se describen con tipos del mapa (ver gui/mapa/osm/ModeloMapa.kt).
     // Los marcadores de lugares y eventos abren su pantalla al tocarlos; el del amigo muestra su globo.
-    val sesionEncuentro by com.renea.arete_social.feature.encuentros.GestorEncuentros.sesionActiva.collectAsState()
+    val sesionEncuentro by com.renea.arete_social.feature.encuentros.GestorEncuentros.sesionActiva.collectAsStateWithLifecycle()
     val colorRuta = MaterialTheme.colorScheme.primary.toArgb()
     val encuentroActivo = sesionEncuentro?.estado == com.renea.arete_social.domain.model.EstadoEncuentro.ACTIVO
     val miUbicacionEncuentro = estado.ubicacionPropia
@@ -384,21 +367,7 @@ fun ContenidoRadar(
     val chatGeneralVm: ChatViewModel? = if (panelMapaActivo == "salas") {
         viewModel<ChatViewModel>(
             key = "mapa_chat_general_$usuarioIdActual",
-            factory = viewModelFactory {
-                initializer {
-                    ChatViewModel(
-                        contenedor.mensajes,
-                        contenedor.repositorioUsuarios,
-                        contenedor.cifradorE2ee,
-                        ID_CHAT_GENERAL,
-                        usuarioIdActual,
-                        contenedor.gestorLlamadas,
-                        contenedor.messageRouter,
-                        resolverPerfiles = contenedor.resolverPerfiles,
-                        resolverIdentidad = contenedor.resolverIdentidad
-                    )
-                }
-            }
+            factory = contenedor.fabricaChat.para(ID_CHAT_GENERAL, usuarioIdActual, usarAliasIdentidad = true)
         )
     } else null
 
@@ -605,10 +574,6 @@ fun ContenidoRadar(
 
             // Panel compacto de personas cercanas.
             panelMapaActivo?.takeIf { it == "personas" }?.let { panel ->
-                var diagnostico by remember { mutableStateOf<DiagnosticoRedCercanos?>(null) }
-                diagnostico?.let { resumen ->
-                    DialogoDiagnosticoRedCercanos(resumen) { diagnostico = null }
-                }
                 val colorBordePanel = MaterialTheme.colorScheme.outline.copy(alpha = 0.16f)
                 Surface(
                     modifier = Modifier
@@ -653,21 +618,7 @@ fun ContenidoRadar(
                             }
                         }
 
-                        TextButton(onClick = {
-                            val rutas = estado.personasCercanas.mapNotNull { it.usuarioId }.distinct()
-                                .map(contenedor::canalesLocalesAutenticados)
-                            diagnostico = DiagnosticoRedCercanos(
-                                permisoBle = permisoBle,
-                                bluetoothActivo = bluetoothActivo,
-                                permisoLan = permisoLan,
-                                detectados = estado.personasCercanas.size,
-                                detectadosLan = contenedor.wifiLanMesh.dispositivos.value.size,
-                                rutasBle = rutas.count { "ble" in it },
-                                rutasLan = rutas.count { "wifi" in it },
-                                puenteInternetActivo = contenedor.internetMesh.conectadoAInternet.value &&
-                                    contenedor.internetMesh.relayRegistrado
-                            )
-                        }) { Text("Diagnóstico de conexión") }
+                        TextButton(onClick = onAbrirDiagnosticoRed) { Text("Diagnóstico de conexión") }
 
                         if (panel == "personas") {
                             if (estado.personasCercanas.isEmpty()) {
@@ -716,23 +667,25 @@ fun ContenidoRadar(
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
+                                                val distanciaMetros = persona.distanciaMetros
                                                 Text(
                                                     text = when {
                                                         persona.detectadoPorLan -> "Detectado por Wi-Fi local"
-                                                        persona.distanciaMetros != null -> "A ${persona.distanciaMetros.toInt()} m"
+                                                        distanciaMetros != null -> "A ${distanciaMetros.toInt()} m"
                                                         else -> "Cerca de ti"
                                                     },
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     fontSize = 10.5.sp
                                                 )
                                             }
-                                            if (persona.usuarioId != null) {
+                                            val usuarioId = persona.usuarioId
+                                            if (usuarioId != null) {
                                                 Box(
                                                     modifier = Modifier
                                                         .size(30.dp)
                                                         .clip(CircleShape)
                                                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
-                                                        .clickable(onClickLabel = "Enviar ración solar") { enviarRegalo(persona.usuarioId, persona.nombre, TipoRegalo.CHISPA) },
+                                                        .clickable(onClickLabel = "Enviar ración solar") { enviarRegalo(usuarioId, persona.nombre, TipoRegalo.CHISPA) },
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Text("☀", color = MaterialTheme.colorScheme.primary, fontSize = 16.sp)
@@ -742,7 +695,7 @@ fun ContenidoRadar(
                                                         .size(30.dp)
                                                         .clip(CircleShape)
                                                         .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                                                        .clickable { enviarRegalo(persona.usuarioId, persona.nombre, TipoRegalo.MEDICINA) },
+                                                        .clickable { enviarRegalo(usuarioId, persona.nombre, TipoRegalo.MEDICINA) },
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Text("💊", fontSize = 13.sp)
@@ -1016,8 +969,7 @@ fun ContenidoRadar(
             // ====================================================
             // TARJETA FLOTANTE DE ENCUENTRO ACTIVO (§5B.5)
             // ====================================================
-            val sesionEncuentroControl by com.renea.arete_social.feature.encuentros.GestorEncuentros.sesionActiva.collectAsState()
-            sesionEncuentroControl?.let { sesion ->
+            sesionEncuentro?.let { sesion ->
                 val amigoNombre = sesion.amigoNombre
                 val modo = sesion.modo
                 val ubicacionPropia = estado.ubicacionPropia

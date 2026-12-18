@@ -60,7 +60,7 @@ class MessageRouterMesh(
     cifradorE2ee: com.renea.arete_social.domain.crypto.CifradorE2ee? = null,
     private val puedeAnunciarIdentidad: () -> Boolean = { true },
     private val chatGrupalRestringido: suspend (String) -> Boolean = { false }
-) : MessageRouter {
+) : MessageRouter, IdentidadSesionGatt, RecepcionRelayMesh {
 
     private val cifradorMichi = cifradorE2ee
     private val proteccion = cifradorE2ee?.let(::ProteccionMesh)
@@ -119,17 +119,17 @@ class MessageRouterMesh(
         return entrada.usuarioId
     }
 
-    internal fun coincidenIdsPublic(id1: String?, id2: String?): Boolean = coincidenIds(id1, id2)
+    override fun coincidenIdsPublic(id1: String?, id2: String?): Boolean = coincidenIds(id1, id2)
 
-    internal fun miClavePublicaEcdsa(): String? = gestorIdentidad?.obtenerClavePublicaBase64()
+    override fun miClavePublicaEcdsa(): String? = gestorIdentidad?.obtenerClavePublicaBase64()
 
-    internal fun firmarDatosSesionGatt(datos: ByteArray): String? =
+    override fun firmarDatosSesionGatt(datos: ByteArray): String? =
         gestorIdentidad?.firmar(String(datos, Charsets.UTF_8))
 
-    internal fun verificarFirmaSesionGatt(datos: ByteArray, firma: String, clavePublica: String): Boolean =
+    override fun verificarFirmaSesionGatt(datos: ByteArray, firma: String, clavePublica: String): Boolean =
         gestorIdentidad?.verificarFirma(String(datos, Charsets.UTF_8), firma, clavePublica) ?: false
 
-    internal fun validarPinSesionGatt(usuarioId: String, clavePublica: String): Boolean {
+    override fun validarPinSesionGatt(usuarioId: String, clavePublica: String): Boolean {
         val pinActual = pinesIdentidad.obtener(usuarioId)
         val estadoPin = pinesIdentidad.obtenerEstado(usuarioId)
         if (estadoPin == EstadoVerificacionIdentidad.ALERTA_CONFLICTO) return false
@@ -144,7 +144,7 @@ class MessageRouterMesh(
         return true
     }
 
-    internal suspend fun registrarSesionGattAutenticada(mac: String, usuarioId: String, clavePublica: String): Boolean {
+    override suspend fun registrarSesionGattAutenticada(mac: String, usuarioId: String, clavePublica: String): Boolean {
         if (!validarPinSesionGatt(usuarioId, clavePublica)) return false
         if (pinesIdentidad.obtener(usuarioId) == null) {
             val remota = resolverClaveRemota?.invoke(usuarioId)
@@ -165,13 +165,13 @@ class MessageRouterMesh(
         return true
     }
 
-    internal fun renovarSesionGatt(mac: String, usuarioId: String) {
+    override fun renovarSesionGatt(mac: String, usuarioId: String) {
         if (usuarioAutenticadoDe(mac) == usuarioId) {
             macParaUsuario[mac] = EntradaMacUsuario(usuarioId, System.currentTimeMillis() + TTL_MAC_MS)
         }
     }
 
-    internal fun limpiarSesionGatt(mac: String) {
+    override fun limpiarSesionGatt(mac: String) {
         macParaUsuario.remove(mac)
     }
 
@@ -200,6 +200,11 @@ class MessageRouterMesh(
 
     private val _peersLocalesConectados = MutableStateFlow(0)
     override val peersLocalesConectados: StateFlow<Int> = _peersLocalesConectados.asStateFlow()
+
+    internal data class RutaLocalDisponible(val cuenta: String, val destinatario: String, val canal: String)
+
+    private val _rutasLocalesDisponibles = MutableSharedFlow<RutaLocalDisponible>(extraBufferCapacity = 32)
+    internal val rutasLocalesDisponibles = _rutasLocalesDisponibles.asSharedFlow()
 
     private fun actualizarConteoPeers() {
         _peersConectados.value = peers.size
@@ -346,10 +351,10 @@ class MessageRouterMesh(
         enrutarInterno(paquete, origenMac)
     }
 
-    internal suspend fun recibirDesdeRelay(paquete: PaqueteMesh): Boolean =
+    override suspend fun recibirDesdeRelay(paquete: PaqueteMesh): Boolean =
         enrutarInterno(paquete, "internet:relay")
 
-    internal suspend fun recibirSincronizacionDesdeRelay(paquete: PaqueteMesh): ResultadoComunidadRelay {
+    override suspend fun recibirSincronizacionDesdeRelay(paquete: PaqueteMesh): ResultadoComunidadRelay {
         if (!paquete.chatId.startsWith(ProtocoloCanalesMesh.CANAL_COMMUNITY_SYNC_PREFIX)) {
             return ResultadoComunidadRelay.INVALIDO
         }
@@ -361,7 +366,7 @@ class MessageRouterMesh(
         return resultado
     }
 
-    internal suspend fun verificarPresenciaGatt(paquete: PaqueteMesh, mac: String): Boolean =
+    override suspend fun verificarPresenciaGatt(paquete: PaqueteMesh, mac: String): Boolean =
         enrutarInterno(paquete, mac)
 
     private suspend fun enrutarInterno(
@@ -393,7 +398,7 @@ class MessageRouterMesh(
         val esJuegoRapidoHmac = paquete.firma?.startsWith("HMAC1:") == true && esPaqueteRapidoJuego(paquete)
         // M-02: Rate limit por origen para mitigar inundación y DoS de verificación ECDSA
         if (origenMac != null && !permitir(origenMac, esJuegoRapidoHmac)) {
-            Log.w(TAG, "Rate-limit superado para peer ${anonimizarMac(origenMac)}. Paquete descartado.")
+            Log.w(TAG, "Cuota del par superada; paquete descartado")
             consumirComunidadRelay?.invoke(null)
             return false
         }
@@ -425,13 +430,13 @@ class MessageRouterMesh(
 
         // Un paquete que llega POR LA RED diciendo ser mío es un eco o falsificación: nunca se firma ni procesa
         if (esPropio && origenMac != null) {
-            Log.d(TAG, "Paquete propio ${paquete.id.take(8)} devuelto por la red, ignorado")
+            Log.d(TAG, "Paquete propio devuelto por la red, ignorado")
             return false
         }
 
         // 1. Validación estructural de paquetes ajenos (rechaza futuros y edad > 24h)
         if (!esPropio && !estructuraValida(paquete)) {
-            Log.w(TAG, "Paquete ${paquete.id.take(8)} con estructura o timestamp inválido, descartado")
+            Log.w(TAG, "Paquete con estructura o timestamp inválido, descartado")
             return false
         }
 
@@ -475,7 +480,7 @@ class MessageRouterMesh(
                         )
                 }
                 if (!valida || clavePublica == null) {
-                    Log.w(TAG, "⚠️ Paquete ${paquete.id.take(8)} de ${anonimizarId(paquete.remitenteId)} sin firma válida. Descartado por seguridad.")
+                    Log.w(TAG, "Paquete sin firma válida, descartado")
                     return false
                 }
 
@@ -501,7 +506,7 @@ class MessageRouterMesh(
                                 // S-02: La clave no coincide con el pin almacenado.
                                 // NUNCA sobreescribir el pin automáticamente, ni para identidades NO_VERIFICADO ni VERIFICADO.
                                 // Un cambio de clave requiere confirmación explícita del usuario vía confiarEnNuevaIdentidad.
-                                Log.w(TAG, "Conflicto TOFU: Clave de ${anonimizarId(paquete.remitenteId)} discordante con pin fijado. Paquete rechazado.")
+                                Log.w(TAG, "Conflicto TOFU: la clave no coincide con el pin fijado; paquete rechazado")
                                 false
                             }
                         }
@@ -515,7 +520,7 @@ class MessageRouterMesh(
                                 } else {
                                     // Conflicto directo: clave ilegítima.
                                     pinesIdentidad.fijar(paquete.remitenteId, remota, EstadoVerificacionIdentidad.VERIFICADO)
-                                    Log.w(TAG, "Conflicto TOFU primer contacto: paquete con clave atacante para ${anonimizarId(paquete.remitenteId)}. Fijando clave verificada.")
+                                    Log.w(TAG, "Conflicto TOFU en el primer contacto; se fija la clave verificada")
                                     false
                                 }
                             } else {
@@ -601,11 +606,11 @@ class MessageRouterMesh(
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Log.w(TAG, "Fallo al persistir difusión ${paqueteProcesado.id.take(8)}: ${e.message}")
+                    Log.w(TAG, "Fallo al persistir difusión (${e.javaClass.simpleName})")
                     false
                 }
                 if (!guardado) {
-                    Log.w(TAG, "No se pudo persistir la difusión ${paqueteProcesado.id.take(8)}; se reintentará")
+                    Log.w(TAG, "No se pudo persistir la difusión; se reintentará")
                     return false
                 }
             }
@@ -679,7 +684,7 @@ class MessageRouterMesh(
         return p.id.isNotBlank() && p.id.length <= 64 &&
             p.chatId.isNotBlank() && p.chatId.length <= 128 &&
             p.remitenteId.isNotBlank() && p.remitenteId.length <= 132 &&
-            (p.destinatarioId == null || p.destinatarioId.length <= 132) &&
+            p.destinatarioId.orEmpty().length <= 132 &&
             p.contenido.length <= PaqueteMesh.MAX_CONTENIDO_MESH_CHARS &&
             esTimestampValido
     }
@@ -710,7 +715,7 @@ class MessageRouterMesh(
         return if (firma != null && pub != null) {
             paquete.copy(firma = firma, clavePublicaRemitente = pub)
         } else {
-            Log.e(TAG, "No se pudo firmar el paquete ${paquete.id.take(8)}: los demás nodos lo descartarán")
+            Log.e(TAG, "No se pudo firmar el paquete: los demás nodos lo descartarán")
             paquete
         }
     }
@@ -752,16 +757,16 @@ class MessageRouterMesh(
         candidatosPara(peerId).map { canalDePeer(it) }.toSet()
 
     internal fun canalesLocalesAutenticados(peerId: String): Set<String> =
-        candidatosPara(peerId).mapNotNull { peer ->
-            val canal = canalDePeer(peer)
-            when {
-                // El puente LAN solo registra el par después del reto mutuo del transporte.
-                canal == "wifi" -> canal
-                canal == "ble" && listOfNotNull(peer.dispositivo.id, peer.dispositivo.macAddress)
-                    .any { origen -> coincidenIds(usuarioAutenticadoDe(origen), peerId) } -> canal
-                else -> null
-            }
-        }.toSet()
+        candidatosPara(peerId).filter { esRutaLocalAutenticada(it, peerId) }.map(::canalDePeer).toSet()
+
+    private fun esRutaLocalAutenticada(peer: PeerConnection, peerId: String): Boolean =
+        when (canalDePeer(peer)) {
+            // El puente LAN solo registra el par después del reto mutuo del transporte.
+            "wifi" -> true
+            "ble" -> listOfNotNull(peer.dispositivo.id, peer.dispositivo.macAddress)
+                .any { origen -> coincidenIds(usuarioAutenticadoDe(origen), peerId) }
+            else -> false
+        }
 
     override suspend fun enviarPorTransporte(
         destinatarioId: String,
@@ -770,11 +775,14 @@ class MessageRouterMesh(
     ): Boolean {
         if (paquete.chatId == MichiPrivateChannel.ID) return false
         val soloLan = paquete.chatId == ProtocoloCanalesMesh.CANAL_FOTOS_BITACORA_LAN
-        if (soloLan && !coincidenIds(paquete.destinatarioId, destinatarioId)) return false
+        val esJuego = ProtocoloCanalesMesh.esCanalJuegoMichi(paquete.chatId)
+        if ((soloLan || esJuego) && !coincidenIds(paquete.destinatarioId, destinatarioId)) return false
         val paqueteAEnviar = prepararSalida(paquete) ?: return false
         val candidatos = candidatosPara(destinatarioId).filter { peer ->
             val canal = canalDePeer(peer)
-            (!soloLan || canal == "wifi") && (canalesPermitidos == null || canal in canalesPermitidos)
+            (!soloLan || canal == "wifi") &&
+                (!esJuego || esRutaLocalAutenticada(peer, destinatarioId)) &&
+                (canalesPermitidos == null || canal in canalesPermitidos)
         }
         for (peerDirecto in candidatos) {
             if (canalDePeer(peerDirecto) == "wifi" && (
@@ -811,6 +819,7 @@ class MessageRouterMesh(
 
     override suspend fun reenviarLocal(paquete: PaqueteMesh, canalesPermitidos: Set<String>): Boolean {
         if (paquete.chatId == ProtocoloCanalesMesh.CANAL_FOTOS_BITACORA_LAN) return false
+        if (ProtocoloCanalesMesh.esCanalJuegoMichi(paquete.chatId)) return false
         if (paquete.chatId == MichiPrivateChannel.ID) return false
         val paqueteAEnviar = prepararSalida(paquete) ?: return false
         var enviados = 0
@@ -838,6 +847,7 @@ class MessageRouterMesh(
 
     private suspend fun reenviarConConteo(paquete: PaqueteMesh, origenPeerId: String? = null): Int {
         if (paquete.chatId == ProtocoloCanalesMesh.CANAL_FOTOS_BITACORA_LAN) return 0
+        if (ProtocoloCanalesMesh.esCanalJuegoMichi(paquete.chatId)) return 0
         if (paquete.chatId == MichiPrivateChannel.ID) return 0
         val paqueteAEnviar = prepararSalida(paquete) ?: return 0
         // Los chats grupales restringidos nunca salen como difusión ni sin sobre dirigido PRIV:1:.
@@ -854,7 +864,7 @@ class MessageRouterMesh(
         }
 
         if (origenPeerId != null && Random.nextDouble() > probabilidad) {
-            Log.d(TAG, "Paquete ${paqueteAEnviar.id.take(8)} descartado por relay probabilístico (densidad=${peers.size})")
+            Log.d(TAG, "Paquete descartado por relay probabilístico (densidad=${peers.size})")
             return 0
         }
 
@@ -884,7 +894,7 @@ class MessageRouterMesh(
         }
 
         if (enviados > 0) {
-            Log.d(TAG, "Paquete ${paqueteAEnviar.id.take(8)} reenviado a $enviados peer(s) (TTL=${paqueteAEnviar.ttl})")
+            Log.d(TAG, "Paquete reenviado a $enviados pares (TTL=${paqueteAEnviar.ttl})")
             mensajesPendientes.remove(paqueteAEnviar.id)
         } else if (!esCanalEfimero(paqueteAEnviar.chatId)) {
             // M-02: Store-and-Forward separado para mensajes propios vs ajenos (nunca balizas efímeras de juegos/llamadas)
@@ -894,7 +904,7 @@ class MessageRouterMesh(
             val pendientesTipo = mensajesPendientes.values.count { coincidenIds(it.remitenteId, miId) == esPropio }
             if (pendientesTipo < maxPermitido) {
                 mensajesPendientes[paqueteAEnviar.id] = paqueteAEnviar
-                Log.d(TAG, "Paquete ${paqueteAEnviar.id.take(8)} guardado en Outbox (sin peers conectados)")
+                Log.d(TAG, "Paquete guardado en Outbox (sin pares conectados)")
             }
         }
         return enviados
@@ -914,8 +924,15 @@ class MessageRouterMesh(
 
     override fun registrarPeer(peer: PeerConnection) {
         val clave = peer.dispositivo.id
-        peers[clave] = peer
+        val anterior = peers.put(clave, peer)
         actualizarConteoPeers()
+        val cuenta = usuarioIdProveedor()
+        val destino = peer.dispositivo.usuarioId
+        if (anterior !== peer && !cuenta.isNullOrBlank() && !destino.isNullOrBlank() &&
+            !coincidenIds(cuenta, destino) && peer.estaConectado() && esRutaLocalAutenticada(peer, destino)
+        ) {
+            _rutasLocalesDisponibles.tryEmit(RutaLocalDisponible(cuenta, destino, canalDePeer(peer)))
+        }
         Log.d(TAG, "Par registrado (total: ${peers.size}, locales: ${_peersLocalesConectados.value})")
 
         // Anuncio de identidad IDENT v2: autentica la clave E2EE dentro del contenido firmado con ECDSA
@@ -1012,14 +1029,5 @@ class MessageRouterMesh(
         if (eliminados > 0) {
             Log.d(TAG, "Dedup limpieza: $eliminados entradas expiradas eliminadas")
         }
-    }
-
-    private fun anonimizarMac(mac: String): String {
-        val partes = mac.split(":")
-        return if (partes.size >= 6) "${partes[0]}:${partes[1]}:**:**:**:${partes[5]}" else "***"
-    }
-
-    private fun anonimizarId(id: String): String {
-        return if (id.length > 8) "${id.take(4)}...${id.takeLast(4)}" else id.take(4)
     }
 }

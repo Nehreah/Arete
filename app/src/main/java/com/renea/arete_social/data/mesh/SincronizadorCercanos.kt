@@ -99,7 +99,7 @@ class SincronizadorCercanos(
                     ultimaPeticionPorPeer[peerId] = System.currentTimeMillis()
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "Error en recolección automática de $peerId: ${e.message}")
+                Log.w(TAG, "Error en recolección automática de Cercanos (${e.javaClass.simpleName})")
             } finally {
                 pedidosEnVuelo.remove(peerId)
             }

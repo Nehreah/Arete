@@ -1,10 +1,5 @@
 feature/auth/GestorPerfilDatosTemporales.kt	data.local.media.AlmacenMediaPerfil
 feature/auth/GestorSesionLocal.kt	data.local.media.AlmacenMediaPerfil
-feature/auth/PerfilPublicoViewModel.kt	data.local.perfil.CachePerfilLocal
-feature/auth/PerfilPublicoViewModel.kt	data.local.perfil.aPublicaciones
-feature/auth/PerfilPublicoViewModel.kt	data.mesh.GestorPerfilBle
-feature/auth/PerfilPublicoViewModel.kt	data.mesh.ResultadoPerfilBle
-feature/auth/PerfilViewModel.kt	data.local.perfil.RepositorioPublicacionesPerfilLocal
 feature/identidad/IdentityViewModel.kt	data.identity.IdentityManager
 feature/llamadas/GestorLlamadasYAudio.kt	data.local.ajustes.AjustesParche
 feature/personajes/data/RepositorioCasaLocal.kt	data.crypto.GestorIdentidadEcdsa

@@ -7,7 +7,7 @@ import com.renea.arete_social.data.local.room.AppLocalDatabase
 import com.renea.arete_social.data.local.room.dao.CommunityDao
 import com.renea.arete_social.data.local.room.entity.CommunityEntity
 import com.renea.arete_social.domain.mesh.PaqueteMesh
-import com.renea.arete_social.feature.comunidades.PublicacionMuro
+import com.renea.arete_social.domain.model.PublicacionMuro
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every

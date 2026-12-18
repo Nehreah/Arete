@@ -2,7 +2,7 @@ package com.renea.arete_social.data.local.mural
 
 import android.content.Context
 import com.renea.arete_social.domain.repository.RepositorioComunidades
-import com.renea.arete_social.feature.comunidades.PublicacionMuro
+import com.renea.arete_social.domain.model.PublicacionMuro
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -22,11 +22,12 @@ class RepositorioMuralesLocalTest {
         val fecha = Instant.parse("2026-12-17T10:00:00Z")
         val publicada = PublicacionMuro(id = "nueva", autorId = "ana", texto = "Hola", tiempo = fecha.toString())
         val antigua = PublicacionMuro(id = "antigua", tiempo = "Ahora")
+        val oficial = PublicacionMuro(id = "comunicado", oficial = true)
         val foto = byteArrayOf(1, 2, 3)
         coEvery { comunidades.crearPublicacionMuro("comunidad", "ana", "Ana", "Hola") } returns publicada
         coEvery { comunidades.crearPublicacionMuro("comunidad", "ana", "Ana", "Pie", foto) } returns publicada
-        coEvery { comunidades.listarPublicacionesMuro("comunidad") } returns listOf(publicada, antigua)
-        every { comunidades.observarPublicacionesMuro("comunidad") } returns flowOf(listOf(publicada), emptyList())
+        coEvery { comunidades.listarPublicacionesMuro("comunidad") } returns listOf(oficial, publicada, antigua)
+        every { comunidades.observarPublicacionesMuro("comunidad") } returns flowOf(listOf(oficial, publicada), listOf(oficial))
 
         mural.publicarTexto("ana", "Ana", " Hola ", "comunidad")
         mural.publicarFoto("ana", "Ana", foto, "comunidad", " Pie ")

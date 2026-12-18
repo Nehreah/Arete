@@ -72,6 +72,7 @@ import com.renea.arete_social.feature.miausnake.ui.play.SnakeCard
 import com.renea.arete_social.feature.miausnake.ui.play.SnakeIconButton
 import com.renea.arete_social.feature.miausnake.ui.play.SnakeIcons
 import com.renea.arete_social.feature.miausnake.ui.play.SnakeText
+import com.renea.arete_social.feature.miausnake.ui.play.SnakeNotice
 import com.renea.arete_social.feature.miausnake.ui.theme.GamePalette
 import com.renea.arete_social.feature.miausnake.ui.theme.GameTheme
 import kotlinx.coroutines.Dispatchers
@@ -263,7 +264,7 @@ fun ChallengeHub(
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    aviso?.let { CajaAviso(it, palette) }
+                    aviso?.let { SnakeNotice(it, palette) }
                     when (val p = vista) {
                         Vista.Inicio -> Inicio(
                             palette = palette,
@@ -345,21 +346,6 @@ private fun comparacion(mode: Char, mine: RunOutcome, rival: Rival): String {
         else -> "Empate con ${rival.name}."
     }
     return "$quien (${rival.name}: ${rival.outcome.score} pts)"
-}
-
-@Composable
-private fun CajaAviso(texto: String, palette: GamePalette) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(palette.accentSoft)
-            .border(1.dp, palette.food.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-            .padding(12.dp),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        SnakeText(texto, palette, size = 13)
-    }
 }
 
 @Composable

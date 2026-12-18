@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 internal data class DiagnosticoRedCercanos(
+    val permisoUbicacion: Boolean,
     val permisoBle: Boolean,
     val bluetoothActivo: Boolean,
     val permisoLan: Boolean,
@@ -28,6 +29,7 @@ internal data class DiagnosticoRedCercanos(
     private fun estado(activo: Boolean) = if (activo) "Sí" else "No"
 
     fun resumen(): String = """
+        Permiso de ubicación: ${estado(permisoUbicacion)}
         Permiso de Bluetooth: ${estado(permisoBle)}
         Bluetooth activo: ${estado(bluetoothActivo)}
         Permiso de Wi-Fi local: ${estado(permisoLan)}

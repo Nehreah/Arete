@@ -5,6 +5,9 @@ export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Dfile.encoding=UTF-8"
 if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--android" ) ]]; then echo "Uso: bash tools/michi-inmersivo/verificar_fase16.sh [--android]"; exit 2; fi
 command -v kotlinc >/dev/null; command -v java >/dev/null; command -v python3 >/dev/null
 p=app/src/main/java/com/renea/arete_social
+d=core/domain/src/main/kotlin/com/renea/arete_social/domain
+a=feature/ahorcado/src/main/kotlin/com/renea/arete_social/feature/ahorcado
+m=feature/miausnake/src/main/kotlin/com/renea/arete_social/feature/miausnake
 s=$p/gui/tamagotchi
 b=$p/feature/tamagotchi/brain
 logs="$PWD/build/michi-fase16"
@@ -12,7 +15,7 @@ mkdir -p "$logs"
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
 printf 'package kotlinx.serialization\nannotation class Serializable\nannotation class SerialName(val value: String)\n' > "$t/Annotations.kt"
-python3 - "$p/domain/util/FormatoDuracion.kt" "$t/Duration.kt" <<'PY'
+python3 - "$d/util/FormatoDuracion.kt" "$t/Duration.kt" <<'PY'
 import sys
 from pathlib import Path
 s=Path(sys.argv[1]).read_text(); start=s.index('fun duracionLegible('); end=s.index('\n}',start)+2
@@ -35,7 +38,7 @@ with (out/'maps02.tsv').open('w',encoding='utf-8') as f2, (out/'maps06.tsv').ope
         f2.write('\t'.join(fields)+'\n')
         f6.write('\t'.join(fields+[';'.join(f"{p['x']},{p['y']}" for p in m['portals']),';'.join(props)])+'\n')
 PY
-kotlinc "$t/Annotations.kt" "$t/Duration.kt" "$p/feature/personajes/model/Temperamento.kt" "$p/feature/tamagotchi/model/"*.kt "$p/feature/tamagotchi/logic/"*.kt "$s"/{MichiOrientationPolicy,HabitatNavigation,HabitatTouchPolicy,HabitatInteraction,HabitatWakeSequence,HabitatAutonomy,TunnelMotion,CareVisualMotion,MichiEvolutionMotion,MichiHatchMotion,HabitatBrainNavigation,TunnelSpritePose,MichiAmbientPolicy}.kt "$b"/Michi*.kt "$p/feature/miausnake/core/Geometry.kt" "$p/feature/miausnake/ui/render/PixelEndMotion.kt" "$p/feature/miausnake/ui/theme/BugGlitchCycle.kt" "$p/feature/ahorcado/core/"{Estado,Normalizacion,Reglas,Jugada}.kt "$p/feature/ahorcado/ui/ExpresionPartida.kt" "$p/domain/mesh/"{PaqueteMesh,MichiPrivateChannel}.kt "$p/domain/model/FeatureFlags.kt" tools/michi-inmersivo/Check*.kt -include-runtime -d "$t/all.jar" > "$logs/compile.log" 2>&1 || { cat "$logs/compile.log"; exit 1; }
+kotlinc "$t/Annotations.kt" "$t/Duration.kt" "$p/feature/personajes/model/Temperamento.kt" "$p/feature/tamagotchi/model/"*.kt "$p/feature/tamagotchi/logic/"*.kt "$s"/{MichiOrientationPolicy,HabitatNavigation,HabitatTouchPolicy,HabitatInteraction,HabitatWakeSequence,HabitatAutonomy,TunnelMotion,CareVisualMotion,MichiEvolutionMotion,MichiHatchMotion,HabitatBrainNavigation,TunnelSpritePose,MichiAmbientPolicy}.kt "$b"/Michi*.kt "$m/core/Geometry.kt" "$p/feature/miausnake/ui/render/PixelEndMotion.kt" "$p/feature/miausnake/ui/theme/BugGlitchCycle.kt" "$a/core/"{Estado,Normalizacion,Reglas,Jugada}.kt "$p/feature/ahorcado/ui/ExpresionPartida.kt" "$d/mesh/"{PaqueteMesh,MichiPrivateChannel}.kt "$d/model/FeatureFlags.kt" tools/michi-inmersivo/Check*.kt -include-runtime -d "$t/all.jar" > "$logs/compile.log" 2>&1 || { cat "$logs/compile.log"; exit 1; }
 failed=0
 for file in tools/michi-inmersivo/Check*.kt; do
   name=$(basename "$file" .kt); pkg=$(sed -n 's/^package //p' "$file"|head -1); class=${pkg:+$pkg.}${name}Kt; arg=; case "$name" in Check02|Check03) arg="$t/maps02.tsv";; Check06) arg="$t/maps06.tsv";; esac

@@ -73,6 +73,7 @@ import com.renea.arete_social.feature.ahorcado.match.CoopCoordinator
 import com.renea.arete_social.feature.juegos.mesh.InvitacionMichiVigente
 import com.renea.arete_social.feature.ahorcado.integration.mesh.modoInvitacionCoop
 import com.renea.arete_social.feature.ahorcado.match.DueloCoordinator
+import com.renea.arete_social.gui.theme.AvisoJuego
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -961,13 +962,9 @@ private fun descripcionGuardada(g: PartidaGuardada): String =
 @Composable
 private fun Aviso(texto: String) {
     val esquema = MaterialTheme.colorScheme
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(esquema.surfaceVariant.copy(alpha = 0.65f))
-            .border(1.dp, esquema.outline.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-            .padding(12.dp)
+    AvisoJuego(
+        fondo = esquema.surfaceVariant.copy(alpha = 0.65f),
+        borde = esquema.outline.copy(alpha = 0.4f)
     ) {
         Text(texto, fontSize = 13.sp, color = esquema.onSurface)
     }

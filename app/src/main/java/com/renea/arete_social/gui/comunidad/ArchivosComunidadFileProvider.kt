@@ -3,7 +3,7 @@ package com.renea.arete_social.gui.comunidad
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
-import com.renea.arete_social.feature.comunidades.ArchivoComunidad
+import com.renea.arete_social.domain.model.ArchivoComunidad
 import java.io.File
 
 class ArchivosComunidadFileProvider : FileProvider()
@@ -16,9 +16,14 @@ internal fun archivoComunitarioLocal(context: Context, comunidadId: String, arch
     ) return null
     return runCatching {
         val base = context.filesDir.canonicalFile
-        val esperado = File(base, "media/comunidades/$comunidadId/${archivo.id}.dat")
+        val directorio = File(base, "media/comunidades/$comunidadId")
         val local = File(archivo.url)
-        esperado.takeIf { local.isAbsolute && local.canonicalFile == esperado && esperado.isFile }
+        if (!local.isAbsolute || directorio.canonicalFile != directorio) return@runCatching null
+        val canonico = local.canonicalFile
+        canonico.takeIf {
+            it.parentFile == directorio && it.isFile &&
+                (it.name == "${archivo.id}.dat" || it.name == archivo.nombreReplicaLan())
+        }
     }.getOrNull()
 }
 

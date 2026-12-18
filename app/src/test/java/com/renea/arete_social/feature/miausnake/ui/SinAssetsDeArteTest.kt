@@ -1,5 +1,7 @@
 package com.renea.arete_social.feature.miausnake.ui
 
+import com.renea.arete_social.feature.miausnake.FuentesMiauSnake
+
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -38,10 +40,10 @@ class SinAssetsDeArteTest {
     }
 
     @Test fun `el paquete del feature solo contiene codigo Kotlin`() {
-        val ruta = "src/main/java/com/renea/arete_social/feature/miausnake"
-        val raiz = File(modulo(), ruta)
-        assertTrue("no se encontró $ruta", raiz.isDirectory)
-        val noCodigo = raiz.walkTopDown().filter { it.isFile && it.extension != "kt" }.map { it.path }.toList()
+        val noCodigo = FuentesMiauSnake.raices.flatMap { raiz ->
+            assertTrue("no se encontró $raiz", raiz.isDirectory)
+            raiz.walkTopDown().filter { it.isFile && it.extension != "kt" }.map { it.path }.toList()
+        }
         assertTrue("Archivos que no son código en el feature: $noCodigo", noCodigo.isEmpty())
     }
 }

@@ -749,10 +749,11 @@ fun ChatScreen(
             }
 
             // Diálogo: Reportar conversación
-            if (mostrarDialogoReportar && actual.interlocutor != null) {
+            val interlocutor = actual.interlocutor
+            if (mostrarDialogoReportar && interlocutor != null) {
                 DialogoReportar(
-                    titulo = "Reportar conversación con ${actual.interlocutor.nombre}",
-                    nombreObjetivo = actual.interlocutor.nombre,
+                    titulo = "Reportar conversación con ${interlocutor.nombre}",
+                    nombreObjetivo = interlocutor.nombre,
                     mostrarOpcionBloquear = true,
                     onDismiss = { mostrarDialogoReportar = false },
                     onConfirmar = { motivo, descripcion, bloquearTambien ->
@@ -764,9 +765,9 @@ fun ChatScreen(
             }
 
             // Diálogo: Confirmar bloqueo
-            if (mostrarDialogoBloquear && actual.interlocutor != null) {
+            if (mostrarDialogoBloquear && interlocutor != null) {
                 DialogoConfirmarBloqueo(
-                    nombre = actual.interlocutor.nombre,
+                    nombre = interlocutor.nombre,
                     onDismiss = { mostrarDialogoBloquear = false },
                     onConfirmar = {
                         mostrarDialogoBloquear = false

@@ -155,10 +155,11 @@ class RepositorioLibreriaLocalFirst(
 
         // Guardar archivo PDF en almacenamiento interno local si se adjuntó
         var pdfRutaLocal: String? = null
-        if (nueva.pdf != null && nueva.pdf.bytes.isNotEmpty()) {
+        val pdf = nueva.pdf
+        if (pdf != null && pdf.bytes.isNotEmpty()) {
             val dirPdfs = File(context.filesDir, "libreria_pdfs/$autorId").apply { mkdirs() }
             val archivoPdf = File(dirPdfs, "$id.pdf")
-            archivoPdf.writeBytes(nueva.pdf.bytes)
+            archivoPdf.writeBytes(pdf.bytes)
             pdfRutaLocal = archivoPdf.absolutePath
         }
 
@@ -248,7 +249,8 @@ class RepositorioLibreriaLocalFirst(
         for (autor in autoresIds) {
             val obras = obtenerObrasLocales(autor)
             for (o in obras) {
-                if (o.compartidaMapaEn != null && (ahora - o.compartidaMapaEn) < LimitesLibreria.VIGENCIA_MAPA_MS) {
+                val compartidaEn = o.compartidaMapaEn
+                if (compartidaEn != null && ahora - compartidaEn < LimitesLibreria.VIGENCIA_MAPA_MS) {
                     resultado.add(o)
                 }
             }

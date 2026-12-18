@@ -64,6 +64,8 @@ object GestorEncuentros {
     private const val PAUSA_REINTENTO_RESPALDO_MS = 30_000L
     /** Tras crear/aceptar un encuentro, un sondeo que ya iba en curso puede no verlo todavía. */
     private const val GRACIA_SESION_NUEVA_MS = 8_000L
+    private const val VIGENCIA_INVITACION_MS = 120_000L
+    private const val TOLERANCIA_RELOJ_INVITACION_MS = 30_000L
     @Volatile internal var timeoutConfirmacionMs: Long = 12_000L
     @Volatile internal var reintentoRespuestaMs: Long = 3_500L
 
@@ -74,7 +76,8 @@ object GestorEncuentros {
         val nombreDe: suspend (String) -> String?,
         val router: MessageRouter? = null,
         val miNombreProveedor: (() -> String)? = null,
-        val puedeEncontrarseCon: suspend (String) -> Boolean
+        val puedeEncontrarseCon: suspend (String) -> Boolean,
+        val recuperarEnlaceLocal: (suspend (String) -> Boolean)?
     )
 
     private class UltimoCalculo(
@@ -131,10 +134,13 @@ object GestorEncuentros {
         nombreDe: suspend (String) -> String?,
         router: MessageRouter? = null,
         miNombreProveedor: (() -> String)? = null,
-        puedeEncontrarseCon: suspend (String) -> Boolean = { true }
+        puedeEncontrarseCon: suspend (String) -> Boolean = { true },
+        recuperarEnlaceLocal: (suspend (String) -> Boolean)? = null
     ) {
         if (dependencias?.miId != miId) limpiarEstado()
-        dependencias = Dependencias(repositorio, calculador, miId, nombreDe, router, miNombreProveedor, puedeEncontrarseCon)
+        dependencias = Dependencias(
+            repositorio, calculador, miId, nombreDe, router, miNombreProveedor, puedeEncontrarseCon, recuperarEnlaceLocal
+        )
 
         val alcance = scope?.takeIf { it.isActive }
             ?: CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scope = it }
@@ -222,6 +228,13 @@ object GestorEncuentros {
         )
 
         alcance.launch {
+            if (!capturar { d.puedeEncontrarseCon(amigoId) }.getOrDefault(false)) {
+                if (_sesionActiva.value?.id == encuentroId) {
+                    _sesionActiva.update { if (it?.id == encuentroId) null else it }
+                    _aviso.value = "Solo puedes pedir un encuentro a una amistad que no esté bloqueada."
+                }
+                return@launch
+            }
             capturar { d.repositorio.solicitar(amigoId, encuentroId) }
                 .onFailure { Log.w("Encuentros", "No se pudo registrar la solicitud local") }
             if (_sesionActiva.value?.id != encuentroId) {
@@ -229,7 +242,7 @@ object GestorEncuentros {
                 return@launch
             }
             val miNombre = d.miNombreProveedor?.invoke() ?: "Tu amistad"
-            val enviado = emitirPaqueteLocal(d, amigoId) {
+            suspend fun enviarInvitacion(): Boolean = emitirPaqueteLocal(d, amigoId) {
                 put("type", "ENCUENTRO_SOLICITUD")
                 put("encuentroId", encuentroId)
                 put("remitenteId", d.miId)
@@ -237,9 +250,17 @@ object GestorEncuentros {
                 put("targetId", amigoId)
                 put("timestamp", System.currentTimeMillis())
             }
-            if (!enviado && d.router != null && _sesionActiva.value?.id == encuentroId) {
+            val enviado = enviarInvitacion()
+            if (enviado || d.router == null || _sesionActiva.value?.id != encuentroId) return@launch
+
+            val enlaceListo = capturar {
+                d.puedeEncontrarseCon(amigoId) && d.recuperarEnlaceLocal?.invoke(amigoId) == true
+            }.getOrDefault(false)
+            if (_sesionActiva.value?.id != encuentroId) return@launch
+            if (enlaceListo && enviarInvitacion()) return@launch
+            if (_sesionActiva.value?.id == encuentroId) {
                 terminarEncuentro()
-                _aviso.value = "No se pudo enviar la invitación. Comprueba la amistad y el enlace local."
+                _aviso.value = "No se pudo enviar el encuentro. Ambos necesitan Bluetooth activo o estar en la misma red Wi-Fi."
             }
         }
     }
@@ -436,7 +457,9 @@ object GestorEncuentros {
                 "ENCUENTRO_SOLICITUD" -> {
                     val remitenteNombre = json["remitenteNombre"]?.jsonPrimitive?.contentOrNull ?: "Tu amistad"
                     val ts = json["timestamp"]?.jsonPrimitive?.longOrNull ?: System.currentTimeMillis()
-                    if (System.currentTimeMillis() - ts !in 0..120_000L) return@capturar
+                    if (System.currentTimeMillis() - ts !in -TOLERANCIA_RELOJ_INVITACION_MS..VIGENCIA_INVITACION_MS) {
+                        return@capturar
+                    }
                     if (encuentroId !in cerrados && !enRespuesta.containsKey(encuentroId)) {
                         nombres[remitenteId] = remitenteNombre
                         _solicitudesRecibidas.update { lista ->

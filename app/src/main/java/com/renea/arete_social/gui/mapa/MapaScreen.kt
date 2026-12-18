@@ -43,6 +43,7 @@ import android.widget.Toast
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -68,8 +69,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import com.renea.arete_social.ContenedorApp
 import com.renea.arete_social.domain.repository.ID_CHAT_GENERAL
 import com.renea.arete_social.domain.model.ContactoLlamada
@@ -155,7 +154,9 @@ fun MapaScreen(
                 (perfilViewModel.estado.value as? com.renea.arete_social.feature.auth.PerfilUiState.Listo)?.usuario?.nombre?.takeIf { it.isNotBlank() }
                     ?: com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimoNombre()
                     ?: "Usuario"
-            }
+            },
+            puedeEncontrarseCon = { otroId -> contenedor.puedeEncontrarseCon(usuarioIdActual, otroId) },
+            recuperarEnlaceLocal = { otroId -> contenedor.recuperarEnlaceEncuentro(usuarioIdActual, otroId) }
         )
         onDispose { GestorEncuentros.detener() }
     }
@@ -325,6 +326,26 @@ fun MapaScreen(
         ContextCompat.checkSelfPermission(contexto, Manifest.permission.NEARBY_WIFI_DEVICES) ==
         PackageManager.PERMISSION_GRANTED
     val debeIniciar = permisoLan || permisoConcedido || (permisoBleConcedido && bluetoothActivo)
+    var diagnosticoRed by remember(usuarioIdActual) { mutableStateOf<DiagnosticoRedCercanos?>(null) }
+    fun abrirDiagnosticoRed() {
+        val detectados = (estado as? MapaUiState.Listo)?.personasCercanas.orEmpty()
+        val rutas = detectados.mapNotNull { it.usuarioId }.distinct().map(contenedor::canalesLocalesAutenticados)
+        diagnosticoRed = DiagnosticoRedCercanos(
+            permisoUbicacion = permisoConcedido,
+            permisoBle = permisoBleConcedido,
+            bluetoothActivo = bluetoothActivo,
+            permisoLan = permisoLan,
+            detectados = detectados.size,
+            detectadosLan = contenedor.wifiLanMesh.dispositivos.value.size,
+            rutasBle = rutas.count { "ble" in it },
+            rutasLan = rutas.count { "wifi" in it },
+            puenteInternetActivo = contenedor.internetMesh.conectadoAInternet.value && contenedor.internetMesh.relayRegistrado
+        )
+    }
+    diagnosticoRed?.let { resumen ->
+        DialogoDiagnosticoRedCercanos(resumen) { diagnosticoRed = null }
+    }
+
     LaunchedEffect(Unit) {
         if (!permisoConcedido || !permisoBleConcedido) {
             lanzadorPermisos.launch(permisosRequeridos)
@@ -517,7 +538,10 @@ fun MapaScreen(
             .background(MaterialTheme.colorScheme.background)
     ) {
         if (!permisoConcedido && !debeIniciar) {
-            PantallaPermiso(onConcederPermiso = { lanzadorPermisos.launch(permisosRequeridos) })
+            PantallaPermiso(
+                onConcederPermiso = { lanzadorPermisos.launch(permisosRequeridos) },
+                onAbrirDiagnosticoRed = ::abrirDiagnosticoRed
+            )
             return@Box
         }
 
@@ -636,9 +660,7 @@ fun MapaScreen(
                                     salasViewModel = salasViewModel,
                                     contenedor = contenedor,
                                     usuarioIdActual = usuarioIdActual,
-                                    permisoBle = permisoBleConcedido,
-                                    bluetoothActivo = bluetoothActivo,
-                                    permisoLan = permisoLan,
+                                    onAbrirDiagnosticoRed = ::abrirDiagnosticoRed,
                                     onIrMichi = { navegar(TabNavegacion.MASCOTA) },
                                     onAbrirPantallaSecundaria = { p -> abrirPantalla(p) },
                                     seleccionEvento = seleccionEvento,
@@ -698,20 +720,7 @@ fun MapaScreen(
                                 TabNavegacion.CHAT -> {
                                     val chatVm: ChatViewModel = viewModel(
                                         key = "chat_$chatActivoId",
-                                        factory = viewModelFactory {
-                                            initializer {
-                                                ChatViewModel(
-                                                    contenedor.mensajes,
-                                                    contenedor.repositorioUsuarios,
-                                                    contenedor.cifradorE2ee,
-                                                    chatActivoId,
-                                                    usuarioIdActual,
-                                                    contenedor.gestorLlamadas,
-                                                    contenedor.messageRouter,
-                                                    resolverPerfiles = contenedor.resolverPerfiles
-                                                )
-                                            }
-                                        }
+                                        factory = contenedor.fabricaChat.para(chatActivoId, usuarioIdActual)
                                     )
                                     val estadoComunidades by comunidadesViewModel.estado.collectAsState()
                                     val listaComunidades = (estadoComunidades as? com.renea.arete_social.feature.comunidades.ComunidadesUiState.Listo)?.comunidades ?: emptyList()
@@ -832,7 +841,7 @@ fun MapaScreen(
 }
 
 @Composable
-private fun PantallaPermiso(onConcederPermiso: () -> Unit) {
+private fun PantallaPermiso(onConcederPermiso: () -> Unit, onAbrirDiagnosticoRed: () -> Unit) {
     val radarColors = LocalRadarColors.current
     Column(
         modifier = Modifier
@@ -872,6 +881,7 @@ private fun PantallaPermiso(onConcederPermiso: () -> Unit) {
         ) {
             Text(text = "ACTIVAR RADAR", fontWeight = FontWeight.Bold)
         }
+        TextButton(onClick = onAbrirDiagnosticoRed) { Text("Diagnóstico de conexión") }
     }
 }
 

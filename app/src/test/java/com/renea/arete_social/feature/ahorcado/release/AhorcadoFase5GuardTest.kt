@@ -18,7 +18,7 @@ class AhorcadoFase5GuardTest {
     private fun raiz(): File = File(modulo(), "src/main/java/com/renea/arete_social/feature/ahorcado")
 
     private fun fuentes(sub: String): List<File> =
-        File(raiz(), sub).walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+        FuentesAhorcado(modulo()).listar(sub)
 
     private fun imports(f: File) = f.readLines().filter { it.trim().startsWith("import ") }
 
@@ -76,14 +76,14 @@ class AhorcadoFase5GuardTest {
     }
 
     @Test fun `el coordinador descarta lo no firmado y lo que no coincide con el remitente autenticado`() {
-        val t = File(raiz(), "match/DueloCoordinator.kt").readText()
+        val t = FuentesAhorcado(modulo()).archivo("match/DueloCoordinator.kt").readText()
         assertTrue(t.contains("!m.signed"))
         assertTrue(t.contains("e.senderPeerId != m.authenticatedPeerId"))
         assertTrue(t.contains("contenido.version(config.bolsa) != config.version"))
     }
 
     @Test fun `la maquina nunca se fia del resultado del rival`() {
-        val t = File(raiz(), "match/DueloMachine.kt").readText()
+        val t = FuentesAhorcado(modulo()).archivo("match/DueloMachine.kt").readText()
         assertTrue(t.contains("verificar(entrada.texto, reglas, wire.jugadas, wire.resultado)"))
         assertTrue(t.contains("ResultadoCodec.idDe(sessionId, wire.resultado, wire.jugadas) == wire.id"))
     }

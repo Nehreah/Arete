@@ -1,5 +1,7 @@
 package com.renea.arete_social.feature.miausnake.release
 
+import com.renea.arete_social.feature.miausnake.FuentesMiauSnake
+
 import com.renea.arete_social.domain.model.FeatureFlags
 import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
 import org.junit.Assert.assertEquals
@@ -17,8 +19,9 @@ class ReleaseHigieneTest {
         listOf(File("."), File("app")).first { File(it, "src/main").isDirectory }
 
     private fun fuentesJuego(): List<File> =
-        File(modulo(), "src/main/java/com/renea/arete_social/feature/miausnake")
-            .walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+        FuentesMiauSnake.raices.flatMap { raiz ->
+            raiz.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+        }
 
     @Test fun `la partida cercana esta habilitada sobre su canal P2P privado`() {
         assertTrue(

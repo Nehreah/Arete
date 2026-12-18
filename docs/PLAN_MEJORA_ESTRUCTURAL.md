@@ -288,6 +288,8 @@ Las fases 0–4 se completan antes de la [verificación final con teléfonos](PL
 
 **EST-REN-01 (segundo lote):** perfil propio, lista y detalle de comunidades y diálogo de descarga de mapa recogen su estado visible con ciclo de vida. Sus trabajos y colectores de avisos siguen a cargo de los mismos componentes. Pasaron **1.354 pruebas JVM en 201 suites**, sin fallos ni omisiones, y se generó el APK debug. El estado que dispara `iniciarMesh()` en navegación, los efectos de audio/recepción del chat y los efectos de sesión de juego requieren una migración separada: primero identificar el dueño del efecto, después separar su ejecución de la colección visual.
 
+**EST-REN-01 (tercer lote):** Bitácora, cartas y librería del perfil público, los intereses del perfil y el selector de comunidades del chat observan su estado visual con ciclo de vida. La ruta y la tarjeta de Encuentros en el radar comparten una sola observación visual de la sesión. Los temporizadores de avisos del perfil, la publicación de ubicaciones y la recepción de invitaciones siguen en sus puntos de ejecución anteriores. Pasaron 111 pruebas JVM en 14 suites, sin fallos ni omisiones, y compiló la instrumentación Android.
+
 ### Fase 2 — Componentización de UI y optimización medida
 
 - Objetivo: reducir duplicación visual y mejorar legibilidad/rendimiento con paridad comprobada.
@@ -298,6 +300,14 @@ Las fases 0–4 se completan antes de la [verificación final con teléfonos](PL
   - Reducción medible de bloques duplicados y de funciones >100 líneas en los archivos tocados.
   - Ninguna regresión de rendimiento en las métricas medidas; las mejoras quedan registradas.
 - Riesgo: bajo–medio (visual y de recomposición).
+
+**EST-DUP-01 (minijuegos de Michi):** Ahorcado y Miau Snake comparten cinco trazos de Canvas en `gui/theme/icons/IconosJuegos.kt`: volver, cerrar, pausar, jugar y estrella. Cada juego conserva sus tamaños, el color recibido y sus proporciones originales mediante sus funciones de iconos existentes. Queda pendiente la comparación de capturas en claro y oscuro.
+
+**Regresión de interfaz en Android 14:** el APK debug de referencia y el actual aprobaron las mismas tres comprobaciones en modo claro y en oscuro: montar y cerrar un juego registrado, cargar los 17 sprites de reposo y cancelar o confirmar el diálogo de borrado. Fueron 12 ejecuciones instrumentadas entre ambos APK; no se compararon píxeles de las pantallas.
+
+Pasaron **519 pruebas JVM en 59 suites** de Ahorcado, Miau Snake y la simulación de partidas de Michi, sin fallos ni omisiones. Compiló la instrumentación Android.
+
+**EST-DUP-02/10 (avisos de juegos):** Ahorcado y los paneles de partida, retos y duelo de Miau Snake comparten el contenedor de aviso. Cada pantalla conserva el texto, la tipografía, los colores y la opacidad de su borde. Los avisos con acciones mantienen su composición propia. La regresión dirigida repitió las 519 pruebas JVM en 59 suites sin fallos ni omisiones; compiló la instrumentación Android. Falta comparar capturas.
 
 ### Fase 3 — Refactor SOLID de orquestación y presentación
 
@@ -311,7 +321,51 @@ Las fases 0–4 se completan antes de la [verificación final con teléfonos](PL
   - Suite de pruebas existente + nuevas pruebas de ViewModel/casos de uso en verde.
 - Riesgo: medio–alto por concurrencia y orden de inicialización; mitigado con extracción incremental y pruebas de caracterización por flujo (envío, recepción, cifrado, pendientes, moderación).
 
+**EST-ARQ-05 (perfiles del chat):** `PerfilesDelChat` concentra la resolución de nombre y foto, la caché por conversación y el plazo de reintento. Usa los contratos `ResolverPerfiles` y `RepositorioUsuarios`. Los seis puntos de creación de `ChatViewModel` dejan de pasarle el gestor de llamadas que no utilizaba; también se retira su dependencia del gestor de medios BLE, que ningún constructor inyectaba. El callback de recepción sigue notificando la actividad de chat.
+
+Pasaron 19 pruebas JVM en tres suites: resolución de perfiles, cifrado E2EE y chat restringido. El guardián de dependencias registró 0 infracciones nuevas y 21 heredadas.
+
+**EST-ARQ-05 (historial del chat):** `HistorialDelChat` conserva la última lista emitida por el repositorio y los ecos locales pendientes. Reconcilia confirmaciones, oculta ecos equivalentes y compone el historial visible, ordenado por fecha y deduplicado por remitente e ID. El ViewModel conserva la observación y la presentación.
+
+**EST-ARQ-03 (perfiles):** el perfil público usa capacidades de dominio para consultar a un par cercano, observar sus copias por cuenta y recuperar perfiles locales. La UI conserva los mismos resultados de búsqueda y la carga fuera de línea. Ambos ViewModels preguntan al repositorio si ofrece publicaciones en servidor, sin inspeccionar su clase concreta. Pasaron 55 pruebas JVM en seis suites y compiló la instrumentación Android. El control de dependencias registra 0 nuevas y 17 heredadas.
+
+**EST-ARQ-01 (copia de Bitácora):** `SincronizacionPerfilBitacora` es dueña de la suscripción de la cuenta activa. Actualiza la copia que sirve el perfil y solicita un anuncio cuando se confirma la escritura. `ContenedorApp` conecta el almacén, la caché y el anunciador, y delega la activación y cancelación sin cambiar el orden de arranque de mesh.
+
+Pasaron 52 pruebas JVM en ocho suites, sin fallos ni omisiones. Las regresiones nuevas cubren la confirmación del eco local, el orden y la deduplicación del historial, el reintento tras recuperar el almacén y la cancelación al cambiar o cerrar sesión.
+
+**EST-ARQ-05 (envío del chat):** `EnvioDelChat` prepara y entrega al repositorio los envíos de la conversación y las respuestas rápidas. Un DM sin clave o cuyo cifrado falla queda bloqueado antes del guardado. Se conservan los argumentos de cifrado y el ID y la fecha del eco. El ViewModel sigue decidiendo cuándo esperar la clave y cómo presentar el resultado.
+
+Pasaron 25 pruebas JVM en cinco suites, sin fallos ni omisiones. Cuatro regresiones recorren las entradas de `ChatViewModel` y comprueban el bloqueo por falta de clave y fallo de cifrado, el guardado del eco y el envío de sala sin eco.
+
+**EST-ARQ-05 (texto recibido):** `RecepcionDelChat` convierte cada mensaje observado en texto visible. Conserva los identificadores originales usados en el descifrado, la selección de clave según el remitente y la traducción de avisos internos. El ViewModel conserva el trabajo de observación del historial.
+
+Pasaron 28 pruebas JVM en seis suites, sin fallos ni omisiones. Las tres regresiones de recepción cubren el contexto original del mensaje, la apertura del eco cuando aparece la clave y la distinción entre mensajes directos en claro y avisos de protocolo.
+
+**EST-ARQ-05 (identidad y claves):** `IdentidadDelChat` posee la identidad del interlocutor, la caché de claves, las suscripciones TOFU/IDENT y la espera de clave antes del envío. Las suscripciones usan el ámbito del ViewModel. Se conservan la prioridad de búsqueda, las etiquetas `verificado` y `mesh_no_verificada`, y el reinicio de confianza tras confirmación explícita. El ViewModel recibe el cambio de clave para refrescar los mensajes visibles.
+
+Pasaron 30 pruebas JVM en siete suites, sin fallos ni omisiones. Las regresiones nuevas cubren el alcance de los avisos, la confirmación explícita, el origen de la clave, el reenvío alternativo de la solicitud IDENT y la reutilización de una clave resuelta por alias.
+
+**EST-ARQ-05 (moderación del chat):** `ModeracionDelChat` opera contra `RepositorioModeracion` para bloquear comprobando el estado del interlocutor y para reportar con el tipo y la referencia de la conversación. El ViewModel conserva el control de la pantalla y publica los avisos. La corrección del resultado de las denuncias está registrada por separado en la auditoría.
+
+La extracción estructural pasó 12 pruebas JVM en cuatro suites, sin fallos ni omisiones, antes de aplicar la corrección funcional.
+
+**EST-ARQ-01 (transportes mesh):** `CicloTransportesMesh` aplica los permisos de BLE y Wi‑Fi LAN, reutiliza la comprobación de permisos del servicio de primer plano y conserva una sola suscripción de descubrimiento a nivel de sesión. `ContenedorApp` prepara la cuenta antes de activar los transportes y sigue marcando los puntos del cierre: cancelar el descubrimiento, detener BLE, cerrar LAN/Internet y detener el servicio. Se mantienen los gestores y el orden de inicio y cierre existentes.
+
+Pasaron 10 pruebas JVM en cinco suites, sin fallos ni omisiones. Robolectric comprobó los permisos en Android 14, el arranque de Internet sin permisos locales y la cancelación y reactivación del descubrimiento BLE. El funcionamiento con radios reales queda para la validación física.
+
+**EST-ARQ-01 (tareas mesh de comunidades):** `CicloSincronizacionComunidades` concentra el consumo de paquetes comunitarios, el anuncio de inventario y miembros al conectar pares, y el reintento de entregas privadas cada 15 segundos. Usa el repositorio local para leer comunidades y cargar o limpiar la caché de claves en los mismos puntos del ciclo de sesión. La observación y los reintentos conservan el ámbito de aplicación.
+
+Pasaron 11 pruebas JVM en cinco suites, sin fallos ni omisiones. Las regresiones nuevas verifican el filtro de paquetes comunitarios, el anuncio al conectar pares, la cadencia de reintento y la carga y limpieza de claves.
+
+**EST-ARQ-09 (creación de chats):** los seis puntos de creación de `ChatViewModel` usan `FabricaChat` para recibir los contratos de mensajería, perfiles, cifrado e identidad desde la composición de la aplicación. Cada ruta conserva sus opciones de alias y moderación, la clave con la que guarda el ViewModel y el ciclo de vida que lo posee. La respuesta rápida sigue vaciando su almacén al terminar.
+
+Pasaron 14 pruebas JVM en cinco suites. La regresión de la fábrica comprobó la configuración diferenciada de alias y moderación.
+
 ### Fase 4 — Modularización y cierre
+
+Las cachés de copias de perfil y usuarios, junto con los mapeos de publicaciones de perfil, pasan a `:core:data`. Conservan sus paquetes, claves de preferencias, esquemas Room y formatos de sincronización. La composición de la cuenta y el control de la sincronización permanecen en `:app`. Pasaron 133 pruebas JVM en 25 suites y compiló la instrumentación Android.
+
+**Última regresión integrada:** 1.446 pruebas JVM en 226 suites de siete módulos, sin fallos, errores ni omisiones. Integridad de entrega: 10/10. Dirección de dependencias: 0 infracciones nuevas y 17 heredadas. El script de auditoría visual revisa ahora las carpetas correctas; encontró 86 coincidencias de colores literales en su alcance, sin evaluar contraste ni equivalencia de capturas.
 
 - Objetivo: que la arquitectura la imponga Gradle y cerrar deuda de consistencia.
 - Tareas: EST-ARQ-07 (convención `gui`/`feature`), EST-ARQ-08 (módulos `:core:domain`, `:core:data`, `:core:common`, `:feature:*`), EST-LEG-01 (textos, si se aprueba), EST-LEG-02/03/04 (guía y documentación), EST-REN-08 (opcional).
@@ -320,6 +374,78 @@ Las fases 0–4 se completan antes de la [verificación final con teléfonos](PL
   - Reglas de arquitectura activas sin excepciones en las fronteras migradas. Antes de extraer cada módulo, registrar qué dependencia impide, qué código posee y qué prueba demuestra su independencia.
   - APK de release con mismas garantías de firma/versión y verificación reproducible.
 - Riesgo: medio (módulos y recursos); se hará cuando las fases previas estén estables.
+
+**Preparación de `:core:domain`:** `RepositorioComunidades` ya usa modelos de dominio para publicaciones, archivos y sus firmas. Los modelos conservan los nombres de serialización anteriores y los mismos campos, valores por defecto y límites.
+
+Pasaron 19 pruebas JVM en siete suites, sin fallos ni omisiones, y compiló la instrumentación Android. Las suites cubren firma, miniaturas, persistencia y retención de Mural, repositorio de comunidades y archivos LAN.
+
+**Primera frontera Gradle, `:core:domain`:** módulo Kotlin/JVM que posee los contratos, modelos y reglas compartidas. `:app` depende de él y el módulo solo declara corrutinas y serialización como dependencias de producción. Gradle impide usar Android y los adaptadores o pantallas de `:app` desde el dominio. El guardián de imports inspecciona las nuevas rutas. Las pruebas de dominio sin adaptadores se ejecutan en el módulo; las que usan almacenamiento o dobles de `:app` siguen en la suite de Android.
+
+Tras ajustar los accesos anulables que Kotlin no comprueba implícitamente entre módulos, compiló la instrumentación Android y pasó la regresión completa: 47 pruebas en diez suites de dominio y 1.388 en 214 suites de aplicación, sin fallos ni omisiones. La instrumentación solo se compiló en esta corrida.
+
+**Primera capacidad de `:core:data`:** las preferencias cifradas, su migración y los adaptadores criptográficos pasan a una biblioteca Android que depende de dominio, sin acceso a pantallas ni a `:app`. `security-crypto` queda como dependencia de implementación; la instrumentación de compatibilidad la declara porque abre directamente el formato legado. Se conservan los paquetes Kotlin, el formato criptográfico y los nombres de los almacenes. Room, medios y transportes aún viven en `:app`.
+
+Pasaron 45 pruebas dirigidas en seis suites entre `:core:data` y `:app`, sin fallos ni omisiones. Cubren la migración, el cifrado E2EE, la identidad del chat, los perfiles BLE, Bitácora y la retención del Mural. La instrumentación Android compiló y queda por ejecutar con la nueva estructura.
+
+**Primera extracción por capacidad, `:feature:chat`:** el ViewModel, su fábrica, el estado de presentación y los colaboradores de conversación se compilan en una biblioteca que solo recibe contratos de dominio y Lifecycle. No tiene dependencia Gradle hacia `:core:data` ni `:app`. Las siete suites del chat se ejecutan dentro del módulo. Las pantallas siguen en `:app`, al igual que las salas que aún necesitan los servicios de descubrimiento.
+
+Pasaron 52 pruebas en doce suites: 19 del módulo de chat y 33 de aplicación para salas, chat restringido y E2EE. La instrumentación Android compiló.
+
+**Persistencia Room en `:core:data`:** la biblioteca posee ahora la base local, los DAO, las entidades, las migraciones y los esquemas exportados. Room se genera con KSP en `:core:data`. Se mantienen el nombre de la base, la versión 12 y los esquemas 8–12; `:app` conserva los repositorios y las transacciones que coordinan sus operaciones.
+
+Pasaron 29 pruebas en seis suites entre la biblioteca y la aplicación, y compiló la instrumentación. Los cinco esquemas registrados coinciden byte por byte con los anteriores, incluso después de ejecutar KSP.
+
+**Servicios comunes de Michi en `:feature:juegos`:** módulo Kotlin/JVM para descubrimiento local, canal dirigido, admisión e invitaciones. Solo depende de `:core:domain`. Los lectores de Snake y Ahorcado, las notificaciones Android y el anfitrión visual se conectan desde `:app`; el módulo común no importa ningún juego concreto. Las pruebas de descubrimiento, canal y admisión se ejecutan en el módulo; las pruebas integradas conservan los recorridos con los juegos registrados y la simulación por BLE/LAN.
+
+Pasaron 39 pruebas en nueve suites: 11 del módulo común y 28 integradas, sin fallos ni omisiones. La instrumentación Android compiló.
+
+**Reglas y partidas de Ahorcado en `:feature:ahorcado`:** las reglas, el contenido y los protocolos de cooperativo y duelo se compilan sin Android. Los coordinadores usan la admisión común de `:feature:juegos`. Las pantallas, el adaptador mesh, la campaña y la persistencia de la partida siguen conectados desde `:app`. Los controles de lanzamiento inspeccionan ambos directorios y las pruebas puras de reglas y codec se ejecutan en la biblioteca.
+
+La verificación dirigida pasó 398 pruebas JVM en 38 suites: 71 de Ahorcado, 11 de servicios de juego y 316 de aplicación. Compiló la instrumentación Android.
+
+**Motor y protocolo de Miau Snake en `:feature:miausnake`:** las reglas, repeticiones, retos, marcadores y partidas cercanas se compilan en un módulo Kotlin/JVM. El almacenamiento Android implementa `SocialStore` desde `:app` sin cambiar nombres de preferencias ni formatos. La presentación, los recursos y el adaptador mesh siguen en `:app`. Los controles estáticos cubren las dos raíces de código.
+
+Pasaron 234 pruebas JVM en 35 suites, sin fallos ni omisiones: 19 del módulo y 215 de aplicación. Compiló la instrumentación Android. El control estático de Miau Snake registró 13 comprobaciones aprobadas y la cercanía sigue pendiente de validación física.
+
+**Almacén de medios en `:core:data`:** `AlmacenMediaPerfil` se compila junto a los demás adaptadores de persistencia e implementa `AlmacenFotosBitacora` de dominio. Los consumidores de perfil, Bitácora, Mural y eventos mantienen las rutas, los formatos, los hashes y la retención existentes. Los métodos de almacenamiento que ya consumía la aplicación forman la API de la biblioteca.
+
+Pasaron 31 pruebas JVM en nueve suites, sin fallos ni omisiones. Las regresiones cubren Bitácora, perfiles BLE, retención del Mural, portadas de eventos, miniaturas y archivos LAN. Compiló la instrumentación Android.
+
+**Transporte Wi‑Fi LAN en `:core:data`:** `WifiLanMeshBridge`, `WifiLanTransport` y `AutenticacionWifiLan` se compilan junto con las pruebas de autenticación del enlace. El puente sigue usando el contrato `MessageRouter` y recibe desde `:app` la identidad, la firma y la comprobación de confianza. Las operaciones de archivos comunitarios siguen en `:app`, donde coordinan acceso, inventario y traspaso de archivos.
+
+Pasaron 26 pruebas JVM en diez suites entre datos, juegos y aplicación. Cubren autenticación LAN, permisos y ciclo de transportes, sincronización de cercanos, archivos comunitarios y una partida simulada. Compiló la instrumentación Android; falta la comprobación con radios reales.
+
+**Descubrimiento de cercanía en `:core:data`:** el escáner BLE, el detector GPS y el detector híbrido que incorpora pares de Wi‑Fi LAN viven en la biblioteca. Se mantienen `DetectorProximidad`, los permisos, las reglas de combinación y la limpieza de estados de Michi al cerrar sesión. La biblioteca declara Lifecycle Process para el escaneo BLE y contiene la comprobación de compatibilidad de fabricantes que comparten el escáner y las pantallas.
+
+Pasaron 22 pruebas JVM en las seis suites de `:core:data` y 25 pruebas JVM en siete suites dirigidas de `:app`, sin fallos ni omisiones. La prueba de persistencia de la última ubicación sigue en `:app` junto a `GestorSesionLocal`; las de los detectores se ejecutan en `:core:data`. Compiló la instrumentación Android.
+
+**Regresión completa tras mover proximidad y corregir Encuentros:** pasaron **1.437 pruebas JVM en 225 suites**, sin fallos, errores ni omisiones. Incluye `:app` (1.248), `:core:data` (22), `:core:domain` (47), `:feature:chat` (19), `:feature:juegos` (11), `:feature:ahorcado` (71) y `:feature:miausnake` (19). El control de dependencias quedó en 0 infracciones nuevas y 21 heredadas. Se mantiene pendiente la verificación de radio, latencia y entrega en teléfonos.
+
+**Repositorios locales en `:core:data`:** cartas, encuentros, lugares, moderación, regiones y salas implementan contratos de dominio desde la biblioteca. Sus paquetes, formatos de almacenamiento y constructores se conservan. La biblioteca aplica el plugin de serialización para generar los codecs de cartas y se compila sin depender de `:app`. El contenedor compone los adaptadores y proporciona la identidad, la sesión y el router donde corresponde. Michi recibe la lectura sincrónica de bloqueos desde el contenedor, que usa la misma instancia de moderación que el resto de la app.
+
+Pasaron **74 pruebas JVM en 14 suites** (22 en datos y 52 en aplicación), sin fallos ni omisiones. Incluyen Encuentros, moderación por cuenta, salas, cartas, visión regional y aislamiento de almacenes. Compiló la instrumentación Android.
+
+**Transporte de relay y adaptador de rutas en `:core:data`:** los clientes Nostr y HTTP, su contrato y las pruebas de Nostr viven en la biblioteca. También se mueve `CalculadorRutaOsrm`, con el proveedor externo deshabilitado por defecto. `InternetMeshBridge` sigue seleccionando la red, cifrando los sobres y coordinando los cursores y la entrega desde `:app`. El traslado conserva los paquetes Kotlin y los formatos del transporte.
+
+Pasaron **58 pruebas JVM en 12 suites** (30 en datos y 28 en aplicación), sin fallos ni omisiones. Incluyen firma Nostr, paginación, aislamiento de fallos por relay, cursores, privacidad de ubicación y Encuentros. Compiló la instrumentación Android.
+
+**Regresión completa tras los lotes de repositorios, relay y pantallas:** pasaron **1.437 pruebas JVM en 225 suites**, sin fallos, errores ni omisiones. El traslado de las pruebas de Nostr dejó 1.240 pruebas en `:app` y 30 en `:core:data`; el total de los siete módulos no cambió. Pasaron las diez comprobaciones de integridad y el control de dependencias registró 0 infracciones nuevas.
+
+**Preparación del transporte GATT:** `GattMensajeriaManager` usa `MessageRouter` para los paquetes y `IdentidadSesionGatt` para el reto mutuo, la verificación de presencia y el registro de sesiones. El enrutador sigue administrando claves y pines. El contenedor proporciona el estado público de Michi y activa el diagnóstico de conexión en debug. Antes del traslado pasaron **86 pruebas JVM en 16 suites** (30 en datos y 56 en aplicación) y compiló la instrumentación Android.
+
+**Mensajería GATT en `:core:data`:** el gestor BLE, el reto de sesión y la fragmentación se compilan juntos fuera de `:app`, conservando los paquetes Kotlin, la máquina de conexión y los formatos del protocolo. Las pruebas de integración conservan el enrutador real y el servicio de Android en `:app`. El contenedor y el servicio de primer plano siguen gobernando cuándo iniciar y detener el transporte.
+
+Pasaron **104 pruebas JVM en 17 suites** (30 en datos y 74 en aplicación), sin fallos ni omisiones. Cubren el reto mutuo y la fijación de identidad, fragmentación y reensamblado, contrapresión, reinicio del servicio, perfiles BLE, Encuentros y partidas simuladas. Compiló la instrumentación Android; queda la matriz de radio en teléfonos.
+
+**Preparación del puente de Internet:** `InternetMeshBridge` recibe los resultados de consumo local mediante el contrato `RecepcionRelayMesh`, sin depender de `MessageRouterMesh`. El enrutador conserva la validación y entrega local; el puente conserva la decisión de confirmar, reintentar o descartar el sobre. Comparten el prefijo de protocolo del sobre dirigido desde `:core:domain`, con el mismo valor en la red.
+
+Pasaron **70 pruebas JVM en 15 suites** (30 en datos y 40 en aplicación), sin fallos ni omisiones, y compiló la instrumentación Android.
+
+**Puente de Internet en `:core:data`:** `InternetMeshBridge`, su transporte UDP directo, las preferencias de red, los sobres del buzón ciego y el gestor de claves de época se compilan fuera de `:app`. Se conservan los nombres de las preferencias, el cifrado, los cursores por relay y etiqueta y la selección de red. El enrutador y los consumidores que confirman la entrega local siguen en `:app`.
+
+Pasaron **60 pruebas JVM en 17 suites** (31 en datos y 29 en aplicación), sin fallos ni omisiones. Compiló la instrumentación Android. Las pruebas de cursores y confirmación usan transportes controlados; la transición Wi‑Fi/datos y la entrega por relay quedan pendientes en teléfonos.
+
+**Regresión completa tras GATT, puente de Internet, RED‑05 y temporales LAN:** pasaron **1.438 pruebas JVM en 225 suites**, sin fallos, errores ni omisiones. Pasaron las diez comprobaciones de integridad y el control de dependencias quedó en 0 infracciones nuevas y 21 heredadas. La instrumentación Android compiló en los lotes dirigidos; la matriz de teléfonos sigue abierta.
 
 ---
 
@@ -350,7 +476,7 @@ Las fases 0–4 se completan antes de la [verificación final con teléfonos](PL
 ### 5.3 Comandos de comprobación (raíz del repositorio)
 
 ```sh
-./gradlew :app:testDebugUnitTest
+./gradlew :core:domain:test :feature:juegos:test :feature:ahorcado:test :feature:miausnake:test testDebugUnitTest
 ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
 ./gradlew :app:lintDebug
 python3 scripts/validar-integridad-entrega.py

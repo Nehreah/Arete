@@ -101,7 +101,7 @@ class DueloCoordinatorTest {
 
     @Test fun `abrir una invitacion guardada muestra el duelo pero no envia aceptar hasta el toque`() {
         val scope = TestScope(UnconfinedTestDispatcher())
-        val router = RouterFalso()
+        val router = RouterFalso(parDirigido = "A")
         val config = DueloConfig(7, Bolsa.P1, contenido.version(Bolsa.P1), "Ana")
         val sobre = AhEnvelope(1, AHORCADO_GAME_ID, "sesion", "A", "aviso", 0, 1_000_000, AhType.INV, config.encode())
         val paquete = PaqueteMesh(
@@ -128,6 +128,7 @@ class DueloCoordinatorTest {
         scope.avanzar(50)
         assertEquals(FaseDuelo.INVITADO, invitado.session.value?.fase)
         assertTrue(router.enviados.isEmpty())
+        assertTrue(router.enviadosDirigidos.isEmpty())
 
         val otro = sobre.copy(senderPeerId = "C", messageId = "otro-aviso")
         assertTrue(router.entrantes.tryEmit(paquete.copy(
@@ -137,10 +138,12 @@ class DueloCoordinatorTest {
         assertTrue(router.entrantes.tryEmit(paquete.copy(id = otroReto.messageId, contenido = AhCodec.encode(otroReto))))
         scope.avanzar(50)
         assertTrue("el acceso directo no responde a invitaciones de otro par o de otra partida", router.enviados.isEmpty())
+        assertTrue(router.enviadosDirigidos.isEmpty())
 
         invitado.aceptar()
         scope.avanzar(50)
-        val enviados = router.enviados.mapNotNull { (AhCodec.decode(it.contenido) as? AhDecode.Ok)?.envelope }
+        assertTrue(router.enviados.isEmpty())
+        val enviados = router.enviadosDirigidos.mapNotNull { (AhCodec.decode(it.contenido) as? AhDecode.Ok)?.envelope }
         assertTrue(enviados.any { it.type == AhType.ACC && it.sessionId == sobre.sessionId })
         invitado.stop()
     }

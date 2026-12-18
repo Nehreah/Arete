@@ -442,6 +442,55 @@ class MessageRouterMeshTest {
     }
 
     @Test
+    fun `juego solo intenta las rutas locales autenticadas del destinatario`() = runTest {
+        val router = crearRouter()
+        val destino = "contacto"
+        val enviados = mutableListOf<String>()
+        router.registrarPeer(crearPeerFake("wifi:otro", "tercero") { enviados.add("tercero") })
+        router.registrarPeer(crearPeerFake("internet:relay", destino) { enviados.add("relay") })
+        router.registrarPeer(crearPeerFake("ble", destino) { enviados.add("ble") })
+        val paquete = crearPaquete(
+            chatId = ProtocoloCanalesMesh.CANAL_MIAUSNAKE_MATCH,
+            remitenteId = miUsuarioId,
+            destinatarioId = destino,
+            ttl = 1
+        )
+
+        assertFalse(router.enviarPorTransporte(destino, paquete))
+        assertFalse(router.reenviarLocal(paquete))
+        assertFalse(router.reenviarConConfirmacion(paquete))
+        assertTrue(enviados.isEmpty())
+
+        assertTrue(router.registrarSesionGattAutenticada("ble", destino, "clave"))
+        assertTrue(router.enviarPorTransporte(destino, paquete))
+        assertEquals(listOf("ble"), enviados)
+        enviados.clear()
+
+        router.registrarPeer(crearPeerFake("wifi:destino", destino, acepta = false) { enviados.add("wifi") })
+        assertTrue(router.enviarPorTransporte(destino, paquete))
+        assertEquals(listOf("wifi", "ble"), enviados)
+    }
+
+    @Test
+    fun `reemplazar una ruta wifi avisa incluso si no cambia el numero de pares`() = runTest {
+        val router = crearRouter()
+        val rutas = mutableListOf<MessageRouterMesh.RutaLocalDisponible>()
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            router.rutasLocalesDisponibles.collect { rutas.add(it) }
+        }
+        val peerWifi = crearPeerFake("wifi:contacto", "contacto") {}
+        router.registrarPeer(peerWifi)
+        router.registrarPeer(peerWifi)
+        router.registrarPeer(crearPeerFake("wifi:contacto", "contacto") {})
+        assertEquals(1, router.peersConectados.value)
+        router.registrarPeer(crearPeerFake("internet:relay", "contacto") {})
+        router.registrarPeer(crearPeerFake("ble", "contacto") {})
+        val rutaWifi = MessageRouterMesh.RutaLocalDisponible(miUsuarioId, "contacto", "wifi")
+        assertEquals(listOf(rutaWifi, rutaWifi), rutas)
+        job.cancel()
+    }
+
+    @Test
     fun `retransmision - paquete con ttl mayor a 1 se retransmite decrementando ttl`() = runTest {
         val router = crearRouter()
         val paquetesEnviadosAPeer = mutableListOf<PaqueteMesh>()

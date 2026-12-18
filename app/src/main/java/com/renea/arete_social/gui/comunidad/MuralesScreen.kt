@@ -404,15 +404,20 @@ fun MuralesScreen(
                         onReportar = if (repositorioModeracion != null && post.autorId != usuarioId) {
                             { motivo, descripcion ->
                                 scope.launch {
-                                    runCatching {
+                                    val resultado = runCatching {
                                         repositorioModeracion.enviarReporte(
                                             reportadoId = post.autorId,
                                             tipo = TipoReporte.PUBLICACION,
                                             referenciaId = post.id,
                                             motivo = motivo,
                                             descripcion = descripcion
-                                        )
+                                        ).getOrThrow()
                                     }
+                                    val mensaje = resultado.fold(
+                                        onSuccess = { "Reporte enviado." },
+                                        onFailure = { it.message ?: "No se pudo enviar el reporte." }
+                                    )
+                                    android.widget.Toast.makeText(context, mensaje, android.widget.Toast.LENGTH_LONG).show()
                                 }
                             }
                         } else null

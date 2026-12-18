@@ -22,7 +22,7 @@ if [[ ! -x ./gradlew ]]; then
   exit 2
 fi
 
-TASKS=(":app:testDebugUnitTest" ":app:lintDebug" ":app:assembleDebug" ":app:assembleRelease")
+TASKS=(":core:domain:test" ":feature:juegos:test" ":feature:ahorcado:test" ":feature:miausnake:test" "testDebugUnitTest" ":app:lintDebug" ":app:assembleDebug" ":app:assembleRelease")
 FAIL=0
 for task in "${TASKS[@]}"; do
   safe="${task//:/_}"
