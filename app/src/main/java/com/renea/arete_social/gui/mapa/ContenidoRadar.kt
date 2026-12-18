@@ -1398,7 +1398,7 @@ private fun PanelChatGeneral(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 chatId = ID_CHAT_GENERAL,
                 tituloChat = "Sala General",
-                gestorLlamadas = contenedor.gestorLlamadas,
+                audioChat = contenedor.gestorLlamadas,
                 onVolverAlMapa = onCerrar,
                 esVistaHub = false,
                 ocultarBarraSuperior = true

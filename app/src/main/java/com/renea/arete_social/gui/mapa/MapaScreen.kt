@@ -729,7 +729,7 @@ fun MapaScreen(
                                         viewModel = chatVm,
                                         chatId = chatActivoId,
                                         tituloChat = chatActivoTitulo,
-                                        gestorLlamadas = contenedor.gestorLlamadas,
+                                        audioChat = contenedor.gestorLlamadas,
                                         onIniciarVideollamada = {
                                             val contactoId = chatActivoId.takeIf { it != ID_CHAT_GENERAL } ?: "peer"
                                             val nombre = chatActivoTitulo.removePrefix("Chat: ").removePrefix("Chat ")

@@ -9,6 +9,7 @@ import com.renea.arete_social.data.local.room.entity.CommunityEntity
 import com.renea.arete_social.data.local.room.entity.CommunityMemberEntity
 import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
+import com.renea.arete_social.domain.model.FotoPublicacionLan
 import com.renea.arete_social.domain.model.PublicacionMuro
 import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
 import io.mockk.coEvery
@@ -57,6 +58,12 @@ class MiniaturaPublicacionMuroTest {
         assertEquals(texto, preparada.texto)
         assertTrue(adjunto.length < amplio.length)
         assertNotNull(MiniaturaPublicacionMuro.decodificar(adjunto))
+        assertEquals(FotoPublicacionLan(AlmacenMediaPerfil.calcularHashSha256(foto), foto.size), preparada.fotoLan)
+        val soloMiniatura = manager.prepararPublicacionNueva(
+            comunidadId, false, borrador, foto, anunciarFotoLan = false
+        )
+        assertNotNull(soloMiniatura.imagenUri)
+        assertNull(soloMiniatura.fotoLan)
     }
 
     @Test

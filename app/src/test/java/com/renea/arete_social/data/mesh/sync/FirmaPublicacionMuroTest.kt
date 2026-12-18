@@ -1,6 +1,7 @@
 package com.renea.arete_social.data.mesh.sync
 
 import com.renea.arete_social.data.identity.IdentityManager
+import com.renea.arete_social.domain.model.FotoPublicacionLan
 import com.renea.arete_social.domain.model.PublicacionMuro
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertFalse
@@ -37,5 +38,19 @@ class FirmaPublicacionMuroTest {
         val oficial = FirmaPublicacionMuro(autor).firmar("comunidad-1", publicacion.copy(oficial = true), null)
         assertTrue(tercero.verificar("comunidad-1", oficial))
         assertFalse(tercero.verificar("comunidad-1", oficial.copy(oficial = false)))
+        val editada = FirmaPublicacionMuro(autor).firmar(
+            "comunidad-1", oficial.copy(
+                texto = "Taller del domingo", revision = 1L, fotoLan = FotoPublicacionLan("a".repeat(64), 1_024)
+            ), null
+        )
+        assertTrue(tercero.verificar("comunidad-1", editada))
+        assertFalse(tercero.verificar("comunidad-1", editada.copy(revision = 0L)))
+        assertFalse(tercero.verificar("comunidad-1", editada.copy(fotoLan = FotoPublicacionLan("b".repeat(64), 1_024))))
+        assertFalse(tercero.verificar("comunidad-1", editada.copy(fotoLan = FotoPublicacionLan("a".repeat(64), 1_025))))
+        val retirada = FirmaPublicacionMuro(autor).firmar(
+            "comunidad-1", editada.copy(texto = "", revision = 2L, retirada = true, fotoLan = null), null
+        )
+        assertTrue(tercero.verificar("comunidad-1", retirada))
+        assertFalse(tercero.verificar("comunidad-1", retirada.copy(retirada = false)))
     }
 }

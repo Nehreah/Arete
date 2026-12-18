@@ -398,7 +398,7 @@ private fun ComunidadesContenido(
                             viewModel = chatVm,
                             chatId = chatActivoId!!,
                             tituloChat = chatActivoTitulo ?: "Chat",
-                            gestorLlamadas = contenedor.gestorLlamadas,
+                            audioChat = contenedor.gestorLlamadas,
                             onIniciarVideollamada = onIniciarVideollamada?.let { fn ->
                                 {
                                     val cid = chatActivoId.takeIf { it != ID_CHAT_GENERAL } ?: "peer"
@@ -488,7 +488,7 @@ private fun ComunidadesContenido(
                             viewModel = chatVm,
                             chatId = chatActivoId!!,
                             tituloChat = chatActivoTitulo ?: "Chat",
-                            gestorLlamadas = contenedor.gestorLlamadas,
+                            audioChat = contenedor.gestorLlamadas,
                             onIniciarVideollamada = onIniciarVideollamada?.let { fn ->
                                 {
                                     val cid = chatActivoId.takeIf { it != ID_CHAT_GENERAL } ?: "peer"

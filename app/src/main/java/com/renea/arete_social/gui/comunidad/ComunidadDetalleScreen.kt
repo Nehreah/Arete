@@ -1,5 +1,8 @@
 package com.renea.arete_social.gui.comunidad
 
+import com.renea.arete_social.domain.model.CambioFotoPublicacion
+import androidx.compose.runtime.key
+
 import com.renea.arete_social.domain.model.esTipoComunidadAbierta
 
 import android.net.Uri
@@ -213,6 +216,10 @@ fun ComunidadDetalleScreen(
                      onPublicar = { texto, foto, cat, alTerminar ->
                          viewModel.publicar(context, texto, foto, cat, alTerminar)
                      },
+                    esAutorPublicacion = viewModel::esAutorPublicacion,
+                    onEditarPublicacion = viewModel::editarPublicacion,
+                    onRetirarPublicacion = viewModel::retirarPublicacion,
+                    onDescargarFoto = viewModel::descargarFotoPublicacion,
                     onSubirArchivo = { uri -> viewModel.subirArchivo(context, uri) },
                     onToggleLike = { id -> viewModel.toggleLike(id) },
                     onToggleAsistir = { id -> viewModel.toggleAsistir(id) },
@@ -268,6 +275,10 @@ private fun ComunidadDetalleContenido(
     onTransferirLiderazgo: (String) -> Unit,
     onEliminarComunidad: () -> Unit,
     onPublicar: (String, ByteArray?, String, (Boolean) -> Unit) -> Unit,
+    esAutorPublicacion: (String) -> Boolean,
+    onEditarPublicacion: suspend (String, String, CambioFotoPublicacion) -> Unit,
+    onRetirarPublicacion: suspend (String) -> Unit,
+    onDescargarFoto: suspend (String, Long) -> Boolean,
     onSubirArchivo: (Uri) -> Unit,
     onToggleLike: (String) -> Unit,
     onToggleAsistir: (String) -> Unit,
@@ -755,9 +766,15 @@ private fun ComunidadDetalleContenido(
                     }
                 } else {
                     items(oficiales, key = { it.id }) { pub ->
+                        val puedeEditar = puedeGestionar && esAutorPublicacion(pub.autorId)
                         PublicacionMuroCardItem(
                             pub = pub,
-                            onToggleLike = { onToggleLike(pub.id) }
+                            onToggleLike = { onToggleLike(pub.id) },
+                            onEditar = if (puedeEditar) {
+                                { texto, foto -> onEditarPublicacion(pub.id, texto, foto) }
+                            } else null,
+                            onRetirar = if (puedeEditar) { { onRetirarPublicacion(pub.id) } } else null,
+                            onDescargarFoto = { onDescargarFoto(pub.id, pub.revision) }
                         )
                     }
                 }
@@ -1465,7 +1482,10 @@ private fun ComunidadBannerHeader(
 @Composable
 private fun PublicacionMuroCardItem(
     pub: PublicacionMuro,
-    onToggleLike: () -> Unit
+    onToggleLike: () -> Unit,
+    onEditar: (suspend (String, CambioFotoPublicacion) -> Unit)? = null,
+    onRetirar: (suspend () -> Unit)? = null,
+    onDescargarFoto: suspend () -> Boolean
 ) {
     Box(
         modifier = Modifier
@@ -1477,6 +1497,11 @@ private fun PublicacionMuroCardItem(
             .padding(14.dp)
     ) {
         Column {
+            if (onEditar != null && onRetirar != null) {
+                EditarPublicacionComunitaria(
+                    pub.texto, pub.imagenUri != null || pub.miniaturaFirmada != null, onEditar, onRetirar
+                )
+            }
             // Header: Avatar + Nombre con punto + Tiempo + Menú
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1588,6 +1613,9 @@ private fun PublicacionMuroCardItem(
                         modifier = Modifier.fillMaxSize()
                     )
                 }
+            }
+            if (pub.fotoLan != null && !pub.fotoLanLocal) {
+                key(pub.revision) { DescargarFotoComunitaria(onDescargarFoto) }
             }
 
             Spacer(modifier = Modifier.height(12.dp))

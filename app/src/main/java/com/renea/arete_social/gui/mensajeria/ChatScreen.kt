@@ -37,7 +37,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,12 +53,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.renea.arete_social.domain.model.Comunidad
 import com.renea.arete_social.domain.model.Dispositivo
 import com.renea.arete_social.domain.model.Evento
 import com.renea.arete_social.domain.model.MotivoReporte
 import com.renea.arete_social.domain.model.Sala
+import com.renea.arete_social.domain.repository.AudioDelChat
 import com.renea.arete_social.feature.auth.MensajeDirectoItem
 import com.renea.arete_social.feature.mensajeria.ChatUiState
 import com.renea.arete_social.feature.mensajeria.ChatViewModel
@@ -78,7 +79,7 @@ fun ChatScreen(
     modifier: Modifier = Modifier,
     chatId: String = "",
     tituloChat: String = "Chat",
-    gestorLlamadas: com.renea.arete_social.feature.llamadas.GestorLlamadasYAudio? = null,
+    audioChat: AudioDelChat? = null,
     onIniciarVideollamada: (() -> Unit)? = null,
     onVerPerfil: ((usuarioId: String) -> Unit)? = null,
     onVerComunidad: ((comunidadId: String) -> Unit)? = null,
@@ -102,9 +103,9 @@ fun ChatScreen(
     vistaSoloSalas: Boolean = false,
     ocultarBarraSuperior: Boolean = false
 ) {
-    val estado by viewModel.estado.collectAsState()
-    val alertaTofuPeerId by viewModel.alertaTofuPeerId.collectAsState()
-    val audioEstado by (gestorLlamadas?.audioChatEstado?.collectAsState()
+    val estado by viewModel.estado.collectAsStateWithLifecycle()
+    val alertaTofuPeerId by viewModel.alertaTofuPeerId.collectAsStateWithLifecycle()
+    val audioEstado by (audioChat?.audioChatEstado?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(com.renea.arete_social.domain.model.EstadoAudioChat()) })
 
     var pestanaActiva by rememberSaveable { mutableIntStateOf(if (vistaSoloSalas) 3 else 0) }
@@ -143,11 +144,9 @@ fun ChatScreen(
             }
 
             // Sintonizar canal de audio y limpiar notificaciones pendientes de este chat cuando está abierto
-            LaunchedEffect(chatId, esVistaHub, actual.interlocutor?.id) {
+            LaunchedEffect(audioChat, chatId, esVistaHub, actual.interlocutor?.id) {
                 if (!esVistaHub && chatId.isNotBlank()) {
-                    gestorLlamadas?.sintonizarCanalAudio(chatId, "Chat Activo")
-                    gestorLlamadas?.interlocutorVisibleId = actual.interlocutor?.id
-                    gestorLlamadas?.cancelarNotificacionesDeChat(chatId, actual.interlocutor?.id)
+                    audioChat?.mostrarConversacion(chatId, actual.interlocutor?.id)
                 }
             }
 

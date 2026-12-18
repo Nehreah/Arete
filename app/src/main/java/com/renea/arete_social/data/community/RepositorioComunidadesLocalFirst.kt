@@ -1,8 +1,11 @@
 package com.renea.arete_social.data.community
 
+import com.renea.arete_social.domain.model.CambioFotoPublicacion
+
 import com.renea.arete_social.data.identity.DeviceKeyManager
 import com.renea.arete_social.data.identity.IdentityManager
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
+import com.renea.arete_social.data.mesh.sync.MiniaturaPublicacionMuro
 import com.renea.arete_social.data.local.room.entity.CommunityEntity
 import com.renea.arete_social.domain.model.Comunidad
 import com.renea.arete_social.domain.model.esTipoComunidadAbierta
@@ -809,7 +812,10 @@ class RepositorioComunidadesLocalFirst(
                 val media = checkNotNull(almacenMedia) { "No se pudo abrir el almacenamiento de fotos." }
                 media.guardarFotoMural(bytes)
             }
-            val pub = (preparada ?: borrador).copy(imagenUri = fotoGuardadaPath, pendiente = preparada != null)
+            val pub = (preparada ?: borrador).copy(
+                imagenUri = fotoGuardadaPath, pendiente = preparada != null,
+                fotoLanLocal = fotoGuardadaPath != null && preparada?.fotoLan != null
+            )
             try {
                 GestorMuroComunidades.inicializar(ctx)
                 check(GestorMuroComunidades.guardarPublicacion(comunidadId, pub, confirmarEscritura = true)) {
@@ -825,6 +831,80 @@ class RepositorioComunidadesLocalFirst(
         remoteRepo?.crearPublicacionMuro(
             comunidadId, autorId, autorNombre, contenido, imagenBytes, extension, categoria, oficial
         ) ?: error("La comunidad no está disponible.")
+    }
+
+    override suspend fun editarPublicacionMuro(
+        comunidadId: String, publicacionId: String, autorId: String, texto: String, foto: CambioFotoPublicacion
+    ): PublicacionMuro = actualizarPublicacionMuro(comunidadId, publicacionId, autorId, texto, foto)
+
+    override suspend fun retirarPublicacionMuro(comunidadId: String, publicacionId: String, autorId: String) {
+        actualizarPublicacionMuro(comunidadId, publicacionId, autorId, texto = null, cambioFoto = CambioFotoPublicacion.Quitar)
+    }
+
+    override suspend fun descargarFotoPublicacion(comunidadId: String, publicacionId: String, revision: Long): Boolean =
+        gestorArchivosLanProveedor?.invoke()?.descargarFoto(comunidadId, publicacionId, revision) == true
+
+    private suspend fun actualizarPublicacionMuro(
+        comunidadId: String, publicacionId: String, autorId: String, texto: String?, cambioFoto: CambioFotoPublicacion
+    ): PublicacionMuro = withContext(Dispatchers.IO) {
+        val comunidad = localRepo.getCommunity(comunidadId) ?: error("La comunidad no está disponible.")
+        check(puedeLeer(comunidad) && esMiembro(comunidadId, autorId) && resolverIdentidad?.esMio(autorId) != false) {
+            "Solo el autor activo puede modificar su publicación."
+        }
+        val ctx = checkNotNull(context) { "No se pudo abrir el almacenamiento de la comunidad." }
+        GestorMuroComunidades.inicializar(ctx)
+        val anterior = GestorMuroComunidades.obtenerPublicaciones(comunidadId).firstOrNull { it.id == publicacionId }
+            ?: error("La publicación ya no está disponible.")
+        val publica = comunidad.tipo.esTipoComunidadAbierta()
+        val miIk = ikActiva()
+        check(idsCoinciden(anterior.autorId, autorId) && (!publica || anterior.autorId == miIk)) {
+            "Esta publicación no se puede modificar con la identidad actual."
+        }
+        check(!anterior.oficial || (miIk != null && localRepo.puedePublicarGaceta(comunidadId, miIk))) {
+            "Solo las personas autorizadas pueden modificar un comunicado de la Gaceta."
+        }
+        val retirada = texto == null
+        val limpio = texto?.trim().orEmpty()
+        if (cambioFoto == CambioFotoPublicacion.Conservar && limpio == anterior.texto) return@withContext anterior
+        val foto = when (cambioFoto) {
+            CambioFotoPublicacion.Quitar -> null
+            is CambioFotoPublicacion.Reemplazar -> cambioFoto.bytes.also {
+                require(it.isNotEmpty()) { "La foto está vacía." }
+            }
+            CambioFotoPublicacion.Conservar -> anterior.imagenUri?.let {
+                AlmacenMediaPerfil.leerImagenLocal(it, MiniaturaPublicacionMuro.MAX_BYTES_FOTO)
+                    ?: error("No se pudo leer la foto guardada.")
+            } ?: anterior.miniaturaFirmada?.let {
+                MiniaturaPublicacionMuro.decodificar(it) ?: error("No se pudo leer la miniatura guardada.")
+            }
+        }
+        require(retirada || limpio.isNotEmpty() || foto != null) { "Escribe algo antes de guardar." }
+        check(anterior.revision < Long.MAX_VALUE) { "No se puede crear otra revisión." }
+        val sync = checkNotNull(syncManagerProveedor?.invoke()) { "No se pudo preparar la réplica del cambio." }
+        val borrador = if (retirada) anterior.copy(autor = "", miniaturaFirmada = null, retirada = true) else anterior
+        val preparada = sync.prepararPublicacionNueva(
+            comunidadId, publica, borrador.copy(texto = limpio, revision = anterior.revision + 1), foto,
+            anunciarFotoLan = cambioFoto is CambioFotoPublicacion.Reemplazar ||
+                anterior.fotoLanLocal || anterior.fotoLan == null && anterior.imagenUri != null
+        )
+        val fotoNueva = (cambioFoto as? CambioFotoPublicacion.Reemplazar)?.let {
+            checkNotNull(almacenMedia) { "No se pudo abrir el almacenamiento de fotos." }.guardarFotoMural(it.bytes)
+        }
+        val rutaLocal = if (cambioFoto == CambioFotoPublicacion.Conservar) anterior.imagenUri else fotoNueva
+        val local = preparada.copy(
+            imagenUri = rutaLocal, pendiente = true, fotoLanLocal = rutaLocal != null && preparada.fotoLan != null
+        )
+        try {
+            val esperada = anterior.takeIf { cambioFoto == CambioFotoPublicacion.Conservar }
+            check(GestorMuroComunidades.guardarPublicacion(comunidadId, local, confirmarEscritura = true, versionEsperada = esperada)) {
+                "La publicación cambió mientras se editaba."
+            }
+        } catch (e: Exception) {
+            fotoNueva?.let { almacenMedia?.borrarFotoMural(it) }
+            throw e
+        }
+        sync.emitirPublicacion(comunidadId, preparada)
+        local.copy(likes = anterior.likes, likedPorMi = anterior.likedPorMi)
     }
 
     override suspend fun listarPublicacionesMuro(comunidadId: String): List<PublicacionMuro> {

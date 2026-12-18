@@ -1,10 +1,12 @@
 package com.renea.arete_social.data.mesh.sync
 
+import com.renea.arete_social.domain.model.FotoPublicacionLan
+
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import java.util.Base64
 
 internal object MiniaturaPublicacionMuro {
-    const val MAX_BYTES_FOTO = 4 * 1024 * 1024
+    const val MAX_BYTES_FOTO = FotoPublicacionLan.MAX_BYTES
     const val MAX_BYTES_JPEG = 6_000
     const val PREFIJO = "data:image/jpeg;base64,"
     private val MAX_CARACTERES = PREFIJO.length + MAX_BYTES_JPEG / 3 * 4

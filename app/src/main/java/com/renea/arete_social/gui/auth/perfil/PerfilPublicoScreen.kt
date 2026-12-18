@@ -28,7 +28,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -82,12 +81,12 @@ fun PerfilPublicoScreen(
     onVisitarHabitacion: (usuarioId: String, nombre: String) -> Unit = { _, _ -> },
     onEncontrarnos: (usuarioId: String, nombre: String, ubicacion: com.renea.arete_social.domain.model.Ubicacion?) -> Unit = { _, _, _ -> }
 ) {
-    val estado by viewModel.estado.collectAsState()
+    val estado by viewModel.estado.collectAsStateWithLifecycle()
     val publicaciones by viewModel.publicaciones.collectAsStateWithLifecycle()
     val miniaturas by viewModel.miniaturasBitacora.collectAsStateWithLifecycle()
     val cartasEstado by viewModel.cartas.collectAsStateWithLifecycle()
     val libreriaEstado by viewModel.libreria.collectAsStateWithLifecycle()
-    val bluetoothEstado by viewModel.bluetooth.collectAsState()
+    val bluetoothEstado by viewModel.bluetooth.collectAsStateWithLifecycle()
     var refrescando by remember { mutableStateOf(false) }
     if (estado !is PerfilPublicoUiState.Cargando) refrescando = false
 

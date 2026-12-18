@@ -52,7 +52,7 @@ object GestorMuroComunidades {
                 val imagen = publicacion.imagenUri?.let {
                     com.renea.arete_social.data.local.media.AlmacenMediaPerfil.archivoImagenLocal(it)?.absolutePath
                 }
-                publicacion.copy(imagenUri = imagen)
+                publicacion.copy(imagenUri = imagen, fotoLanLocal = imagen != null && publicacion.fotoLanLocal)
             }
         }.getOrDefault(emptyList())
     }
@@ -74,34 +74,90 @@ object GestorMuroComunidades {
     }.buffer(Channel.CONFLATED)
 
     @Synchronized
+    internal fun obtenerPublicacionesParaReplica(comunidadId: String): List<PublicacionMuro> =
+        obtenerBajas(comunidadId) + obtenerPublicaciones(comunidadId)
+
+    @Synchronized
+    internal fun obtenerPublicacionParaReplica(comunidadId: String, id: String, autorId: String): PublicacionMuro? =
+        obtenerBajas(comunidadId).firstOrNull { it.id == id && it.autorId == autorId }
+            ?: obtenerPublicaciones(comunidadId).firstOrNull { it.id == id }
+
+    private fun obtenerBajas(comunidadId: String): List<PublicacionMuro> =
+        prefs?.getString("bajas_muro_$comunidadId", null)?.let { raw ->
+            json.decodeFromString<List<PublicacionMuro>>(raw)
+        }.orEmpty()
+
+    @Synchronized
     fun guardarPublicacion(
         comunidadId: String,
         publicacion: PublicacionMuro,
-        confirmarEscritura: Boolean = false
+        confirmarEscritura: Boolean = false,
+        versionEsperada: PublicacionMuro? = null
     ): Boolean {
+        if (publicacion.revision < 0L) return false
+        val bajas = obtenerBajas(comunidadId)
+        if (bajas.any { it.id == publicacion.id && it.autorId == publicacion.autorId }) return false
         val actuales = obtenerPublicaciones(comunidadId).toMutableList()
         val index = actuales.indexOfFirst { it.id == publicacion.id }
+        if (versionEsperada != null) {
+            val local = actuales.getOrNull(index) ?: return false
+            if (local.revision != versionEsperada.revision || local.imagenUri != versionEsperada.imagenUri) return false
+        }
+        if (publicacion.retirada) {
+            if (publicacion.revision == 0L || publicacion.texto.isNotEmpty() ||
+                publicacion.imagenUri != null || publicacion.miniaturaFirmada != null || publicacion.fotoLan != null
+            ) return false
+            val anterior = actuales.getOrNull(index)
+            if (anterior != null && (
+                    publicacion.revision <= anterior.revision || publicacion.autorId != anterior.autorId ||
+                        publicacion.oficial != anterior.oficial || publicacion.tiempo != anterior.tiempo ||
+                        anterior.firmaAutor != null && publicacion.firmaAutor == null
+                )
+            ) return false
+            if (index >= 0) actuales.removeAt(index)
+            guardarListaInterna(comunidadId, actuales, confirmarEscritura = true, bajas = bajas + publicacion)
+            return true
+        }
         if (index >= 0) {
             val local = actuales[index]
-            if (publicacion.autorId != local.autorId) return false
-            if (local.firmaAutor != null && (local.firmaAutor != publicacion.firmaAutor ||
-                    local.imagenUri != null || publicacion.imagenUri == null)
-            ) {
-                if (confirmarEscritura) confirmarEstadoActual()
-                return false
+            if (publicacion.autorId != local.autorId || publicacion.revision < local.revision ||
+                (local.firmaAutor != null && publicacion.firmaAutor == null)
+            ) return false
+            if (publicacion.revision > local.revision) {
+                if (publicacion.oficial != local.oficial || publicacion.tiempo != local.tiempo) return false
+                actuales[index] = publicacion.copy(likes = local.likes, likedPorMi = local.likedPorMi)
+            } else {
+                val fusionada = publicacion.copy(
+                    likes = local.likes, likedPorMi = local.likedPorMi,
+                    pendiente = local.pendiente, replicada = local.replicada
+                )
+                if ((local.revision > 0L || local.firmaAutor != null || local.fotoLan != null) &&
+                    (fusionada.copy(imagenUri = local.imagenUri) != local || local.imagenUri != null ||
+                        fusionada.imagenUri == null)
+                ) return false
+                if (fusionada == local) {
+                    if (confirmarEscritura) confirmarEstadoActual()
+                    return false
+                }
+                actuales[index] = fusionada
             }
-            val fusionada = publicacion.copy(
-                likes = local.likes, likedPorMi = local.likedPorMi, pendiente = local.pendiente, replicada = local.replicada
-            )
-            if (fusionada == local) {
-                if (confirmarEscritura) confirmarEstadoActual()
-                return false
-            }
-            actuales[index] = fusionada
         } else {
             actuales.add(0, publicacion)
         }
         guardarListaInterna(comunidadId, actuales, confirmarEscritura)
+        return true
+    }
+
+    @Synchronized
+    internal fun guardarFotoLan(comunidadId: String, esperada: PublicacionMuro, ruta: String): Boolean {
+        val actuales = obtenerPublicaciones(comunidadId).toMutableList()
+        val index = actuales.indexOfFirst {
+            it.id == esperada.id && it.autorId == esperada.autorId && it.revision == esperada.revision &&
+                it.fotoLan == esperada.fotoLan && !it.fotoLanLocal && !it.retirada
+        }
+        if (index == -1 || esperada.fotoLan == null) return false
+        actuales[index] = actuales[index].copy(imagenUri = ruta, fotoLanLocal = true)
+        guardarListaInterna(comunidadId, actuales, confirmarEscritura = true)
         return true
     }
 
@@ -113,20 +169,37 @@ object GestorMuroComunidades {
     ): Boolean {
         val publicaciones = obtenerPublicaciones(comunidadId).toMutableList()
         val index = publicaciones.indexOfFirst { it.id == publicacionId && it.pendiente && coincide(it) }
-        if (index == -1) return false
-        publicaciones[index] = publicaciones[index].copy(pendiente = false, replicada = true)
-        guardarListaInterna(comunidadId, publicaciones, confirmarEscritura = true)
+        if (index >= 0) {
+            publicaciones[index] = publicaciones[index].copy(pendiente = false, replicada = true)
+            guardarListaInterna(comunidadId, publicaciones, confirmarEscritura = true)
+        } else {
+            val bajas = obtenerBajas(comunidadId).toMutableList()
+            val indiceBaja = bajas.indexOfFirst { it.id == publicacionId && it.pendiente && coincide(it) }
+            if (indiceBaja == -1) return false
+            bajas[indiceBaja] = bajas[indiceBaja].copy(pendiente = false, replicada = true)
+            guardarListaInterna(comunidadId, publicaciones, confirmarEscritura = true, bajas = bajas)
+        }
         return true
     }
 
     @Synchronized
     fun guardarLista(comunidadId: String, publicaciones: List<PublicacionMuro>) {
-        runCatching { guardarListaInterna(comunidadId, publicaciones, confirmarEscritura = false) }
+        runCatching {
+            val retiradas = obtenerBajas(comunidadId).mapTo(mutableSetOf()) { it.id to it.autorId }
+            val visibles = publicaciones.filterNot { it.retirada || (it.id to it.autorId) in retiradas }
+            guardarListaInterna(comunidadId, visibles, confirmarEscritura = false)
+        }
     }
 
-    private fun guardarListaInterna(comunidadId: String, publicaciones: List<PublicacionMuro>, confirmarEscritura: Boolean) {
+    private fun guardarListaInterna(
+        comunidadId: String,
+        publicaciones: List<PublicacionMuro>,
+        confirmarEscritura: Boolean,
+        bajas: List<PublicacionMuro>? = null
+    ) {
         val sp = prefs ?: throw java.io.IOException("Almacenamiento del muro no disponible")
         val clave = "$KEY_PUBLICACIONES_PREFIX$comunidadId"
+        val claveBajas = "bajas_muro_$comunidadId"
         val limitadas = publicaciones.take(200)
         val ids = limitadas.mapTo(mutableSetOf()) { it.id }
         val rutas = limitadas.mapNotNullTo(mutableSetOf()) { it.imagenUri }
@@ -134,14 +207,18 @@ object GestorMuroComunidades {
         val fotosRetiradas = anteriores.mapNotNull { it.imagenUri }.filterNot { it in rutas }
         val editor = sp.edit()
         editor.putString(clave, json.encodeToString(limitadas))
+        if (bajas != null) editor.putString(claveBajas, json.encodeToString(bajas))
         val likesRetirados = anteriores.filter { it.id !in ids }
             .map { "${KEY_LIKERS_PREFIX}${comunidadId}_${it.id}" }
             .associateWith { sp.getString(it, null) }
         likesRetirados.keys.forEach { editor.remove(it) }
         if (confirmarEscritura || fotosRetiradas.isNotEmpty()) {
             val anterior = sp.getString(clave, null)
+            val bajasAnteriores = if (bajas != null) sp.getString(claveBajas, null) else null
             if (!editor.commit()) {
-                val restaurar = sp.edit().putString(clave, anterior)
+                val restaurar = sp.edit()
+                restaurar.putString(clave, anterior)
+                if (bajas != null) restaurar.putString(claveBajas, bajasAnteriores)
                 likesRetirados.forEach { (claveLikes, valor) -> restaurar.putString(claveLikes, valor) }
                 restaurar.apply()
                 throw java.io.IOException("No se pudo guardar el muro")

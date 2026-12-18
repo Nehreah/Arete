@@ -32,7 +32,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import com.renea.arete_social.gui.media.ImportarImagen
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,7 +65,7 @@ fun CrearComunidadScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val estado by viewModel.estado.collectAsState()
+    val estado by viewModel.estado.collectAsStateWithLifecycle()
     var nombre by remember { mutableStateOf("") }
     var descripcion by remember { mutableStateOf("") }
     var tipo by remember { mutableStateOf("ABIERTA") }

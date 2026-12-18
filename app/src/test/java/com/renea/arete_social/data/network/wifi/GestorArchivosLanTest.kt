@@ -1,5 +1,6 @@
 package com.renea.arete_social.data.network.wifi
 
+import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.data.community.DescriptorArchivoComunitario
 import com.renea.arete_social.data.identity.IdentityManager
 import com.renea.arete_social.domain.mesh.MessageRouter
@@ -7,12 +8,15 @@ import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.model.ProgresoArchivoLan
 import com.renea.arete_social.domain.util.toHex
 import com.renea.arete_social.domain.model.ArchivoComunidad
+import com.renea.arete_social.domain.model.FotoPublicacionLan
+import com.renea.arete_social.domain.model.PublicacionMuro
 import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
 import com.renea.arete_social.gui.comunidad.archivoComunitarioLocal
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -30,6 +34,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.security.MessageDigest
 import java.util.Base64
@@ -39,6 +44,85 @@ import java.util.Base64
 @OptIn(ExperimentalCoroutinesApi::class)
 class GestorArchivosLanTest {
     @get:Rule val carpeta = TemporaryFolder()
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun verificaLaFotoDeUnaReplicaYNoLaInstalaSobreUnaRevisionPosterior() = runTest {
+        val contexto = object : android.content.ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun getFilesDir(): File = carpeta.root
+        }
+        AlmacenMediaPerfil.inicializarConDirectorio(carpeta.newFolder())
+        GestorMuroComunidades.inicializar(contexto)
+        val comunidad = "muro-lan"
+        val canal = "com-files-lan:foto:$comunidad"
+        val datos = java.io.ByteArrayOutputStream().apply {
+            javax.imageio.ImageIO.write(java.awt.image.BufferedImage(8, 8, java.awt.image.BufferedImage.TYPE_INT_RGB), "png", this)
+        }.toByteArray()
+        assertTrue("La imagen de prueba debe poder decodificarse", AlmacenMediaPerfil.esImagenValida(datos))
+        val foto = FotoPublicacionLan(AlmacenMediaPerfil.calcularHashSha256(datos), datos.size)
+        val post = PublicacionMuro(id = "post", autorId = "autora", texto = "Texto", fotoLan = foto)
+        assertTrue(GestorMuroComunidades.guardarPublicacion(comunidad, post))
+
+        val entrada = MutableSharedFlow<PaqueteMesh>(extraBufferCapacity = 4)
+        val enviados = mutableListOf<PaqueteMesh>()
+        val router = mockk<MessageRouter>()
+        every { router.todosLosPaquetesEntrantes() } returns entrada
+        every { router.canalesDePeer("replica") } returns setOf("wifi")
+        coEvery { router.enviarPorTransporte(any(), any(), setOf("wifi")) } answers {
+            enviados += secondArg<PaqueteMesh>()
+            true
+        }
+        val gestor = GestorArchivosLan(
+            contexto, router, { "lectora" },
+            { id, miembro -> id == comunidad && miembro in setOf("lectora", "replica") },
+            StandardTestDispatcher(testScheduler), paresLanProveedor = { listOf("replica") }
+        )
+        suspend fun tramo(solicitud: PaqueteMesh, remitente: String, bytes: ByteArray) {
+            val archivo = solicitud.contenido.split(':')[2]
+            entrada.emit(PaqueteMesh(
+                id = java.util.UUID.randomUUID().toString(), chatId = canal,
+                remitenteId = remitente, destinatarioId = "lectora",
+                contenido = "CHUNK_FILE_V2:$comunidad:$archivo:0:1:${foto.sha256}:" + Base64.getEncoder().encodeToString(bytes)
+            ))
+            runCurrent()
+        }
+        try {
+            gestor.iniciar()
+            val descarga = async { gestor.descargarFoto(comunidad, post.id, post.revision) }
+            runCurrent()
+            val solicitud = enviados.single()
+            assertEquals(canal, solicitud.chatId)
+            assertEquals("replica", solicitud.destinatarioId)
+            tramo(solicitud, "externo", datos)
+            assertFalse(descarga.isCompleted)
+            tramo(solicitud, "replica", ByteArray(datos.size))
+            assertFalse(descarga.await())
+            assertFalse(GestorMuroComunidades.obtenerPublicaciones(comunidad).single().fotoLanLocal)
+
+            val reintento = async { gestor.descargarFoto(comunidad, post.id, post.revision) }
+            runCurrent()
+            tramo(enviados.last(), "replica", datos)
+            assertTrue(reintento.await())
+            val guardada = GestorMuroComunidades.obtenerPublicaciones(comunidad).single()
+            assertTrue(guardada.fotoLanLocal)
+            assertArrayEquals(datos, File(checkNotNull(guardada.imagenUri)).readBytes())
+
+            entrada.emit(solicitud.copy(id = "solicita-replica", remitenteId = "replica", destinatarioId = "lectora"))
+            runCurrent()
+            assertTrue(enviados.last().contenido.startsWith("CHUNK_FILE_V2:"))
+
+            val nueva = post.copy(revision = 1, texto = "Editada")
+            assertTrue(GestorMuroComunidades.guardarPublicacion(comunidad, nueva))
+            val obsoleta = async { gestor.descargarFoto(comunidad, nueva.id, nueva.revision) }
+            runCurrent()
+            assertTrue(GestorMuroComunidades.guardarPublicacion(comunidad, nueva.copy(revision = 2, fotoLan = null)))
+            tramo(enviados.last(), "replica", datos)
+            assertFalse(obsoleta.await())
+            assertFalse(GestorMuroComunidades.obtenerPublicaciones(comunidad).single().fotoLanLocal)
+        } finally {
+            gestor.detener()
+        }
+    }
 
     @Test
     fun limpiaMarcadoresHuerfanosVencidosSinBorrarOriginalesNiTemporalesRecientes() = runTest {

@@ -1,5 +1,7 @@
 package com.renea.arete_social.domain.repository
 
+import com.renea.arete_social.domain.model.CambioFotoPublicacion
+
 import com.renea.arete_social.domain.model.Comunidad
 import com.renea.arete_social.domain.model.ArchivoComunidad
 import com.renea.arete_social.domain.model.PublicacionMuro
@@ -48,6 +50,17 @@ interface RepositorioComunidades {
         categoria: String = "Todos",
         oficial: Boolean = false
     ): PublicacionMuro
+
+    suspend fun editarPublicacionMuro(
+        comunidadId: String, publicacionId: String, autorId: String, texto: String,
+        foto: CambioFotoPublicacion = CambioFotoPublicacion.Conservar
+    ): PublicacionMuro = error("No se puede editar esta publicación.")
+
+    suspend fun retirarPublicacionMuro(comunidadId: String, publicacionId: String, autorId: String) {
+        error("No se puede retirar esta publicación.")
+    }
+
+    suspend fun descargarFotoPublicacion(comunidadId: String, publicacionId: String, revision: Long): Boolean = false
 
     suspend fun listarPublicacionesMuro(comunidadId: String): List<PublicacionMuro>
     fun observarPublicacionesMuro(comunidadId: String): kotlinx.coroutines.flow.Flow<List<PublicacionMuro>> =

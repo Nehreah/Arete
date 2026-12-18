@@ -49,6 +49,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.builtins.ListSerializer
 import com.renea.arete_social.domain.model.PublicacionMuro
+import com.renea.arete_social.domain.model.FotoPublicacionLan
 import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
 import java.security.KeyFactory
 import java.security.MessageDigest
@@ -633,7 +634,10 @@ class CommunityMeshSyncManager(
     }
 
     private fun paraTransmision(pub: PublicacionMuro) =
-        pub.copy(imagenUri = null, likes = 0, likedPorMi = false, comentarios = 0, pendiente = false, replicada = false)
+        pub.copy(
+            imagenUri = null, likes = 0, likedPorMi = false, comentarios = 0,
+            pendiente = false, replicada = false, fotoLanLocal = false
+        )
 
     private fun huellaPublicacion(pub: PublicacionMuro): String =
         AlmacenMediaPerfil.calcularHashSha256(
@@ -698,9 +702,13 @@ class CommunityMeshSyncManager(
         comunidadId: String,
         publica: Boolean,
         borrador: PublicacionMuro,
-        foto: ByteArray?
+        foto: ByteArray?,
+        anunciarFotoLan: Boolean = true
     ): PublicacionMuro {
-        val limpia = paraTransmision(borrador)
+        val fotoLan = foto?.takeIf { anunciarFotoLan && it.size in 1..FotoPublicacionLan.MAX_BYTES }?.let {
+            FotoPublicacionLan(AlmacenMediaPerfil.calcularHashSha256(it), it.size)
+        }
+        val limpia = paraTransmision(borrador).copy(fotoLan = fotoLan)
         val firmante = if (publica) checkNotNull(firmasMuro) { "No se pudo firmar la publicación." } else null
         val limite = limiteContenidoComunidad(publica)
         val miniatura = foto?.let {
@@ -749,7 +757,11 @@ class CommunityMeshSyncManager(
         local: String
     ): Boolean {
         val id = comunidad.communityIdHex
-        if (!ID_SAFE_REGEX.matches(pub.id) || comunidad.isDissolved) return false
+        if (!ID_SAFE_REGEX.matches(pub.id) || comunidad.isDissolved || pub.revision < 0L) return false
+        if (pub.fotoLan?.esValida() == false) return false
+        if (pub.retirada && (pub.revision == 0L || pub.texto.isNotEmpty() || pub.imagenUri != null || pub.fotoLan != null ||
+                pub.miniaturaFirmada != null || esPublica(comunidad) && pub.firmaAutor == null)
+        ) return false
         if (pub.firmaAutor != null) {
             if (!esPublica(comunidad) || firmasMuro?.verificar(id, pub) != true ||
                 !esMiembroAutorizado(id, pub.autorId, comunidad, soloAdmin = false)
@@ -763,16 +775,22 @@ class CommunityMeshSyncManager(
             val autorIk = if (pub.firmaAutor != null) pub.autorId else resolverIdentidad?.ikDe(pub.autorId) ?: pub.autorId
             if (communityRepositoryLocal?.puedePublicarGaceta(id, autorIk) != true) return false
         }
-        val anterior = GestorMuroComunidades.obtenerPublicaciones(id).firstOrNull { it.id == pub.id }
-        if (anterior?.firmaAutor != null && (anterior.imagenUri != null || pub.miniaturaFirmada == null)) {
-            if (huellaPublicacion(anterior) == huellaPublicacion(pub)) {
+        val anterior = GestorMuroComunidades.obtenerPublicacionParaReplica(id, pub.id, pub.autorId)
+        if (anterior != null) {
+            if (pub.revision < anterior.revision) return false
+            val adjunto = if (pub.firmaAutor == null) pub.imagenUri else pub.miniaturaFirmada
+            val mismaVersion = huellaPublicacion(anterior) == huellaPublicacion(pub)
+            if (mismaVersion && (adjunto == null || anterior.fotoLanLocal ||
+                    (pub.firmaAutor != null || pub.revision > 0L) && anterior.imagenUri != null)
+            ) {
                 GestorMuroComunidades.confirmarEstadoActual()
                 emitirReciboPublicacion(comunidad, pub, local, remitente, anterior)
+                return false
             }
-            return false
+            if (anterior.retirada) return false
         }
         val segura = procesarPublicacionRecibida(
-            pub.copy(likes = 0, likedPorMi = false, comentarios = 0, pendiente = false, replicada = false)
+            pub.copy(likes = 0, likedPorMi = false, comentarios = 0, pendiente = false, replicada = false, fotoLanLocal = false)
         )
         var guardada = false
         try {
@@ -840,7 +858,7 @@ class CommunityMeshSyncManager(
                 val comunidad = database.communityDao().getCommunity(communityIdHex) ?: return@runCatching
                 val publica = esPublica(comunidad)
                 val limite = limiteContenidoComunidad(publica)
-                for (pub in GestorMuroComunidades.obtenerPublicaciones(communityIdHex)) {
+                for (pub in GestorMuroComunidades.obtenerPublicacionesParaReplica(communityIdHex)) {
                     if (pub.firmaAutor == null && pub.autorId != remitenteId &&
                         resolverIdentidad?.mismoUsuario(pub.autorId, remitenteId) != true
                     ) continue

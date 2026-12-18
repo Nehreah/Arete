@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.renea.arete_social.data.local.mural.RepositorioMuralesLocal
+import com.renea.arete_social.domain.model.CambioFotoPublicacion
+import androidx.compose.runtime.key
 import com.renea.arete_social.domain.model.Comunidad
 import com.renea.arete_social.domain.model.MotivoReporte
 import com.renea.arete_social.domain.model.PublicacionMural
@@ -397,9 +399,20 @@ fun MuralesScreen(
                         "Comparte algo en este mural.")
                 }
                 items(publicaciones, key = { it.id }) { post ->
+                    val destino = post.comunidadId
+                    val esPropia = post.autorId == usuarioId
                     PublicacionMuralCard(
                         post = post,
-                        esPropia = post.autorId == usuarioId,
+                        esPropia = esPropia,
+                        onEditar = if (esPropia && destino != null) {
+                            { texto, foto -> repositorio.editar(destino, post.id, usuarioId, texto, foto) }
+                        } else null,
+                        onRetirar = if (esPropia && destino != null) {
+                            { repositorio.retirar(destino, post.id, usuarioId) }
+                        } else null,
+                        onDescargarFoto = if (destino != null) {
+                            { revision -> repositorio.descargarFoto(destino, post.id, revision) }
+                        } else null,
                         onReportar = if (repositorioModeracion != null && post.autorId != usuarioId) {
                             { motivo, descripcion ->
                                 scope.launch {
@@ -468,6 +481,9 @@ private fun MuralSelectorCard(
 private fun PublicacionMuralCard(
     post: PublicacionMural,
     esPropia: Boolean = true,
+    onEditar: (suspend (String, CambioFotoPublicacion) -> Unit)? = null,
+    onRetirar: (suspend () -> Unit)? = null,
+    onDescargarFoto: (suspend (Long) -> Boolean)? = null,
     onReportar: ((motivo: MotivoReporte, descripcion: String) -> Unit)? = null
 ) {
     var mostrarDialogoReportar by remember { mutableStateOf(false) }
@@ -492,6 +508,9 @@ private fun PublicacionMuralCard(
                         )
                     }
                 }
+                if (onEditar != null && onRetirar != null) {
+                    EditarPublicacionComunitaria(post.contenido, post.imagenUrl != null, onEditar, onRetirar)
+                }
                 // Botón reportar solo en publicaciones ajenas
                 if (!esPropia && onReportar != null) {
                     Box(
@@ -507,6 +526,10 @@ private fun PublicacionMuralCard(
             }
             if (post.contenido.isNotBlank()) Text(post.contenido, modifier = Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurface)
             post.imagenUrl?.let { AsyncImage(model = it, contentDescription = "Foto del mural", modifier = Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(14.dp))) }
+            val revision = post.revisionFotoLanPendiente
+            if (revision != null && onDescargarFoto != null) {
+                key(revision) { DescargarFotoComunitaria { onDescargarFoto(revision) } }
+            }
         }
     }
 

@@ -1,5 +1,7 @@
 package com.renea.arete_social.feature.comunidades
 
+import com.renea.arete_social.domain.model.CambioFotoPublicacion
+
 import com.renea.arete_social.domain.model.ArchivoComunidad
 import com.renea.arete_social.domain.model.PublicacionMuro
 
@@ -352,6 +354,30 @@ class ComunidadDetalleViewModel(
             alTerminar(true)
             cargar()
         }
+    }
+
+    internal fun esAutorPublicacion(autorId: String): Boolean = mismoId(autorId, usuarioId)
+
+    internal suspend fun editarPublicacion(publicacionId: String, texto: String, foto: CambioFotoPublicacion) {
+        repositorioComunidades.editarPublicacionMuro(comunidadId, publicacionId, usuarioId, texto, foto)
+        cargar()
+    }
+
+    internal suspend fun retirarPublicacion(publicacionId: String) {
+        repositorioComunidades.retirarPublicacionMuro(comunidadId, publicacionId, usuarioId)
+        cargar()
+    }
+
+    internal suspend fun descargarFotoPublicacion(publicacionId: String, revision: Long): Boolean {
+        val guardada = repositorioComunidades.descargarFotoPublicacion(comunidadId, publicacionId, revision)
+        if (guardada) {
+            publicacionesMuro = repositorioComunidades.listarPublicacionesMuro(comunidadId)
+            val actual = _estado.value
+            if (actual is ComunidadDetalleUiState.Listo) {
+                _estado.value = actual.copy(publicaciones = publicacionesMuro)
+            }
+        }
+        return guardada
     }
 
     fun toggleLike(pubId: String) {

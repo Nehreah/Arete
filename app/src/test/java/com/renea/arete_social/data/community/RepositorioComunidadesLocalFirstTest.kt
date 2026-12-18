@@ -5,6 +5,7 @@ import com.renea.arete_social.data.identity.DeviceKeyManager
 import com.renea.arete_social.data.identity.IdentityManager
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.data.local.room.entity.CommunityEntity
+import com.renea.arete_social.data.mesh.sync.CommunityMeshSyncManager
 import com.renea.arete_social.data.mesh.sync.MiniaturaPublicacionMuro
 import com.renea.arete_social.data.protocol.OperationEnvelope
 import com.renea.arete_social.data.protocol.OwnerSpine
@@ -12,6 +13,8 @@ import com.renea.arete_social.domain.model.Comunidad
 import com.renea.arete_social.domain.repository.RepositorioComunidades
 import com.renea.arete_social.domain.util.toHex
 import com.renea.arete_social.domain.model.ArchivoComunidad
+import com.renea.arete_social.domain.model.CambioFotoPublicacion
+import com.renea.arete_social.domain.model.PublicacionMuro
 import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -163,6 +166,57 @@ class RepositorioComunidadesLocalFirstTest {
         almacenMedia = AlmacenMediaPerfil,
         featureFlagP2p = true
     )
+
+    @Test
+    fun reemplazarAdjuntoConfirmaLaRevisionAntesDeEmitir() = runBlocking {
+        val comunidadId = "ab".repeat(32)
+        val autor = identityManager.ikPublicBytes.toHex()
+        val anterior = PublicacionMuro(id = "post", autorId = autor, texto = "Post", imagenUri = "/original", firmaAutor = "firma")
+        val fotoNueva = byteArrayOf(4, 5, 6)
+        val sync = mockk<CommunityMeshSyncManager>()
+        val repo = RepositorioComunidadesLocalFirst(
+            localRepo = localRepo, remoteRepo = null, identityManager = identityManager,
+            deviceKeyManager = deviceKeyManager, context = mockk<Context>(),
+            almacenMedia = AlmacenMediaPerfil, syncManagerProveedor = { sync }, featureFlagP2p = true
+        )
+        coEvery { localRepo.getCommunity(comunidadId) } returns CommunityEntity(comunidadId, "Nombre", "", autor, tipo = "ABIERTA")
+        every { sync.prepararPublicacionNueva(comunidadId, true, any(), fotoNueva) } answers {
+            thirdArg<PublicacionMuro>().copy(imagenUri = null, miniaturaFirmada = "miniatura nueva")
+        }
+        every { sync.emitirPublicacion(comunidadId, any()) } returns Unit
+        val guardada = slot<PublicacionMuro>()
+        var discoDisponible = false
+        mockkObject(AlmacenMediaPerfil)
+        mockkObject(GestorMuroComunidades)
+        try {
+            every { AlmacenMediaPerfil.guardarFotoMural(fotoNueva) } returns "/reemplazo"
+            every { AlmacenMediaPerfil.borrarFotoMural("/reemplazo") } returns Unit
+            every { GestorMuroComunidades.inicializar(any()) } returns Unit
+            every { GestorMuroComunidades.obtenerPublicaciones(comunidadId) } returns listOf(anterior)
+            every { GestorMuroComunidades.guardarPublicacion(comunidadId, capture(guardada), confirmarEscritura = true) } answers {
+                discoDisponible
+            }
+            val cambio = CambioFotoPublicacion.Reemplazar(fotoNueva)
+            val fallo = runCatching { repo.editarPublicacionMuro(comunidadId, anterior.id, autor, anterior.texto, cambio) }
+            assertTrue(fallo.isFailure)
+            verify(exactly = 1) { AlmacenMediaPerfil.borrarFotoMural("/reemplazo") }
+            verify(exactly = 0) { AlmacenMediaPerfil.borrarFotoMural("/original") }
+            verify(exactly = 0) { sync.emitirPublicacion(any(), any()) }
+
+            discoDisponible = true
+            val editada = repo.editarPublicacionMuro(comunidadId, anterior.id, autor, anterior.texto, cambio)
+            assertEquals(editada, guardada.captured)
+            assertEquals(1L, editada.revision)
+            assertEquals("/reemplazo", editada.imagenUri)
+            assertTrue(editada.pendiente)
+            verify(exactly = 1) {
+                sync.emitirPublicacion(comunidadId, editada.copy(imagenUri = null, pendiente = false))
+            }
+        } finally {
+            unmockkObject(GestorMuroComunidades)
+            unmockkObject(AlmacenMediaPerfil)
+        }
+    }
 
     @Test
     fun `el archivo debe existir antes de anunciarlo y se limpia si no se publica`() = runBlocking {

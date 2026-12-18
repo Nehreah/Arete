@@ -84,6 +84,7 @@ object ProtocoloCanalesMesh {
 
     /** Prefijo de transferencia de archivos de comunidad por Wi-Fi LAN. */
     const val CANAL_ARCHIVOS_LAN_PREFIX = "com-files-lan:"
+    const val CANAL_FOTOS_MURO_LAN_PREFIX = "${CANAL_ARCHIVOS_LAN_PREFIX}foto:"
     const val CANAL_FOTOS_BITACORA_LAN = "bitacora-fotos-lan"
 
     fun esCanalSoloLan(chatId: String): Boolean =

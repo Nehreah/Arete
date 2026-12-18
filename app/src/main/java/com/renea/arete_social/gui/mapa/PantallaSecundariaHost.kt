@@ -294,7 +294,7 @@ fun PantallaSecundariaHost(
                 ChatScreen(
                     viewModel = vm,
                     chatId = pantalla.chatId,
-                    gestorLlamadas = contenedor.gestorLlamadas,
+                    audioChat = contenedor.gestorLlamadas,
                     onIniciarVideollamada = {
                         val contactoId = pantalla.chatId.takeIf { it != com.renea.arete_social.domain.repository.ID_CHAT_GENERAL } ?: "peer"
                         val nombre = pantalla.titulo.removePrefix("Chat: ").removePrefix("Chat ")

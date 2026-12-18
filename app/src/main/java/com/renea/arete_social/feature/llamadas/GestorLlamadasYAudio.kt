@@ -43,6 +43,7 @@ import com.renea.arete_social.domain.model.LlamadaInfo
 import com.renea.arete_social.domain.model.NotificacionTactica
 import com.renea.arete_social.domain.model.TipoNotificacionTactica
 import com.renea.arete_social.domain.model.TipoLlamada
+import com.renea.arete_social.domain.repository.AudioDelChat
 import com.renea.arete_social.domain.repository.RepositorioMensajes
 import com.renea.arete_social.domain.repository.RepositorioUsuarios
 import com.renea.arete_social.feature.tamagotchi.regalos.RegaloMascotaEntrante
@@ -94,7 +95,7 @@ class GestorLlamadasYAudio(
     private val repositorioUsuarios: RepositorioUsuarios? = null,
     private val usuarioIdActualProveedor: () -> String,
     private val puedeCompartirEstadoPublico: () -> Boolean = { false }
-) {
+) : AudioDelChat {
     private val supervisorJob = SupervisorJob()
     private val scope = CoroutineScope(Dispatchers.Main + supervisorJob)
 
@@ -207,6 +208,12 @@ class GestorLlamadasYAudio(
 
     fun cancelarNotificacionesDeChat(chatId: String?, interlocutorId: String? = null) =
         notificationManager.cancelarNotificacionesDeChat(chatId, interlocutorId)
+
+    override fun mostrarConversacion(chatId: String, interlocutorId: String?) {
+        sintonizarCanalAudio(chatId, "Chat Activo")
+        interlocutorVisibleId = interlocutorId
+        cancelarNotificacionesDeChat(chatId, interlocutorId)
+    }
 
     fun mostrarNotificacion(notif: NotificacionTactica) = notificationManager.mostrarNotificacion(notif)
 
@@ -681,7 +688,7 @@ class GestorLlamadasYAudio(
             hablantes = emptyList()
         )
     )
-    val audioChatEstado: StateFlow<EstadoAudioChat> = _audioChatEstado.asStateFlow()
+    override val audioChatEstado: StateFlow<EstadoAudioChat> = _audioChatEstado.asStateFlow()
 
     private var observadorAudioJob: Job? = null
 

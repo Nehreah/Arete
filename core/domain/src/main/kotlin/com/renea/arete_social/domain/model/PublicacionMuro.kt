@@ -5,6 +5,22 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+sealed interface CambioFotoPublicacion {
+    data object Conservar : CambioFotoPublicacion
+    data object Quitar : CambioFotoPublicacion
+    class Reemplazar(val bytes: ByteArray) : CambioFotoPublicacion
+}
+
+@Serializable
+data class FotoPublicacionLan(val sha256: String, val tamanoBytes: Int) {
+    fun esValida(): Boolean = tamanoBytes in 1..MAX_BYTES && HASH.matches(sha256)
+
+    companion object {
+        const val MAX_BYTES = 4 * 1024 * 1024
+        private val HASH = Regex("[0-9a-f]{64}")
+    }
+}
+
 @Serializable
 @SerialName("com.renea.arete_social.feature.comunidades.PublicacionMuro")
 data class PublicacionMuro(
@@ -29,7 +45,19 @@ data class PublicacionMuro(
     val oficial: Boolean = false,
     @OptIn(ExperimentalSerializationApi::class)
     @EncodeDefault(EncodeDefault.Mode.NEVER)
-    val replicada: Boolean = false
+    val replicada: Boolean = false,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val revision: Long = 0L,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val retirada: Boolean = false,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val fotoLan: FotoPublicacionLan? = null,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val fotoLanLocal: Boolean = false
 ) {
     fun fechaCreacionMillis(): Long? = try {
         java.time.Instant.parse(tiempo).toEpochMilli()

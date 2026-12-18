@@ -9,5 +9,6 @@ data class PublicacionMural(
     val comunidadId: String?,
     val creadaEn: Long?,
     val pendiente: Boolean = false,
-    val replicada: Boolean = false
+    val replicada: Boolean = false,
+    val revisionFotoLanPendiente: Long? = null
 )

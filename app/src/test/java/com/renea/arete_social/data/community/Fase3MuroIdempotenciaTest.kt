@@ -86,5 +86,33 @@ class Fase3MuroIdempotenciaTest {
             GestorMuroComunidades.obtenerPublicaciones("comm-1").first()
         )
         assertFalse(GestorMuroComunidades.confirmarReplica("comm-1", pendiente.id) { true })
+
+        val editada = pendiente.copy(texto = "Texto actualizado", revision = 2L)
+        assertTrue(GestorMuroComunidades.guardarPublicacion("comm-1", editada, confirmarEscritura = true))
+        assertFalse(GestorMuroComunidades.guardarPublicacion("comm-1", pendiente.copy(revision = 1L)))
+        assertFalse(GestorMuroComunidades.guardarPublicacion("comm-1", editada.copy(texto = "Misma revisión")))
+        assertFalse(GestorMuroComunidades.guardarPublicacion("comm-1", editada.copy(revision = 3L, autorId = "otro")))
+        assertFalse(GestorMuroComunidades.guardarPublicacion("comm-1", editada.copy(revision = 3L, oficial = true)))
+        assertEquals(editada, GestorMuroComunidades.obtenerPublicaciones("comm-1").first())
+
+        val retirada = editada.copy(autor = "", texto = "", revision = 3L, retirada = true)
+        discoDisponible = false
+        assertThrows(java.io.IOException::class.java) {
+            GestorMuroComunidades.guardarPublicacion("comm-1", retirada)
+        }
+        assertEquals(editada, GestorMuroComunidades.obtenerPublicacionesParaReplica("comm-1").first())
+        discoDisponible = true
+        assertTrue(GestorMuroComunidades.guardarPublicacion("comm-1", retirada))
+        assertEquals(listOf(pub.id), GestorMuroComunidades.obtenerPublicaciones("comm-1").map { it.id })
+        assertEquals(retirada, GestorMuroComunidades.obtenerPublicacionesParaReplica("comm-1").first())
+        assertFalse(GestorMuroComunidades.guardarPublicacion("comm-1", editada))
+        assertFalse(GestorMuroComunidades.guardarPublicacion("comm-1", editada.copy(revision = 4L)))
+
+        val retiradaSinCopia = retirada.copy(id = "todavia-no-recibida")
+        assertTrue(GestorMuroComunidades.guardarPublicacion("comm-1", retiradaSinCopia))
+        assertFalse(GestorMuroComunidades.guardarPublicacion("comm-1", pub.copy(id = retiradaSinCopia.id)))
+        assertTrue(GestorMuroComunidades.guardarPublicacion(
+            "comm-1", pub.copy(id = retiradaSinCopia.id, autorId = "autor-distinto")
+        ))
     }
 }

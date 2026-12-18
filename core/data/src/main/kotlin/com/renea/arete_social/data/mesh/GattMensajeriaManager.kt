@@ -1410,7 +1410,7 @@ class GattMensajeriaManager(
                 val ok = runCatching {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         g.writeCharacteristic(char, datos, tipoEscritura) ==
-                            BluetoothStatusCodes_SUCCESS
+                            BluetoothStatusCodes.SUCCESS
                     } else {
                         char.writeType = tipoEscritura
                         char.value = datos
@@ -1425,8 +1425,6 @@ class GattMensajeriaManager(
     }
 
     companion object {
-        /** android.bluetooth.BluetoothStatusCodes.SUCCESS (0) sin depender de la clase (API 33). */
-        private const val BluetoothStatusCodes_SUCCESS = 0
         private const val MAX_TRAMA_BYTES = 600
         private const val MAX_CLIENTES = 6
         private const val MAX_FALLOS_SEGUIDOS = 8

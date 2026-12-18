@@ -389,6 +389,10 @@ class MessageRouterMesh(
         if (esArchivoLan && (origenMac?.startsWith("wifi:") != true || !coincidenIds(paquete.destinatarioId, miId))) {
             return false
         }
+        if (paquete.chatId.startsWith(ProtocoloCanalesMesh.CANAL_FOTOS_MURO_LAN_PREFIX) &&
+            (gestorIdentidad == null || proteccion == null || paquete.saltosRealizados != 0 ||
+                !coincidenIds(origenMac?.removePrefix("wifi:"), paquete.remitenteId))
+        ) return false
         if (!esPropio && proteccion?.requiereSobre(paquete) == true && !proteccion.tieneSobre(paquete)) return false
         val receptor = recibirDirecto.takeIf {
             !esPropio && origenMac != null && coincidenIds(paquete.destinatarioId, miId) &&
@@ -774,9 +778,13 @@ class MessageRouterMesh(
         canalesPermitidos: Set<String>?
     ): Boolean {
         if (paquete.chatId == MichiPrivateChannel.ID) return false
-        val soloLan = paquete.chatId == ProtocoloCanalesMesh.CANAL_FOTOS_BITACORA_LAN
+        val fotoMuro = paquete.chatId.startsWith(ProtocoloCanalesMesh.CANAL_FOTOS_MURO_LAN_PREFIX)
+        val soloLan = fotoMuro || paquete.chatId == ProtocoloCanalesMesh.CANAL_FOTOS_BITACORA_LAN
         val esJuego = ProtocoloCanalesMesh.esCanalJuegoMichi(paquete.chatId)
         if ((soloLan || esJuego) && !coincidenIds(paquete.destinatarioId, destinatarioId)) return false
+        if (fotoMuro && (gestorIdentidad == null || proteccion == null ||
+                !coincidenIds(paquete.remitenteId, usuarioIdProveedor()))
+        ) return false
         val paqueteAEnviar = prepararSalida(paquete) ?: return false
         val candidatos = candidatosPara(destinatarioId).filter { peer ->
             val canal = canalDePeer(peer)
@@ -788,7 +796,8 @@ class MessageRouterMesh(
             if (canalDePeer(peerDirecto) == "wifi" && (
                     paquete.chatId.startsWith(ProtocoloCanalesMesh.CANAL_ARCHIVOS_LAN_PREFIX) &&
                         (paquete.contenido.startsWith("CHUNK_FILE:") || paquete.contenido.startsWith("CHUNK_FILE_V2:")) ||
-                    soloLan && paquete.contenido.startsWith("[MEDIA_CHUNK:")
+                    paquete.chatId == ProtocoloCanalesMesh.CANAL_FOTOS_BITACORA_LAN &&
+                        paquete.contenido.startsWith("[MEDIA_CHUNK:")
                 )
             ) {
                 // Como máximo 8 tramos/s en conjunto; quedan plazas en la cuota de 15 para otros canales.
@@ -819,6 +828,7 @@ class MessageRouterMesh(
 
     override suspend fun reenviarLocal(paquete: PaqueteMesh, canalesPermitidos: Set<String>): Boolean {
         if (paquete.chatId == ProtocoloCanalesMesh.CANAL_FOTOS_BITACORA_LAN) return false
+        if (paquete.chatId.startsWith(ProtocoloCanalesMesh.CANAL_FOTOS_MURO_LAN_PREFIX)) return false
         if (ProtocoloCanalesMesh.esCanalJuegoMichi(paquete.chatId)) return false
         if (paquete.chatId == MichiPrivateChannel.ID) return false
         val paqueteAEnviar = prepararSalida(paquete) ?: return false
@@ -836,6 +846,7 @@ class MessageRouterMesh(
 
     private fun esCanalEfimero(chatId: String): Boolean =
         ProtocoloCanalesMesh.esCanalJuegoMichi(chatId) ||
+            chatId.startsWith(ProtocoloCanalesMesh.CANAL_FOTOS_MURO_LAN_PREFIX) ||
             chatId == ProtocoloCanalesMesh.CANAL_VISITA_SYNC ||
             chatId == ProtocoloCanalesMesh.CANAL_AMBIENTE_SYNC ||
             chatId == ProtocoloCanalesMesh.CANAL_ENCUENTROS_MESH ||
@@ -847,6 +858,7 @@ class MessageRouterMesh(
 
     private suspend fun reenviarConConteo(paquete: PaqueteMesh, origenPeerId: String? = null): Int {
         if (paquete.chatId == ProtocoloCanalesMesh.CANAL_FOTOS_BITACORA_LAN) return 0
+        if (paquete.chatId.startsWith(ProtocoloCanalesMesh.CANAL_FOTOS_MURO_LAN_PREFIX)) return 0
         if (ProtocoloCanalesMesh.esCanalJuegoMichi(paquete.chatId)) return 0
         if (paquete.chatId == MichiPrivateChannel.ID) return 0
         val paqueteAEnviar = prepararSalida(paquete) ?: return 0

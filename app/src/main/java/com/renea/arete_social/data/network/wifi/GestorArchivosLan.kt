@@ -8,8 +8,12 @@ import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.model.ProgresoArchivoLan
 import com.renea.arete_social.domain.model.ArchivoComunidad
 import com.renea.arete_social.domain.model.FirmaArchivoComunidad
+import com.renea.arete_social.domain.model.PublicacionMuro
+import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
 import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
+import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.data.mesh.ProteccionMesh
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,6 +39,7 @@ import com.renea.arete_social.domain.util.toHex
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
 
 /**
  * Gestor de transferencia de archivos pesados de comunidad a través de Wi-Fi LAN (TCP).
@@ -45,7 +50,7 @@ class GestorArchivosLan(
     private val router: MessageRouter,
     private val miIdProveedor: () -> String?,
     private val esMiembroComunidad: (suspend (comunidadId: String, usuarioId: String) -> Boolean)? = null,
-    ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+    private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
     private val verificarDescriptor: ((ArchivoComunidad) -> Boolean)? = null,
     private val paresLanProveedor: () -> List<String> = { emptyList() }
 ) {
@@ -70,17 +75,25 @@ class GestorArchivosLan(
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    private data class DescargaId(val cuenta: String, val peer: String, val comunidad: String, val archivo: String)
-    private data class ArchivoId(val cuenta: String, val comunidad: String, val archivo: String)
+    private data class DescargaId(
+        val cuenta: String, val peer: String, val comunidad: String, val archivo: String, val foto: Boolean = false
+    )
+    private data class ArchivoId(val cuenta: String, val comunidad: String, val archivo: String, val foto: Boolean = false)
     private data class Origen(val archivo: ArchivoId, val peer: String)
     private data class Copia(val descriptor: FirmaArchivoComunidad, val momento: Long)
     private data class Progreso(val hash: String, val totalChunks: Int, val siguiente: Int)
-    private class Descarga(val archivo: File, val descriptor: ArchivoComunidad? = null) {
+    private class Descarga(
+        val archivo: File, val descriptor: ArchivoComunidad? = null, val foto: PublicacionMuro? = null
+    ) {
+        val hashEsperado = foto?.fotoLan?.sha256 ?: descriptor?.descriptor?.sha256
+        val tamanoEsperado = foto?.fotoLan?.tamanoBytes?.toLong() ?: descriptor?.tamanoBytes
+        val primerTramo = foto?.let { CompletableDeferred<Boolean>() }
+        val finalizada = foto?.let { CompletableDeferred<Boolean>() }
         val marca = File("${archivo.path}.meta")
         @Volatile var progreso: Progreso? = null
         @Volatile var ultimaActividad = System.currentTimeMillis()
         @Volatile var ultimoIntento = 0L
-        @Volatile var usaVentanas: Boolean? = null
+        @Volatile var usaVentanas: Boolean? = if (foto == null) null else true
     }
     private val descargasSolicitadas = ConcurrentHashMap<DescargaId, Descarga>()
     private val copias = MutableStateFlow<Map<Origen, Copia>>(emptyMap())
@@ -114,6 +127,8 @@ class GestorArchivosLan(
                 for ((id, descarga) in descargasSolicitadas) {
                     if (ahora - descarga.ultimaActividad > SOLICITUD_TTL_MS || miIdProveedor() != id.cuenta) {
                         if (descargasSolicitadas.remove(id, descarga)) {
+                            descarga.finalizada?.complete(false)
+                            descarga.primerTramo?.complete(false)
                             borrarParcial(descarga)
                             actualizarProgreso(id.archivoId(), ProgresoArchivoLan.Fallo)
                         }
@@ -138,6 +153,8 @@ class GestorArchivosLan(
         for ((id, descarga) in descargasSolicitadas) {
             // El siguiente intento explícito de esta cuenta puede recuperar el parcial.
             descargasSolicitadas.remove(id, descarga)
+            descarga.finalizada?.complete(false)
+            descarga.primerTramo?.complete(false)
         }
         copias.value = emptyMap()
         progresoArchivos.value = emptyMap()
@@ -152,9 +169,14 @@ class GestorArchivosLan(
 
     private suspend fun procesarPaquete(paquete: PaqueteMesh) {
         val miId = miIdProveedor() ?: return
-        val comunidad = paquete.chatId.removePrefix(CHAT_PREFIX)
+        val foto = paquete.chatId.startsWith(ProtocoloCanalesMesh.CANAL_FOTOS_MURO_LAN_PREFIX)
+        val comunidad = if (foto) paquete.chatId.removePrefix(ProtocoloCanalesMesh.CANAL_FOTOS_MURO_LAN_PREFIX)
+            else paquete.chatId.removePrefix(CHAT_PREFIX)
         if (paquete.destinatarioId != miId || !esIdSeguro(comunidad) || !esAutorizado(comunidad, miId)) return
         val payload = paquete.contenido
+        if (foto && (esMiembroComunidad == null ||
+                !payload.startsWith("REQ_FILE_V2:") && !payload.startsWith("CHUNK_FILE_V2:"))
+        ) return
         when {
             payload.startsWith("REQ_LIST:") -> {
                 val comunidadId = payload.removePrefix("REQ_LIST:").trim()
@@ -187,7 +209,10 @@ class GestorArchivosLan(
                     ) {
                         scope.launch {
                             try {
-                                enviarArchivoEnChunks(miId, comunidadId, archivoId, paquete.remitenteId, desde, hash, conVentanas)
+                                 enviarArchivoEnChunks(
+                                     DescargaId(miId, paquete.remitenteId, comunidadId, archivoId, foto),
+                                     desde, hash, conVentanas
+                                 )
                             } catch (e: java.io.IOException) {
                                 Log.w(TAG, "Se interrumpió el envío LAN (${e.javaClass.simpleName})")
                             } finally {
@@ -208,7 +233,7 @@ class GestorArchivosLan(
                     val hash = partes[4]
                     if (comunidadId == comunidad && esIdSeguro(archivoId) && esAutorizado(comunidadId, paquete.remitenteId)) {
                         recibirChunk(
-                            DescargaId(miId, paquete.remitenteId, comunidadId, archivoId),
+                             DescargaId(miId, paquete.remitenteId, comunidadId, archivoId, foto),
                             chunkIndex, totalChunks, hash, partes[5], payload.startsWith("CHUNK_FILE_V2:")
                         )
                     }
@@ -242,7 +267,7 @@ class GestorArchivosLan(
     fun observarProgreso(comunidadId: String): Flow<Map<String, ProgresoArchivoLan>> =
         progresoArchivos.map { estados ->
             val cuenta = miIdProveedor()
-            estados.filterKeys { it.cuenta == cuenta && it.comunidad == comunidadId }
+            estados.filterKeys { !it.foto && it.cuenta == cuenta && it.comunidad == comunidadId }
                 .mapKeys { it.key.archivo }
         }
 
@@ -301,7 +326,49 @@ class GestorArchivosLan(
         }
     }
 
-    private fun DescargaId.archivoId() = ArchivoId(cuenta, comunidad, archivo)
+    private fun idFoto(publicacion: PublicacionMuro): String {
+        val clave = "${publicacion.id.length}:${publicacion.id}${publicacion.autorId.length}:${publicacion.autorId}:" +
+            "${publicacion.revision}:${publicacion.fotoLan?.sha256}:${publicacion.fotoLan?.tamanoBytes}"
+        return AlmacenMediaPerfil.calcularHashSha256(clave.toByteArray(Charsets.UTF_8))
+    }
+
+    suspend fun descargarFoto(comunidadId: String, publicacionId: String, revision: Long): Boolean =
+        withContext(ioDispatcher) {
+            val cuenta = miIdProveedor() ?: return@withContext false
+            if (esMiembroComunidad == null || !esIdSeguro(comunidadId) || !esAutorizado(comunidadId, cuenta)) {
+                return@withContext false
+            }
+            GestorMuroComunidades.inicializar(context)
+            val post = GestorMuroComunidades.obtenerPublicaciones(comunidadId).firstOrNull {
+                it.id == publicacionId && it.revision == revision && it.fotoLan?.esValida() == true
+            } ?: return@withContext false
+            if (post.fotoLanLocal) return@withContext true
+            val clave = ArchivoId(cuenta, comunidadId, idFoto(post), foto = true)
+            if (!busquedas.add(clave)) return@withContext false
+            val vigente = generacion
+            try {
+                val pares = paresLanProveedor().distinct().sortedBy { it != post.autorId }.take(MAX_CONCURRENT_TRANSFERS)
+                for (peer in pares) {
+                    if (generacion != vigente || miIdProveedor() != cuenta) break
+                    if (peer == cuenta || "wifi" !in router.canalesDePeer(peer)) continue
+                    val id = DescargaId(cuenta, peer, comunidadId, clave.archivo, foto = true)
+                    val descarga = iniciarDescarga(id, archivo = null, foto = post) ?: continue
+                    try {
+                        if (withTimeoutOrNull(4_000L) { descarga.primerTramo!!.await() } != true) continue
+                        if (withTimeoutOrNull(150_000L) { descarga.finalizada!!.await() } == true) return@withContext true
+                    } finally {
+                        descargasSolicitadas.remove(id, descarga)
+                    }
+                }
+                false
+            } finally {
+                busquedas.remove(clave)
+            }
+        }
+
+    private fun DescargaId.archivoId() = ArchivoId(cuenta, comunidad, archivo, foto)
+    private fun DescargaId.canal(): String =
+        (if (foto) ProtocoloCanalesMesh.CANAL_FOTOS_MURO_LAN_PREFIX else CHAT_PREFIX) + comunidad
 
     private fun actualizarProgreso(id: ArchivoId, progreso: ProgresoArchivoLan) {
         if (miIdProveedor() != id.cuenta) return
@@ -313,30 +380,45 @@ class GestorArchivosLan(
         return GestorMuroComunidades.obtenerArchivos(comunidad).firstOrNull { it.id == archivo }
     }
 
-    private suspend fun iniciarDescarga(id: DescargaId, archivo: ArchivoComunidad?) {
+    private suspend fun iniciarDescarga(
+        id: DescargaId, archivo: ArchivoComunidad?, foto: PublicacionMuro? = null
+    ): Descarga? {
         val estado = id.archivoId()
         if (miIdProveedor() != id.cuenta || !esAutorizado(id.comunidad, id.cuenta) ||
             !esAutorizado(id.comunidad, id.peer)
-        ) return actualizarProgreso(estado, ProgresoArchivoLan.SinOrigen)
-        val destino = archivoLocal(id.comunidad, id.archivo) ?: return actualizarProgreso(estado, ProgresoArchivoLan.Fallo)
+        ) {
+            actualizarProgreso(estado, ProgresoArchivoLan.SinOrigen)
+            return null
+        }
+        val destino = archivoLocal(id.comunidad, id.archivo) ?: return null
         val descarga = synchronized(descargasSolicitadas) {
             descargasSolicitadas.keys.removeIf { it != id && it.archivoId() == estado }
-            descargasSolicitadas[id]?.takeIf { it.descriptor?.descriptor == archivo?.descriptor }
+            descargasSolicitadas[id]?.takeIf { it.descriptor?.descriptor == archivo?.descriptor && it.foto == foto }
                 ?: if (descargasSolicitadas.size < MAX_CONCURRENT_TRANSFERS) {
                     val base = "${id.cuenta.length}:${id.cuenta}${id.peer.length}:${id.peer}:${id.archivo}"
                     val identidadParcial = archivo?.descriptor?.let { "$base:${it.sha256}" } ?: base
-                    val nombre = MessageDigest.getInstance("SHA-256").digest(identidadParcial.toByteArray()).toHex()
+                    val alcance = if (id.foto) "foto:$identidadParcial" else identidadParcial
+                    val nombre = MessageDigest.getInstance("SHA-256").digest(alcance.toByteArray()).toHex()
                     val temporal = File(destino.parentFile, "arete-$nombre.part")
-                    Descarga(temporal, archivo).also {
+                    Descarga(temporal, archivo, foto).also {
                         it.progreso = recuperarParcial(it)
                         descargasSolicitadas[id] = it
                     }
                 } else null
-        } ?: return actualizarProgreso(estado, ProgresoArchivoLan.Fallo)
+        } ?: run {
+            actualizarProgreso(estado, ProgresoArchivoLan.Fallo)
+            return null
+        }
         actualizarProgreso(estado, ProgresoArchivoLan.Descargando(
-            (descarga.progreso?.siguiente ?: 0).toLong() * CHUNK_SIZE_BYTES, archivo?.tamanoBytes ?: 0L
+            (descarga.progreso?.siguiente ?: 0).toLong() * CHUNK_SIZE_BYTES, descarga.tamanoEsperado ?: 0L
         ))
-        solicitarTramo(id, descarga)
+        try {
+            solicitarTramo(id, descarga)
+        } catch (e: Exception) {
+            if (id.foto) descargasSolicitadas.remove(id, descarga)
+            throw e
+        }
+        return descarga
     }
 
     private fun recuperarParcial(descarga: Descarga): Progreso? {
@@ -357,7 +439,7 @@ class GestorArchivosLan(
         val hash = partes.getOrNull(0).orEmpty()
         val total = partes.getOrNull(1)?.toIntOrNull() ?: 0
         val siguiente = partes.getOrNull(2)?.toIntOrNull() ?: 0
-        if (!SHA256_REGEX.matches(hash) || (descarga.descriptor?.descriptor?.sha256?.let { it != hash } == true) ||
+        if (!SHA256_REGEX.matches(hash) || (descarga.hashEsperado?.let { it != hash } == true) ||
             total !in 1..MAX_TOTAL_CHUNKS ||
             siguiente !in 1 until total || archivo.length() < siguiente.toLong() * CHUNK_SIZE_BYTES
         ) {
@@ -403,14 +485,15 @@ class GestorArchivosLan(
         descarga.ultimoIntento = System.currentTimeMillis()
         val progreso = descarga.progreso
         val tramo = progreso?.let { ":${it.siguiente}:${it.hash}" }
-            ?: descarga.descriptor?.descriptor?.let { ":0:${it.sha256}" }.orEmpty()
+            ?: descarga.hashEsperado?.let { ":0:$it" }.orEmpty()
         val tipo = if (descarga.usaVentanas == false) "REQ_FILE" else "REQ_FILE_V2"
         val enviado = router.enviarPorTransporte(id.peer, PaqueteMesh(
             id = UUID.randomUUID().toString(),
-            chatId = "$CHAT_PREFIX${id.comunidad}",
+            chatId = id.canal(),
             remitenteId = id.cuenta,
             destinatarioId = id.peer,
-            contenido = "$tipo:${id.comunidad}:${id.archivo}$tramo"
+            contenido = "$tipo:${id.comunidad}:${id.archivo}$tramo",
+            ttl = if (id.foto) 1 else PaqueteMesh.TTL_POR_DEFECTO
         ), SOLO_LAN)
         if (!enviado) actualizarProgreso(id.archivoId(), ProgresoArchivoLan.EsperandoConexion)
     }
@@ -528,15 +611,29 @@ class GestorArchivosLan(
     }
 
     private suspend fun enviarArchivoEnChunks(
-        miId: String, comunidadId: String, archivoId: String, destinatarioId: String,
-        desde: Int, hashEsperado: String, conVentanas: Boolean
+        id: DescargaId, desde: Int, hashEsperado: String, conVentanas: Boolean
     ) {
-        val descriptor = descriptorGuardado(comunidadId, archivoId)?.takeIf { it.comunidadId == comunidadId }
-        val file = if (verificarDescriptor == null) archivoLocal(comunidadId, archivoId)?.takeIf { it.isFile }
-        else descriptor?.let(::archivoPublicado)
-        file ?: return
+        val (miId, destinatarioId, comunidadId, archivoId) = id
+        val descriptor = if (id.foto) null else descriptorGuardado(comunidadId, archivoId)
+            ?.takeIf { it.comunidadId == comunidadId }
+        val publicacion = if (id.foto) {
+            GestorMuroComunidades.inicializar(context)
+            GestorMuroComunidades.obtenerPublicaciones(comunidadId).firstOrNull {
+                val foto = it.fotoLan
+                it.fotoLanLocal && foto != null && foto.esValida() && foto.sha256 == hashEsperado && idFoto(it) == archivoId
+            } ?: return
+        } else null
+        val file = when {
+            publicacion != null -> publicacion.imagenUri?.let(AlmacenMediaPerfil::archivoImagenLocal)
+            verificarDescriptor == null -> archivoLocal(comunidadId, archivoId)?.takeIf { it.isFile }
+            else -> descriptor?.let(::archivoPublicado)
+        } ?: return
         val tamano = file.length().takeIf { it in 0L..CHUNK_SIZE_BYTES.toLong() * MAX_TOTAL_CHUNKS } ?: return
-        val hash = if (verificarDescriptor != null) {
+        val foto = publicacion?.fotoLan
+        val hash = if (foto != null) {
+            if (tamano != foto.tamanoBytes.toLong() || desde == 0 && hashArchivo(file) != foto.sha256) return
+            foto.sha256
+        } else if (verificarDescriptor != null) {
             if (descriptor == null || descriptor.tamanoBytes != tamano || !descriptorAutorizado(descriptor)) return
             val firmado = descriptor.descriptor?.sha256 ?: return
             // Validar al abrir el envío. Las ventanas siguientes reutilizan el hash firmado;
@@ -560,10 +657,11 @@ class GestorArchivosLan(
                 val base64 = Base64.encodeToString(chunk, Base64.NO_WRAP)
                 val paquete = PaqueteMesh(
                     id = UUID.randomUUID().toString(),
-                    chatId = "$CHAT_PREFIX$comunidadId",
+                    chatId = id.canal(),
                     remitenteId = miId,
                     destinatarioId = destinatarioId,
-                    contenido = "$tipo:$comunidadId:$archivoId:$i:$totalChunks:$hash:$base64"
+                    contenido = "$tipo:$comunidadId:$archivoId:$i:$totalChunks:$hash:$base64",
+                    ttl = if (id.foto) 1 else PaqueteMesh.TTL_POR_DEFECTO
                 )
                 if (!router.enviarPorTransporte(destinatarioId, paquete, SOLO_LAN)) return
             }
@@ -585,11 +683,11 @@ class GestorArchivosLan(
         ) return
         val bytes = runCatching { Base64.decode(base64Data, Base64.NO_WRAP) }.getOrNull() ?: return
         if (bytes.size > CHUNK_SIZE_BYTES || (chunkIndex < totalChunks - 1 && bytes.size != CHUNK_SIZE_BYTES)) return
-        val esperado = descarga.descriptor
-        if (esperado != null) {
-            val longitudRestante = esperado.tamanoBytes - chunkIndex.toLong() * CHUNK_SIZE_BYTES
-            val totalEsperado = (esperado.tamanoBytes + CHUNK_SIZE_BYTES - 1) / CHUNK_SIZE_BYTES
-            if (hash != esperado.descriptor?.sha256 || totalChunks.toLong() != totalEsperado ||
+        val tamanoEsperado = descarga.tamanoEsperado
+        if (tamanoEsperado != null) {
+            val longitudRestante = tamanoEsperado - chunkIndex.toLong() * CHUNK_SIZE_BYTES
+            val totalEsperado = (tamanoEsperado + CHUNK_SIZE_BYTES - 1) / CHUNK_SIZE_BYTES
+            if (hash != descarga.hashEsperado || totalChunks.toLong() != totalEsperado ||
                 bytes.size.toLong() != minOf(CHUNK_SIZE_BYTES.toLong(), longitudRestante)
             ) return
         }
@@ -610,7 +708,8 @@ class GestorArchivosLan(
         val siguiente = chunkIndex + 1
         descarga.usaVentanas = conVentanas
         descarga.ultimaActividad = System.currentTimeMillis()
-        actualizarProgreso(id.archivoId(), ProgresoArchivoLan.Descargando(temporal.length(), esperado?.tamanoBytes ?: 0L))
+        descarga.primerTramo?.complete(true)
+        actualizarProgreso(id.archivoId(), ProgresoArchivoLan.Descargando(temporal.length(), tamanoEsperado ?: 0L))
         if (siguiente < totalChunks) {
             val marca = android.util.AtomicFile(descarga.marca)
             val salida = marca.startWrite()
@@ -636,6 +735,28 @@ class GestorArchivosLan(
                 return
             }
             val tamano = temporal.length()
+            val foto = descarga.foto
+            if (foto != null) {
+                val esperadoFoto = foto.fotoLan ?: return
+                if (tamano != esperadoFoto.tamanoBytes.toLong()) return
+                val bytes = ByteArray(esperadoFoto.tamanoBytes)
+                java.io.DataInputStream(temporal.inputStream()).use { it.readFully(bytes) }
+                if (!AlmacenMediaPerfil.esImagenValida(bytes)) return
+                val ruta = AlmacenMediaPerfil.guardarFotoMural(bytes)
+                var guardada = false
+                try {
+                    if (esAutorizado(id.comunidad, id.cuenta) && esAutorizado(id.comunidad, id.peer) &&
+                        descargasSolicitadas[id] === descarga && miIdProveedor() == id.cuenta
+                    ) {
+                        guardada = GestorMuroComunidades.guardarFotoLan(id.comunidad, foto, ruta)
+                    }
+                } finally {
+                    if (!guardada) AlmacenMediaPerfil.borrarFotoMural(ruta)
+                }
+                descarga.finalizada?.complete(guardada)
+                return
+            }
+            val esperado = descarga.descriptor
             val vigente = descriptorGuardado(id.comunidad, id.archivo)
             if (esperado != null && (vigente == null || vigente.descriptor != esperado.descriptor ||
                     vigente.tamanoBytes != tamano || !descriptorAutorizado(vigente))
@@ -666,6 +787,7 @@ class GestorArchivosLan(
             throw e
         } finally {
             if (descargasSolicitadas.remove(id, descarga)) borrarParcial(descarga)
+            descarga.finalizada?.complete(false)
         }
     }
 }

@@ -2,6 +2,7 @@ package com.renea.arete_social.data.local.mural
 
 import android.content.Context
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
+import com.renea.arete_social.domain.model.CambioFotoPublicacion
 import com.renea.arete_social.domain.model.PublicacionMural
 import com.renea.arete_social.domain.repository.RepositorioComunidades
 import com.renea.arete_social.domain.model.PublicacionMuro
@@ -43,6 +44,19 @@ class RepositorioMuralesLocal(
             .flowOn(Dispatchers.IO)
     }
 
+    internal suspend fun editar(
+        comunidadId: String, publicacionId: String, autorId: String, texto: String, foto: CambioFotoPublicacion
+    ) {
+        comunidades.editarPublicacionMuro(comunidadId, publicacionId, autorId, texto, foto)
+    }
+
+    internal suspend fun retirar(comunidadId: String, publicacionId: String, autorId: String) {
+        comunidades.retirarPublicacionMuro(comunidadId, publicacionId, autorId)
+    }
+
+    internal suspend fun descargarFoto(comunidadId: String, publicacionId: String, revision: Long): Boolean =
+        comunidades.descargarFotoPublicacion(comunidadId, publicacionId, revision)
+
     private fun convertir(pm: PublicacionMuro, comunidadId: String?) = PublicacionMural(
         id = pm.id,
         autorId = usuarioDeAutor(pm.autorId) ?: pm.autorId,
@@ -52,7 +66,8 @@ class RepositorioMuralesLocal(
         comunidadId = comunidadId,
         creadaEn = pm.fechaCreacionMillis(),
         pendiente = pm.pendiente,
-        replicada = pm.replicada
+        replicada = pm.replicada,
+        revisionFotoLanPendiente = pm.revision.takeIf { pm.fotoLan != null && !pm.fotoLanLocal }
     )
 
     suspend fun publicarTexto(autorId: String, autorNombre: String, texto: String, comunidadId: String?) {

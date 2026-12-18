@@ -290,6 +290,8 @@ Las fases 0–4 se completan antes de la [verificación final con teléfonos](PL
 
 **EST-REN-01 (tercer lote):** Bitácora, cartas y librería del perfil público, los intereses del perfil y el selector de comunidades del chat observan su estado visual con ciclo de vida. La ruta y la tarjeta de Encuentros en el radar comparten una sola observación visual de la sesión. Los temporizadores de avisos del perfil, la publicación de ubicaciones y la recepción de invitaciones siguen en sus puntos de ejecución anteriores. Pasaron 111 pruebas JVM en 14 suites, sin fallos ni omisiones, y compiló la instrumentación Android.
 
+**EST-REN-01 (acceso, formularios y perfil público):** inicio de sesión, registro, creación de comunidad, evento y lugar, y el estado principal y de Bluetooth del perfil público recogen sus `StateFlow` mientras su pantalla está activa. Conservan el último estado y las mismas acciones de navegación; los ViewModels siguen ejecutando las operaciones en sus ámbitos actuales. Pasaron 29 pruebas JVM en seis suites y se ensamblaron los APK debug de aplicación e instrumentación.
+
 ### Fase 2 — Componentización de UI y optimización medida
 
 - Objetivo: reducir duplicación visual y mejorar legibilidad/rendimiento con paridad comprobada.
@@ -304,6 +306,8 @@ Las fases 0–4 se completan antes de la [verificación final con teléfonos](PL
 **EST-DUP-01 (minijuegos de Michi):** Ahorcado y Miau Snake comparten cinco trazos de Canvas en `gui/theme/icons/IconosJuegos.kt`: volver, cerrar, pausar, jugar y estrella. Cada juego conserva sus tamaños, el color recibido y sus proporciones originales mediante sus funciones de iconos existentes. Queda pendiente la comparación de capturas en claro y oscuro.
 
 **Regresión de interfaz en Android 14:** el APK debug de referencia y el actual aprobaron las mismas tres comprobaciones en modo claro y en oscuro: montar y cerrar un juego registrado, cargar los 17 sprites de reposo y cancelar o confirmar el diálogo de borrado. Fueron 12 ejecuciones instrumentadas entre ambos APK; no se compararon píxeles de las pantallas.
+
+**Comparación de bienvenida:** dos intentos en el emulador Android 14 quedaron sin pares de capturas válidos. El reintento esperó a que se vaciaran las colas de difusión y registró bloqueos de `SystemUI` al ejecutar `KeyguardService` y de servicios de Google. La referencia tampoco llegó a mostrarse de forma capturable. No se declara equivalencia de píxeles.
 
 Pasaron **519 pruebas JVM en 59 suites** de Ahorcado, Miau Snake y la simulación de partidas de Michi, sin fallos ni omisiones. Compiló la instrumentación Android.
 
@@ -328,6 +332,8 @@ Pasaron 19 pruebas JVM en tres suites: resolución de perfiles, cifrado E2EE y c
 **EST-ARQ-05 (historial del chat):** `HistorialDelChat` conserva la última lista emitida por el repositorio y los ecos locales pendientes. Reconcilia confirmaciones, oculta ecos equivalentes y compone el historial visible, ordenado por fecha y deduplicado por remitente e ID. El ViewModel conserva la observación y la presentación.
 
 **EST-ARQ-03 (perfiles):** el perfil público usa capacidades de dominio para consultar a un par cercano, observar sus copias por cuenta y recuperar perfiles locales. La UI conserva los mismos resultados de búsqueda y la carga fuera de línea. Ambos ViewModels preguntan al repositorio si ofrece publicaciones en servidor, sin inspeccionar su clase concreta. Pasaron 55 pruebas JVM en seis suites y compiló la instrumentación Android. El control de dependencias registra 0 nuevas y 17 heredadas.
+
+**EST-ARQ-03 / EST-REN-01 (audio del chat):** `ChatScreen` consume `AudioDelChat` en sus cinco puntos de entrada. El adaptador de audio conserva la sintonización, la selección del interlocutor visible y la retirada de avisos en ese orden. La pantalla recoge el estado de conversación, identidad y audio con su ciclo de vida; la recepción de llamadas conserva sus ámbitos actuales.
 
 **EST-ARQ-01 (copia de Bitácora):** `SincronizacionPerfilBitacora` es dueña de la suscripción de la cuenta activa. Actualiza la copia que sirve el perfil y solicita un anuncio cuando se confirma la escritura. `ContenedorApp` conecta el almacén, la caché y el anunciador, y delega la activación y cancelación sin cambiar el orden de arranque de mesh.
 
@@ -365,7 +371,7 @@ Pasaron 14 pruebas JVM en cinco suites. La regresión de la fábrica comprobó l
 
 Las cachés de copias de perfil y usuarios, junto con los mapeos de publicaciones de perfil, pasan a `:core:data`. Conservan sus paquetes, claves de preferencias, esquemas Room y formatos de sincronización. La composición de la cuenta y el control de la sincronización permanecen en `:app`. Pasaron 133 pruebas JVM en 25 suites y compiló la instrumentación Android.
 
-**Última regresión integrada:** 1.446 pruebas JVM en 226 suites de siete módulos, sin fallos, errores ni omisiones. Integridad de entrega: 10/10. Dirección de dependencias: 0 infracciones nuevas y 17 heredadas. El script de auditoría visual revisa ahora las carpetas correctas; encontró 86 coincidencias de colores literales en su alcance, sin evaluar contraste ni equivalencia de capturas.
+**Última regresión integrada:** 1.449 pruebas JVM en 226 suites de siete módulos, sin fallos, errores ni omisiones. Incluye los cambios de edición, retirada y descarga LAN de fotos comunitarias. Dirección de dependencias: 0 infracciones nuevas y 17 heredadas. La corrida anterior también verificó integridad de entrega (10/10). El script de auditoría visual revisa ahora las carpetas correctas; encontró 86 coincidencias de colores literales en su alcance, sin evaluar contraste ni equivalencia de capturas.
 
 - Objetivo: que la arquitectura la imponga Gradle y cerrar deuda de consistencia.
 - Tareas: EST-ARQ-07 (convención `gui`/`feature`), EST-ARQ-08 (módulos `:core:domain`, `:core:data`, `:core:common`, `:feature:*`), EST-LEG-01 (textos, si se aprueba), EST-LEG-02/03/04 (guía y documentación), EST-REN-08 (opcional).
