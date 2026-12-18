@@ -122,3 +122,32 @@ body[data-page=eula] article ul,body[data-page=eula] article ol,body[data-page=p
 /* Corrección móvil: rejillas editoriales a una columna */
 @media(max-width:760px){body[data-page] .deep-grid,body[data-page] .steps,body[data-page] .comparison,body[data-page] .stats{grid-template-columns:1fr}body[data-page] .deep-grid>*,body[data-page] .steps>*{min-width:0}}
 html[data-theme=light] body[data-page]:not([data-page=inicio]) .hero:after{opacity:.45}
+
+/* ===== Correcciones de contraste por tema ===== */
+html[data-theme=light] body[data-page] .btn.primary,
+html[data-theme=light] .sn-menu>a.sn-cta,
+html[data-theme=light] .seg button[aria-pressed=true],
+html[data-theme=light] .scale button[aria-pressed=true]{color:#fff!important}
+html[data-theme=light] .radar-me,
+html[data-theme=light] .radar-friend{color:#fff}
+html[data-theme=light] .chk input{accent-color:var(--mint)}
+body[data-page] .accent a{color:#d7fb7c}
+html[data-theme=light] body[data-page=inicio] .feature small{color:#3f5f50}
+/* Portada: superficies propias que necesitan variante oscura explícita */
+html[data-theme=dark] body[data-page=inicio] .origin-card-one{background:#2c4a3e;color:#f2f8f3}
+html[data-theme=dark] body[data-page=inicio] .origin-card-two{background:#123e46;color:#f2f8f3}
+html[data-theme=dark] body[data-page=inicio] .origin-card-three{background:#3b3159;color:#f6f1ff}
+html[data-theme=dark] body[data-page=inicio] .origin-card-one .origin-index{color:#d7fb7c}
+html[data-theme=dark] body[data-page=inicio] .origin-card-three .origin-index{color:#d9ccff}
+html[data-theme=dark] body[data-page=inicio] .origin-card p{color:#d2e3db}
+html[data-theme=dark] body[data-page=inicio] .awakening-card{background:#1a323b;border-color:#38545a}
+html[data-theme=dark] body[data-page=inicio] .awakening-card:nth-child(2){background:#232d42}
+html[data-theme=dark] body[data-page=inicio] .awakening-card:nth-child(3){background:#1b3736}
+html[data-theme=dark] body[data-page=inicio] .awakening-card:nth-child(4){background:#332f33}
+html[data-theme=dark] body[data-page=inicio] .awakening-card h3{color:#eef7ee}
+html[data-theme=dark] body[data-page=inicio] .awakening-card p{color:#c4d9d4}
+html[data-theme=dark] body[data-page=inicio] .release-status{background:linear-gradient(110deg,#173b3b,#18323b);border-color:#3d7066}
+html[data-theme=dark] body[data-page=inicio] .release-status-title{color:#cfe9e3}
+html[data-theme=dark] body[data-page=inicio] .release-status time,
+html[data-theme=dark] body[data-page=inicio] .release-status-state{color:#c7f9d9}
+html[data-theme=dark] body[data-page=inicio] .release-status-note{color:#a9c9c1}
