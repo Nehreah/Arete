@@ -352,6 +352,7 @@ fun MapaScreen(
         }
     }
     LaunchedEffect(debeIniciar, permisoConcedido, permisoBleConcedido) {
+        if (permisoConcedido) contenedor.actualizarPermisoUbicacion()
         if (debeIniciar) {
             viewModel.iniciar()
             contenedor.iniciarMesh()

@@ -9,10 +9,13 @@ import com.renea.arete_social.domain.model.ProtocoloPaseBle
 import com.renea.arete_social.domain.model.TipoEntidadMapa
 import com.renea.arete_social.domain.util.Reloj
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 /** Qué pasó con un pase recibido. */
 sealed interface ResultadoPase {
@@ -46,7 +49,8 @@ class ServicioPases(
     private val verificarFirma: (datos: String, firma: String, clavePublica: String) -> Boolean,
     private val verificador: VerificadorEntidades? = null
 ) {
-    private val pendientesDeVerificar = ConcurrentHashMap<String, EntidadSnapshot>()
+    private val pendientesDeVerificar = MutableStateFlow<Map<String, EntidadSnapshot>>(emptyMap())
+    internal val hayPendientes = pendientesDeVerificar.map { it.isNotEmpty() }.distinctUntilChanged()
 
     private val _avisos = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
@@ -106,7 +110,7 @@ class ServicioPases(
             if (politica.estadoDe(registro, distanciaMetros = null) !is EstadoDescubrimiento.PorPase) { ignorados++; continue }
             if (descubrimiento.registrar(registro)) {
                 nuevos += snapshot
-                pendientesDeVerificar[snapshot.clave] = snapshot
+                if (verificador != null) pendientesDeVerificar.update { it + (snapshot.clave to snapshot) }
             } else {
                 ignorados++
             }
@@ -122,22 +126,19 @@ class ServicioPases(
     suspend fun verificarPendientes(): Int {
         val verificador = verificador ?: return 0
         var olvidados = 0
-        for ((clave, snapshot) in pendientesDeVerificar.entries.toList()) {
-            when (verificador.existe(snapshot)) {
-                true -> pendientesDeVerificar.remove(clave)
-                false -> {
-                    pendientesDeVerificar.remove(clave)
-                    descubrimiento.olvidar(clave)
-                    olvidados++
-                }
-                null -> Unit // sin internet: se reintenta más tarde
+        for ((clave, snapshot) in pendientesDeVerificar.value) {
+            val existe = verificador.existe(snapshot) ?: continue // sin internet: se reintenta más tarde
+            if (!existe) {
+                descubrimiento.olvidar(clave)
+                olvidados++
             }
+            pendientesDeVerificar.update { if (it[clave] === snapshot) it - clave else it }
         }
         return olvidados
     }
 
     /** Cuántos elementos recibidos esperan comprobación (para tests y diagnóstico). */
-    val cantidadPendientes: Int get() = pendientesDeVerificar.size
+    val cantidadPendientes: Int get() = pendientesDeVerificar.value.size
 
     // ── Internos ─────────────────────────────────────────────────────────────
 

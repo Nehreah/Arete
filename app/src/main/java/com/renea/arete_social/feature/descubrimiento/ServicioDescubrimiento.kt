@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
  *
  *  - [registrarCercanos] se llama cada vez que el mapa pregunta qué hay a 500 m: anota
  *    «última vez que estuve cerca».
- *  - [refrescar] se llama por temporizador (~1 min) para que lo vencido desaparezca aunque
+ *  - [refrescar] se llama al próximo vencimiento para que lo vencido desaparezca aunque
  *    la persona no se mueva.
  *  - [visibles] es lo que se ve ahora (cerca, recientes y, con Fase 2, por pase).
  *
@@ -238,7 +238,7 @@ class ServicioDescubrimiento(
             if (origen == null) {
                 vencidos += clave
             } else {
-                visibles += ElementoVisible(registro.snapshot, origen, politica.venceEnDe(estado))
+                visibles += ElementoVisible(registro.snapshot, origen, politica.venceEnDe(estado, registro.snapshot))
             }
         }
         if (vencidos.isNotEmpty()) {

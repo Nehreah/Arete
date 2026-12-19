@@ -18,7 +18,11 @@ data class Ubicacion(
     val precisionMetros: Float? = null
 ) {
     fun esPosicionReciente(ahora: Long = System.currentTimeMillis()): Boolean =
-        timestamp in (ahora - 120_000L)..ahora
+        timestamp in (ahora - VIGENCIA_POSICION_MS)..ahora
+
+    companion object {
+        const val VIGENCIA_POSICION_MS = 120_000L
+    }
 }
 
 fun coordenadasValidas(latitud: Double?, longitud: Double?): Boolean =

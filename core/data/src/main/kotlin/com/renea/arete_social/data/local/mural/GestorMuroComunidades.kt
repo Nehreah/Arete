@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.File
 
 /**
  * Gestor singleton para la persistencia local de publicaciones del muro de comunidades.
@@ -25,6 +26,7 @@ object GestorMuroComunidades {
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private var prefs: SharedPreferences? = null
+    private var contextoArchivos: Context? = null
     private var abrirPreferencias: (Context, String) -> SharedPreferences = { contexto, nombre ->
         contexto.getSharedPreferences(nombre, Context.MODE_PRIVATE)
     }
@@ -51,6 +53,7 @@ object GestorMuroComunidades {
     fun inicializar(context: Context) {
         if (prefs == null) {
             prefs = abrirPreferencias(context.applicationContext, PREFS_NAME)
+            contextoArchivos = context.applicationContext
         }
     }
 
@@ -346,13 +349,18 @@ object GestorMuroComunidades {
     }
 
     private const val KEY_ARCHIVOS_PREFIX = "archivos_comunidad_"
+    private const val MAX_ARCHIVOS_COMUNIDAD = 100
+    private val ID_ARCHIVO_LAN = Regex("[a-zA-Z0-9_-]{1,64}")
 
     @Synchronized
-    fun obtenerArchivos(comunidadId: String): List<ArchivoComunidad> {
+    fun obtenerArchivos(comunidadId: String): List<ArchivoComunidad> =
+        leerInventarioArchivos(comunidadId).filterNot { bloqueado(it.descriptor?.autorIk) }
+
+    private fun leerInventarioArchivos(comunidadId: String): List<ArchivoComunidad> {
         val sp = prefs ?: return emptyList()
         val raw = sp.getString("$KEY_ARCHIVOS_PREFIX$comunidadId", null) ?: return emptyList()
         return runCatching {
-            json.decodeFromString<List<ArchivoComunidad>>(raw).filterNot { bloqueado(it.descriptor?.autorIk) }
+            json.decodeFromString<List<ArchivoComunidad>>(raw)
         }.getOrDefault(emptyList())
     }
 
@@ -363,7 +371,7 @@ object GestorMuroComunidades {
         confirmarEscritura: Boolean = false
     ) {
         if (bloqueado(archivo.descriptor?.autorIk)) return
-        val actuales = obtenerArchivos(comunidadId).toMutableList()
+        val actuales = leerInventarioArchivos(comunidadId).toMutableList()
         val index = actuales.indexOfFirst { it.id == archivo.id }
         if (index >= 0) {
             actuales[index] = archivo
@@ -371,8 +379,12 @@ object GestorMuroComunidades {
             actuales.add(0, archivo)
         }
         val clave = "$KEY_ARCHIVOS_PREFIX$comunidadId"
-        val limitados = actuales.take(100)
-        if (!confirmarEscritura) {
+        val limitados = actuales.take(MAX_ARCHIVOS_COMUNIDAD)
+        val rutasVigentes = limitados.mapTo(hashSetOf()) { it.url }
+        val replicasRetiradas = actuales.drop(MAX_ARCHIVOS_COMUNIDAD)
+            .filter { it.url !in rutasVigentes }
+            .mapNotNull { replicaGestionada(comunidadId, it) }
+        if (!confirmarEscritura && replicasRetiradas.isEmpty()) {
             runCatching { prefs?.edit()?.putString(clave, json.encodeToString(limitados))?.apply() }
             return
         }
@@ -384,6 +396,20 @@ object GestorMuroComunidades {
             sp.edit().putString(clave, anterior).apply()
             throw java.io.IOException("No se pudo publicar el archivo en el inventario.")
         }
+        replicasRetiradas.forEach { runCatching { it.delete() } }
+    }
+
+    private fun replicaGestionada(comunidadId: String, archivo: ArchivoComunidad): File? {
+        if (archivo.comunidadId != comunidadId || !ID_ARCHIVO_LAN.matches(comunidadId) ||
+            !ID_ARCHIVO_LAN.matches(archivo.id)
+        ) return null
+        val nombre = archivo.nombreReplicaLan() ?: return null
+        val contexto = contextoArchivos ?: return null
+        return runCatching {
+            val base = File(contexto.filesDir.canonicalFile, "media/comunidades")
+            val ruta = File(File(base, comunidadId), nombre)
+            ruta.takeIf { archivo.url == it.absolutePath && it.canonicalFile == it && it.isFile }
+        }.getOrNull()
     }
 
     /** Borra las publicaciones, bajas, likes y archivos locales del usuario bloqueado. */

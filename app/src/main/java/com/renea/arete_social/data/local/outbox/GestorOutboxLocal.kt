@@ -276,21 +276,16 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
      * en lugar de sondear cada pocos segundos.
      */
     suspend fun proximoVencimientoOutbox(miId: String): Long? = withContext(Dispatchers.IO) {
-        try {
-            readableDatabase.rawQuery(
-                """
-                SELECT MIN(proximo_intento) FROM $TABLA_OUTBOX
-                WHERE remitente_id = ? AND cuenta_local IN ('', ?) AND (
-                    estado IN ('PENDIENTE', 'ACEPTADO_POR_ENLACE', 'PUBLICADO_POR_ENLACE')
-                    OR (estado = 'REPLICADO' AND $replicaPendiente)
-                )
-                """.trimIndent(),
-                arrayOf(miId, miId)
-            ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error consultando próximo vencimiento del outbox: ${e.message}", e)
-            null
-        }
+        readableDatabase.rawQuery(
+            """
+            SELECT MIN(proximo_intento) FROM $TABLA_OUTBOX
+            WHERE remitente_id = ? AND cuenta_local IN ('', ?) AND (
+                estado IN ('PENDIENTE', 'ACEPTADO_POR_ENLACE', 'PUBLICADO_POR_ENLACE')
+                OR (estado = 'REPLICADO' AND $replicaPendiente)
+            )
+            """.trimIndent(),
+            arrayOf(miId, miId)
+        ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
     }
 
     internal suspend fun prepararDestinosGrupo(miId: String, id: String, destinos: List<String>): List<String> =

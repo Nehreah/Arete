@@ -781,10 +781,13 @@ class ProximityManagerBle(
                 dispositivosDescubiertos[deviceAddress] = dispositivo
                 result.device?.let { dispositivosBt[deviceAddress] = it }
                 if (serviceData != null) paquetesConectables[deviceAddress] = result.isConnectable
-                if (esNuevo) despertarExpiracion.trySend(Unit)
-                val huboExpirados = limpiarDispositivosExpirados()
+                // Los paquetes repetidos solo renuevan la vigencia. La limpieza ya tiene su alarma.
+                if (esNuevo) {
+                    limpiarDispositivosExpirados()
+                    despertarExpiracion.trySend(Unit)
+                }
                 val ahoraMsEmision = System.currentTimeMillis()
-                if (esNuevo || huboExpirados || ahoraMsEmision - ultimaEmisionScanMs >= 400L) {
+                if (esNuevo || ahoraMsEmision - ultimaEmisionScanMs >= 400L) {
                     ultimaEmisionScanMs = ahoraMsEmision
                     trySend(dispositivosDescubiertos.values.toList())
                 }
@@ -1099,15 +1102,22 @@ class ProximityManagerBle(
         }
         if (modificado || dispositivosDescubiertos.isNotEmpty()) {
             limpiarDispositivosExpirados()
-            despertarExpiracion.trySend(Unit)
             emisorDescubrimiento?.trySend(dispositivosDescubiertos.values.toList())
         }
+        despertarExpiracion.trySend(Unit)
     }
 
     private fun limpiarDispositivosExpirados(): Boolean {
         val ahora = System.currentTimeMillis()
         val tamInicial = dispositivosDescubiertos.size
         dispositivosDescubiertos.entries.removeIf { ahora - it.value.ultimaConexion > VENTANA_EXPIRACION_BLE_MS }
+        var estadoVencido = false
+        for ((mac, dispositivo) in dispositivosDescubiertos) {
+            if (dispositivo.estadoMichiHasta?.let { it <= ahora } == true) {
+                val limpio = dispositivo.copy(estadoMichi = null, estadoMichiHasta = null)
+                if (dispositivosDescubiertos.replace(mac, dispositivo, limpio)) estadoVencido = true
+            }
+        }
 
         // SEC-04: Cap máximo para prevenir acumulación desmedida de memoria en zonas con alta densidad BLE
         if (dispositivosDescubiertos.size > MAX_DISPOSITIVOS_BLE) {
@@ -1129,7 +1139,7 @@ class ProximityManagerBle(
             estadosLocalesPorUsuario.clear()
         }
 
-        return dispositivosDescubiertos.size != tamInicial
+        return estadoVencido || dispositivosDescubiertos.size != tamInicial
     }
 
     /**

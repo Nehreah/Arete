@@ -64,6 +64,16 @@ class PoliticaDescubrimientoTest {
     }
 
     @Test
+    fun `un evento por pase vence al terminar su gracia aunque el pase siga vigente`() {
+        val recibido = reloj.ahora
+        val snapshot = evento(fecha = recibido - hora)
+        val registro = Descubrimiento(snapshot, paseRecibidoEn = recibido)
+        val vence = recibido + 23 * hora + 1L
+        assertEquals(vence, politica.venceEnDe(politica.estadoDe(registro, null), snapshot))
+        assertEquals(null, politica.venceEnDe(EstadoDescubrimiento.Cerca, snapshot))
+    }
+
+    @Test
     fun `volver a estar cerca reinicia las 24 horas`() {
         var d = Descubrimiento(lugar(), ultimoVistoCerca = reloj.ahora)
         reloj.avanzarHoras(20.0)

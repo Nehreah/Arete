@@ -160,6 +160,7 @@ class WifiLanMeshBridge(
 
         // Watchdog dirigido por eventos/fechas límite: verifica alcance Wi-Fi y hace ping a peers inactivos.
         watchdogJob = scope.launch {
+            var proximaRevisionNsd: Long? = null
             while (isActive) {
                 synchronized(this@WifiLanMeshBridge) {
                     if (anunciado != puedeAnunciar()) programarReinicio(generacion, 0L)
@@ -172,15 +173,23 @@ class WifiLanMeshBridge(
                     continue
                 }
                 val actual = transport
-                if (actual != null) actual.comprobarCandidatosNsd()
                 val ahora = System.currentTimeMillis()
+                if (proximaRevisionNsd?.let { ahora >= it } == true) {
+                    actual?.comprobarCandidatosNsd()
+                    proximaRevisionNsd = null
+                }
                 for ((peerId, peerInfo) in peers.entries.map { it.key to it.value }) {
-                    if (ahora - peerInfo.lastSeen > PING_INACTIVO_MS) {
+                    val ultimaActividad = peerInfo.lastSeen
+                    if (ahora - ultimaActividad > PING_INACTIVO_MS) {
                         if (actual != null) {
-                            if (actual.ping(peerInfo.peer)) {
-                                peerInfo.lastSeen = System.currentTimeMillis()
-                            } else {
-                                remove(peerId, peerInfo)
+                            val responde = actual.ping(peerInfo.peer)
+                            synchronized(this@WifiLanMeshBridge) {
+                                if (transport === actual && peers[peerId] === peerInfo &&
+                                    peerInfo.lastSeen == ultimaActividad
+                                ) {
+                                    if (responde) peerInfo.lastSeen = System.currentTimeMillis()
+                                    else remove(peerId, peerInfo)
+                                }
                             }
                         } else if (ahora - peerInfo.lastSeen > VENTANA_PEER_MS) {
                             remove(peerId, peerInfo)
@@ -189,10 +198,10 @@ class WifiLanMeshBridge(
                 }
                 actualizarDispositivos()
                 val ahoraFin = System.currentTimeMillis()
-                var proximo = Long.MAX_VALUE
-                if (actual?.tieneCandidatosNsdPendientes() == true) {
-                    proximo = ahoraFin + REVISION_CANDIDATOS_NSD_MS
-                }
+                proximaRevisionNsd = if (actual?.tieneCandidatosNsdPendientes() == true) {
+                    proximaRevisionNsd ?: (ahoraFin + REVISION_CANDIDATOS_NSD_MS)
+                } else null
+                var proximo = proximaRevisionNsd ?: Long.MAX_VALUE
                 for (peerInfo in peers.values) {
                     val vence = if (actual != null) {
                         peerInfo.lastSeen + PING_INACTIVO_MS + 1L
@@ -337,6 +346,7 @@ class WifiLanMeshBridge(
         if (esperada != null && peers[peerId] !== esperada) return
         router.removerPeer("wifi:$peerId")
         peers.remove(peerId)?.let { info -> transport?.olvidarPeer(info.peer) }
+        despertarWatchdog.trySend(Unit)
         consecutiveSendFailures.remove(peerId)
         flows.remove(peerId)
         actualizarDispositivos()

@@ -758,6 +758,8 @@ class ContenedorApp(private val context: Context) {
     private val ultimoDescubrimientoPorPar = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val ultimoNombreDescubiertoPorPar = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val detectorGps = ProximityManagerGps(context.applicationContext, repositorioUsuarios, usuarioIdProveedor = usuarioIdConFallback)
+
+    fun actualizarPermisoUbicacion() = detectorGps.actualizarPermiso()
     private val detectorBle = ProximityManagerBle(
         context = context.applicationContext,
         usuarioIdProveedor = usuarioIdConFallback,

@@ -8,6 +8,7 @@ import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.model.ProgresoArchivoLan
 import com.renea.arete_social.domain.util.toHex
 import com.renea.arete_social.domain.model.ArchivoComunidad
+import com.renea.arete_social.domain.model.FirmaArchivoComunidad
 import com.renea.arete_social.domain.model.FotoPublicacionLan
 import com.renea.arete_social.domain.model.PublicacionMuro
 import com.renea.arete_social.data.local.mural.GestorMuroComunidades
@@ -44,6 +45,36 @@ import java.util.Base64
 @OptIn(ExperimentalCoroutinesApi::class)
 class GestorArchivosLanTest {
     @get:Rule val carpeta = TemporaryFolder()
+
+    @Test
+    fun alSalirDelInventarioSoloSeRetiraLaReplicaGestionada() {
+        val contexto = RuntimeEnvironment.getApplication()
+        val comunidad = "cuota-lan"
+        val directorio = File(contexto.filesDir, "media/comunidades/$comunidad").apply { mkdirs() }
+        val firma = FirmaArchivoComunidad("autor", "a".repeat(64), 1)
+        val replica = ArchivoComunidad(id = "replica", comunidadId = comunidad, descriptor = firma)
+        val binario = File(directorio, checkNotNull(replica.nombreReplicaLan())).apply { writeText("réplica") }
+        val legado = File(directorio, "legado.dat").apply { writeText("original") }
+
+        GestorMuroComunidades.inicializar(contexto)
+        try {
+            GestorMuroComunidades.guardarArchivo(comunidad, replica.copy(url = binario.absolutePath))
+            GestorMuroComunidades.guardarArchivo(comunidad, replica.copy(id = "legado", url = legado.absolutePath))
+            repeat(98) { GestorMuroComunidades.guardarArchivo(comunidad, ArchivoComunidad(id = "entrada-$it")) }
+            assertTrue(binario.exists())
+
+            GestorMuroComunidades.guardarArchivo(comunidad, ArchivoComunidad(id = "nueva"), confirmarEscritura = true)
+            GestorMuroComunidades.guardarArchivo(comunidad, ArchivoComunidad(id = "ultima"), confirmarEscritura = true)
+
+            val inventario = GestorMuroComunidades.obtenerArchivos(comunidad)
+            assertEquals(100, inventario.size)
+            assertFalse(inventario.any { it.id == "replica" || it.id == "legado" })
+            assertFalse(binario.exists())
+            assertEquals("original", legado.readText())
+        } finally {
+            GestorMuroComunidades.limpiarTodo()
+        }
+    }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)

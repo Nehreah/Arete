@@ -213,7 +213,6 @@ class PetViewModel(
     override fun onStart(owner: LifecycleOwner) {
         isAppForeground = true
         appEnPrimerPlano.value = true
-        viewModelScope.launch { repository.tick(ownerId) }
     }
 
     override fun onStop(owner: LifecycleOwner) {

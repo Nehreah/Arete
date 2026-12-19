@@ -276,9 +276,11 @@ class ServicioPasesTest {
     fun `lo que el servidor confirma queda y se quita de pendientes`() = runBlocking {
         pasesBeto.aceptar(paseDeAna("l1"), "ana", "beto")
         assertEquals(1, pasesBeto.cantidadPendientes)
+        assertTrue(pasesBeto.hayPendientes.first())
         verificador.respuesta = true
         assertEquals(0, pasesBeto.verificarPendientes())
         assertEquals(0, pasesBeto.cantidadPendientes)
+        assertFalse(pasesBeto.hayPendientes.first())
         assertEquals(1, descBeto.visibles.value.size)
     }
 

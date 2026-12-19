@@ -20,7 +20,8 @@ import java.util.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -28,12 +29,14 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 private const val PREFIJO_LOCAL_DM = "local-dm-"
 private const val MAX_PENDIENTES_REPUBLICAR = 50
 private const val VIGENCIA_REPLICA_PRIVADA_MS = 7 * 24 * 60 * 60_000L
+private const val INTERVALO_RETENCION_OUTBOX_MS = 10 * 60_000L
 
 /**
  * Repositorio de mensajería: red Mesh (BLE) + Wi-Fi LAN + historial/Outbox local (SQLite).
@@ -87,6 +90,7 @@ class RepositorioMensajesHibrido(
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val mutexDrenaje = Mutex()
+    private val despertarOutbox = Channel<Unit>(Channel.CONFLATED)
     private val ultimoIdentEnviadoPorPeer = ConcurrentHashMap<String, Long>()
     @Volatile private var ultimaRetencionOutboxMs: Long = 0L
 
@@ -118,28 +122,42 @@ class RepositorioMensajesHibrido(
                 runCatching { persistirPaqueteEntrante(paquete) }
             }
         }
-        // También drenar grupos y otros transportes cuando cambia el conteo global.
-        scope.launch {
-            messageRouter.peersConectados.collect { n ->
-                if (n > 0) runCatching { republicarPendientesPorMesh() }
+        gestorOutboxLocal?.let { outbox ->
+            scope.launch {
+                messageRouter.peersConectados.collect { despertarOutbox.trySend(Unit) }
             }
+            scope.launch { programarDrenajeOutbox(outbox) }
         }
-        // Despertar guiado por la próxima fecha de reintento: sin sondeo fijo cada 5 s.
-        scope.launch {
-            val outbox = gestorOutboxLocal
-            while (true) {
-                val conectado = messageRouter.peersConectados.value > 0
-                val miId = miUsuarioIdProveedor()
-                val proximo = if (conectado && miId != null && outbox != null) {
-                    runCatching { outbox.proximoVencimientoOutbox(miId) }.getOrNull()
-                } else null
-                val espera = if (conectado && proximo != null) {
-                    (proximo - System.currentTimeMillis()).coerceIn(500L, 60_000L)
+    }
+
+    private suspend fun programarDrenajeOutbox(outbox: GestorOutboxLocal) {
+        while (true) {
+            val miId = miUsuarioIdProveedor()
+            if (miId == null || messageRouter.peersConectados.value == 0) {
+                despertarOutbox.receive()
+                continue
+            }
+            try {
+                val proximo = outbox.proximoVencimientoOutbox(miId)
+                val retencion = ultimaRetencionOutboxMs + INTERVALO_RETENCION_OUTBOX_MS
+                val ahora = System.currentTimeMillis()
+                val esperaRetencion = retencion - ahora
+                val espera = if (proximo == null) esperaRetencion
+                    else minOf(proximo - ahora, esperaRetencion, 60_000L)
+                if (espera > 0L) {
+                    withTimeoutOrNull(espera) { despertarOutbox.receive() }
                 } else {
-                    60_000L
+                    if (miUsuarioIdProveedor() == miId && messageRouter.peersConectados.value > 0) {
+                        republicarPendientesPorMesh()
+                    }
+                    // Cede entre lotes y evita girar si una fila vencida no pudo avanzar.
+                    withTimeoutOrNull(500L) { despertarOutbox.receive() }
                 }
-                delay(espera)
-                if (messageRouter.peersConectados.value > 0) runCatching { republicarPendientesPorMesh() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("RepositorioHibrido", "No se pudo programar el reintento del outbox", e)
+                withTimeoutOrNull(5_000L) { despertarOutbox.receive() }
             }
         }
     }
@@ -433,6 +451,7 @@ class RepositorioMensajesHibrido(
         chatsSeguidos.clear()
         ultimoIdentEnviadoPorPeer.clear()
         ultimaRetencionOutboxMs = 0L
+        despertarOutbox.trySend(Unit)
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
@@ -564,9 +583,9 @@ class RepositorioMensajesHibrido(
         val miId = miUsuarioIdProveedor() ?: return@withLock
         if (ruta != null && miId != ruta.cuenta) return@withLock
         val ahoraMs = System.currentTimeMillis()
-        if (ahoraMs - ultimaRetencionOutboxMs >= 10 * 60_000L) {
-            ultimaRetencionOutboxMs = ahoraMs
+        if (ahoraMs - ultimaRetencionOutboxMs >= INTERVALO_RETENCION_OUTBOX_MS) {
             outbox.aplicarRetencionYCuotas(ahoraMs = ahoraMs)
+            ultimaRetencionOutboxMs = ahoraMs
         }
         if (messageRouter.peersConectados.value == 0) return@withLock
         outbox.obtenerPendientes(miId, MAX_PENDIENTES_REPUBLICAR, destinatario = ruta?.destinatario)
@@ -707,9 +726,12 @@ class RepositorioMensajesHibrido(
             contenido = contenido,
             timestamp = ahora
         )
-        gestorOutboxLocal?.guardarMensaje(outboxItem)
-
-        if (messageRouter.peersConectados.value > 0) scope.launch { republicarPendientesPorMesh() }
+        try {
+            gestorOutboxLocal?.guardarMensaje(outboxItem)
+        } finally {
+            // La escritura puede haberse confirmado aunque la pantalla haya cancelado el envío.
+            despertarOutbox.trySend(Unit)
+        }
 
         return outboxItem.toDomain()
     }

@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -82,11 +84,13 @@ class MapaViewModel(
     private fun programarExpiracionUbicacion(ubicacion: Ubicacion) {
         jobExpiracionUbicacion?.cancel()
         jobExpiracionUbicacion = viewModelScope.launch {
-            val venceEn = ubicacion.timestamp + 120_000L
-            val espera = venceEn - System.currentTimeMillis()
-            if (espera > 0L) delay(espera)
-            delay(50L)
-            if (ultimaLoc?.timestamp == ubicacion.timestamp && ultimaLoc?.esPosicionReciente() == false) {
+            val venceEn = ubicacion.timestamp + Ubicacion.VIGENCIA_POSICION_MS + 1L
+            while (ultimaLoc == ubicacion) {
+                val espera = venceEn - System.currentTimeMillis()
+                if (espera > 0L) {
+                    delay(espera)
+                    continue
+                }
                 ultimaLoc = null
                 actualizar { it.copy(ubicacionPropia = null) }
             }
@@ -179,26 +183,27 @@ class MapaViewModel(
             trabajos += viewModelScope.launch { servicio.visibles.collect { recomponer() } }
             trabajos += viewModelScope.launch {
                 runCatching { servicio.iniciar() }
-                // Lo vencido debe desaparecer del mapa aunque la persona no se mueva.
-                // Programar la próxima alarma solo si algo realmente vence o falta verificar.
-                servicio.visibles.collectLatest { visibles ->
-                    while (isActive) {
-                        val ahora = System.currentTimeMillis()
-                        val venceAlguno = visibles.mapNotNull { it.venceEn }
-                            .filter { it > ahora }
-                            .minOrNull()
-                        val hayPasesPendientes = (servicioPases?.cantidadPendientes ?: 0) > 0
-                        val proximo = listOfNotNull(
-                            venceAlguno,
-                            if (hayPasesPendientes) ahora + REEVALUACION_VENCIMIENTOS_MS else null
-                        ).minOrNull() ?: return@collectLatest
-                        delay((proximo - ahora).coerceAtLeast(250L))
-                        runCatching { servicio.refrescar() }
-                        if ((servicioPases?.cantidadPendientes ?: 0) > 0) {
-                            // Con internet, lo recibido por pase se comprueba contra el servidor
-                            // (olvida lo que no existe).
-                            servicioPases?.let { runCatching { it.verificarPendientes() } }
+                servicio.visibles
+                    .map { visibles -> visibles.mapNotNull { it.venceEn }.minOrNull() }
+                    .distinctUntilChanged()
+                    .collectLatest { vence ->
+                        if (vence == null) return@collectLatest
+                        delay((vence - System.currentTimeMillis()).coerceAtLeast(0L))
+                        while (isActive) {
+                            runCatching { servicio.refrescar() }
+                            // Si la hora retrocedió o el almacén falló, se vuelve a intentar.
+                            delay((vence - System.currentTimeMillis()).coerceAtLeast(REEVALUACION_VENCIMIENTOS_MS))
                         }
+                    }
+            }
+        }
+        servicioPases?.let { pases ->
+            trabajos += viewModelScope.launch {
+                pases.hayPendientes.collectLatest { hayPendientes ->
+                    if (!hayPendientes) return@collectLatest
+                    while (isActive) {
+                        delay(REEVALUACION_VENCIMIENTOS_MS)
+                        runCatching { pases.verificarPendientes() }
                     }
                 }
             }

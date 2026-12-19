@@ -95,10 +95,15 @@ class PoliticaDescubrimiento(
     }
 
     /** Momento en que se oculta, o null si está cerca (no tiene vencimiento mientras sigas cerca). */
-    fun venceEnDe(estado: EstadoDescubrimiento): Long? = when (estado) {
-        is EstadoDescubrimiento.Reciente -> estado.venceEn
-        is EstadoDescubrimiento.PorPase -> estado.venceEn
-        else -> null
+    fun venceEnDe(estado: EstadoDescubrimiento, snapshot: EntidadSnapshot? = null): Long? {
+        val vence = when (estado) {
+            is EstadoDescubrimiento.Reciente -> estado.venceEn
+            is EstadoDescubrimiento.PorPase -> estado.venceEn
+            else -> return null
+        }
+        val finEvento = snapshot?.takeIf { it.tipo == TipoEntidadMapa.EVENTO }
+            ?.fechaEvento?.let { it + graciaEventoMillis + 1L }
+        return if (finEvento == null) vence else minOf(vence, finEvento)
     }
 
     private fun eventoTerminado(snapshot: EntidadSnapshot, ahora: Long): Boolean =

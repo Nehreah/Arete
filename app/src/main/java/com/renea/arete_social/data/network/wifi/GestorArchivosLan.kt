@@ -766,20 +766,27 @@ class GestorArchivosLan(
             }
             val replica = esperado?.let { it.nombreReplicaLan() ?: return }
             val destFile = archivoLocal(id.comunidad, id.archivo, replica ?: "${id.archivo}.dat") ?: return
-            Files.move(temporal.toPath(), destFile.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            vigente?.let {
-                try {
-                    GestorMuroComunidades.guardarArchivo(
-                        id.comunidad, it.copy(url = destFile.absolutePath, tamanoBytes = tamano), confirmarEscritura = true
-                    )
-                } catch (e: java.io.IOException) {
-                    if (it.url.isBlank() || (replica != null && it.url != destFile.absolutePath)) destFile.delete()
-                    throw e
+            // La cuota del inventario no puede retirar esta ruta entre su publicación y el guardado.
+            synchronized(GestorMuroComunidades) {
+                if (descriptorGuardado(id.comunidad, id.archivo) != vigente) {
+                    actualizarProgreso(id.archivoId(), ProgresoArchivoLan.Fallo)
+                    return
                 }
-            }
-            if (replica != null) {
-                runCatching { retirarReplicasAnteriores(destFile, id.archivo) }
-                    .onFailure { Log.w(TAG, "No se pudieron retirar las réplicas anteriores (${it.javaClass.simpleName})") }
+                Files.move(temporal.toPath(), destFile.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                vigente?.let {
+                    try {
+                        GestorMuroComunidades.guardarArchivo(
+                            id.comunidad, it.copy(url = destFile.absolutePath, tamanoBytes = tamano), confirmarEscritura = true
+                        )
+                    } catch (e: java.io.IOException) {
+                        if (it.url.isBlank() || (replica != null && it.url != destFile.absolutePath)) destFile.delete()
+                        throw e
+                    }
+                }
+                if (replica != null) {
+                    runCatching { retirarReplicasAnteriores(destFile, id.archivo) }
+                        .onFailure { Log.w(TAG, "No se pudieron retirar las réplicas anteriores (${it.javaClass.simpleName})") }
+                }
             }
             actualizarProgreso(id.archivoId(), ProgresoArchivoLan.Completo)
         } catch (e: Exception) {

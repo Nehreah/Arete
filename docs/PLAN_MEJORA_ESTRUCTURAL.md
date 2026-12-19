@@ -307,7 +307,12 @@ Las fases 0–4 se completan antes de la [verificación final con teléfonos](PL
 
 **Regresión de interfaz en Android 14:** el APK debug de referencia y el actual aprobaron las mismas tres comprobaciones en modo claro y en oscuro: montar y cerrar un juego registrado, cargar los 17 sprites de reposo y cancelar o confirmar el diálogo de borrado. Fueron 12 ejecuciones instrumentadas entre ambos APK; no se compararon píxeles de las pantallas.
 
-**Comparación de bienvenida:** dos intentos en el emulador Android 14 quedaron sin pares de capturas válidos. El reintento esperó a que se vaciaran las colas de difusión y registró bloqueos de `SystemUI` al ejecutar `KeyguardService` y de servicios de Google. La referencia tampoco llegó a mostrarse de forma capturable. No se declara equivalencia de píxeles.
+**Comparación de los componentes compartidos:** en Android 14 AOSP, `CapturasEstructuraTest` capturó con `PixelCopy` el mismo panel Compose en el APK debug de referencia y el del cierre estructural. Las cuatro ejecuciones instrumentadas pasaron. En cada tema se compararon los 384.000 píxeles RGB de la ventana (480 × 800): **0 píxeles distintos en claro y 0 en oscuro**. El panel reúne `AreteAuthArt`, `AccesoMichiMapa` y `AreteBottomBar`. Quedan fuera de esta comparación la bienvenida completa y las pantallas de los juegos.
+
+SHA‑256 de los APK debug comparados:
+
+- Referencia: `a71665e28c799abe344db9f03e158622d831114f418709f57dc88d1d46594f74`.
+- Cierre estructural: `4491bafcda20b692ed0d5206ca7d7c7053415081abc1eec1e843e9ccf027f57a`.
 
 Pasaron **519 pruebas JVM en 59 suites** de Ahorcado, Miau Snake y la simulación de partidas de Michi, sin fallos ni omisiones. Compiló la instrumentación Android.
 
@@ -379,7 +384,7 @@ Las cachés de copias de perfil y usuarios, junto con los mapeos de publicacione
 
 **Persistencia del Mural:** `GestorMuroComunidades` pasa a `:core:data`, donde comparte módulo con el almacenamiento de imágenes. Conserva las claves de escritura, revisiones y bajas, y la limpieza de fotos. Las pantallas llegan al almacén por `RepositorioComunidades` y `RepositorioMurales`; Gradle impide que el almacén importe presentación.
 
-**Última regresión integrada:** 1.457 pruebas JVM en 227 suites de siete módulos, sin fallos, errores ni omisiones. Incluye los cambios de publicaciones comunitarias, audio del chat, reportes y la transición LAN → BLE de Miau Snake. Dirección de dependencias: 0 infracciones nuevas y 17 heredadas. Integridad de entrega: 10/10. El script de auditoría visual encontró 86 coincidencias de colores literales en su alcance, sin evaluar contraste ni equivalencia de capturas.
+**Regresión integrada del cierre estructural:** 1.457 pruebas JVM en 227 suites de siete módulos, sin fallos, errores ni omisiones. Compilaron los APK debug y de instrumentación. Dirección de dependencias: 0 infracciones nuevas y una excepción heredada (`PetScreen` → `AjustesParche`); la línea base anterior tenía 17. Integridad de entrega: 10/10.
 
 - Objetivo: que la arquitectura la imponga Gradle y cerrar deuda de consistencia.
 - Tareas: EST-ARQ-07 (convención `gui`/`feature`), EST-ARQ-08 (módulos `:core:domain`, `:core:data`, `:core:common`, `:feature:*`), EST-LEG-01 (textos, si se aprueba), EST-LEG-02/03/04 (guía y documentación), EST-REN-08 (opcional).

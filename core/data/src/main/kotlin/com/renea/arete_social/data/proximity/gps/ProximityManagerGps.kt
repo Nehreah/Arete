@@ -26,14 +26,20 @@ import com.renea.arete_social.domain.util.distanciaMetros
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.shareIn
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "ProximityGPS"
 
@@ -57,62 +63,67 @@ class ProximityManagerGps(
     var ultimaUbicacionConocida: Ubicacion? = null
         private set
 
-    /** Última posición ya entregada a los colectores, para no repetir el mismo fix. */
-    @Volatile
-    private var ultimaEmitida: Ubicacion? = null
-
     private val alcanceUbicacion = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val revisarPermiso = Channel<Unit>(Channel.CONFLATED)
 
     /**
      * Un único registro de proveedores compartido por todos los suscriptores (mapa, mascota,
      * descubrimiento…). Antes cada `collect` volvía a pedir FUSED/GPS/NETWORK/PASSIVE al sistema.
      */
     private val ubicacionCompartida: Flow<Ubicacion> by lazy {
-        ubicacionPropiaBase().shareIn(
-            alcanceUbicacion,
-            SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L, replayExpirationMillis = 0L),
-            replay = 1
-        )
+        ubicacionPropiaBase()
+            .shareIn(
+                alcanceUbicacion,
+                SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L, replayExpirationMillis = 0L),
+                replay = 1
+            )
+            .onSubscription { actualizarPermiso() }
     }
 
     override fun ubicacionPropia(): Flow<Ubicacion> = ubicacionCompartida
 
+    fun actualizarPermiso() {
+        revisarPermiso.trySend(Unit)
+    }
+
+    private fun tienePermisoUbicacion(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
     @SuppressLint("MissingPermission")
     private fun ubicacionPropiaBase(): Flow<Ubicacion> = callbackFlow {
-        // Al (re)iniciar la colección hay que permitir reemitir la última posición conocida
-        // aunque coincida con la de una colección anterior ya cerrada.
-        ultimaEmitida = null
-        val tienePermiso = ContextCompat.checkSelfPermission(
-            context, Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(
-            context, Manifest.permission.ACCESS_COARSE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-
         val lm = locationManager
-        if (!tienePermiso || lm == null) {
-            Log.w(TAG, "Ubicación GPS en espera: permiso no concedido o LocationManager no disponible.")
-            awaitClose { }
+        if (lm == null) {
+            close()
             return@callbackFlow
         }
+        // Si el radar ya estaba suscrito sin permiso, la entrada al mapa vuelve a comprobarlo.
+        while (!tienePermisoUbicacion()) revisarPermiso.receive()
+        val candadoFix = Any()
+        var ultimaEmitida: Ubicacion? = null
+        var ultimoFixNanos: Long? = null
 
         fun emitirLocation(loc: Location?) {
             if (loc == null) return
             if (loc.latitude !in -90.0..90.0 || loc.longitude !in -180.0..180.0) return
             val edadMs = (SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos) / 1_000_000L
-            if (edadMs !in 0..120_000L) return
+            if (edadMs !in 0..Ubicacion.VIGENCIA_POSICION_MS) return
             val ubi = Ubicacion(
                 loc.latitude,
                 loc.longitude,
                 System.currentTimeMillis() - edadMs,
                 precisionMetros = if (loc.hasAccuracy()) loc.accuracy else null
             )
-            ultimaUbicacionConocida = ubi
-            val previa = ultimaEmitida
-            if (previa != null && previa.latitud == ubi.latitud && previa.longitud == ubi.longitud &&
-                previa.timestamp == ubi.timestamp
-            ) return
-            ultimaEmitida = ubi
-            trySend(ubi)
+            synchronized(candadoFix) {
+                val previo = ultimaEmitida
+                if (ultimoFixNanos == loc.elapsedRealtimeNanos &&
+                    previo?.copy(timestamp = ubi.timestamp) == ubi
+                ) return
+                ultimoFixNanos = loc.elapsedRealtimeNanos
+                ultimaEmitida = ubi
+                ultimaUbicacionConocida = ubi
+                trySend(ubi)
+            }
         }
 
         val listener = object : LocationListener {
@@ -222,8 +233,6 @@ class ProximityManagerGps(
     }
 
     override fun descubrir(): Flow<List<Dispositivo>> = callbackFlow {
-        var ultimaUbicacion: Ubicacion? = ultimaUbicacionConocida?.takeIf { it.esPosicionReciente() }
-
         suspend fun consultarYEnviar(origen: Ubicacion) {
             val miUsuarioId = usuarioIdProveedor?.invoke()
             val dispositivos = runCatching {
@@ -244,38 +253,34 @@ class ProximityManagerGps(
                         estadoMichiHasta = usuario.estadoMichiHasta
                     )
                 }
+            currentCoroutineContext().ensureActive()
             trySend(dispositivos)
         }
 
         // Emisión inicial vacía para que combine() arranque de inmediato
         trySend(emptyList())
 
-        // Si ya teníamos una ubicación conocida, consultar de inmediato sin esperar al primer tick
-        ultimaUbicacion?.let { loc ->
-            launch { consultarYEnviar(loc) }
+        val ultimaPosicion = MutableStateFlow(ultimaUbicacionConocida?.takeIf { it.esPosicionReciente() })
+        val posiciones = ultimaPosicion.filterNotNull()
+        launch {
+            ubicacionPropia().collect { ultimaPosicion.value = it }
         }
-
-        // 1. Escuchar actualizaciones continuas de posición propia
-        val trabajoUbicacion = launch {
-            ubicacionPropia().collect { loc ->
-                ultimaUbicacion = loc
+        launch {
+            var loc = posiciones.first()
+            while (true) {
+                if (!loc.esPosicionReciente()) {
+                    trySend(emptyList())
+                    loc = posiciones.first { it != loc }
+                    continue
+                }
                 consultarYEnviar(loc)
+                val hastaVencer = loc.timestamp + Ubicacion.VIGENCIA_POSICION_MS + 1L - System.currentTimeMillis()
+                loc = withTimeoutOrNull(hastaVencer.coerceIn(1L, 15_000L)) {
+                    posiciones.first { it != loc }
+                } ?: loc
             }
         }
-
-        // 2. Sondeo periódico cada 15 segundos:
-        val trabajoSondeo = launch {
-            while (isActive) {
-                delay(15_000L)
-                val loc = ultimaUbicacion?.takeIf { it.esPosicionReciente() }
-                if (loc == null) trySend(emptyList()) else consultarYEnviar(loc)
-            }
-        }
-
-        awaitClose {
-            trabajoUbicacion.cancel()
-            trabajoSondeo.cancel()
-        }
+        awaitClose()
     }
 
     override fun detener() = Unit
