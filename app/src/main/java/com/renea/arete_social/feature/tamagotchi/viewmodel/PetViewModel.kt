@@ -8,7 +8,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.renea.arete_social.domain.model.Dispositivo
-import com.renea.arete_social.data.local.perfil.GestorInteresesUsuario
 import com.renea.arete_social.domain.model.Ubicacion
 import com.renea.arete_social.domain.proximity.DetectorProximidad
 import com.renea.arete_social.domain.repository.RepositorioEventos
@@ -49,10 +48,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -94,6 +96,7 @@ class PetViewModel(
 
     @Volatile
     private var isAppForeground = true
+    private val appEnPrimerPlano = MutableStateFlow(true)
 
     val gestorHistorialMichi: GestorHistorialMichi? = if (appContext != null && isOwner) {
         GestorHistorialMichi(appContext, ownerId)
@@ -116,10 +119,13 @@ class PetViewModel(
     private val eventosNotificados = HashSet<String>()
 
     /** Reloj de 1 segundo: hace que las cuentas atrás de espera avancen en pantalla. */
-    private val reloj: Flow<Long> = flow {
-        while (true) {
-            emit(System.currentTimeMillis())
-            delay(1_000)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val reloj: Flow<Long> = appEnPrimerPlano.flatMapLatest { enPrimerPlano ->
+        if (!enPrimerPlano) emptyFlow() else flow {
+            while (true) {
+                emit(System.currentTimeMillis())
+                delay(1_000)
+            }
         }
     }
 
@@ -194,20 +200,25 @@ class PetViewModel(
     private fun iniciarCicloDeVida() {
         viewModelScope.launch {
             repository.ensurePetExists(ownerId = ownerId, name = NOMBRE_POR_DEFECTO, type = PetType.GATO)
-            while (isActive) {
-                if (isAppForeground) repository.tick(ownerId)
-                delay(PetBalance.FOREGROUND_TICK_INTERVAL_MILLIS.milliseconds)
+            appEnPrimerPlano.collectLatest { enPrimerPlano ->
+                if (!enPrimerPlano) return@collectLatest
+                while (isActive) {
+                    repository.tick(ownerId)
+                    delay(PetBalance.FOREGROUND_TICK_INTERVAL_MILLIS.milliseconds)
+                }
             }
         }
     }
 
     override fun onStart(owner: LifecycleOwner) {
         isAppForeground = true
+        appEnPrimerPlano.value = true
         viewModelScope.launch { repository.tick(ownerId) }
     }
 
     override fun onStop(owner: LifecycleOwner) {
         isAppForeground = false
+        appEnPrimerPlano.value = false
     }
 
     override fun onCleared() {
@@ -462,13 +473,15 @@ class PetViewModel(
 
     private fun iniciarSensorDeEventos() {
         val repo = repositorioEventos ?: return
+        val intereses = michiContextProvider?.interesesParaEventos ?: return
         viewModelScope.launch {
-            while (isActive) {
-                if (isAppForeground) {
+            appEnPrimerPlano.collectLatest { enPrimerPlano ->
+                if (!enPrimerPlano) return@collectLatest
+                while (isActive) {
                     val origen = lastLocation ?: UBICACION_POR_DEFECTO
                     val eventos = runCatching { repo.eventosCercanos(origen, RADIO_EVENTOS_METROS) }
                         .getOrDefault(emptyList())
-                    val gustos = GestorInteresesUsuario.intereses.value
+                    val gustos = intereses.value
                     val afin = eventos.firstOrNull { ev ->
                         ev.id !in eventosNotificados && gustos.coincideCon("${ev.nombre} ${ev.descripcion}")
                     }
@@ -488,13 +501,13 @@ class PetViewModel(
                             )
                         }
                     }
+                    delay(35.seconds)
                 }
-                delay(35.seconds)
             }
         }
         // Si la persona cambia sus gustos, los eventos se vuelven a evaluar.
         viewModelScope.launch {
-            GestorInteresesUsuario.intereses.drop(1).collect {
+            intereses.drop(1).collect {
                 eventosNotificados.clear()
                 appContext?.let { PetNotificationHelper.limpiarEventosNotificados(it) }
             }

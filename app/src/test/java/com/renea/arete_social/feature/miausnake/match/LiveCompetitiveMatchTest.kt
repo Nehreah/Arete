@@ -11,6 +11,7 @@ import com.renea.arete_social.feature.miausnake.core.Direction
 import com.renea.arete_social.feature.miausnake.core.ScheduledCompetitiveTurn
 import com.renea.arete_social.feature.miausnake.core.SnakeCompetitor
 import com.renea.arete_social.feature.miausnake.integration.mesh.AreteMatchTransport
+import com.renea.arete_social.feature.miausnake.ui.play.CompetitivePlayController
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -290,6 +291,7 @@ class LiveCompetitiveMatchTest {
         val enviados = mutableListOf<MatchEnvelope>()
         val firstSent = kotlinx.coroutines.CompletableDeferred<Unit>()
         val relojHost = java.util.concurrent.atomic.AtomicLong(1_000L)
+        val canales = java.util.concurrent.atomic.AtomicReference(setOf("wifi"))
 
         val transport = object : MatchTransport {
             override val incoming: Flow<InboundMatch> = flujoEntrante
@@ -302,7 +304,7 @@ class LiveCompetitiveMatchTest {
                 }
                 return true
             }
-            override fun activeChannelsFor(peerId: String): Set<String> = setOf("wifi")
+            override fun activeChannelsFor(peerId: String): Set<String> = canales.get()
         }
         val resolver = com.renea.arete_social.feature.miausnake.social.LevelResolver { _, _ ->
             com.renea.arete_social.feature.miausnake.core.TestLevels.open(12, 12)
@@ -382,8 +384,52 @@ class LiveCompetitiveMatchTest {
         hostCoord.broadcastLiveState(sessId, confirmed)
         val guestBoard = withTimeout(1_000L) { guestCoord.liveSnapshots.filterNotNull().first { it.elapsedMs == 320L } }
         assertEquals(confirmed, guestBoard)
+        canales.set(emptySet())
+        assertFalse(hostCoord.hasLiveBluetoothFallback("guest-1"))
+        canales.set(setOf("wifi", "ble"))
+        assertFalse(hostCoord.hasLiveBluetoothFallback("guest-1"))
+        canales.set(setOf("ble"))
+        assertTrue(hostCoord.hasLiveBluetoothFallback("guest-1"))
+        val transition = confirmed.copy(timing = LiveMatchTiming.BLUETOOTH)
+        hostCoord.broadcastLiveState(sessId, transition, important = true)
+        assertEquals(transition, withTimeout(1_000L) {
+            guestCoord.liveSnapshots.filterNotNull().first { it.timing == LiveMatchTiming.BLUETOOTH }
+        })
+        val lateWifi = enviados.last().copy(messageId = "wifi-atrasado", payload = confirmed.encode())
+        guestFlujo.emit(InboundMatch(lateWifi, "host-1", true))
+        assertEquals(transition, guestCoord.liveSnapshots.value)
         hostCoord.stop()
         guestCoord.stop()
+    }
+
+    @Test
+    fun `el anfitrion cambia el paso sin reiniciar el reloj ni perder giros`() {
+        val level = com.renea.arete_social.feature.miausnake.core.TestLevels.open(12, 12)
+        val controller = CompetitivePlayController(level, 777L, true, liveTiming = LiveMatchTiming.WIFI)
+        val rival = controller.engine.state.rival
+        val dir = if (rival.direction == Direction.UP || rival.direction == Direction.DOWN) Direction.RIGHT else Direction.UP
+        val turn = ScheduledCompetitiveTurn(1L, rival.crashes, dir)
+        controller.remoteRivalTurn(turn)
+        controller.onFrame(100_000_000L, 100_000_000L)
+        val state = controller.engine.state
+        val snapshots = mutableListOf<Pair<LiveCompetitiveSnapshot, Boolean>>()
+        controller.onSnapshotStep = { snap, important -> snapshots += snap to important }
+
+        controller.useBluetoothTiming()
+        controller.useBluetoothTiming()
+
+        assertEquals(state, controller.engine.state)
+        assertEquals(100L, controller.engine.currentRivalAccMs)
+        assertEquals(300, controller.engine.rivalTickMs())
+        val (snapshot, important) = snapshots.single()
+        assertTrue(important)
+        assertEquals(LiveMatchTiming.BLUETOOTH, snapshot.timing)
+        assertEquals(state.elapsedMs, snapshot.elapsedMs)
+        controller.onFrame(200_000_000L, 100_000_000L)
+        assertEquals(0L, controller.engine.state.rival.ticksMoved)
+        controller.onFrame(300_000_000L, 100_000_000L)
+        assertEquals(1L, controller.engine.state.rival.ticksMoved)
+        assertEquals(dir, controller.engine.state.rival.direction)
     }
 
     @Test

@@ -7,7 +7,6 @@ import android.util.Log
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
-import com.renea.arete_social.data.local.ajustes.AjustesInactividadUbicacion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -26,7 +25,7 @@ private const val TAG = "AutoPausaUbicacion"
 class GestorAutoPausaUbicacion(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val proveedorMinutos: (() -> Int)? = null,
+    private val proveedorMinutos: () -> Int,
     private val notificador: ((Int) -> Unit)? = null,
     private val canceladorNotificacion: (() -> Unit)? = null,
     private val onPausarUbicacion: (suspend () -> Unit)? = null,
@@ -83,7 +82,7 @@ class GestorAutoPausaUbicacion(
     }
 
     override fun onStop(owner: LifecycleOwner) {
-        val minutos = proveedorMinutos?.invoke() ?: AjustesInactividadUbicacion.minutosInactividad(context)
+        val minutos = proveedorMinutos()
         if (minutos <= 0) {
             Log.d(TAG, "Auto-pausa de ubicación desactivada por configuración del usuario.")
             return

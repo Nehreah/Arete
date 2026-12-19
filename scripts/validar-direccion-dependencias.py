@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Impide añadir imports contrarios a las capas mientras se migra la línea base."""
+"""Impide añadir dependencias contrarias a las capas mientras se migra la línea base."""
 
 import re
 from pathlib import Path
@@ -16,6 +16,8 @@ FUENTES_AHORCADO = ROOT / "feature/ahorcado/src/main/kotlin/com/renea/arete_soci
 FUENTES_SNAKE = ROOT / "feature/miausnake/src/main/kotlin/com/renea/arete_social"
 PAQUETE = "com.renea.arete_social."
 IMPORT = re.compile(r"^[ \t]*import[ \t]+([^\s;]+)", re.MULTILINE)
+REFERENCIA_COMPLETA = re.compile(r"\bcom\.renea\.arete_social(?:\.[A-Za-z_][\w]*)+")
+LITERAL_DE_TEXTO = re.compile(r'"(?:\\.|[^"\\])*"')
 REGLAS = {
     (FUENTES_DOMINIO, "domain"): ("android.", "androidx.", PAQUETE + "data.", PAQUETE + "feature.", PAQUETE + "gui."),
     (FUENTES_DATOS, "data"): (PAQUETE + "feature.", PAQUETE + "gui."),
@@ -30,6 +32,13 @@ REGLAS = {
     (FUENTES_APP, "feature"): (PAQUETE + "data.",),
     (FUENTES_APP, "gui"): (PAQUETE + "data.",),
 }
+
+def dependencias(codigo):
+    yield from IMPORT.findall(codigo)
+    for linea in codigo.splitlines():
+        if linea.lstrip().startswith(("import ", "package ", "//", "/*", "*")):
+            continue
+        yield from REFERENCIA_COMPLETA.findall(LITERAL_DE_TEXTO.sub("", linea))
 
 
 def main():
@@ -55,7 +64,7 @@ def main():
     actuales = set()
     for (fuentes, capa), prefijos in REGLAS.items():
         for archivo in (fuentes / capa).rglob("*.kt"):
-            for dependencia in IMPORT.findall(archivo.read_text(encoding="utf-8")):
+            for dependencia in dependencias(archivo.read_text(encoding="utf-8")):
                 if dependencia.startswith(prefijos):
                     ruta = archivo.relative_to(fuentes).as_posix()
                     actuales.add(f"{ruta}\t{dependencia.removeprefix(PAQUETE)}")
@@ -65,7 +74,7 @@ def main():
     ).splitlines())
     nuevos = sorted(actuales - permitidos)
     for importacion in nuevos:
-        print(f"Import fuera de su capa: {importacion}")
+        print(f"Dependencia fuera de su capa: {importacion}")
     print(f"Dirección de dependencias: {len(nuevos)} nuevos, {len(actuales & permitidos)} en línea base.")
     return 1 if nuevos else 0
 

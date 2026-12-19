@@ -11,7 +11,7 @@ import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.model.FotoPublicacionLan
 import com.renea.arete_social.domain.model.PublicacionMuro
-import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
+import com.renea.arete_social.data.local.mural.GestorMuroComunidades
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every

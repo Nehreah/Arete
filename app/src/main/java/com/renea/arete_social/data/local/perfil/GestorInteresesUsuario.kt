@@ -3,6 +3,7 @@ package com.renea.arete_social.data.local.perfil
 import android.content.Context
 import android.content.SharedPreferences
 import com.renea.arete_social.domain.model.PerfilIntereses
+import com.renea.arete_social.domain.repository.InteresesDePerfil
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,7 +14,7 @@ import kotlinx.serialization.json.Json
  * Gestor persistente en SharedPreferences para almacenar y recuperar los gustos e intereses del usuario.
  * Sincroniza en tiempo real los intereses y emite cambios a través de [intereses].
  */
-object GestorInteresesUsuario {
+object GestorInteresesUsuario : InteresesDePerfil {
 
     private const val PREFS_NAME = "antired_intereses_prefs"
     private const val KEY_INTERESES = "perfil_intereses_data"
@@ -23,7 +24,7 @@ object GestorInteresesUsuario {
     @Volatile private var usuarioActual: String? = null
 
     private val _intereses = MutableStateFlow(PerfilIntereses())
-    val intereses: StateFlow<PerfilIntereses> = _intereses.asStateFlow()
+    override val intereses: StateFlow<PerfilIntereses> = _intereses.asStateFlow()
 
     fun inicializar(context: Context) {
         if (prefs == null) {
@@ -57,7 +58,7 @@ object GestorInteresesUsuario {
         }
     }
 
-    fun alternarCategoria(categoriaId: String) {
+    override fun alternarCategoria(categoriaId: String) {
         val actuales = _intereses.value.categoriasSeleccionadas.toMutableSet()
         if (actuales.contains(categoriaId)) {
             actuales.remove(categoriaId)
@@ -67,7 +68,7 @@ object GestorInteresesUsuario {
         actualizar(_intereses.value.copy(categoriasSeleccionadas = actuales))
     }
 
-    fun alternarSubcategoria(subcategoriaId: String) {
+    override fun alternarSubcategoria(subcategoriaId: String) {
         val actuales = _intereses.value.subcategoriasSeleccionadas.toMutableSet()
         if (actuales.contains(subcategoriaId)) {
             actuales.remove(subcategoriaId)
@@ -77,7 +78,7 @@ object GestorInteresesUsuario {
         actualizar(_intereses.value.copy(subcategoriasSeleccionadas = actuales))
     }
 
-    fun agregarGustoPersonalizado(gusto: String) {
+    override fun agregarGustoPersonalizado(gusto: String) {
         if (gusto.isBlank()) return
         val lista = _intereses.value.gustosPersonalizados.toMutableList()
         if (!lista.contains(gusto.trim())) {
@@ -86,7 +87,7 @@ object GestorInteresesUsuario {
         }
     }
 
-    fun eliminarGustoPersonalizado(gusto: String) {
+    override fun eliminarGustoPersonalizado(gusto: String) {
         val lista = _intereses.value.gustosPersonalizados.toMutableList()
         if (lista.remove(gusto.trim())) {
             actualizar(_intereses.value.copy(gustosPersonalizados = lista))

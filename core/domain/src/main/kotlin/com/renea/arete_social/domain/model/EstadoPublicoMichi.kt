@@ -12,6 +12,8 @@ data class EstadoPublicoMichi(val revision: Long, val texto: String, val vence: 
     }
 
     companion object {
+        const val DURACION_MS = 24L * 60L * 60L * 1000L
+
         fun decodificarGatt(datos: ByteArray): EstadoPublicoMichi? {
             if (datos.size !in 16..256) return null
             val buffer = ByteBuffer.wrap(datos)

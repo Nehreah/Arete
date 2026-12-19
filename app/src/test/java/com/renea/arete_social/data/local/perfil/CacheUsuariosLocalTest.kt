@@ -94,6 +94,25 @@ class CacheUsuariosLocalTest {
     }
 
     @Test
+    fun `un usuario bloqueado no se guarda ni se lee y sus alias se eliminan de la cache`() {
+        val bloqueado = CacheUsuariosLocal(prefs, esUsuarioBloqueado = { it == "bloqueado" })
+        bloqueado.guardar(crearUsuario("bloqueado", "Bloqueado"))
+        assertNull(bloqueado.obtener("bloqueado"))
+
+        cache.guardar(crearUsuario("alias-uno", "Alias 1"))
+        cache.guardar(crearUsuario("alias-dos", "Alias 2"))
+        cache.guardar(crearUsuario("persona-real", "Persona"))
+        cache.guardar(crearUsuario("otra", "Otra"))
+
+        val borrados = cache.eliminarCoincidentes { it == "alias-uno" || it == "persona-real" }
+        assertEquals(2, borrados)
+        assertNull(cache.obtener("alias-uno"))
+        assertNull(cache.obtener("persona-real"))
+        assertEquals("Alias 2", cache.obtener("alias-dos")?.nombre)
+        assertEquals("Otra", cache.obtener("otra")?.nombre)
+    }
+
+    @Test
     fun `limpiar borra todos los perfiles cacheados`() {
         cache.guardar(crearUsuario("usr-1", "Alice"))
         cache.guardar(crearUsuario("usr-2", "Bob"))

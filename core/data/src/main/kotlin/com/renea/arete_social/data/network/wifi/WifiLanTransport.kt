@@ -46,7 +46,8 @@ class WifiLanTransport(
     private val validarClavePeer: ((peerId: String, clavePublicaBase64: String) -> Boolean?)? = null,
     private val onPeerLost: ((WifiLanPeer) -> Unit)? = null,
     private val onFalloLocal: () -> Unit = {},
-    private val anunciar: Boolean = true
+    private val anunciar: Boolean = true,
+    private val onCandidatosNsdPendientes: (() -> Unit)? = null
 ) : AutoCloseable {
     data class WifiLanPeer(val id: String, val host: InetAddress, val port: Int, val clave: String)
 
@@ -278,6 +279,7 @@ class WifiLanTransport(
                     ) {
                         siguiente.direccion = DireccionNsd(id, host, info.port)
                         programarSondeo(siguiente)
+                        onCandidatosNsdPendientes?.invoke()
                     } else {
                         serviciosNsd.remove(siguiente.nombre, siguiente)
                     }
@@ -298,6 +300,9 @@ class WifiLanTransport(
     internal fun comprobarCandidatosNsd() {
         serviciosNsd.values.forEach(::programarSondeo)
     }
+
+    internal fun tieneCandidatosNsdPendientes(): Boolean =
+        serviciosNsd.values.any { it.direccion != null && it.confirmado == null }
 
     private fun programarSondeo(servicio: ServicioNsd) {
         val ejecutor = sondeos ?: return

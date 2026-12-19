@@ -2,7 +2,6 @@ package com.renea.arete_social.feature.auth
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.domain.model.Usuario
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -20,12 +19,16 @@ object GestorPerfilDatosTemporales {
     private const val KEY_ENCUESTA_OMITIDA = "encuesta_omitida_set"
 
     private var prefs: SharedPreferences? = null
+    private var migrarRuta: (String?, Boolean) -> String? = { ruta, _ ->
+        ruta?.takeIf { it.isNotBlank() && !it.startsWith("data:image/") }
+    }
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val perfiles = mutableMapOf<String, Datos>()
     private val encuestaOmitida = mutableSetOf<String>()
 
-    fun inicializar(context: Context) {
+    fun inicializar(context: Context, migrarRuta: (String?, Boolean) -> String?) {
         if (prefs != null) return
+        this.migrarRuta = migrarRuta
         val p = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs = p
         p.all.forEach { (key, value) ->
@@ -33,8 +36,8 @@ object GestorPerfilDatosTemporales {
                 val id = key.removePrefix(KEY_PREFIX_DATOS)
                 runCatching {
                     val datos = json.decodeFromString<Datos>(value)
-                    val fotoMigrada = AlmacenMediaPerfil.migrarSiEsDataUrl(datos.foto, esAvatar = true) ?: datos.foto
-                    val portadaMigrada = AlmacenMediaPerfil.migrarSiEsDataUrl(datos.portada, esAvatar = false) ?: datos.portada
+                    val fotoMigrada = migrarRuta(datos.foto, true) ?: datos.foto
+                    val portadaMigrada = migrarRuta(datos.portada, false) ?: datos.portada
                     val datosFinales = datos.copy(foto = fotoMigrada, portada = portadaMigrada)
                     perfiles[id] = datosFinales
                 }
@@ -74,8 +77,8 @@ object GestorPerfilDatosTemporales {
     fun obtener(id: String): Datos = perfiles[id] ?: Datos()
 
     fun guardar(id: String, datos: Datos) {
-        val fotoMigrada = AlmacenMediaPerfil.migrarSiEsDataUrl(datos.foto, esAvatar = true) ?: datos.foto
-        val portadaMigrada = AlmacenMediaPerfil.migrarSiEsDataUrl(datos.portada, esAvatar = false) ?: datos.portada
+        val fotoMigrada = migrarRuta(datos.foto, true) ?: datos.foto
+        val portadaMigrada = migrarRuta(datos.portada, false) ?: datos.portada
         val datosAjustados = datos.copy(foto = fotoMigrada, portada = portadaMigrada)
 
         perfiles[id] = datosAjustados
@@ -89,8 +92,8 @@ object GestorPerfilDatosTemporales {
 
     fun aplicar(usuario: Usuario): Usuario {
         val d = obtener(usuario.id)
-        val fotoResuelta = AlmacenMediaPerfil.migrarSiEsDataUrl(d.foto.ifBlank { null } ?: usuario.foto, esAvatar = true)
-        val portadaResuelta = AlmacenMediaPerfil.migrarSiEsDataUrl(d.portada.ifBlank { null } ?: usuario.portada, esAvatar = false)
+        val fotoResuelta = migrarRuta(d.foto.ifBlank { null } ?: usuario.foto, true)
+        val portadaResuelta = migrarRuta(d.portada.ifBlank { null } ?: usuario.portada, false)
 
         return usuario.copy(
             nombre = d.nombre.ifBlank { usuario.nombre },

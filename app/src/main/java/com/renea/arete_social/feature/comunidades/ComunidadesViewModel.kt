@@ -1,5 +1,7 @@
 package com.renea.arete_social.feature.comunidades
 
+import com.renea.arete_social.domain.repository.SincronizacionComunidades
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.renea.arete_social.domain.repository.RepositorioComunidades
@@ -15,7 +17,7 @@ import kotlinx.coroutines.launch
  */
 class ComunidadesViewModel(
     private val repositorioComunidades: RepositorioComunidades,
-    private val syncManager: com.renea.arete_social.data.mesh.sync.CommunityMeshSyncManager? = null
+    private val sincronizacion: SincronizacionComunidades? = null
 ) : ViewModel() {
 
     private val _estado = MutableStateFlow<ComunidadesUiState>(ComunidadesUiState.Cargando)
@@ -23,15 +25,9 @@ class ComunidadesViewModel(
 
     init {
         cargar()
-        if (syncManager != null) {
+        if (sincronizacion != null) {
             viewModelScope.launch {
-                syncManager.eventosSincronizacion.collect { evento ->
-                    val listaCambio = evento is com.renea.arete_social.data.mesh.sync.CommunityMeshSyncManager.SyncEvent.OperacionesRecibidas ||
-                        evento is com.renea.arete_social.data.mesh.sync.CommunityMeshSyncManager.SyncEvent.AvatarActualizado
-                    if (listaCambio) {
-                        cargar()
-                    }
-                }
+                sincronizacion.cambiosDelListado.collect { cargar() }
             }
         }
     }

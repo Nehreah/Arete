@@ -2,7 +2,8 @@ package com.renea.arete_social.feature.tamagotchi.data
 
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
-import com.renea.arete_social.data.mesh.MessageRouterMesh
+import com.renea.arete_social.domain.mesh.CanalMichiPrivado
+import com.renea.arete_social.domain.mesh.ConexionMichiPrivada
 import com.renea.arete_social.domain.model.Visibilidad
 import com.renea.arete_social.feature.auth.GestorSesionLocal
 import com.renea.arete_social.feature.tamagotchi.brain.*
@@ -16,7 +17,7 @@ import kotlinx.coroutines.sync.withLock
  * explicit consent and foreground UI lifetime. Never use a public profile as authenticated identity.
  * No automatic registration; the phase 21C foreground UI activates this only in debug builds. */
 internal class MichiIdentifiedExchange private constructor(
-    private val connection: MessageRouterMesh.MichiConnection,
+    private val connection: ConexionMichiPrivada,
     private val identity: MichiIdentitySession,
     private val local: MichiPeer,
     private val repository: PetRepositoryLocal,
@@ -70,7 +71,7 @@ internal class MichiIdentifiedExchange private constructor(
         closed = true; identity.close(); exchange?.close(); connection.close()
     }
     companion object {
-        fun open(router: MessageRouterMesh, repository: PetRepositoryLocal, local: MichiPeer,
+        fun open(router: CanalMichiPrivado, repository: PetRepositoryLocal, local: MichiPeer,
             remoteOwner: String, initiator: Boolean, permitted: () -> Boolean): MichiIdentifiedExchange? {
             fun gate(): Boolean = runCatching {
                 if (GestorSesionLocal.obtenerUltimoUsuario() != local.owner ||

@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
@@ -62,7 +63,8 @@ class GestorPerfilMediaBle(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val relojMonotono: () -> Long = { System.nanoTime() / 1_000_000L },
     private val guardarMedioRecibido: ((cuenta: String, autor: String, hash: String, bytes: ByteArray) -> java.io.File?)? = null,
-    private val podarMediosRecibidos: () -> Unit = {},
+    private val podarMediosRecibidos: () -> Long? = { null },
+    private val observarCambiosMediosRecibidos: Flow<Long>? = null,
     private val puedeServirFotoLan: (String, String) -> Boolean = { _, _ -> false },
     private val guardarFotoLan: suspend (String, String, String, ByteArray) -> Unit = { _, _, _, _ -> },
     private val leerOriginalLan: (String, String) -> ByteArray? = { _, _ -> null }
@@ -89,6 +91,10 @@ class GestorPerfilMediaBle(
     // El estado de descargas se consulta y actualiza bajo el candado del gestor.
     private val descargas = LinkedHashMap<ClaveDescarga, Descarga>()
     private val estados = MutableStateFlow<Map<ClaveDescarga, EstadoMiniaturaPerfil>>(emptyMap())
+    /** Despierta al revisor solo cuando aparece una descarga nueva; sin descargas no hay sondeo. */
+    private val despertarRevision = Channel<Unit>(Channel.CONFLATED)
+    /** Despierta al podador cuando llega o cambia un medio recibido que puede vencer. */
+    private val despertarPodado = Channel<Unit>(Channel.CONFLATED)
     private val ultimoMensajeChatMs = AtomicReference<Long?>(null)
     @Volatile private var modoTiempoRealActivo = false
 
@@ -116,16 +122,33 @@ class GestorPerfilMediaBle(
             }
             launch {
                 while (isActive) {
+                    val hayDescargas = synchronized(this@GestorPerfilMediaBle) { descargas.isNotEmpty() }
+                    if (!hayDescargas) {
+                        // Dormir hasta que se solicite un medio, sin despertar cada segundo sin nada que revisar.
+                        despertarRevision.receive()
+                        continue
+                    }
                     delay(REVISION_DESCARGAS_MS)
                     for ((clave, contenido) in prepararReintentos()) {
                         procesarSeguro { pedirMedio(clave, contenido) }
                     }
                 }
             }
+            observarCambiosMediosRecibidos?.let { cambios ->
+                launch {
+                    cambios.collect { despertarPodado.trySend(Unit) }
+                }
+            }
             launch {
+                // Sin fotos recibidas vivas no hay nada que podar; despertar por cambio o vencimiento.
                 while (isActive) {
-                    delay(30_000L)
-                    podarMediosRecibidos()
+                    val proximo = runCatching { podarMediosRecibidos() }.getOrNull()
+                    if (proximo == null) {
+                        despertarPodado.receive()
+                    } else {
+                        val espera = (proximo - System.currentTimeMillis()).coerceAtLeast(1L)
+                        withTimeoutOrNull(espera) { despertarPodado.receive() }
+                    }
                 }
             }
             router.todosLosPaquetesEntrantes()
@@ -215,6 +238,7 @@ class GestorPerfilMediaBle(
             descargas[clave] = Descarga(relojMonotono())
             publicarEstado(clave, EstadoMiniaturaPerfil.Descargando())
         }
+        despertarRevision.trySend(Unit)
 
         scope.launch {
             procesarSeguro { pedirMedio(clave, ProtocoloPerfilMediaBle.pedir(hash)) }

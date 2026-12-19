@@ -6,7 +6,10 @@ import com.renea.arete_social.feature.personajes.logic.TipoActividad
 import com.renea.arete_social.feature.personajes.logic.ValidadorTextoSocial
 import com.renea.arete_social.feature.personajes.model.NivelVinculo
 import com.renea.arete_social.feature.personajes.model.Relacion
+import com.renea.arete_social.feature.personajes.data.RepositorioPersonajesLocal
+import com.renea.arete_social.feature.personajes.model.Recuerdo
 import com.renea.arete_social.feature.personajes.model.Temperamento
+import com.renea.arete_social.feature.personajes.model.TipoRecuerdo
 import com.renea.arete_social.feature.tamagotchi.model.PetEntity
 import com.renea.arete_social.testutils.FakeSharedPreferences
 import kotlinx.serialization.json.Json
@@ -222,5 +225,35 @@ class PersonajesSocialesTest {
         assertEquals("", pet.personajeId)
         assertEquals(Temperamento.CURIOSO, pet.temperamento)
         assertEquals(6, pet.schemaVersion)
+    }
+
+    @Test
+    fun `relaciones y recuerdos de un usuario bloqueado se ocultan y se purgan`() {
+        val prefs = FakeSharedPreferences()
+        val repo = RepositorioPersonajesLocal(prefsOverride = prefs)
+        repo.guardarRelacion(Relacion("p1", "bloqueado", "Bloqueado", confianza = 10))
+        repo.guardarRelacion(Relacion("p2", "amigo", "Amigo", confianza = 10))
+        repo.guardarRecuerdo(
+            Recuerdo("r1", 1L, TipoRecuerdo.CHARLA_CAFETERIA, "bloqueado", "Bloqueado", "Café", "Charla")
+        )
+        repo.guardarRecuerdo(
+            Recuerdo("r2", 2L, TipoRecuerdo.CHARLA_CAFETERIA, "amigo", "Amigo", "Café", "Charla")
+        )
+
+        RepositorioPersonajesLocal.configurarBloqueo { it == "bloqueado" }
+        try {
+            val filtrado = RepositorioPersonajesLocal(prefsOverride = prefs)
+            assertEquals(listOf("amigo"), filtrado.obtenerRelaciones().map { it.otroOwnerId })
+            assertEquals(listOf("r2"), filtrado.obtenerRecuerdos().map { it.id })
+
+            assertEquals(2, filtrado.purgarDatosDeUsuario { it == "bloqueado" })
+
+            RepositorioPersonajesLocal.configurarBloqueo { false }
+            val reabierto = RepositorioPersonajesLocal(prefsOverride = prefs)
+            assertEquals(listOf("amigo"), reabierto.obtenerRelaciones().map { it.otroOwnerId })
+            assertEquals(listOf("r2"), reabierto.obtenerRecuerdos().map { it.id })
+        } finally {
+            RepositorioPersonajesLocal.configurarBloqueo { false }
+        }
     }
 }

@@ -10,7 +10,7 @@ import com.renea.arete_social.domain.model.ArchivoComunidad
 import com.renea.arete_social.domain.model.FirmaArchivoComunidad
 import com.renea.arete_social.domain.model.PublicacionMuro
 import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
-import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
+import com.renea.arete_social.data.local.mural.GestorMuroComunidades
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.data.mesh.ProteccionMesh
 import kotlinx.coroutines.CompletableDeferred

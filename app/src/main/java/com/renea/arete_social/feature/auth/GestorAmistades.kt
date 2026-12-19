@@ -26,10 +26,19 @@ object GestorAmistades {
     private var michiReadyAccount: String? = null
     @Volatile
     private var resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
+    @Volatile
+    private var esUsuarioBloqueado: (String) -> Boolean = { false }
 
     fun configurarResolver(resolver: com.renea.arete_social.domain.repository.ResolverIdentidad?) {
         resolverIdentidad = resolver
     }
+
+    fun configurarBloqueo(predicado: (String) -> Boolean) {
+        esUsuarioBloqueado = predicado
+    }
+
+    private fun bloqueado(usuarioId: String?): Boolean =
+        !usuarioId.isNullOrBlank() && runCatching { esUsuarioBloqueado(usuarioId) }.getOrDefault(false)
 
     private fun coincidenIds(a: String?, b: String?): Boolean {
         if (a.isNullOrBlank() || b.isNullOrBlank()) return false
@@ -76,12 +85,14 @@ object GestorAmistades {
      * para cambiar nada: la solicitud ya está en el servidor, así que se descarga de allí.
      */
     fun recibirAvisoSolicitud(solicitud: SolicitudAmistad) {
+        if (bloqueado(solicitud.remitenteId)) return
         agregarSolicitud(solicitud)
         if (conCuenta) pedirSincronizacion()
     }
 
     /** Llegó el aviso de que una solicitud mía fue respondida (o de una amistad nueva). */
     fun recibirAvisoRespuesta(otroId: String, aceptada: Boolean) {
+        if (bloqueado(otroId)) return
         val teniaSolicitudEnviada = tieneSolicitudEnviada(otroId)
         quitarSolicitudEnviada(otroId)
         if (aceptada && teniaSolicitudEnviada) {
@@ -94,17 +105,22 @@ object GestorAmistades {
 
     /** Reemplaza el estado local por lo que dice el servidor. */
     fun reemplazarDesdeServidor(datos: AmistadesServidor) {
+        val amigosRemotos = datos.amigosIds.filterNot(::bloqueado)
+        val solicitudesRemotas = datos.solicitudesRecibidas.filterNot { bloqueado(it.remitenteId) }
+        val enviadasRemotas = datos.solicitudesEnviadasIds.filterNot(::bloqueado).toSet()
         if (conCuenta) {
             // H-01: Con cuenta, se reemplaza estrictamente sin unión para no retener amigos locales fraudulentos
-            _amigosIds.value = datos.amigosIds
-            _solicitudes.value = datos.solicitudesRecibidas
-            _solicitudesEnviadasIds.value = datos.solicitudesEnviadasIds - datos.amigosIds
+            _amigosIds.value = amigosRemotos.toSet()
+            _solicitudes.value = solicitudesRemotas
+            _solicitudesEnviadasIds.value = enviadasRemotas - amigosRemotos.toSet()
         } else {
-            _amigosIds.value = datos.amigosIds + _amigosIds.value
-            val conocidas = datos.solicitudesRecibidas.map { it.remitenteId }.toSet()
-            val localesExtra = _solicitudes.value.filter { it.remitenteId !in conocidas && it.remitenteId !in _amigosIds.value }
-            _solicitudes.value = datos.solicitudesRecibidas + localesExtra
-            _solicitudesEnviadasIds.value = (datos.solicitudesEnviadasIds + _solicitudesEnviadasIds.value) - _amigosIds.value
+            _amigosIds.value = (amigosRemotos + _amigosIds.value.filterNot(::bloqueado)).toSet()
+            val conocidas = solicitudesRemotas.map { it.remitenteId }.toSet()
+            val localesExtra = _solicitudes.value.filter {
+                it.remitenteId !in conocidas && it.remitenteId !in _amigosIds.value && !bloqueado(it.remitenteId)
+            }
+            _solicitudes.value = solicitudesRemotas + localesExtra
+            _solicitudesEnviadasIds.value = (enviadasRemotas + _solicitudesEnviadasIds.value.filterNot(::bloqueado)) - _amigosIds.value
         }
         guardarEnPrefs()
     }
@@ -175,14 +191,14 @@ object GestorAmistades {
 
     private fun cargarDesdePrefs() {
         val p = prefs ?: return
-        val amigosSet = p.getStringSet("amigos_ids", emptySet()) ?: emptySet()
-        _amigosIds.value = amigosSet.toSet()
+        val amigosSet = (p.getStringSet("amigos_ids", emptySet()) ?: emptySet()).filterNot(::bloqueado).toSet()
+        _amigosIds.value = amigosSet
 
-        val enviadasSet = p.getStringSet("solicitudes_enviadas_ids", emptySet()) ?: emptySet()
-        _solicitudesEnviadasIds.value = enviadasSet.toSet()
+        val enviadasSet = (p.getStringSet("solicitudes_enviadas_ids", emptySet()) ?: emptySet()).filterNot(::bloqueado).toSet()
+        _solicitudesEnviadasIds.value = enviadasSet
 
-        val entregadasSet = p.getStringSet("solicitudes_entregadas_ids", emptySet()) ?: emptySet()
-        _solicitudesEntregadasIds.value = (entregadasSet.toSet()).intersect(_solicitudesEnviadasIds.value)
+        val entregadasSet = (p.getStringSet("solicitudes_entregadas_ids", emptySet()) ?: emptySet()).filterNot(::bloqueado).toSet()
+        _solicitudesEntregadasIds.value = entregadasSet.intersect(_solicitudesEnviadasIds.value)
 
         val jsonStr = p.getString("solicitudes_json", "[]") ?: "[]"
         val lista = mutableListOf<SolicitudAmistad>()
@@ -201,7 +217,7 @@ object GestorAmistades {
                 )
             }
         }
-        _solicitudes.value = lista
+        _solicitudes.value = lista.filterNot { bloqueado(it.remitenteId) }
     }
 
     private fun guardarEnPrefs() {
@@ -232,22 +248,27 @@ object GestorAmistades {
         michiReadyAccount == owner && usuarioActualId == owner && prefs != null && owner != remote && remote in _amigosIds.value
 
     fun esAmigo(usuarioId: String): Boolean {
+        if (bloqueado(usuarioId)) return false
         return _amigosIds.value.any { coincidenIds(it, usuarioId) }
     }
 
     fun tieneSolicitud(usuarioId: String): Boolean {
+        if (bloqueado(usuarioId)) return false
         return _solicitudes.value.any { coincidenIds(it.remitenteId, usuarioId) }
     }
 
     fun tieneSolicitudEnviada(usuarioId: String): Boolean {
+        if (bloqueado(usuarioId)) return false
         return _solicitudesEnviadasIds.value.any { coincidenIds(it, usuarioId) }
     }
 
     fun estaSolicitudEntregada(usuarioId: String): Boolean {
+        if (bloqueado(usuarioId)) return false
         return _solicitudesEntregadasIds.value.any { coincidenIds(it, usuarioId) }
     }
 
     fun marcarSolicitudEnviada(usuarioId: String) {
+        if (bloqueado(usuarioId)) return
         val nuevo = _solicitudesEnviadasIds.value.toMutableSet()
         nuevo.add(usuarioId)
         _solicitudesEnviadasIds.value = nuevo
@@ -278,6 +299,7 @@ object GestorAmistades {
     }
 
     fun agregarAmigo(usuarioId: String) {
+        if (bloqueado(usuarioId)) return
         val nuevo = _amigosIds.value.toMutableSet()
         if (nuevo.none { coincidenIds(it, usuarioId) }) {
             nuevo.add(usuarioId)
@@ -301,7 +323,7 @@ object GestorAmistades {
     }
 
     fun agregarSolicitud(solicitud: SolicitudAmistad) {
-        if (esAmigo(solicitud.remitenteId)) return
+        if (bloqueado(solicitud.remitenteId) || esAmigo(solicitud.remitenteId)) return
         val lista = _solicitudes.value.filterNot { coincidenIds(it.remitenteId, solicitud.remitenteId) }.toMutableList()
         lista.add(0, solicitud)
         _solicitudes.value = lista
@@ -312,5 +334,32 @@ object GestorAmistades {
         val lista = _solicitudes.value.filterNot { coincidenIds(it.remitenteId, remitenteId) }
         _solicitudes.value = lista
         guardarEnPrefs()
+    }
+
+    /** Borra de este dispositivo todo vínculo, solicitud o aviso asociado al usuario bloqueado. */
+    @Synchronized
+    fun purgarDatosDeUsuario(esMismoUsuario: (String) -> Boolean): Int {
+        var purgados = 0
+        fun coincide(id: String?) = !id.isNullOrBlank() && esMismoUsuario(id)
+        val amigos = _amigosIds.value.filterNot(::coincide)
+        val solicitudes = _solicitudes.value.filterNot { coincide(it.remitenteId) }
+        val enviadas = _solicitudesEnviadasIds.value.filterNot(::coincide)
+        val entregadas = _solicitudesEntregadasIds.value.filterNot(::coincide)
+        purgados += _amigosIds.value.size - amigos.size
+        purgados += _solicitudes.value.size - solicitudes.size
+        purgados += _solicitudesEnviadasIds.value.size - enviadas.size
+        purgados += _solicitudesEntregadasIds.value.size - entregadas.size
+        _amigosIds.value = amigos.toSet()
+        _solicitudes.value = solicitudes
+        _solicitudesEnviadasIds.value = enviadas.toSet()
+        _solicitudesEntregadasIds.value = entregadas.toSet()
+        prefs?.let { p ->
+            val claves = p.all.keys.filter {
+                it == "amigos_ids" || it == "solicitudes_enviadas_ids" ||
+                    it == "solicitudes_entregadas_ids" || it == "solicitudes_json"
+            }
+            if (claves.isNotEmpty()) guardarEnPrefs()
+        }
+        return purgados
     }
 }

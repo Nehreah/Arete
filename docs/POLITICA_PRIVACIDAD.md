@@ -67,7 +67,7 @@ Desde **Perfil → Ajustes → Cuenta → Eliminar cuenta y datos**, Android det
 ## 7. Estándares de Seguridad Infantil y Convivencia Comunitaria
 
 1. **Tolerancia Cero ante CSAM/CSAE:** Aréte prohíbe de forma absoluta e incondicional cualquier contenido de abuso o explotación infantil.
-2. **Mecanismos de Bloqueo y Denuncia:** Dentro de la aplicación, cada usuario dispone de herramientas para bloquear de forma inmediata a cualquier par y reportar contenidos no deseados en la red local, o enviar denuncias a: **`politicaarete@gmail.com`** con el asunto `[DENUNCIA CSAM]`.
+2. **Mecanismos de Bloqueo y Denuncia:** Dentro de la aplicación, cada usuario dispone de herramientas para bloquear de forma inmediata a cualquier par. El envío de reportes solo está disponible para reportar miembros en comunidades y eventos: allí el reporte se guarda localmente y se intenta entregar por la red P2P a los administradores o moderadores del espacio, que pueden retirar contenido o miembros. En perfiles, mensajes, chats y murales el envío de reportes no está disponible. No existe un servicio central de reportes ni se garantizan plazos de respuesta. Ante casos de abuso o explotación infantil, acude a las autoridades y organismos oficiales de protección infantil.
 
 ---
 
@@ -75,5 +75,5 @@ Desde **Perfil → Ajustes → Cuenta → Eliminar cuenta y datos**, Android det
 
 Aréte es Software Libre disponible para auditoría, modificación y redistribución bajo los términos de la **GNU General Public License v3.0**.
 
-- **Código fuente:** Repositorio de código abierto del proyecto Aréte para Android (F-Droid).
-- **Contacto oficial para privacidad y solicitudes:** **`politicaarete@gmail.com`**
+- **Código fuente:** [Repositorio de código abierto de Aréte](https://github.com/Nehreah/Arete) para Android (F-Droid).
+- **Contacto del proyecto:** no existe un canal central de moderación ni un correo de reportes; para asuntos del código abierto usa el gestor de issues del repositorio. El borrado de datos locales se realiza desde la propia aplicación.

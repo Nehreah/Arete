@@ -10,7 +10,8 @@ import com.renea.arete_social.domain.repository.RepositorioModeracion
 class RepositorioModeracionLocal(
     context: Context? = null,
     private val miUsuarioIdProveedor: (() -> String?)? = null,
-    prefsOverride: SharedPreferences? = null
+    prefsOverride: SharedPreferences? = null,
+    private val onUsuarioBloqueado: (suspend (String) -> Unit)? = null
 ) : RepositorioModeracion {
 
     private val prefs: SharedPreferences? =
@@ -33,6 +34,7 @@ class RepositorioModeracionLocal(
         val actual = prefs?.getStringSet(clave, emptySet())?.toMutableSet() ?: mutableSetOf()
         actual.add(usuarioId)
         prefs?.edit()?.putStringSet(clave, actual)?.apply()
+        onUsuarioBloqueado?.invoke(usuarioId)
         return Result.success(Unit)
     }
 

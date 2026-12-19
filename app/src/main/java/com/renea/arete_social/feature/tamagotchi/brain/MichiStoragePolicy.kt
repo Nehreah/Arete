@@ -17,3 +17,12 @@ internal object MichiStoragePolicy {
     fun canAccess(isOwner: Boolean, foreground: Boolean, owner: String, petOwner: String, session: String?): Boolean =
         isOwner && foreground && owner.isNotBlank() && petOwner == owner && session == owner
 }
+
+/** Session-wide blocked-user predicate for local Michi stores. */
+internal object MichiBloqueo {
+    @Volatile
+    var esUsuarioBloqueado: (String) -> Boolean = { false }
+
+    fun bloqueado(usuarioId: String?): Boolean =
+        !usuarioId.isNullOrBlank() && runCatching { esUsuarioBloqueado(usuarioId) }.getOrDefault(false)
+}

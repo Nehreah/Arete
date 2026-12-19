@@ -156,7 +156,7 @@ fun DialogoReportar(
                     }
                 }
 
-                // Aviso de prioridad para abuso infantil / CSAM
+                // Aviso sobre abuso infantil / CSAM: sin promesas de acción central inexistente
                 if (motivoSeleccionado == MotivoReporte.ABUSO_INFANTIL) {
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
@@ -164,8 +164,8 @@ fun DialogoReportar(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "🚨 PRIORIDAD MÁXIMA - TOLERANCIA CERO A CSAM:\n" +
-                                "Las denuncias de abuso o pornografía infantil se procesan de forma inmediata con remoción expedita, bloqueo irreversible de la cuenta y notificación a las autoridades pertinentes (NCMEC, Te Protejo y Policía Judicial).",
+                            text = "🚨 TOLERANCIA CERO A CSAM/CSAE:\n" +
+                                "Aréte no cuenta con un equipo central de moderación ni notifica automáticamente a autoridades. Los reportes comunitarios se dirigen a los moderadores de la comunidad o evento correspondiente, que pueden retirar contenido o miembros. Si hay riesgo actual o material de abuso infantil, acude de inmediato a las autoridades locales (emergencias/policía) y a organismos oficiales como NCMEC o Te Protejo.",
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -176,7 +176,7 @@ fun DialogoReportar(
                 }
 
                 Text(
-                    text = "🔒 Tu reporte es confidencial. Nuestro equipo de moderación revisará la situación en un plazo máximo de 24 horas (prioridad inmediata en seguridad infantil).",
+                    text = "⚠️ No existe un servicio central de moderación ni se garantizan plazos de respuesta. En comunidades y eventos, el reporte se guarda localmente y se intenta entregar por la red P2P a los administradores/moderadores de ese espacio cuando están cerca; en perfiles, mensajes y murales el envío de reportes no está disponible. Si decides bloquear, se borrarán localmente los datos de este usuario y el bloqueo se aplicará en perfiles, mensajes, eventos, comunidades y publicaciones.",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                     lineHeight = 15.sp
@@ -207,7 +207,7 @@ fun DialogoReportar(
                 onClick = { onConfirmar(motivoSeleccionado, descripcion, bloquearTambien) }
             ) {
                 Text(
-                    text = "Enviar reporte",
+                    text = "Registrar reporte",
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -238,8 +238,10 @@ fun DialogoConfirmarBloqueo(
                 text = "Al bloquear a esta persona:\n" +
                     "• No podrán enviarse mensajes directos.\n" +
                     "• No podrán verse mutuamente en el radar de cercanía ni en el mapa.\n" +
-                    "• Se cancelarán las solicitudes y encuentros activos.\n\n" +
-                    "Puedes revertir esta acción en cualquier momento desde su perfil.",
+                    "• Se cancelarán las solicitudes y encuentros activos.\n" +
+                    "• El bloqueo se aplica en eventos, comunidades y publicaciones de otros espacios.\n" +
+                    "• Se borrarán de este dispositivo los datos locales asociados a esta persona.\n\n" +
+                    "Puedes revertir el bloqueo desde su perfil, pero los datos ya borrados no se recuperarán.",
                 fontSize = 13.sp,
                 lineHeight = 18.sp
             )

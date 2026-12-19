@@ -23,10 +23,15 @@ import com.renea.arete_social.domain.model.Ubicacion
 import com.renea.arete_social.domain.proximity.DetectorProximidad
 import com.renea.arete_social.domain.repository.RepositorioUsuarios
 import com.renea.arete_social.domain.util.distanciaMetros
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -52,8 +57,31 @@ class ProximityManagerGps(
     var ultimaUbicacionConocida: Ubicacion? = null
         private set
 
+    /** Última posición ya entregada a los colectores, para no repetir el mismo fix. */
+    @Volatile
+    private var ultimaEmitida: Ubicacion? = null
+
+    private val alcanceUbicacion = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /**
+     * Un único registro de proveedores compartido por todos los suscriptores (mapa, mascota,
+     * descubrimiento…). Antes cada `collect` volvía a pedir FUSED/GPS/NETWORK/PASSIVE al sistema.
+     */
+    private val ubicacionCompartida: Flow<Ubicacion> by lazy {
+        ubicacionPropiaBase().shareIn(
+            alcanceUbicacion,
+            SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L, replayExpirationMillis = 0L),
+            replay = 1
+        )
+    }
+
+    override fun ubicacionPropia(): Flow<Ubicacion> = ubicacionCompartida
+
     @SuppressLint("MissingPermission")
-    override fun ubicacionPropia(): Flow<Ubicacion> = callbackFlow {
+    private fun ubicacionPropiaBase(): Flow<Ubicacion> = callbackFlow {
+        // Al (re)iniciar la colección hay que permitir reemitir la última posición conocida
+        // aunque coincida con la de una colección anterior ya cerrada.
+        ultimaEmitida = null
         val tienePermiso = ContextCompat.checkSelfPermission(
             context, Manifest.permission.ACCESS_FINE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(
@@ -79,6 +107,11 @@ class ProximityManagerGps(
                 precisionMetros = if (loc.hasAccuracy()) loc.accuracy else null
             )
             ultimaUbicacionConocida = ubi
+            val previa = ultimaEmitida
+            if (previa != null && previa.latitud == ubi.latitud && previa.longitud == ubi.longitud &&
+                previa.timestamp == ubi.timestamp
+            ) return
+            ultimaEmitida = ubi
             trySend(ubi)
         }
 
@@ -112,8 +145,9 @@ class ProximityManagerGps(
             }
         }
 
+        var proveedoresRegistrados: Set<String>? = null
+
         fun registrarProveedores() {
-            runCatching { lm.removeUpdates(listener) }
             val proveedores = buildList {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                     runCatching { lm.hasProvider(LocationManager.FUSED_PROVIDER) }.getOrDefault(false)
@@ -126,6 +160,11 @@ class ProximityManagerGps(
                     add(LocationManager.PASSIVE_PROVIDER)
                 }
             }.distinct()
+            // Evitar desregistrar/registrar y volver a pedir un fix si el sistema solo
+            // notifica un cambio que no altera el conjunto de proveedores disponibles.
+            if (proveedores.toSet() == proveedoresRegistrados) return
+            proveedoresRegistrados = proveedores.toSet()
+            runCatching { lm.removeUpdates(listener) }
 
             var algunoRegistrado = false
             for (prov in proveedores) {

@@ -11,7 +11,7 @@ object AjustesParche {
     private const val ESTADO = "estado_texto"
     private const val ESTADO_HASTA = "estado_hasta"
     private const val ESTADO_REVISION = "estado_revision"
-    const val DURACION_ESTADO_MS = 24L * 60L * 60L * 1000L
+    const val DURACION_ESTADO_MS = EstadoPublicoMichi.DURACION_MS
 
     fun activado(context: Context): Boolean = prefs(context).getBoolean(ACTIVADO, false)
     fun definirActivado(context: Context, activo: Boolean) {

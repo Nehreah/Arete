@@ -3,7 +3,7 @@ package com.renea.arete_social.gui.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.flow.first
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,7 +72,7 @@ fun AreteNavHost(
         }
     )
 
-    val estadoSesion by sesionViewModel.estado.collectAsState()
+    val estadoSesion by sesionViewModel.estado.collectAsStateWithLifecycle()
     var onboardingCompletado by remember {
         mutableStateOf(com.renea.arete_social.feature.auth.GestorSesionLocal.estaOnboardingCompletado())
     }
@@ -85,16 +85,18 @@ fun AreteNavHost(
         }
     }
 
-    LaunchedEffect(estadoSesion, onboardingCompletado) {
-        if (estadoSesion is SesionUiState.Autenticado &&
-            (onboardingCompletado || com.renea.arete_social.feature.auth.GestorSesionLocal.estaOnboardingCompletado())
-        ) {
-            contenedor.iniciarMesh()
+    LaunchedEffect(contenedor, sesionViewModel, onboardingCompletado) {
+        sesionViewModel.estado.collect { sesion ->
+            if (sesion is SesionUiState.Autenticado &&
+                (onboardingCompletado || com.renea.arete_social.feature.auth.GestorSesionLocal.estaOnboardingCompletado())
+            ) {
+                contenedor.iniciarMesh()
+            }
         }
     }
 
-    val notifActiva by contenedor.gestorLlamadas.notificacionActiva.collectAsState()
-    val llamadaActual by contenedor.gestorLlamadas.llamadaActual.collectAsState()
+    val notifActiva by contenedor.gestorLlamadas.notificacionActiva.collectAsStateWithLifecycle()
+    val llamadaActual by contenedor.gestorLlamadas.llamadaActual.collectAsStateWithLifecycle()
 
     Box(modifier = Modifier.fillMaxSize()) {
         NavHost(navController = navController, startDestination = inicio) {
@@ -125,6 +127,7 @@ fun AreteNavHost(
                 com.renea.arete_social.gui.auth.BienvenidaScreen(
                     petRepository = contenedor.petRepository,
                     usuarioId = usuarioId,
+                    guardarAvatar = contenedor::guardarAvatarDeBienvenida,
                     onCompletado = {
                         onboardingCompletado = true
                         navController.navigate(Mapa) {
@@ -138,6 +141,7 @@ fun AreteNavHost(
                 com.renea.arete_social.gui.auth.BienvenidaScreen(
                     petRepository = contenedor.petRepository,
                     usuarioId = (estadoSesion as? SesionUiState.Autenticado)?.usuarioId ?: "invitado-local",
+                    guardarAvatar = contenedor::guardarAvatarDeBienvenida,
                     onCompletado = {
                         navController.navigate(Mapa) { popUpTo(Login) { inclusive = true } }
                     }
@@ -148,6 +152,7 @@ fun AreteNavHost(
                 com.renea.arete_social.gui.auth.BienvenidaScreen(
                     petRepository = contenedor.petRepository,
                     usuarioId = (estadoSesion as? SesionUiState.Autenticado)?.usuarioId ?: "invitado-local",
+                    guardarAvatar = contenedor::guardarAvatarDeBienvenida,
                     onCompletado = {
                         navController.navigate(Mapa) { popUpTo(Registro) { inclusive = true } }
                     }
@@ -217,7 +222,7 @@ fun AreteNavHost(
                 )
                 val comunidadesVm: ComunidadesViewModel = viewModel(
                     factory = viewModelFactory {
-                        initializer { ComunidadesViewModel(contenedor.repositorioComunidades, contenedor.communityMeshSyncManager) }
+                        initializer { ComunidadesViewModel(contenedor.repositorioComunidades, contenedor.sincronizacionComunidades) }
                     }
                 )
                 val perfilVm: PerfilViewModel = viewModel(
@@ -234,6 +239,7 @@ fun AreteNavHost(
                                 repositorioAmistades = contenedor.modulo.amistades,
                                 repositorioPublicaciones = contenedor.modulo.publicacionesPerfil,
                                 cachePerfil = contenedor.cachePerfil,
+                                mediosPerfil = contenedor.mediosDelPerfil,
                                 cifradorE2ee = contenedor.cifradorE2ee,
                                 cacheUsuariosLocal = contenedor.cacheUsuarios,
                                 onPerfilGuardado = { contenedor.gestorPerfilBle.emitirPerfilActualizado() }
@@ -264,7 +270,7 @@ fun AreteNavHost(
                                 repositorio = contenedor.libreria,
                                 usuarioId = usuarioId,
                                 esInvitado = esInvitadoSesion,
-                                cachePerfil = contenedor.cachePerfil,
+                                actualizarCopiaDeObras = { id, obras -> contenedor.cachePerfil.actualizarMisObras(id, obras) },
                                 onPerfilGuardado = { contenedor.gestorPerfilBle.emitirPerfilActualizado() }
                             )
                         }
@@ -301,7 +307,7 @@ fun AreteNavHost(
                     onCerrarSesion = {
                         onboardingCompletado = false
                         contenedor.detenerMesh()
-                        sesionViewModel.cerrarSesion(cacheUsuariosLocal = contenedor.cacheUsuarios)
+                        sesionViewModel.cerrarSesion(limpiarCacheUsuarios = contenedor.cacheUsuarios::limpiar)
                         navController.navigate(Bienvenida) { popUpTo(Mapa) { inclusive = true } }
                     },
                     onEliminarCuenta = {

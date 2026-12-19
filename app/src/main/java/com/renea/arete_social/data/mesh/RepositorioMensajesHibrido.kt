@@ -124,9 +124,21 @@ class RepositorioMensajesHibrido(
                 if (n > 0) runCatching { republicarPendientesPorMesh() }
             }
         }
+        // Despertar guiado por la próxima fecha de reintento: sin sondeo fijo cada 5 s.
         scope.launch {
+            val outbox = gestorOutboxLocal
             while (true) {
-                delay(5_000L)
+                val conectado = messageRouter.peersConectados.value > 0
+                val miId = miUsuarioIdProveedor()
+                val proximo = if (conectado && miId != null && outbox != null) {
+                    runCatching { outbox.proximoVencimientoOutbox(miId) }.getOrNull()
+                } else null
+                val espera = if (conectado && proximo != null) {
+                    (proximo - System.currentTimeMillis()).coerceIn(500L, 60_000L)
+                } else {
+                    60_000L
+                }
+                delay(espera)
                 if (messageRouter.peersConectados.value > 0) runCatching { republicarPendientesPorMesh() }
             }
         }
@@ -670,6 +682,9 @@ class RepositorioMensajesHibrido(
 
         // null para general/salas/eventos: NUNCA se inventa un destinatario.
         val destinatario = obtenerDestinatarioChatDirecto(chatId, remitenteId)
+        if (destinatario != null && estaBloqueado(destinatario)) {
+            throw IllegalStateException("No puedes enviar mensajes a un usuario bloqueado.")
+        }
         chatsSeguidos.add(remitenteId to chatId)
 
         // El chat directo requiere cifrado incluso para texto que parece una señal de control.

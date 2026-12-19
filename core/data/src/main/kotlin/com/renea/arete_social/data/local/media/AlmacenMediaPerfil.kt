@@ -9,6 +9,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import com.renea.arete_social.domain.repository.AlmacenFotosBitacora
+import com.renea.arete_social.domain.repository.MediosDelPerfil
 import com.renea.arete_social.domain.model.ProtocoloPerfilMediaBle.MAX_FOTO_BITACORA_LAN_BYTES
 import com.renea.arete_social.domain.util.toHex
 
@@ -17,7 +18,7 @@ import com.renea.arete_social.domain.util.toHex
  * Evita almacenar cadenas Base64 en SharedPreferences o SQLite, eliminando problemas de
  * consumo de memoria y cuellos de botella en Coil.
  */
-object AlmacenMediaPerfil : AlmacenFotosBitacora {
+object AlmacenMediaPerfil : AlmacenFotosBitacora, MediosDelPerfil {
     private const val MAX_BYTES_IMAGEN_LEGADA = 8 * 1024 * 1024
 
     private var directorioBase: File? = null
@@ -68,6 +69,9 @@ object AlmacenMediaPerfil : AlmacenFotosBitacora {
      * - Avatar: máx 96×96 px, JPEG calidad 70 (~3–5 KB)
      * - Portada: máx 320×120 px, JPEG calidad 65 (~8–12 KB)
      */
+    override fun guardarRutaImagen(bytes: ByteArray, esAvatar: Boolean, extension: String): String =
+        guardarImagen(bytes, esAvatar, extension).rutaArchivo
+
     fun guardarImagen(bytes: ByteArray, esAvatar: Boolean, extension: String = "jpg"): ResultadoMedia {
         val dir = obtenerDirectorio()
         val hashOriginal = calcularHashSha256(bytes)
@@ -267,7 +271,7 @@ object AlmacenMediaPerfil : AlmacenFotosBitacora {
      * Obtiene el hash SHA-256 de la miniatura correspondiente al archivo dado.
      * Si el archivo ya es miniatura o si no existe, la genera en disco y devuelve su hash.
      */
-    fun obtenerOGenerarHashMiniatura(rutaArchivo: String, esAvatar: Boolean): String? {
+    override fun obtenerOGenerarHashMiniatura(rutaArchivo: String, esAvatar: Boolean): String? {
         return runCatching {
             val base = directorioBase?.canonicalFile ?: return@runCatching null
             val f = archivoImagenLocal(rutaArchivo)?.takeIf { it.parentFile == base } ?: return@runCatching null

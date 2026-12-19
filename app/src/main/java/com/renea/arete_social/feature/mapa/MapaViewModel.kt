@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -74,12 +75,29 @@ class MapaViewModel(
     private var eventosCerca: List<Evento> = emptyList()
     private var obrasCercanas: List<com.renea.arete_social.domain.model.ObraLibreria> = emptyList()
     private var hayUbicacion = false
+    @Volatile private var ultimaLoc: Ubicacion? = null
+    private var jobExpiracionUbicacion: Job? = null
+
+    /** Programa una única alarma para cuando la ubicación actual deje de ser reciente. */
+    private fun programarExpiracionUbicacion(ubicacion: Ubicacion) {
+        jobExpiracionUbicacion?.cancel()
+        jobExpiracionUbicacion = viewModelScope.launch {
+            val venceEn = ubicacion.timestamp + 120_000L
+            val espera = venceEn - System.currentTimeMillis()
+            if (espera > 0L) delay(espera)
+            delay(50L)
+            if (ultimaLoc?.timestamp == ubicacion.timestamp && ultimaLoc?.esPosicionReciente() == false) {
+                ultimaLoc = null
+                actualizar { it.copy(ubicacionPropia = null) }
+            }
+        }
+    }
 
     /** Llamar solo después de que la UI haya confirmado el permiso de ubicación. */
     fun iniciar() {
         if (trabajos.isNotEmpty()) return
 
-        var ultimaLoc = GestorSesionLocal.obtenerUltimaUbicacion()?.takeIf { it.esPosicionReciente() }
+        ultimaLoc = GestorSesionLocal.obtenerUltimaUbicacion()?.takeIf { it.esPosicionReciente() }
 
         iniciarServiciosDeDescubrimiento()
         refrescarObrasCercanas(emptyList())
@@ -88,6 +106,7 @@ class MapaViewModel(
         hayUbicacion = true
         ultimaLoc?.let { locPrevia ->
             actualizar { it.copy(ubicacionPropia = locPrevia) }
+            programarExpiracionUbicacion(locPrevia)
         }
         refrescarCercanos()
 
@@ -104,6 +123,7 @@ class MapaViewModel(
                     }
                     ultimaLoc = ubicacion
                     hayUbicacion = true
+                    programarExpiracionUbicacion(ubicacion)
                     GestorSesionLocal.guardarUltimaUbicacion(ubicacion.latitud, ubicacion.longitud, ubicacion.timestamp)
                     servicioRegionActual?.actualizar(ubicacion)
                     actualizar { it.copy(ubicacionPropia = ubicacion) }
@@ -125,16 +145,6 @@ class MapaViewModel(
                     servicioDescubrimiento?.let { runCatching { it.registrarCercanos(ubicacion, lugaresCerca, eventosCerca) } }
                     recomponer()
                 }
-        }
-
-        trabajos += viewModelScope.launch {
-            while (isActive) {
-                delay(10_000L)
-                if (ultimaLoc?.esPosicionReciente() == false) {
-                    ultimaLoc = null
-                    actualizar { it.copy(ubicacionPropia = null) }
-                }
-            }
         }
 
         trabajos += viewModelScope.launch {
@@ -170,11 +180,26 @@ class MapaViewModel(
             trabajos += viewModelScope.launch {
                 runCatching { servicio.iniciar() }
                 // Lo vencido debe desaparecer del mapa aunque la persona no se mueva.
-                while (isActive) {
-                    delay(REEVALUACION_VENCIMIENTOS_MS)
-                    runCatching { servicio.refrescar() }
-                    // Con internet, lo recibido por pase se comprueba contra el servidor (olvida lo que no existe).
-                    servicioPases?.let { runCatching { it.verificarPendientes() } }
+                // Programar la próxima alarma solo si algo realmente vence o falta verificar.
+                servicio.visibles.collectLatest { visibles ->
+                    while (isActive) {
+                        val ahora = System.currentTimeMillis()
+                        val venceAlguno = visibles.mapNotNull { it.venceEn }
+                            .filter { it > ahora }
+                            .minOrNull()
+                        val hayPasesPendientes = (servicioPases?.cantidadPendientes ?: 0) > 0
+                        val proximo = listOfNotNull(
+                            venceAlguno,
+                            if (hayPasesPendientes) ahora + REEVALUACION_VENCIMIENTOS_MS else null
+                        ).minOrNull() ?: return@collectLatest
+                        delay((proximo - ahora).coerceAtLeast(250L))
+                        runCatching { servicio.refrescar() }
+                        if ((servicioPases?.cantidadPendientes ?: 0) > 0) {
+                            // Con internet, lo recibido por pase se comprueba contra el servidor
+                            // (olvida lo que no existe).
+                            servicioPases?.let { runCatching { it.verificarPendientes() } }
+                        }
+                    }
                 }
             }
         }
@@ -317,6 +342,8 @@ class MapaViewModel(
     }
 
     fun detener() {
+        jobExpiracionUbicacion?.cancel()
+        jobExpiracionUbicacion = null
         jobRefrescarObras?.cancel()
         jobRefrescarObras = null
         jobRefrescarCercanos?.cancel()

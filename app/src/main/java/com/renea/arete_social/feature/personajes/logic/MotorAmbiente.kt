@@ -1,6 +1,6 @@
 package com.renea.arete_social.feature.personajes.logic
 
-import com.renea.arete_social.data.crypto.GestorIdentidadEcdsa
+import com.renea.arete_social.domain.crypto.FirmaIdentidadLocal
 import com.renea.arete_social.feature.personajes.data.RepositorioPersonajes
 import com.renea.arete_social.feature.personajes.model.Recuerdo
 import com.renea.arete_social.feature.personajes.model.Relacion
@@ -39,7 +39,7 @@ class MotorAmbiente(
     var miPersonaje: PersonajeEnAmbiente,
     private val esAmigo: (ownerId: String) -> Boolean = { true },
     private val esBloqueado: (ownerId: String) -> Boolean = { false },
-    private val gestorIdentidad: GestorIdentidadEcdsa? = null,
+    private val gestorIdentidad: FirmaIdentidadLocal? = null,
     private val repoPersonajes: RepositorioPersonajes? = null
 ) {
     private val _participantes = mutableMapOf<String, PersonajeEnAmbiente>()

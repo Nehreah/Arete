@@ -10,7 +10,7 @@ import com.renea.arete_social.domain.util.toHex
 import com.renea.arete_social.domain.model.ArchivoComunidad
 import com.renea.arete_social.domain.model.FotoPublicacionLan
 import com.renea.arete_social.domain.model.PublicacionMuro
-import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
+import com.renea.arete_social.data.local.mural.GestorMuroComunidades
 import com.renea.arete_social.gui.comunidad.archivoComunitarioLocal
 import io.mockk.coEvery
 import io.mockk.every

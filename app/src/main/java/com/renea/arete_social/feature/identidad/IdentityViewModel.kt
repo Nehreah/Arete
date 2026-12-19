@@ -2,7 +2,7 @@ package com.renea.arete_social.feature.identidad
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.renea.arete_social.data.identity.IdentityManager
+import com.renea.arete_social.domain.repository.IdentidadDeCuenta
 import com.renea.arete_social.domain.util.toHex
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +33,7 @@ sealed class IdentidadUiState {
 }
 
 /**
- * ViewModel que media entre [IdentityManager] y la UI.
+ * ViewModel que media entre [IdentidadDeCuenta] y la UI.
  *
  * Reglas de seguridad que debe respetar este ViewModel:
  * - **Nunca** almacena ni expone la clave privada IK.
@@ -42,7 +42,7 @@ sealed class IdentidadUiState {
  * - Todas las operaciones costosas se ejecutan en [Dispatchers.Default].
  */
 class IdentityViewModel(
-    private val identityManager: IdentityManager,
+    private val identityManager: IdentidadDeCuenta,
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
 

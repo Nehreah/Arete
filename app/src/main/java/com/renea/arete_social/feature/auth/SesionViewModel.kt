@@ -1,5 +1,8 @@
 package com.renea.arete_social.feature.auth
 
+import com.renea.arete_social.domain.crypto.IdentidadMeshActiva
+import com.renea.arete_social.domain.repository.CambiosChatsDirectos
+
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.renea.arete_social.domain.crypto.CifradorE2ee
@@ -24,7 +27,7 @@ class SesionViewModel(
     private val repositorioAutenticacion: RepositorioAutenticacion? = null,
     private val repositorioUsuarios: RepositorioUsuarios? = null,
     private val cifradorE2ee: CifradorE2ee? = null,
-    private val gestorIdentidad: com.renea.arete_social.data.crypto.GestorIdentidadEcdsa? = null
+    private val gestorIdentidad: IdentidadMeshActiva? = null
 ) : ViewModel() {
 
 
@@ -195,8 +198,8 @@ class SesionViewModel(
 
     fun cerrarSesion(
         @Suppress("UNUSED_PARAMETER")
-        gestorOutboxLocal: com.renea.arete_social.data.local.outbox.GestorOutboxLocal? = null,
-        cacheUsuariosLocal: com.renea.arete_social.data.local.perfil.CacheUsuariosLocal? = null
+        gestorOutboxLocal: CambiosChatsDirectos? = null,
+        limpiarCacheUsuarios: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
             repositorioAutenticacion?.let { runCatching { it.cerrarSesion() } }
@@ -204,7 +207,7 @@ class SesionViewModel(
             GestorAmistades.limpiar()
             GestorPerfilEfemero.limpiar()
             GestorPerfilDatosTemporales.limpiar()
-            cacheUsuariosLocal?.limpiar()
+            limpiarCacheUsuarios?.invoke()
             _estado.value = SesionUiState.Inactivo
         }
     }

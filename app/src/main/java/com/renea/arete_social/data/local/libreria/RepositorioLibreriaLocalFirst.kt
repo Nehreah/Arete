@@ -30,7 +30,8 @@ class RepositorioLibreriaLocalFirst(
     private val context: Context,
     private val cachePerfil: CachePerfilLocal? = null,
     private val remoteRepo: RepositorioLibreria? = null,
-    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
+    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
+    private val esUsuarioBloqueado: (String) -> Boolean = { false }
 ) : RepositorioLibreria {
 
     private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(
@@ -97,32 +98,39 @@ class RepositorioLibreriaLocalFirst(
     }.filter { it.isNotBlank() }.distinct()
 
     private fun obtenerObrasLocales(autorId: String): List<ObraLibreria> = synchronized(this) {
+        if (almacenBloqueado(autorId)) return emptyList()
         val aliases = aliasesDe(autorId)
         val guardadas = aliases.flatMap { id ->
             val raw = prefs.getString(CLAVE_OBRAS_PREFIJO + id, null) ?: return@flatMap emptyList()
             runCatching { json.decodeFromString<List<ObraLibreriaPayload>>(raw) }
                 .getOrDefault(emptyList())
                 .map { it.toDomain() }
-        }.distinctBy { it.id }
+        }.filterNot { almacenBloqueado(it.autorId) }.distinctBy { it.id }
         if (guardadas.isNotEmpty()) return guardadas
 
         // Fallback 1: revisar si cachePerfil tiene snapshot de mis obras
         for (id in aliases) {
             val snapshotObras = cachePerfil?.miSnapshot(id)?.aObras()
             if (!snapshotObras.isNullOrEmpty()) {
-                guardarObrasLocales(autorId, snapshotObras)
-                return snapshotObras
+                val visibles = snapshotObras.filterNot { almacenBloqueado(it.autorId) }
+                guardarObrasLocales(autorId, visibles)
+                return visibles
             }
         }
         // Fallback 2: revisar si cachePerfil tiene snapshot recibido de este autor vía Bluetooth/mesh
         for (id in aliases) {
             val snapshotRecibido = cachePerfil?.recibido(id)?.aObras()
             if (!snapshotRecibido.isNullOrEmpty()) {
-                return snapshotRecibido
+                return snapshotRecibido.filterNot { almacenBloqueado(it.autorId) }
             }
         }
         return emptyList()
     }
+
+    private fun almacenBloqueado(autorId: String): Boolean =
+        autorId.isNotBlank() && (esUsuarioBloqueado(autorId) ||
+            resolverIdentidad?.usuarioDe(autorId)?.let(esUsuarioBloqueado) == true ||
+            resolverIdentidad?.ikDe(autorId)?.let(esUsuarioBloqueado) == true)
 
     private fun guardarObrasLocales(autorId: String, obras: List<ObraLibreria>) = synchronized(this) {
         val payloads = obras.map { it.toPayload() }
@@ -134,13 +142,14 @@ class RepositorioLibreriaLocalFirst(
     }
 
     override suspend fun listar(autorId: String): List<ObraLibreria> {
+        if (almacenBloqueado(autorId)) return emptyList()
         val locales = obtenerObrasLocales(autorId)
         val remoto = remoteRepo
         if (remoto != null) {
             val remotas = runCatching {
                 withTimeoutOrNull(1500L) { remoto.listar(autorId) }
-            }.getOrNull()
-            if (!remotas.isNullOrEmpty()) {
+            }.getOrNull()?.filterNot { almacenBloqueado(it.autorId) }.orEmpty()
+            if (remotas.isNotEmpty()) {
                 val combinadas = (locales + remotas).distinctBy { it.id }.sortedByDescending { it.creadaEn }
                 guardarObrasLocales(autorId, combinadas)
                 return combinadas
@@ -150,6 +159,7 @@ class RepositorioLibreriaLocalFirst(
     }
 
     override suspend fun crear(autorId: String, nueva: NuevaObra): ObraLibreria {
+        require(!almacenBloqueado(autorId)) { "No se pueden guardar obras de un usuario bloqueado." }
         val id = UUID.randomUUID().toString()
         val ahora = System.currentTimeMillis()
 
@@ -247,8 +257,10 @@ class RepositorioLibreriaLocalFirst(
         val resultado = mutableListOf<ObraLibreria>()
         val ahora = System.currentTimeMillis()
         for (autor in autoresIds) {
+            if (almacenBloqueado(autor)) continue
             val obras = obtenerObrasLocales(autor)
             for (o in obras) {
+                if (almacenBloqueado(o.autorId)) continue
                 val compartidaEn = o.compartidaMapaEn
                 if (compartidaEn != null && ahora - compartidaEn < LimitesLibreria.VIGENCIA_MAPA_MS) {
                     resultado.add(o)
@@ -257,9 +269,46 @@ class RepositorioLibreriaLocalFirst(
         }
         val remotas = remoteRepo?.let {
             runCatching { withTimeoutOrNull(1500L) { it.listarObrasCercanasMapa(autoresIds) } }.getOrNull()
-        } ?: emptyList()
+        }?.filterNot { almacenBloqueado(it.autorId) } ?: emptyList()
 
         return (resultado + remotas).distinctBy { it.id }
+    }
+
+    /** Borra de este dispositivo las obras, PDFs y preferencias del autor bloqueado. */
+    fun purgarDatosDeUsuario(esMismoUsuario: (String) -> Boolean): Int {
+        var eliminadas = 0
+        val clavesAfectadas = mutableListOf<String>()
+        val idsBloqueados = mutableSetOf<String>()
+        synchronized(this) {
+            val claves = prefs.all.keys.filter { it.startsWith(CLAVE_OBRAS_PREFIJO) }
+            for (clave in claves) {
+                val autorClave = clave.removePrefix(CLAVE_OBRAS_PREFIJO)
+                val raw = prefs.getString(clave, null) ?: continue
+                val lista = runCatching { json.decodeFromString<List<ObraLibreriaPayload>>(raw) }
+                    .getOrDefault(emptyList())
+                val filtradas = lista.filterNot { esMismoUsuario(it.autorId) }
+                val coincideAutor = esMismoUsuario(autorClave)
+                if (filtradas.size != lista.size || coincideAutor) {
+                    eliminadas += lista.size - filtradas.size
+                    if (coincideAutor || filtradas.isEmpty()) {
+                        prefs.edit().remove(clave).apply()
+                        if (coincideAutor) idsBloqueados += autorClave
+                    } else {
+                        prefs.edit().putString(clave, json.encodeToString(filtradas)).apply()
+                    }
+                    clavesAfectadas += autorClave
+                }
+                if (coincideAutor) idsBloqueados += autorClave
+            }
+        }
+        val raizPdfs = java.io.File(context.filesDir, "libreria_pdfs")
+        for (id in idsBloqueados.toSet() + clavesAfectadas) {
+            val dir = java.io.File(raizPdfs, id)
+            if (dir.exists() && dir.canonicalPath.startsWith(raizPdfs.canonicalPath)) {
+                dir.deleteRecursively()
+            }
+        }
+        return eliminadas
     }
 
     override suspend fun registrarLecturaObra(obraId: String, autorId: String, lectorId: String) {

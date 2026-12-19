@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
@@ -43,7 +44,8 @@ class WifiLanMeshBridge(
     private val verificarFirma: (datos: ByteArray, firmaBase64: String, clavePublicaBase64: String) -> Boolean,
     // S-02: TOFU — compara la clave pública del handshake con el pin almacenado del peer.
     private val validarClavePeer: ((peerId: String, clavePublicaBase64: String) -> Boolean?)? = null,
-    private val puedeAnunciar: () -> Boolean = { true }
+    private val puedeAnunciar: () -> Boolean = { true },
+    private val visibilidadFlujo: StateFlow<com.renea.arete_social.domain.model.Visibilidad>? = null
 ) : AutoCloseable {
     data class PeerLanInfo(
         val peer: WifiLanTransport.WifiLanPeer,
@@ -66,6 +68,7 @@ class WifiLanMeshBridge(
     private var watchdogJob: Job? = null
     private var reinicioJob: Job? = null
     private var revisionRedJob: Job? = null
+    private val despertarWatchdog = Channel<Unit>(Channel.CONFLATED)
     private var redesDelTransporte: Map<Network, DireccionesRedWifi>? = null
     @Volatile private var generacion = 0L
     private var anunciado = false
@@ -149,31 +152,61 @@ class WifiLanMeshBridge(
         }
 
         crearTransporte(id)
+        visibilidadFlujo?.let { flujo ->
+            scope.launch {
+                flujo.collect { despertarWatchdog.trySend(Unit) }
+            }
+        }
 
-        // Watchdog periódico: verifica alcance Wi-Fi y hace ping a peers inactivos.
+        // Watchdog dirigido por eventos/fechas límite: verifica alcance Wi-Fi y hace ping a peers inactivos.
         watchdogJob = scope.launch {
             while (isActive) {
-                delay(5_000L)
                 synchronized(this@WifiLanMeshBridge) {
                     if (anunciado != puedeAnunciar()) programarReinicio(generacion, 0L)
                 }
                 if (!estaEnWifi()) {
-                    peers.forEach { (id, info) -> remove(id, info) }
+                    peers.entries.map { it.key to it.value }.forEach { (id, info) -> remove(id, info) }
+                    actualizarDispositivos()
+                    // Respaldo lento por si el callback de red no está disponible en este dispositivo.
+                    withTimeoutOrNull(REDISPONIBLE_REINTENTO_MS) { despertarWatchdog.receive() }
                     continue
                 }
-                transport?.comprobarCandidatosNsd()
+                val actual = transport
+                if (actual != null) actual.comprobarCandidatosNsd()
                 val ahora = System.currentTimeMillis()
-                for ((peerId, peerInfo) in peers) {
-                    if (ahora - peerInfo.lastSeen > 20_000L) {
-                        val actual = transport ?: break
-                        if (actual.ping(peerInfo.peer)) {
-                            peerInfo.lastSeen = System.currentTimeMillis()
-                        } else {
+                for ((peerId, peerInfo) in peers.entries.map { it.key to it.value }) {
+                    if (ahora - peerInfo.lastSeen > PING_INACTIVO_MS) {
+                        if (actual != null) {
+                            if (actual.ping(peerInfo.peer)) {
+                                peerInfo.lastSeen = System.currentTimeMillis()
+                            } else {
+                                remove(peerId, peerInfo)
+                            }
+                        } else if (ahora - peerInfo.lastSeen > VENTANA_PEER_MS) {
                             remove(peerId, peerInfo)
                         }
                     }
                 }
                 actualizarDispositivos()
+                val ahoraFin = System.currentTimeMillis()
+                var proximo = Long.MAX_VALUE
+                if (actual?.tieneCandidatosNsdPendientes() == true) {
+                    proximo = ahoraFin + REVISION_CANDIDATOS_NSD_MS
+                }
+                for (peerInfo in peers.values) {
+                    val vence = if (actual != null) {
+                        peerInfo.lastSeen + PING_INACTIVO_MS + 1L
+                    } else {
+                        peerInfo.lastSeen + VENTANA_PEER_MS + 1L
+                    }
+                    if (vence < proximo) proximo = vence
+                }
+                if (proximo == Long.MAX_VALUE) {
+                    despertarWatchdog.receive()
+                } else {
+                    val espera = (proximo - ahoraFin).coerceAtLeast(1L)
+                    withTimeoutOrNull(espera) { despertarWatchdog.receive() }
+                }
             }
         }
     }
@@ -221,11 +254,12 @@ class WifiLanMeshBridge(
                 }
             },
             onFalloLocal = { programarReinicio(vigente, 10_000L) },
-            anunciar = anunciado
+            anunciar = anunciado,
+            onCandidatosNsdPendientes = { despertarWatchdog.trySend(Unit) }
         )
         transport = t
         t.start()
-
+        despertarWatchdog.trySend(Unit)
     }
 
     @Synchronized
@@ -262,6 +296,7 @@ class WifiLanMeshBridge(
     private fun registrarRuta(peer: WifiLanTransport.WifiLanPeer) {
         val info = PeerLanInfo(peer, System.currentTimeMillis())
         peers[peer.id] = info
+        despertarWatchdog.trySend(Unit)
         consecutiveSendFailures.remove(peer.id)
         actualizarDispositivos()
         val flow = flows.getOrPut(peer.id) { MutableSharedFlow(extraBufferCapacity = 128) }
@@ -350,5 +385,11 @@ class WifiLanMeshBridge(
         override fun estaConectado(): Boolean = connected && peers[info.peer.id] === info
     }
 
-    companion object { private const val TAG = "AntiRedWifiMesh" }
+    companion object {
+        private const val TAG = "AntiRedWifiMesh"
+        private const val PING_INACTIVO_MS = 20_000L
+        private const val VENTANA_PEER_MS = 25_000L
+        private const val REVISION_CANDIDATOS_NSD_MS = 5_000L
+        private const val REDISPONIBLE_REINTENTO_MS = 30_000L
+    }
 }

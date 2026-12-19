@@ -43,7 +43,6 @@ class MainActivity : ComponentActivity() {
         PreferenciaTemaApp.cargar()
 
         if (contenedor != null) {
-            com.renea.arete_social.feature.auth.GestorSesionLocal.inicializar(applicationContext)
             com.renea.arete_social.data.local.perfil.GestorInteresesUsuario.inicializar(applicationContext)
         }
 

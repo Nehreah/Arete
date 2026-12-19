@@ -128,6 +128,12 @@ class MatchCoordinator(
             if ("wifi" in transport.activeChannelsFor(peerId)) LiveMatchTiming.WIFI else LiveMatchTiming.BLUETOOTH
     }
 
+    fun hasLiveBluetoothFallback(peerId: String): Boolean {
+        if (_linkPreference.value != MatchLinkPreference.AUTO) return false
+        val channels = transport.activeChannelsFor(peerId)
+        return "ble" in channels && "wifi" !in channels
+    }
+
     /** ¿La última medición real del transporte fue APTA y reciente? Útil como diagnóstico opcional. */
     fun gateOpen(): Boolean = NearbyGate.isOpen(SpikeReport.fromText(store.loadSpike()), wallMs())
     fun lastSpike(): SpikeReport? = SpikeReport.fromText(store.loadSpike())
@@ -331,12 +337,14 @@ class MatchCoordinator(
                 }
                 val previous = lastLiveSnapshot
                 if (previous != null && (snapshot.elapsedMs < previous.elapsedMs ||
+                        previous.timing == LiveMatchTiming.BLUETOOTH && snapshot.timing != previous.timing ||
                         previous.status != CompetitiveStatus.Running && snapshot.status == CompetitiveStatus.Running)
                 ) return@withLock
                 val isFinal = snapshot.status != CompetitiveStatus.Running
+                val timingChanged = previous != null && previous.timing != snapshot.timing
                 // Un final nunca se descarta por el acelerador: es el único paquete que detiene la
                 // partida del invitado y ya no habrá otro intento desde el bucle de captura.
-                if (isFinal) {
+                if (isFinal || timingChanged) {
                     lastImportantLiveStateSentAt = now
                 } else if (important) {
                     if (now - lastImportantLiveStateSentAt < LIVE_IMPORTANT_MIN_GAP_MS) {
@@ -484,7 +492,8 @@ class MatchCoordinator(
                         val snapFinal = snap.status == CompetitiveStatus.WonPlayer || snap.status == CompetitiveStatus.WonRival
                         val stale = prev != null && (
                             (prevFinal && !snapFinal) ||
-                                snap.elapsedMs < prev.elapsedMs
+                                snap.elapsedMs < prev.elapsedMs ||
+                                prev.timing == LiveMatchTiming.BLUETOOTH && snap.timing != prev.timing
                             )
                         if (!stale) _liveSnapshots.value = snap
                         if (mach.phase != prevPhase) publish(mach)

@@ -47,8 +47,23 @@ class RepositorioEventosLocalFirst(
     private val almacenMedia: AlmacenMediaPerfil? = null,
     private val repositorioUsuarios: RepositorioUsuarios? = null,
     private val miUsuarioId: (() -> String?)? = null,
-    private val puedeVerEvento: suspend (EventEntity, String) -> Boolean = { _, _ -> true }
+    private val puedeVerEvento: suspend (EventEntity, String) -> Boolean = { _, _ -> true },
+    private val esUsuarioBloqueado: (String) -> Boolean = { false }
 ) : RepositorioEventos {
+
+    private fun bloqueado(usuarioId: String?): Boolean {
+        if (usuarioId.isNullOrBlank()) return false
+        if (runCatching { esUsuarioBloqueado(usuarioId) }.getOrDefault(false)) return true
+        val resuelto = runCatching { resolverIdentidad?.usuarioDe(usuarioId) }.getOrNull()
+        return resuelto != null && resuelto != usuarioId &&
+            runCatching { esUsuarioBloqueado(resuelto) }.getOrDefault(false)
+    }
+
+    private fun eventoBloqueado(entity: EventEntity): Boolean =
+        bloqueado(entity.organizerIkHex) || bloqueado(resolverIdentidad?.usuarioDe(entity.organizerIkHex))
+
+    private fun participantesVisibles(participantes: List<EventParticipantEntity>): List<EventParticipantEntity> =
+        participantes.filterNot { bloqueado(it.usuarioId) || bloqueado(resolverIdentidad?.usuarioDe(it.usuarioId)) }
 
     private val eventDao = database.eventDao()
     private val participantDao = database.eventParticipantDao()
@@ -75,6 +90,7 @@ class RepositorioEventosLocalFirst(
         visibilidad: VisibilidadEvento,
         fotoUrl: String?
     ): Evento {
+        require(!bloqueado(creadorId)) { "Esta cuenta está bloqueada en este dispositivo." }
         require(ubicacion == null || coordenadasValidas(ubicacion.latitud, ubicacion.longitud)) { "La ubicación no es válida." }
         val visibilidadStr = VisibilidadEvento.efectiva(comunidadId, visibilidad).name
         val localEvent = localRepo.createEvent(
@@ -114,21 +130,21 @@ class RepositorioEventosLocalFirst(
 
     override suspend fun obtenerPorId(id: String): Evento? {
         val local = eventDao.getEvent(id)
-        if (local != null) return local.takeIf { esVisible(it) }?.let { entityToDomain(it) }
+        if (local != null) return local.takeIf { esVisible(it) && !eventoBloqueado(it) }?.let { entityToDomain(it) }
         return remoteRepo?.let { remote ->
             runCatching { withTimeoutOrNull(1500L) { remote.obtenerPorId(id) } }.getOrNull()
-        }
+        }?.takeUnless { bloqueado(it.creadorId) }
     }
 
     override fun observarEvento(id: String): Flow<Evento?> = flow {
         val cuenta = miUsuarioId?.invoke()?.let(::cuentaRsvp)
         val evento = eventDao.observeEvent(id)
         emitAll(if (cuenta == null) {
-            evento.map { entity -> entity?.takeIf { esVisible(it) }?.let { entityToDomain(it, null) } }
+            evento.map { entity -> entity?.takeIf { esVisible(it) && !eventoBloqueado(it) }?.let { entityToDomain(it, null) } }
         } else {
             evento.combine(rsvpDao.observar(cuenta, id)) { entity, solicitud ->
                 val solicitudDeSesion = solicitud.takeIf { miUsuarioId?.invoke()?.let(::cuentaRsvp) == cuenta }
-                entity?.takeIf { esVisible(it) }?.let { entityToDomain(it, solicitudDeSesion) }
+                entity?.takeIf { esVisible(it) && !eventoBloqueado(it) }?.let { entityToDomain(it, solicitudDeSesion) }
             }
         })
     }
@@ -145,6 +161,7 @@ class RepositorioEventosLocalFirst(
     private fun cuentaRsvp(usuario: String): String = resolverIdentidad?.ikDe(usuario) ?: usuario
 
     private suspend fun solicitarAsistencia(eventoId: String, usuarioId: String, asistir: Boolean) {
+        check(!bloqueado(usuarioId)) { "Esta cuenta está bloqueada en este dispositivo." }
         val miId = if (miUsuarioId == null) usuarioId else checkNotNull(miUsuarioId.invoke()) { "No hay una cuenta activa." }
         check(miId == usuarioId || resolverIdentidad?.mismoUsuario(miId, usuarioId) == true) {
             "La solicitud debe pertenecer a la cuenta activa."
@@ -152,7 +169,7 @@ class RepositorioEventosLocalFirst(
         val cuenta = cuentaRsvp(miId)
         val guardada = database.withTransaction {
             val evento = checkNotNull(eventDao.getEvent(eventoId)) { "El evento no existe." }
-            check(!evento.isCancelled && puedeVerEvento(evento, miId)) { "El evento ya no está disponible para ti." }
+            check(!evento.isCancelled && !eventoBloqueado(evento) && puedeVerEvento(evento, miId)) { "El evento ya no está disponible para ti." }
             if (evento.organizerIkHex.equals(cuenta, ignoreCase = true) || resolverIdentidad?.esMio(evento.organizerIkHex) == true) {
                 check(asistir) { "El organizador puede cancelar el evento." }
                 return@withTransaction false
@@ -274,6 +291,7 @@ class RepositorioEventosLocalFirst(
     override suspend fun asignarRol(eventoId: String, usuarioId: String, rol: String) {
         val rolNormalizado = rol.uppercase()
         require(rolNormalizado in setOf("ADMIN", "ASISTENTE")) { "El rol no es válido." }
+        require(!bloqueado(usuarioId)) { "Esta cuenta está bloqueada en este dispositivo." }
         val guardado = guardarRevision(eventoId) { evento ->
             check(!evento.isCancelled) { "El evento está cancelado." }
             val participantes = participantDao.getParticipacionesIncluidasBajas(eventoId)
@@ -294,8 +312,8 @@ class RepositorioEventosLocalFirst(
 
     override suspend fun listarParticipantesConRoles(eventoId: String): List<ParticipanteEvento> {
         val evento = eventDao.getEvent(eventoId) ?: return emptyList()
-        if (!esVisible(evento)) return emptyList()
-        val participantesLocales = participantDao.getParticipants(eventoId)
+        if (!esVisible(evento) || eventoBloqueado(evento)) return emptyList()
+        val participantesLocales = participantesVisibles(participantDao.getParticipants(eventoId))
         if (participantesLocales.isNotEmpty()) {
             return participantesLocales.map { part ->
                 val idResuelto = resolverIdentidad?.usuarioDe(part.usuarioId) ?: part.usuarioId
@@ -308,10 +326,10 @@ class RepositorioEventosLocalFirst(
                     fotoUrl = u?.foto,
                     rol = part.rol
                 )
-            }
+            }.filterNot { bloqueado(it.usuarioId) }
         }
         val remotos = remoteRepo?.let { runCatching { withTimeoutOrNull(1000L) { it.listarParticipantesConRoles(eventoId) } }.getOrNull() }
-        return remotos ?: emptyList()
+        return remotos?.filterNot { bloqueado(it.usuarioId) } ?: emptyList()
     }
 
     override suspend fun subirPortada(eventoId: String, bytes: ByteArray, extension: String): String {
@@ -395,7 +413,7 @@ class RepositorioEventosLocalFirst(
 
     override suspend fun eventosCercanos(origen: Ubicacion, radioMetros: Double): List<Evento> {
         val locales = eventDao.getAllEvents()
-            .filter { esVisible(it) && coordenadasValidas(it.latitude, it.longitude) }
+            .filter { esVisible(it) && !eventoBloqueado(it) && coordenadasValidas(it.latitude, it.longitude) }
             .map { entityToDomain(it) }.filter { ev ->
                 distanciaMetros(origen.latitud, origen.longitud, ev.ubicacion.latitud, ev.ubicacion.longitud) <= radioMetros
             }
@@ -403,19 +421,20 @@ class RepositorioEventosLocalFirst(
             runCatching { withTimeoutOrNull(1500L) { it.eventosCercanos(origen, radioMetros) } }.getOrNull()
         } ?: emptyList()
 
-        return (locales + remotos).distinctBy { it.id }.sortedBy { it.fecha }
+        return (locales + remotos.filterNot { bloqueado(it.creadorId) }).distinctBy { it.id }.sortedBy { it.fecha }
     }
 
     override suspend fun listarPorComunidad(comunidadId: String): List<Evento> {
-        val locales = eventDao.getEventsForCommunity(comunidadId).filter { esVisible(it) }.map { entityToDomain(it) }
+        val locales = eventDao.getEventsForCommunity(comunidadId).filter { esVisible(it) && !eventoBloqueado(it) }.map { entityToDomain(it) }
         val remotos = remoteRepo?.let {
             runCatching { withTimeoutOrNull(1500L) { it.listarPorComunidad(comunidadId) } }.getOrNull()
         } ?: emptyList()
 
-        return (locales + remotos).distinctBy { it.id }
+        return (locales + remotos.filterNot { bloqueado(it.creadorId) }).distinctBy { it.id }
     }
 
     override suspend fun listarMisEventos(usuarioId: String): List<Evento> {
+        if (bloqueado(usuarioId)) return emptyList()
         val idsBusqueda = mutableListOf(usuarioId)
         resolverIdentidad?.let { res ->
             res.ikDe(usuarioId)?.let { idsBusqueda.add(it) }
@@ -431,19 +450,19 @@ class RepositorioEventosLocalFirst(
         val solicitados = if (cuenta != null) rsvpDao.eventosConAlta(cuenta) else emptyList()
         val locales = (eventDao.getEventsForOrganizerOrParticipants(distintos, distintos) + solicitados)
             .distinctBy { it.id }
-            .filter { esVisible(it) }.map { entityToDomain(it) }
+            .filter { esVisible(it) && !eventoBloqueado(it) }.map { entityToDomain(it) }
         val remotos = remoteRepo?.let {
             runCatching { withTimeoutOrNull(1500L) { it.listarMisEventos(usuarioId) } }.getOrNull()
         } ?: emptyList()
 
-        return (locales + remotos).distinctBy { it.id }
+        return (locales + remotos.filterNot { bloqueado(it.creadorId) }).distinctBy { it.id }
     }
 
     override suspend fun eventosPublicosEnZona(zona: ZonaRegional, desdeMillis: Long, limite: Int): List<Evento> {
         val selector = SelectorRegional((RegionesPredeterminadas.todas + zona.region).distinctBy { it.id }, zona.radioMaxMetros)
         val locales = eventDao.getAllEvents()
             .filter {
-                it.dateTimeMs >= desdeMillis && it.privacy.esVisibilidadEventoPublica() &&
+                !eventoBloqueado(it) && it.dateTimeMs >= desdeMillis && it.privacy.esVisibilidadEventoPublica() &&
                     coordenadasValidas(it.latitude, it.longitude) &&
                     selector.perteneceA(zona.region, Ubicacion(requireNotNull(it.latitude), requireNotNull(it.longitude)))
             }.map { entityToDomain(it) }
@@ -451,15 +470,16 @@ class RepositorioEventosLocalFirst(
             runCatching { withTimeoutOrNull(1500L) { it.eventosPublicosEnZona(zona, desdeMillis, limite) } }.getOrNull()
         } ?: emptyList()
 
-        return (locales + remotos).distinctBy { it.id }.take(limite)
+        return (locales + remotos.filterNot { bloqueado(it.creadorId) }).distinctBy { it.id }.take(limite)
     }
 
     // ─── Helpers de conversión y cálculo geográfico ───
 
     private suspend fun localToDomain(local: LocalEvent, creadorId: String, fotoUrl: String?): Evento {
-        val participantes = participantDao.getParticipants(local.id)
-        val participantesIds = if (participantes.isEmpty()) listOf(creadorId) else participantes.map { it.usuarioId }
-        val admins = participantes.filter { it.rol.equals("ADMIN", ignoreCase = true) }.map { it.usuarioId }
+        val participantes = participantesVisibles(participantDao.getParticipants(local.id))
+        val participantesIds = (if (participantes.isEmpty()) listOf(creadorId) else participantes.map { it.usuarioId })
+            .filterNot(::bloqueado)
+        val admins = participantes.filter { it.rol.equals("ADMIN", ignoreCase = true) }.map { it.usuarioId }.filterNot(::bloqueado)
 
         return Evento(
             id = local.id,
@@ -489,10 +509,11 @@ class RepositorioEventosLocalFirst(
     }
 
     private suspend fun entityToDomain(entity: EventEntity, solicitud: EventRsvpEntity?): Evento {
-        val participantes = participantDao.getParticipants(entity.id)
+        val participantes = participantesVisibles(participantDao.getParticipants(entity.id))
         val creadorId = resolverIdentidad?.usuarioDe(entity.organizerIkHex) ?: entity.organizerIkHex
-        val participantesIds = if (participantes.isEmpty()) listOf(creadorId) else participantes.map { it.usuarioId }
-        val admins = participantes.filter { it.rol.equals("ADMIN", ignoreCase = true) }.map { it.usuarioId }
+        val participantesIds = (if (participantes.isEmpty()) listOf(creadorId) else participantes.map { it.usuarioId })
+            .filterNot(::bloqueado)
+        val admins = participantes.filter { it.rol.equals("ADMIN", ignoreCase = true) }.map { it.usuarioId }.filterNot(::bloqueado)
 
         return Evento(
             id = entity.id,
@@ -515,6 +536,38 @@ class RepositorioEventosLocalFirst(
             ubicacionConocida = coordenadasValidas(entity.latitude, entity.longitude),
             solicitudAsistencia = estadoRsvp(entity, solicitud)
         )
+    }
+
+    /** Borra datos locales de eventos, participaciones y RSVP que coincidan con el bloqueo. */
+    suspend fun purgarDatosDeUsuario(esMismoUsuario: (String) -> Boolean): Int {
+        var cambios = 0
+        for (evento in eventDao.getAllEventsIncludingCancelled()) {
+            val org = evento.organizerIkHex
+            val coincideOrg = esMismoUsuario(org) || resolverIdentidad?.usuarioDe(org)?.let(esMismoUsuario) == true
+            if (coincideOrg) {
+                eventDao.deleteEvent(evento.id)
+                cambios++
+                continue
+            }
+            for (p in participantDao.getParticipacionesIncluidasBajas(evento.id)) {
+                val coincide = esMismoUsuario(p.usuarioId) ||
+                    resolverIdentidad?.usuarioDe(p.usuarioId)?.let(esMismoUsuario) == true
+                if (coincide) {
+                    participantDao.removeParticipant(evento.id, p.usuarioId)
+                    cambios++
+                }
+            }
+        }
+        for (cuenta in rsvpDao.cuentasLocales()) {
+            val coincide = esMismoUsuario(cuenta) ||
+                resolverIdentidad?.usuarioDe(cuenta)?.let(esMismoUsuario) == true ||
+                resolverIdentidad?.ikDe(cuenta)?.let(esMismoUsuario) == true
+            if (coincide) {
+                rsvpDao.eliminarDeCuenta(cuenta)
+                cambios++
+            }
+        }
+        return cambios
     }
 
     private fun estadoRsvp(evento: EventEntity, solicitud: EventRsvpEntity?): EstadoSolicitudAsistencia? {

@@ -5,13 +5,16 @@ import android.util.Base64
 import androidx.room.withTransaction
 import com.renea.arete_social.data.diagnostico.SyncLogger
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
+import com.renea.arete_social.data.local.moderacion.RepositorioReportesComunidadLocal
 import com.renea.arete_social.data.local.room.AppLocalDatabase
 import com.renea.arete_social.data.local.room.entity.EventEntity
 import com.renea.arete_social.data.local.room.entity.EventParticipantEntity
 import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.domain.model.FeatureFlags
+import com.renea.arete_social.domain.model.MotivoReporte
 import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
+import com.renea.arete_social.domain.model.ReporteModeracion
 import com.renea.arete_social.domain.model.coordenadasValidas
 import com.renea.arete_social.domain.model.esVisibilidadEventoPublica
 import kotlinx.coroutines.CoroutineScope
@@ -48,7 +51,8 @@ class GestorEventosBle(
     private val signEventoEstado: ((eventId: String, organizerIkHex: String, version: Long, isCancelled: Boolean, dateTimeMs: Long, title: String) -> String?)? = null,
     private val esMiembroComunidad: suspend (String, String) -> Boolean = { _, _ -> false },
     private val firmarEventoCompleto: ((ByteArray) -> String)? = null,
-    private val verificarEventoCompleto: ((String, ByteArray, String) -> Boolean)? = null
+    private val verificarEventoCompleto: ((String, ByteArray, String) -> Boolean)? = null,
+    private val reportes: RepositorioReportesComunidadLocal? = null
 ) {
     private val TAG = "GestorEventosBle"
     private var job: Job? = null
@@ -121,6 +125,16 @@ class GestorEventosBle(
     @Serializable
     private data class RevocacionEvento(val eventoId: String, val versionEvento: Long)
 
+    @Serializable
+    internal data class ReporteEventoPayload(
+        val id: String,
+        val reportadorId: String,
+        val reportadoId: String,
+        val motivo: String,
+        val descripcion: String? = null,
+        val creadoEn: Long = 0L
+    )
+
     companion object {
         const val PREFIX_SUMMARY = "EVT_SUMMARY:"
         const val PREFIX_REQ = "EVT_REQ:"
@@ -130,6 +144,7 @@ class GestorEventosBle(
         private const val PREFIX_RSVP_V2 = "EVT_RSVP_V2:"
         private const val PREFIX_RSVP_RECIBO = "EVT_RSVP_ACK:"
         private const val PREFIX_REVOCACION = "EVT_ACCESS_REVOKED:"
+        const val PREFIX_REPORT = "EVT_REPORT:"
         private const val REINTENTO_RSVP_MS = 15_000L
         private const val PREFIX_FIRMA = "EVT2:"
         private const val COOLDOWN_RESP_MS = 5_000L
@@ -256,6 +271,10 @@ class GestorEventosBle(
                 if (!esMismoUsuario(paquete.destinatarioId, miId)) return
                 procesarReciboRsvp(paquete, miId)
             }
+            paquete.contenido.startsWith(PREFIX_REPORT) -> {
+                if (!esMismoUsuario(paquete.destinatarioId, miId)) return
+                procesarReporteEvento(paquete)
+            }
             paquete.contenido.startsWith(PREFIX_REVOCACION) -> {
                 if (!esMismoUsuario(paquete.destinatarioId, miId)) return
                 val rev = json.decodeFromString<RevocacionEvento>(paquete.contenido.removePrefix(PREFIX_REVOCACION))
@@ -282,6 +301,85 @@ class GestorEventosBle(
         if (evento.privacy.esVisibilidadEventoPublica() || !esOrganizadorLocal(evento)) return
         val revocacion = RevocacionEvento(evento.id, evento.version)
         enviarRsvp(miId, destinatario, PREFIX_REVOCACION + json.encodeToString(RevocacionEvento.serializer(), revocacion))
+    }
+
+    /**
+     * Envía un reporte de participante al organizador del evento por la red P2P.
+     * Es un envío best-effort: sin un par cercano que sea el organizador, el reporte
+     * permanece solo en el almacén local del dispositivo.
+     */
+    fun emitirReporteEvento(eventoId: String, reporte: ReporteModeracion) {
+        val miId = miIdProveedor() ?: return
+        if (eventoId.isBlank() || reporte.id.isBlank()) return
+        scope.launch {
+            runCatching {
+                val evento = database.eventDao().getEvent(eventoId) ?: return@runCatching
+                if (evento.isCancelled || !puedeAcceder(evento, miId) || esOrganizadorLocal(evento)) return@runCatching
+                val reportadoId = reporte.reportadoId?.takeIf { it.isNotBlank() } ?: return@runCatching
+                if (esMismoUsuario(reportadoId, miId)) return@runCatching
+                val organizador = resolverIdentidad?.usuarioDe(evento.organizerIkHex)
+                    ?.takeIf { it.isNotBlank() && !esMismoUsuario(it, miId) }
+                    ?: evento.organizerIkHex.takeIf { !esMismoUsuario(it, miId) }
+                    ?: return@runCatching
+                val payload = ReporteEventoPayload(
+                    id = reporte.id,
+                    reportadorId = miId,
+                    reportadoId = reportadoId,
+                    motivo = reporte.motivo.name,
+                    descripcion = reporte.descripcion?.take(500),
+                    creadoEn = reporte.creadoEn
+                )
+                val contenido = "$PREFIX_REPORT$eventoId|" +
+                    json.encodeToString(ReporteEventoPayload.serializer(), payload)
+                if (contenido.length > PaqueteMesh.MAX_CONTENIDO_MESH_CHARS) return@runCatching
+                val paquete = PaqueteMesh(
+                    id = "evt-report-${UUID.randomUUID()}",
+                    chatId = ProtocoloCanalesMesh.CANAL_EVENT_SYNC,
+                    remitenteId = miId,
+                    destinatarioId = organizador,
+                    contenido = contenido,
+                    ttl = 1
+                )
+                if (!router.enviarADestino(organizador, paquete)) router.reenviar(paquete)
+            }.onFailure { e ->
+                if (e is CancellationException) throw e
+                SyncLogger.w(TAG, "No se pudo emitir reporte de evento: ${e.message}")
+            }
+        }
+    }
+
+    private suspend fun procesarReporteEvento(paquete: PaqueteMesh) {
+        val miId = miIdProveedor() ?: return
+        if (!esMismoUsuario(paquete.destinatarioId, miId)) return
+        val cuerpo = paquete.contenido.removePrefix(PREFIX_REPORT)
+        val partes = cuerpo.split('|', limit = 2)
+        if (partes.size != 2 || partes[0].isBlank() || partes[0].length > 128) return
+        val eventoId = partes[0]
+        val evento = database.eventDao().getEvent(eventoId) ?: return
+        if (!esOrganizadorLocal(evento) || evento.isCancelled) return
+        val payload = runCatching {
+            json.decodeFromString(ReporteEventoPayload.serializer(), partes[1])
+        }.getOrNull() ?: return
+        if (payload.id.isBlank() || payload.id.length > 128 ||
+            payload.reportadoId.isBlank() || payload.reportadoId.length > 128 ||
+            payload.motivo.length > 32
+        ) return
+        if (!esMismoUsuario(payload.reportadorId, paquete.remitenteId)) return
+        if (esMismoUsuario(payload.reportadoId, paquete.remitenteId) ||
+            esMismoUsuario(payload.reportadoId, miId)
+        ) return
+        val motivo = runCatching { MotivoReporte.valueOf(payload.motivo) }.getOrNull() ?: MotivoReporte.OTRO
+        val reporte = ReporteModeracion(
+            id = payload.id,
+            reportadorId = paquete.remitenteId,
+            reportadoId = payload.reportadoId,
+            tipo = com.renea.arete_social.domain.model.TipoReporte.USUARIO,
+            referenciaId = eventoId,
+            motivo = motivo,
+            descripcion = payload.descripcion?.take(500),
+            creadoEn = if (payload.creadoEn > 0L) payload.creadoEn else System.currentTimeMillis()
+        )
+        reportes?.guardarReporte(RepositorioReportesComunidadLocal.ambitoEvento(eventoId), reporte)
     }
 
     private fun esMismoUsuario(a: String?, b: String): Boolean =

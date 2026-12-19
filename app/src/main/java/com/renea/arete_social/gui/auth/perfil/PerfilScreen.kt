@@ -1,5 +1,7 @@
 package com.renea.arete_social.gui.auth.perfil
 
+import com.renea.arete_social.domain.repository.AjustesDelPerfil
+
 import com.renea.arete_social.R
 import com.renea.arete_social.gui.theme.AreteIllustratedEmptyState
 import androidx.compose.material3.MaterialTheme
@@ -112,6 +114,7 @@ fun PerfilScreen(
     viewModel: PerfilViewModel,
     cartasViewModel: CartasViewModel,
     libreriaViewModel: LibreriaViewModel,
+    ajustesDelPerfil: AjustesDelPerfil,
     modifier: Modifier = Modifier,
     onAbrirChat: ((chatId: String, nombre: String) -> Unit)? = null,
     onAbrirChatConUsuario: ((usuarioId: String, nombre: String) -> Unit)? = null,
@@ -495,26 +498,17 @@ fun PerfilScreen(
             // ====================================================
             if (mostrarAjustes) {
                 // Ajuste local del teléfono (no se guarda en el servidor): se aplica al instante.
-                val contextoAjustes = androidx.compose.ui.platform.LocalContext.current
                 var compartirPorCercania by androidx.compose.runtime.remember {
-                    androidx.compose.runtime.mutableStateOf(
-                        com.renea.arete_social.data.local.ajustes.AjustesPases.compartirActivado(contextoAjustes)
-                    )
+                    androidx.compose.runtime.mutableStateOf(ajustesDelPerfil.compartirPorCercania)
                 }
                 var minutosInactividad by androidx.compose.runtime.remember {
-                    androidx.compose.runtime.mutableStateOf(
-                        com.renea.arete_social.data.local.ajustes.AjustesInactividadUbicacion.minutosInactividad(contextoAjustes)
-                    )
+                    androidx.compose.runtime.mutableStateOf(ajustesDelPerfil.minutosInactividad)
                 }
                 var soloTextoEnDatos by androidx.compose.runtime.remember {
-                    androidx.compose.runtime.mutableStateOf(
-                        com.renea.arete_social.data.local.ajustes.AjustesRed.soloTextoEnDatosMoviles(contextoAjustes)
-                    )
+                    androidx.compose.runtime.mutableStateOf(ajustesDelPerfil.soloTextoEnDatosMoviles)
                 }
                 var relayActivo by androidx.compose.runtime.remember {
-                    androidx.compose.runtime.mutableStateOf(
-                        com.renea.arete_social.data.local.ajustes.AjustesRed.relayActivo(contextoAjustes)
-                    )
+                    androidx.compose.runtime.mutableStateOf(ajustesDelPerfil.relayActivo)
                 }
                 DialogoAjustesPerfil(
                     nombre = nombre,
@@ -528,22 +522,22 @@ fun PerfilScreen(
                     compartirPorCercania = compartirPorCercania,
                     onCompartirPorCercaniaCambia = {
                         compartirPorCercania = it
-                        com.renea.arete_social.data.local.ajustes.AjustesPases.definirCompartir(contextoAjustes, it)
+                        ajustesDelPerfil.compartirPorCercania = it
                     },
                     minutosInactividad = minutosInactividad,
                     onMinutosInactividadCambia = {
                         minutosInactividad = it
-                        com.renea.arete_social.data.local.ajustes.AjustesInactividadUbicacion.definirMinutosInactividad(contextoAjustes, it)
+                        ajustesDelPerfil.minutosInactividad = it
                     },
                     soloTextoEnDatosMoviles = soloTextoEnDatos,
                     relayActivo = relayActivo,
                     onRelayActivoCambia = {
                         relayActivo = it
-                        com.renea.arete_social.data.local.ajustes.AjustesRed.definirRelayActivo(contextoAjustes, it)
+                        ajustesDelPerfil.relayActivo = it
                     },
                     onSoloTextoEnDatosMovilesCambia = {
                         soloTextoEnDatos = it
-                        com.renea.arete_social.data.local.ajustes.AjustesRed.definirSoloTextoEnDatosMoviles(contextoAjustes, it)
+                        ajustesDelPerfil.soloTextoEnDatosMoviles = it
                     },
                     guardando = actual.guardando,
                     onGuardar = {

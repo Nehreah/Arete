@@ -21,7 +21,7 @@ class CartasViewModel(
     private val usuarioId: String,
     private val esInvitado: Boolean = false,
     private val esAmigo: (String) -> Boolean = { true },
-    private val cachePerfil: com.renea.arete_social.data.local.perfil.CachePerfilLocal? = null,
+    private val cachePerfil: com.renea.arete_social.domain.repository.CopiasPerfilCercano? = null,
     private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
 ) : ViewModel() {
 
@@ -30,12 +30,8 @@ class CartasViewModel(
 
     init {
         recargar()
-        (repositorio as? com.renea.arete_social.data.local.cartas.RepositorioCartasLocalFirst)?.let { localCartas ->
-            viewModelScope.launch {
-                localCartas.cartasActualizadas.collect {
-                    recargar()
-                }
-            }
+        viewModelScope.launch {
+            repositorio.cartasActualizadas.collect { recargar() }
         }
     }
 

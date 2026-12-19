@@ -1,6 +1,7 @@
 package com.renea.arete_social.feature.tamagotchi.data
 
-import com.renea.arete_social.data.mesh.MessageRouterMesh
+import com.renea.arete_social.domain.mesh.CanalMichiPrivado
+import com.renea.arete_social.domain.mesh.ConexionMichiPrivada
 import com.renea.arete_social.feature.tamagotchi.brain.*
 import java.util.concurrent.atomic.AtomicReference
 import androidx.lifecycle.Lifecycle
@@ -14,7 +15,7 @@ import com.renea.arete_social.feature.tamagotchi.model.PetType
  * Caller must validate selected pet identities, current accepted friendship, block state and
  * foreground authorization. Never derive these from a received packet or a cached public profile. */
 internal class MichiExchangeBridge private constructor(
-    private val connection: MessageRouterMesh.MichiConnection,
+    private val connection: ConexionMichiPrivada,
     private val coordinator: MichiExchangeCoordinator
 ) : AutoCloseable {
     fun status(): MichiExchangeState = coordinator.status().also { if (it == MichiExchangeState.CLOSED || it == MichiExchangeState.CONFIRMED) connection.close() }
@@ -40,7 +41,7 @@ internal class MichiExchangeBridge private constructor(
     }
     override fun close() { coordinator.close(); connection.close() }
     companion object {
-        fun open(router: MessageRouterMesh, repository: PetRepositoryLocal, local: MichiPeer,
+        fun open(router: CanalMichiPrivado, repository: PetRepositoryLocal, local: MichiPeer,
             remote: MichiPeer, initiator: Boolean, permitted: () -> Boolean): MichiExchangeBridge? {
             if (!local.valid() || !remote.valid() || local.owner == remote.owner) return null
             fun gate(): Boolean = runCatching {

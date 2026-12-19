@@ -1,7 +1,7 @@
 package com.renea.arete_social.feature.personajes.logic
 
 import android.util.Log
-import com.renea.arete_social.data.crypto.GestorIdentidadEcdsa
+import com.renea.arete_social.domain.crypto.FirmaIdentidadLocal
 import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
 import com.renea.arete_social.feature.personajes.data.RepositorioCasa
@@ -50,7 +50,7 @@ class GestorVisitasMesh(
     private val router: MessageRouter,
     private val repositorioCasa: RepositorioCasa,
     private val repositorioPersonajes: RepositorioPersonajes,
-    private val gestorIdentidad: GestorIdentidadEcdsa?,
+    private val gestorIdentidad: FirmaIdentidadLocal?,
     private val miIdProveedor: () -> String?,
     private val miPetProveedor: () -> PetEntity?,
     private val esAmigo: (String) -> Boolean,

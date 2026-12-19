@@ -12,7 +12,7 @@ import com.renea.arete_social.domain.model.esTipoComunidadAbierta
 import com.renea.arete_social.domain.repository.RepositorioComunidades
 import com.renea.arete_social.domain.model.ArchivoComunidad
 import com.renea.arete_social.domain.model.PublicacionMuro
-import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
+import com.renea.arete_social.data.local.mural.GestorMuroComunidades
 import com.renea.arete_social.data.protocol.OwnerSpine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
@@ -51,11 +51,23 @@ class RepositorioComunidadesLocalFirst(
     private val context: android.content.Context? = null,
     private val gestorArchivosLanProveedor: (() -> com.renea.arete_social.data.network.wifi.GestorArchivosLan?)? = null,
     private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
-    private val cambiosCuenta: Flow<Unit> = flowOf(Unit)
+    private val cambiosCuenta: Flow<Unit> = flowOf(Unit),
+    private val esUsuarioBloqueado: (String) -> Boolean = { false }
 ) : RepositorioComunidades {
 
 
     private val localDeviceId: UUID get() = deviceIdProvider()
+
+    private fun bloqueado(usuarioId: String?): Boolean {
+        if (usuarioId.isNullOrBlank()) return false
+        if (runCatching { esUsuarioBloqueado(usuarioId) }.getOrDefault(false)) return true
+        val alt = runCatching { resolverIdentidad?.usuarioDe(usuarioId) }.getOrNull()
+        return alt != null && alt != usuarioId &&
+            runCatching { esUsuarioBloqueado(alt) }.getOrDefault(false)
+    }
+
+    private fun comunidadBloqueada(comunidad: Comunidad): Boolean =
+        bloqueado(comunidad.liderId) || bloqueado(comunidad.id)
 
     private fun ikActiva(): String? = if (resolverIdentidad != null) {
         resolverIdentidad.miUsuarioId()?.let { resolverIdentidad.miIkHex().takeIf(String::isNotBlank) }
@@ -145,7 +157,10 @@ class RepositorioComunidadesLocalFirst(
 
     override suspend fun listarComunidades(): List<Comunidad> {
         val entidadesLocales = if (featureFlagP2p) {
-            localRepo.getAllCommunities().filter { puedeLeer(it, verInvitacion = true) }
+            localRepo.getAllCommunities().filter {
+                puedeLeer(it, verInvitacion = true) &&
+                    !bloqueado(it.ownerIkHex) && !bloqueado(it.leaderIkHex)
+            }
         } else {
             emptyList()
         }
@@ -175,10 +190,10 @@ class RepositorioComunidadesLocalFirst(
         // Combinamos garantizando que las comunidades locales soberanas tengan precedencia
         val map = linkedMapOf<String, Comunidad>()
         for (remota in remotas) {
-            map[remota.id] = remota
+            if (!comunidadBloqueada(remota)) map[remota.id] = remota
         }
         for (local in mappedLocales) {
-            map[local.id] = local
+            if (!comunidadBloqueada(local)) map[local.id] = local
         }
         return map.values.toList()
     }
@@ -187,24 +202,28 @@ class RepositorioComunidadesLocalFirst(
         if (featureFlagP2p) {
             val local = localRepo.getCommunity(id)
             if (local != null) {
-                return local.takeIf { puedeLeer(it, verInvitacion = true) }?.let { entityToDomain(it) }
+                if (bloqueado(local.ownerIkHex) || bloqueado(local.leaderIkHex)) return null
+                return local.takeIf { puedeLeer(it, verInvitacion = true) }?.let { entityToDomain(it) }?.takeUnless(::comunidadBloqueada)
             }
         }
         return runCatching {
             remoteRepo?.let { withTimeoutOrNull(1000.milliseconds) { it.obtenerComunidad(id) } }
-        }.getOrNull()
+        }.getOrNull()?.takeUnless(::comunidadBloqueada)
     }
 
     override fun observarComunidad(id: String): Flow<Comunidad?> = flow {
         if (featureFlagP2p) {
             if (remoteRepo == null || localRepo.getCommunity(id) != null) {
                 emitAll(combine(localRepo.observeCommunity(id), localRepo.observeMembers(id), cambiosCuenta) { local, _, _ ->
-                    local?.takeIf { puedeLeer(it, verInvitacion = true) }?.let { entityToDomain(it) }
+                    local?.takeIf { puedeLeer(it, verInvitacion = true) }
+                        ?.takeUnless { bloqueado(it.ownerIkHex) || bloqueado(it.leaderIkHex) }
+                        ?.let { entityToDomain(it) }
+                        ?.takeUnless(::comunidadBloqueada)
                 })
                 return@flow
             }
         }
-        remoteRepo?.observarComunidad(id)?.collect { emit(it) }
+        remoteRepo?.observarComunidad(id)?.collect { emit(it?.takeUnless(::comunidadBloqueada)) }
     }
 
     private fun esHexValido65Bytes(valor: String): Boolean =
@@ -234,13 +253,14 @@ class RepositorioComunidadesLocalFirst(
     }
 
     override suspend fun invitarMiembro(comunidadId: String, usuarioId: String): Boolean {
-        if (!featureFlagP2p) return false
+        if (!featureFlagP2p || bloqueado(usuarioId)) return false
         return runCatching {
             syncManagerProveedor?.invoke()?.invitarMiembroPrivado(comunidadId, usuarioId) ?: false
         }.getOrDefault(false)
     }
 
     override suspend fun unirseAComunidad(comunidadId: String, usuarioId: String) {
+        require(!bloqueado(usuarioId)) { "Esta cuenta está bloqueada en este dispositivo." }
         val local = localRepo.getCommunity(comunidadId)
         if (local != null) {
             check(!local.isDissolved) { "La comunidad está disuelta." }
@@ -566,6 +586,7 @@ class RepositorioComunidadesLocalFirst(
     }
 
     override suspend fun obtenerRolMiembro(comunidadId: String, usuarioId: String): String? {
+        if (bloqueado(usuarioId)) return null
         val local = localRepo.getCommunity(comunidadId)
         if (local != null) {
             if (idsCoinciden(local.ownerIkHex, usuarioId)) return "OWNER"
@@ -591,7 +612,7 @@ class RepositorioComunidadesLocalFirst(
             val rolesRoom = localRepo.getActiveMembers(comunidadId).associate { m ->
                 val id = resolverIdentidad?.usuarioDe(m.authorIkHex) ?: m.authorIkHex
                 id to m.role
-            }
+            }.filterKeys { !bloqueado(it) }
             val ledger = runCatching { localRepo.getLedger(comunidadId) }.getOrNull()
             val rolesLedger = ledger?.getState()?.members?.values
                 ?.filter { it.status == CommunityMemberState.MemberStatus.ACTIVE }
@@ -599,7 +620,7 @@ class RepositorioComunidadesLocalFirst(
                     val ikHex = m.authorIk.toHex()
                     val id = resolverIdentidad?.usuarioDe(ikHex) ?: ikHex
                     id to m.role.name
-                } ?: emptyMap()
+                }?.filterKeys { !bloqueado(it) } ?: emptyMap()
             return rolesLedger + rolesRoom
         }
         return remoteRepo?.let { runCatching { withTimeoutOrNull(1000.milliseconds) { it.listarMiembrosConRoles(comunidadId) } }.getOrNull() } ?: emptyMap()
@@ -737,6 +758,7 @@ class RepositorioComunidadesLocalFirst(
     }
 
     override suspend fun esMiembro(comunidadId: String, usuarioId: String): Boolean {
+        if (bloqueado(usuarioId)) return false
         val local = localRepo.getCommunity(comunidadId)
         if (local != null) {
             if (idsCoinciden(local.ownerIkHex, usuarioId) || idsCoinciden(local.leaderIkHex, usuarioId)) {
@@ -769,9 +791,9 @@ class RepositorioComunidadesLocalFirst(
                     val ikHex = m.authorIk.toHex()
                     resolverIdentidad?.usuarioDe(ikHex) ?: ikHex
                 } ?: emptyList()
-            return (miembrosRoom + miembrosLedger).distinct()
+            return (miembrosRoom + miembrosLedger).distinct().filterNot(::bloqueado)
         }
-        return runCatching { withTimeoutOrNull(1000.milliseconds) { remoteRepo?.listarMiembrosIds(comunidadId) } }.getOrNull() ?: emptyList()
+        return runCatching { withTimeoutOrNull(1000.milliseconds) { remoteRepo?.listarMiembrosIds(comunidadId) } }.getOrNull()?.filterNot(::bloqueado) ?: emptyList()
     }
 
     override suspend fun crearPublicacionMuro(
@@ -786,6 +808,7 @@ class RepositorioComunidadesLocalFirst(
     ): PublicacionMuro = withContext(Dispatchers.IO) {
         val local = localRepo.getCommunity(comunidadId)
         if (local != null) {
+            check(!bloqueado(autorId)) { "Esta cuenta está bloqueada en este dispositivo." }
             check(puedeLeer(local) && esMiembro(comunidadId, autorId)) { "Solo los miembros activos pueden publicar." }
             check(resolverIdentidad?.esMio(autorId) != false) { "No puedes publicar en nombre de otra persona." }
             check(!oficial || localRepo.puedePublicarGaceta(comunidadId, identityManager.ikPublicBytes.toHex())) {
@@ -848,6 +871,7 @@ class RepositorioComunidadesLocalFirst(
         comunidadId: String, publicacionId: String, autorId: String, texto: String?, cambioFoto: CambioFotoPublicacion
     ): PublicacionMuro = withContext(Dispatchers.IO) {
         val comunidad = localRepo.getCommunity(comunidadId) ?: error("La comunidad no está disponible.")
+        check(!bloqueado(autorId)) { "Esta cuenta está bloqueada en este dispositivo." }
         check(puedeLeer(comunidad) && esMiembro(comunidadId, autorId) && resolverIdentidad?.esMio(autorId) != false) {
             "Solo el autor activo puede modificar su publicación."
         }
@@ -914,13 +938,13 @@ class RepositorioComunidadesLocalFirst(
             context?.let { ctx ->
                 GestorMuroComunidades.inicializar(ctx)
                 val lista = GestorMuroComunidades.obtenerPublicaciones(comunidadId)
-                if (lista.isNotEmpty()) return lista
+                if (lista.isNotEmpty()) return lista.filterNot { bloqueado(it.autorId) }
             }
             return emptyList()
         }
         return runCatching {
             remoteRepo?.let { withTimeoutOrNull(1000.milliseconds) { it.listarPublicacionesMuro(comunidadId) } }
-        }.getOrNull() ?: emptyList()
+        }.getOrNull()?.filterNot { bloqueado(it.autorId) } ?: emptyList()
     }
 
     override fun observarPublicacionesMuro(comunidadId: String): Flow<List<PublicacionMuro>> {
@@ -938,7 +962,7 @@ class RepositorioComunidadesLocalFirst(
     override suspend fun toggleLikePublicacion(comunidadId: String, publicacionId: String, usuarioId: String): PublicacionMuro? {
         val local = localRepo.getCommunity(comunidadId)
         if (local != null) {
-            if (!puedeLeer(local) || resolverIdentidad?.esMio(usuarioId) == false) return null
+            if (bloqueado(usuarioId) || !puedeLeer(local) || resolverIdentidad?.esMio(usuarioId) == false) return null
             context?.let { ctx ->
                 GestorMuroComunidades.inicializar(ctx)
                 val actualizado = GestorMuroComunidades.toggleLike(comunidadId, publicacionId, usuarioId)
@@ -960,6 +984,7 @@ class RepositorioComunidadesLocalFirst(
         bytes: ByteArray,
         tipoMime: String
     ): ArchivoComunidad = withContext(Dispatchers.IO) {
+        check(!bloqueado(autorId)) { "Esta cuenta está bloqueada en este dispositivo." }
         check(puedeLeerContenido(comunidadId) && esMiembro(comunidadId, autorId) &&
             resolverIdentidad?.esMio(autorId) != false
         ) { "Solo los miembros activos pueden subir archivos." }
@@ -1006,8 +1031,9 @@ class RepositorioComunidadesLocalFirst(
     override suspend fun listarArchivosComunidad(comunidadId: String): List<ArchivoComunidad> {
         if (!puedeLeerContenido(comunidadId)) return emptyList()
         context?.let { ctx ->
-            com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades.inicializar(ctx)
-            val archivos = com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades.obtenerArchivos(comunidadId)
+            GestorMuroComunidades.inicializar(ctx)
+            val archivos = GestorMuroComunidades.obtenerArchivos(comunidadId)
+                .filterNot { bloqueado(it.descriptor?.autorIk) }
             if (archivos.isNotEmpty()) return archivos
         }
         return emptyList()
@@ -1054,8 +1080,27 @@ class RepositorioComunidadesLocalFirst(
         if (!puedeLeer(comunidad, verInvitacion = true)) return emptyList()
         val rol = localRepo.getLedger(comunidadId).getState().members[ik]?.role
         return if (rol != null && CommunityAuthority.hasPermission(rol, CommunityAuthority.Permission.APPROVE_JOIN)) {
-            localRepo.getPendingRequests(comunidadId).map { it.authorIkHex }
+            localRepo.getPendingRequests(comunidadId).map { it.authorIkHex }.filterNot(::bloqueado)
         } else listOf(ik).filter { localRepo.memberStatus(comunidadId, it) == "REQUESTED" }
+    }
+
+    /** Elimina datos locales de miembros/solicitudes que coincidan con un bloqueo. */
+    suspend fun purgarDatosDeUsuario(esMismoUsuario: (String) -> Boolean): Int {
+        var cambios = 0
+        for (entidad in runCatching { localRepo.getAllCommunities() }.getOrDefault(emptyList())) {
+            val comunidadId = entidad.communityIdHex
+            val miembros = runCatching { localRepo.getActiveMembers(comunidadId) }.getOrDefault(emptyList()) +
+                runCatching { localRepo.getPendingRequests(comunidadId) }.getOrDefault(emptyList())
+            for (miembro in miembros) {
+                val coincide = esMismoUsuario(miembro.authorIkHex) ||
+                    (resolverIdentidad?.usuarioDe(miembro.authorIkHex)?.let(esMismoUsuario) == true)
+                if (coincide) {
+                    runCatching { localRepo.removeLocalMember(comunidadId, miembro.authorIkHex) }
+                    cambios++
+                }
+            }
+        }
+        return cambios
     }
 
     override suspend fun aprobarMiembro(comunidadId: String, solicitanteId: String) {

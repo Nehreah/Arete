@@ -159,9 +159,9 @@ class PerfilPublicoViewModel(
             }
         }
 
-        (repositorioCartas as? com.renea.arete_social.data.local.cartas.RepositorioCartasLocalFirst)?.let { localCartas ->
+        repositorioCartas?.let { cartas ->
             viewModelScope.launch {
-                localCartas.cartasActualizadas.collect {
+                cartas.cartasActualizadas.collect {
                     cargarCartas()
                 }
             }
@@ -332,7 +332,7 @@ class PerfilPublicoViewModel(
                 _estado.update {
                     if (it is PerfilPublicoUiState.Listo) it.copy(
                         estaBloqueado = if (bloquearTambien) true else it.estaBloqueado,
-                        avisoModeracion = "Reporte enviado.",
+                        avisoModeracion = "Reporte registrado localmente.",
                         error = null
                     ) else it
                 }

@@ -28,10 +28,11 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.renea.arete_social.R
-import com.renea.arete_social.data.local.ajustes.AjustesParche
 import com.renea.arete_social.domain.model.SenalLlamada
 import com.renea.arete_social.domain.repository.ID_CHAT_GENERAL
 import com.renea.arete_social.domain.crypto.CifradorE2ee
+import com.renea.arete_social.domain.crypto.IdentidadMeshActiva
+import com.renea.arete_social.domain.crypto.PinesDeRemitente
 import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.model.ContactoLlamada
 import com.renea.arete_social.domain.model.ProtocoloPerfilBle
@@ -94,7 +95,8 @@ class GestorLlamadasYAudio(
     private val repositorioMensajes: RepositorioMensajes? = null,
     private val repositorioUsuarios: RepositorioUsuarios? = null,
     private val usuarioIdActualProveedor: () -> String,
-    private val puedeCompartirEstadoPublico: () -> Boolean = { false }
+    private val puedeCompartirEstadoPublico: () -> Boolean = { false },
+    private val leerEstadoPublico: () -> EstadoPublicoMichi? = { null }
 ) : AudioDelChat {
     private val supervisorJob = SupervisorJob()
     private val scope = CoroutineScope(Dispatchers.Main + supervisorJob)
@@ -149,8 +151,8 @@ class GestorLlamadasYAudio(
     private val direccionesConocidas = ConcurrentHashMap<String, InetAddress>()
     @Volatile private var cifradorAudio: CifradorE2ee? = null
     private val ultimaTramaAudio = java.util.concurrent.atomic.AtomicLong(-1)
-    private var gestorIdentidad: com.renea.arete_social.data.crypto.GestorIdentidadEcdsa? = null
-    private var pinesIdentidad: com.renea.arete_social.data.crypto.PinesIdentidad? = null
+    private var gestorIdentidad: IdentidadMeshActiva? = null
+    private var pinesIdentidad: PinesDeRemitente? = null
     private var resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
 
     // ========================================================
@@ -427,11 +429,11 @@ class GestorLlamadasYAudio(
     }
 
     fun transmitirEstadoMascota() {
-        val app = context ?: return
+        if (context == null) return
         scope.launch(Dispatchers.IO) {
             if (!puedeCompartirEstadoPublico()) return@launch
             val miId = usuarioIdActualProveedor().takeIf { it.isNotBlank() } ?: return@launch
-            val estado = AjustesParche.estadoPublico(app) ?: return@launch
+            val estado = leerEstadoPublico() ?: return@launch
             val json = JSONObject().apply {
                 put("type", "ESTADO_MICHI")
                 put("remitenteId", miId)
@@ -474,7 +476,7 @@ class GestorLlamadasYAudio(
         if (cuenta.isBlank() || remitente.isBlank() || coincidenIds(remitente, cuenta)) return
         if (estado.revision !in 1..(ahora + 900_000L) || estado.texto.length > 60) return
         if (estado.texto.isBlank() && estado.vence != 0L) return
-        if (estado.texto.isNotBlank() && estado.vence !in 1..(estado.revision + AjustesParche.DURACION_ESTADO_MS)) return
+        if (estado.texto.isNotBlank() && estado.vence !in 1..(estado.revision + EstadoPublicoMichi.DURACION_MS)) return
 
         val autor = resolverIdentidad?.usuarioDe(remitente) ?: remitente
         val clave = "$cuenta:$autor"
@@ -717,8 +719,8 @@ class GestorLlamadasYAudio(
         messageRouter: MessageRouter,
         cifradorE2ee: CifradorE2ee? = null,
         nombreProveedor: ((String) -> String?)? = null,
-        gestorIdentidad: com.renea.arete_social.data.crypto.GestorIdentidadEcdsa? = null,
-        pinesIdentidad: com.renea.arete_social.data.crypto.PinesIdentidad? = null,
+        gestorIdentidad: IdentidadMeshActiva? = null,
+        pinesIdentidad: PinesDeRemitente? = null,
         resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
     ) {
         this.routerMesh = messageRouter
@@ -1350,11 +1352,11 @@ class GestorLlamadasYAudio(
                         // H-02: Sin pin previo conocido, se valida contra la clave pública oficial almacenada en el repositorio remoto.
                         val claveRemota = repositorioUsuarios?.obtenerPorId(remitenteId)?.clavePublicaFirma
                         if (claveRemota != null && claveRemota == pub) {
-                            pines?.fijar(remitenteId, pub, com.renea.arete_social.data.crypto.EstadoVerificacionIdentidad.VERIFICADO)
+                            pines?.fijarRemitente(remitenteId, pub, verificado = true)
                             remitenteAutenticado = true
                         } else if (tipo in setOf("SOLICITUD_AMISTAD", "RESPUESTA_AMISTAD", "PUB_LIKE", "REGALO_MASCOTA", "NOTIF_MSG", "CANCELAR_SOLICITUD_AMISTAD", "ACK_SOLICITUD_AMISTAD") || tipo.startsWith("ENCUENTRO_")) {
                             // En modo offline/P2P sin conexión a internet, si la firma del remitente es válida, permitimos recibir y fijamos TOFU
-                            pines?.fijar(remitenteId, pub, com.renea.arete_social.data.crypto.EstadoVerificacionIdentidad.NO_VERIFICADO)
+                            pines?.fijarRemitente(remitenteId, pub, verificado = false)
                             remitenteAutenticado = true
                         } else {
                             android.util.Log.w("GestorLlamadas", "Remitente UDP $remitenteId sin pin conocido ni clave remota. No autenticado.")

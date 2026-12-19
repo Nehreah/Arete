@@ -33,16 +33,21 @@ class GestorRegalosMascota(
     ) -> Unit,
     private val alNotificar: (regalo: RegaloMascotaEntrante, texto: String) -> Unit,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    private val ahora: () -> Long = System::currentTimeMillis
+    private val ahora: () -> Long = System::currentTimeMillis,
+    private val esUsuarioBloqueado: (String) -> Boolean = { false }
 ) {
     private val ultimaMedicinaEnviada = ConcurrentHashMap<String, Long>()
     private val lock = Any()
+
+    private fun bloqueado(usuarioId: String?): Boolean =
+        !usuarioId.isNullOrBlank() && runCatching { esUsuarioBloqueado(usuarioId) }.getOrDefault(false)
 
     // ── Enviar ───────────────────────────────────────────────────────────────
 
     suspend fun enviar(destinatarioId: String, tipo: TipoRegalo): ResultadoEnvioRegalo {
         val miId = miIdProveedor()?.takeIf { it.isNotBlank() } ?: return ResultadoEnvioRegalo.SinSesion
         if (destinatarioId.isBlank() || destinatarioId == miId) return ResultadoEnvioRegalo.ATiMismo
+        if (bloqueado(destinatarioId) || bloqueado(miId)) return ResultadoEnvioRegalo.Bloqueado
 
         if (tipo == TipoRegalo.MEDICINA) {
             val claveMed = "medicina_ts_$destinatarioId"
@@ -79,6 +84,7 @@ class GestorRegalosMascota(
         scope.launch {
             val miId = miIdProveedor()?.takeIf { it.isNotBlank() } ?: return@launch
             if (regalo.remitenteId == miId) return@launch
+            if (bloqueado(regalo.remitenteId) || bloqueado(miId)) return@launch
             if (!registrarSiEsNuevo(regalo.regaloId)) return@launch
             if (superaLimiteDiario(regalo.remitenteId)) return@launch
 
@@ -124,6 +130,30 @@ class GestorRegalosMascota(
             prefs.edit().putString(CLAVE_VISTOS, nuevos.joinToString(",")).apply()
             return true
         }
+    }
+
+    /** Borra pausas y contadores ligados a usuarios bloqueados. */
+    fun purgarDatosDeUsuario(esMismoUsuario: (String) -> Boolean): Int = synchronized(lock) {
+        var borrados = 0
+        val editor = prefs.edit()
+        for (clave in prefs.all.keys.toList()) {
+            if (clave.startsWith("medicina_ts_")) {
+                val id = clave.removePrefix("medicina_ts_")
+                if (esMismoUsuario(id)) {
+                    editor.remove(clave); ultimaMedicinaEnviada.remove(id); borrados++
+                }
+            } else if (clave.startsWith("regalos_dia_")) {
+                val resto = clave.removePrefix("regalos_dia_")
+                val sep = resto.lastIndexOf('_')
+                val id = if (sep >= 0) resto.substring(0, sep) else resto
+                if (esMismoUsuario(id)) {
+                    editor.remove(clave); borrados++
+                }
+            }
+        }
+        ultimaMedicinaEnviada.keys.filter(esMismoUsuario).forEach { ultimaMedicinaEnviada.remove(it); borrados++ }
+        if (borrados > 0) editor.apply()
+        borrados
     }
 
     private companion object {

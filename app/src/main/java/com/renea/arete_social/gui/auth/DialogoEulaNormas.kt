@@ -33,8 +33,8 @@ import androidx.compose.ui.unit.sp
  *
  * Establece la mayoría de edad estricta (+18 años), la exoneración de responsabilidad
  * en encuentros físicos/eventos presenciales, la responsabilidad individual por contenido (UGC),
- * la política de tolerancia cero ante acoso/odio, mecanismos obligatorios de reporte/bloqueo
- * y el compromiso de moderación activa comunitaria en menos de 24 horas.
+ * la política de tolerancia cero ante acoso/odio, mecanismos de reporte y bloqueo local,
+ * y la ausencia de un equipo central de moderación o plazos de respuesta garantizados.
  */
 @Composable
 fun DialogoEulaNormas(
@@ -91,7 +91,7 @@ fun DialogoEulaNormas(
                     contenido = "• Aréte está estrictamente reservada para personas mayores de 18 años (18 años cumplidos en adelante).\n" +
                         "• Queda terminantemente prohibido el acceso, registro o utilización de esta plataforma a menores de 18 años.\n" +
                         "• Al crear una cuenta, declaras bajo la gravedad de juramento ser mayor de edad legal.\n" +
-                        "• Toda cuenta sospechosa o denunciada que pertenezca a un menor de edad será cancelada y eliminada de forma inmediata, definitiva y sin derecho a reclamo."
+                        "• Aréte no opera un registro central de cuentas ni puede cancelar perfiles remotos. Si detectas una cuenta perteneciente a un menor, puedes bloquearla, reportarla a los moderadores de la comunidad o evento correspondiente y acudir a las autoridades competentes."
                 )
 
                 // 2. Encuentros Físicos y Eventos Presenciales
@@ -136,22 +136,24 @@ fun DialogoEulaNormas(
                     titulo = "6. Estándares de Seguridad Infantil (Tolerancia Cero CSAM)",
                     contenido = "• Aréte prohíbe de forma absoluta e incondicional cualquier material de abuso sexual infantil (CSAM) y toda explotación o abuso sexual infantil (CSAE).\n" +
                         "• Mantenemos tolerancia cero ante pornografía infantil, acoso o solicitud sexual a menores (grooming) y sextorsión.\n" +
-                        "• Cualquier infracción conlleva la eliminación inmediata del contenido, expulsión irreversible de la cuenta y reporte penal formal a las autoridades pertinentes (NCMEC, Te Protejo y Fiscalía/Policía Judicial).\n" +
-                        "• Puedes denunciar dentro de la app con el botón 🚩 seleccionando 'Abuso infantil / CSAM' o al correo: politicaarete@gmail.com con asunto 'DENUNCIA CSAM'."
+                        "• Aréte es local-first y P2P: no existe eliminación remota automática, expulsión global ni notificación automática a autoridades. Puedes borrar datos locales, bloquear usuarios y reportar a moderadores de comunidades o eventos, que pueden retirar contenido o miembros.\n" +
+                        "• Si presencias abuso o explotación infantil, acude de inmediato a las autoridades locales y a organismos oficiales de protección infantil. La app no dispone de un correo central de denuncias."
                 )
 
                 // 7. Reporte y Bloqueo
                 SeccionNorma(
                     titulo = "7. Herramientas de Protección Activa: Reportar y Bloquear",
-                    contenido = "• Dispones de herramientas integradas en todo momento: botón de Reportar (🚩) y botón de Bloquear (🚫) en perfiles, mensajes y publicaciones.\n" +
-                        "• Al bloquear a un usuario, se corta de forma instantánea toda vía de contacto y desaparece de inmediato la visibilidad mutua en el radar de cercanía y perfiles."
+                    contenido = "• Dispones en todo momento del botón de Bloquear (🚫) en perfiles, mensajes y publicaciones, y del botón de Reportar (🚩) en listas de miembros de comunidades y eventos.\n" +
+                        "• En comunidades y eventos, el botón de reporte guarda el aviso localmente y lo intenta entregar por la red P2P a los administradores o moderadores del espacio, que pueden retirar contenido o miembros; en perfiles, mensajes y murales el envío de reportes no está disponible. No existe un servicio central de reportes.\n" +
+                        "• Al bloquear a un usuario, se corta de forma instantánea toda vía de contacto, el bloqueo se aplica en eventos, comunidades y publicaciones de otros espacios, se borran localmente los datos asociados a esa persona y desaparece de inmediato la visibilidad mutua en el radar de cercanía y perfiles."
                 )
 
-                // 8. Moderación Rápida
+                // 8. Moderación Comunitaria y Reportes
                 SeccionNorma(
-                    titulo = "8. Moderación Humana Activa (Plazo < 24 Horas)",
-                    contenido = "• Todo reporte es investigado por nuestro equipo de moderación en un plazo menor a 24 horas (atención inmediata prioritaria en seguridad infantil).\n" +
-                        "• El incumplimiento de estas normas faculta a Aréte a retirar de inmediato el contenido infractor y aplicar la suspensión temporal o expulsión definitiva e irreversible de la cuenta infractora."
+                    titulo = "8. Moderación Comunitaria y Reportes",
+                    contenido = "• Aréte no opera un equipo central de moderación ni un servicio central que reciba reportes o garantice plazos de respuesta.\n" +
+                        "• En comunidades y eventos, sus moderadores pueden retirar contenido o miembros según sus propias normas.\n" +
+                        "• Ningún reporte se transmite automáticamente a autoridades ni a un equipo central. Para incidentes graves, contacta directamente a las autoridades competentes."
                 )
 
                 // 9. Geolocalización Voluntaria y Privacidad
@@ -172,7 +174,7 @@ fun DialogoEulaNormas(
                 SeccionNorma(
                     titulo = "11. Eliminación Definitiva de Cuenta y Soporte",
                     contenido = "• Tienes derecho a eliminar tu cuenta y todos tus datos personales en cualquier momento desde Perfil → Ajustes → Eliminar cuenta.\n" +
-                        "• Para reportes de seguridad, dudas legales o denuncias, contáctanos a: politicaarete@gmail.com."
+                        "• Aréte no dispone de un correo central de soporte, reportes ni denuncias; para asuntos del código abierto usa el gestor de issues del repositorio oficial."
                 )
 
                 val context = androidx.compose.ui.platform.LocalContext.current

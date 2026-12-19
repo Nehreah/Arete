@@ -22,8 +22,18 @@ class RepositorioUsuariosLocal(
     private val cacheUsuariosLocal: CacheUsuariosLocal,
     private val peerProfileDao: PeerProfileDao? = null,
     private val miIdProveedor: () -> String? = { GestorSesionLocal.obtenerUltimoUsuario() },
-    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
+    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
+    private val esUsuarioBloqueado: (String) -> Boolean = { false }
 ) : RepositorioUsuarios {
+
+    private fun estaBloqueado(id: String?): Boolean {
+        if (id.isNullOrBlank()) return false
+        return runCatching {
+            esUsuarioBloqueado(id) ||
+                resolverIdentidad?.usuarioDe(id)?.let(esUsuarioBloqueado) == true ||
+                resolverIdentidad?.ikDe(id)?.let(esUsuarioBloqueado) == true
+        }.getOrDefault(false)
+    }
 
     private fun esUsuarioPropio(id: String, miId: String?): Boolean {
         if (miId.isNullOrBlank()) return false
@@ -31,6 +41,7 @@ class RepositorioUsuariosLocal(
     }
 
     override suspend fun obtenerPorId(id: String): Usuario? {
+        if (estaBloqueado(id)) return null
         val miId = miIdProveedor()
         if (esUsuarioPropio(id, miId)) {
             val idLocal = miId!!
@@ -59,13 +70,14 @@ class RepositorioUsuariosLocal(
         }.distinct()
 
         for (candidato in candidatos) {
+            if (estaBloqueado(candidato)) return null
             val enCache = cacheUsuariosLocal.obtener(candidato)
             if (enCache != null) return enCache
         }
 
         for (candidato in candidatos) {
-            val peer = peerProfileDao?.getPeer(candidato)
-            if (peer != null) {
+            if (estaBloqueado(candidato)) return null
+            val peer = peerProfileDao?.getPeer(candidato) ?: continue
                 val u = Usuario(
                     id = peer.usuarioId,
                     nombre = peer.nombre,
@@ -76,17 +88,17 @@ class RepositorioUsuariosLocal(
                 )
                 cacheUsuariosLocal.guardar(u)
                 return u
-            }
         }
 
         return null
     }
 
     override fun observarUsuario(id: String): Flow<Usuario?> = flow {
-        emit(obtenerPorId(id))
+        if (!estaBloqueado(id)) emit(obtenerPorId(id)) else emit(null)
     }
 
     override suspend fun actualizarPerfil(id: String, nombre: String, foto: String?, descripcion: String) {
+        if (estaBloqueado(id)) return
         val miId = miIdProveedor()
         val idEfectivo = if (esUsuarioPropio(id, miId)) {
             GestorSesionLocal.guardarUltimoNombre(nombre)
@@ -111,6 +123,7 @@ class RepositorioUsuariosLocal(
         libroFavorito: String?,
         signoZodiacal: String?
     ) {
+        if (estaBloqueado(id)) return
         val actual = obtenerPorId(id) ?: Usuario(id = id, nombre = GestorSesionLocal.obtenerUltimoNombre() ?: "Usuario")
         val modificado = actual.copy(
             hobby = hobby,
@@ -124,6 +137,7 @@ class RepositorioUsuariosLocal(
     }
 
     override suspend fun actualizarVisibilidad(id: String, visibilidad: Visibilidad) {
+        if (estaBloqueado(id)) return
         val miId = miIdProveedor()
         val idEfectivo = if (esUsuarioPropio(id, miId)) {
             GestorSesionLocal.guardarUltimaVisibilidad(visibilidad)
@@ -135,24 +149,28 @@ class RepositorioUsuariosLocal(
     }
 
     override suspend fun actualizarPerfilPrivado(id: String, privado: Boolean) {
+        if (estaBloqueado(id)) return
         val actual = obtenerPorId(id) ?: Usuario(id = id, nombre = "Usuario")
         val modificado = actual.copy(perfilPrivado = privado)
         cacheUsuariosLocal.guardar(modificado)
     }
 
     override suspend fun actualizarParcheMichi(id: String, activo: Boolean) {
+        if (estaBloqueado(id)) return
         val actual = obtenerPorId(id) ?: Usuario(id = id, nombre = "Usuario")
         val modificado = actual.copy(parcheActivo = activo)
         cacheUsuariosLocal.guardar(modificado)
     }
 
     override suspend fun actualizarEstadoMichi(id: String, estado: String?, venceEn: Long?) {
+        if (estaBloqueado(id)) return
         val actual = obtenerPorId(id) ?: Usuario(id = id, nombre = "Usuario")
         val modificado = actual.copy(estadoMichi = estado, estadoMichiHasta = venceEn)
         cacheUsuariosLocal.guardar(modificado)
     }
 
     override suspend fun actualizarUbicacion(id: String, ubicacion: Ubicacion) {
+        if (estaBloqueado(id)) return
         val actual = obtenerPorId(id) ?: Usuario(id = id, nombre = "Usuario")
         val nuevaUbicacion = if (ubicacion.latitud == 0.0 && ubicacion.longitud == 0.0 && ubicacion.timestamp == 0L) null else ubicacion
         val modificado = actual.copy(ubicacion = nuevaUbicacion)
@@ -160,12 +178,14 @@ class RepositorioUsuariosLocal(
     }
 
     override suspend fun actualizarClavePublicaE2ee(id: String, clavePublicaBase64: String) {
+        if (estaBloqueado(id)) return
         val actual = obtenerPorId(id) ?: Usuario(id = id, nombre = "Usuario")
         val modificado = actual.copy(clavePublicaE2ee = clavePublicaBase64)
         cacheUsuariosLocal.guardar(modificado)
     }
 
     override suspend fun actualizarClavePublicaFirma(id: String, clavePublicaBase64: String) {
+        if (estaBloqueado(id)) return
         val actual = obtenerPorId(id) ?: Usuario(id = id, nombre = "Usuario")
         val modificado = actual.copy(clavePublicaFirma = clavePublicaBase64)
         cacheUsuariosLocal.guardar(modificado)
@@ -177,7 +197,7 @@ class RepositorioUsuariosLocal(
         val ventanaMs = 5 * 60_000L
         val limiteTimestamp = System.currentTimeMillis() - ventanaMs
         val todos = peerProfileDao?.getRecentPeers(limiteTimestamp) ?: emptyList()
-        return todos.mapNotNull { peer ->
+        return todos.filterNot { estaBloqueado(it.usuarioId) }.mapNotNull { peer ->
             cacheUsuariosLocal.obtener(peer.usuarioId)
         }.filter { u ->
             val loc = u.ubicacion ?: return@filter false
@@ -188,6 +208,7 @@ class RepositorioUsuariosLocal(
     }
 
     override suspend fun subirFoto(id: String, bytes: ByteArray, extension: String): String {
+        if (estaBloqueado(id)) return ""
         val resultado = AlmacenMediaPerfil.guardarImagen(bytes, esAvatar = true, extension = extension.ifBlank { "jpg" })
         val ruta = resultado.rutaMiniatura
         actualizarPerfil(id, GestorSesionLocal.obtenerUltimoNombre() ?: "Usuario", ruta, "")
@@ -195,6 +216,7 @@ class RepositorioUsuariosLocal(
     }
 
     override suspend fun subirPortada(id: String, bytes: ByteArray, extension: String): String {
+        if (estaBloqueado(id)) return ""
         val resultado = AlmacenMediaPerfil.guardarImagen(bytes, esAvatar = false, extension = extension.ifBlank { "jpg" })
         val ruta = resultado.rutaArchivo
         actualizarPortada(id, ruta)
@@ -202,6 +224,7 @@ class RepositorioUsuariosLocal(
     }
 
     override suspend fun actualizarPortada(id: String, url: String?) {
+        if (estaBloqueado(id)) return
         val miId = miIdProveedor()
         val idEfectivo = if (esUsuarioPropio(id, miId)) {
             GestorSesionLocal.guardarUltimaPortada(url)

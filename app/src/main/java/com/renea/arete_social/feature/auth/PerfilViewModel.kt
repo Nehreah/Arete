@@ -3,6 +3,9 @@ package com.renea.arete_social.feature.auth
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.renea.arete_social.domain.repository.PerfilesLocales
+import com.renea.arete_social.domain.repository.CambiosChatsDirectos
+import com.renea.arete_social.domain.repository.CopiaDelPerfilPropio
+import com.renea.arete_social.domain.repository.MediosDelPerfil
 import com.renea.arete_social.domain.model.Visibilidad
 import com.renea.arete_social.domain.repository.RepositorioUsuarios
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,12 +56,13 @@ class PerfilViewModel(
     private val usuarioId: String,
     private val repositorioMensajes: RepositorioMensajes? = null,
     private val gestorLlamadas: com.renea.arete_social.feature.llamadas.GestorLlamadasYAudio? = null,
-    private val gestorOutboxLocal: com.renea.arete_social.data.local.outbox.GestorOutboxLocal? = null,
+    private val gestorOutboxLocal: CambiosChatsDirectos? = null,
     private val esInvitado: Boolean = false,
     private val repositorioAmistades: RepositorioAmistades? = null,
     private val repositorioPublicaciones: RepositorioPublicacionesPerfil? = null,
     // Copia en texto de mi perfil para entregarlo por Bluetooth (público a cualquiera cercano; privado solo a mis amistades).
-    private val cachePerfil: com.renea.arete_social.data.local.perfil.CachePerfilLocal? = null,
+    private val cachePerfil: CopiaDelPerfilPropio? = null,
+    private val mediosPerfil: MediosDelPerfil,
     // Para abrir el último mensaje cifrado y mostrar su texto real en la lista de chats.
     private val cifradorE2ee: com.renea.arete_social.domain.crypto.CifradorE2ee? = null,
     // Persistencia y caché local completa de perfiles (propio y amigos) para uso offline inmediato
@@ -153,33 +157,17 @@ class PerfilViewModel(
         val portada = usuario.portada?.takeIf { it.isNotBlank() } ?: GestorSesionLocal.obtenerUltimaPortada()
         val fotoHash = foto?.let { f ->
             if (f.startsWith("/") || f.startsWith("file:")) {
-                com.renea.arete_social.data.local.media.AlmacenMediaPerfil.obtenerOGenerarHashMiniatura(f, esAvatar = true)
+                mediosPerfil.obtenerOGenerarHashMiniatura(f, esAvatar = true)
             } else null
         }
         val portadaHash = portada?.let { p ->
             if (p.startsWith("/") || p.startsWith("file:")) {
-                com.renea.arete_social.data.local.media.AlmacenMediaPerfil.obtenerOGenerarHashMiniatura(p, esAvatar = false)
+                mediosPerfil.obtenerOGenerarHashMiniatura(p, esAvatar = false)
             } else null
         }
 
         runCatching {
-            cachePerfil?.actualizarMiPerfil(
-                miId = usuarioId,
-                nombre = usuario.nombre,
-                descripcion = usuario.descripcion,
-                privado = usuario.perfilPrivado,
-                foto = foto,
-                portada = portada,
-                fotoHash = fotoHash,
-                portadaHash = portadaHash,
-                hobby = usuario.hobby,
-                deporte = usuario.deporte,
-                ritmoMusical = usuario.ritmoMusical,
-                serieFavorita = usuario.serieFavorita,
-                libroFavorito = usuario.libroFavorito,
-                signoZodiacal = usuario.signoZodiacal,
-                reemplazarCamposOpcionales = true
-            )
+            cachePerfil?.actualizarPerfilPropio(usuarioId, usuario.copy(foto = foto, portada = portada), fotoHash, portadaHash)
         }
         // Disparar broadcast BLE/LAN inmediato para que peers cercanos reciban el perfil actualizado
         onPerfilGuardado?.invoke()
@@ -715,8 +703,7 @@ class PerfilViewModel(
      */
     fun subirPortada(bytes: ByteArray, extension: String) {
         val actual = _estado.value as? PerfilUiState.Listo ?: return
-        val media = com.renea.arete_social.data.local.media.AlmacenMediaPerfil.guardarImagen(bytes, esAvatar = false, extension = extension)
-        val local = media.rutaArchivo
+        val local = mediosPerfil.guardarRutaImagen(bytes, esAvatar = false, extension = extension)
         GestorSesionLocal.guardarUltimaPortada(local)
         GestorPerfilDatosTemporales.guardar(usuarioId, GestorPerfilDatosTemporales.obtener(usuarioId).copy(portada = local))
         val usuarioConPortada = actual.usuario.copy(portada = local)
@@ -757,8 +744,7 @@ class PerfilViewModel(
         val actual = _estado.value
         if (actual !is PerfilUiState.Listo) return
 
-        val media = com.renea.arete_social.data.local.media.AlmacenMediaPerfil.guardarImagen(bytes, esAvatar = true, extension = extension)
-        val local = media.rutaArchivo
+        val local = mediosPerfil.guardarRutaImagen(bytes, esAvatar = true, extension = extension)
         GestorSesionLocal.guardarUltimaFoto(local)
         val usuarioActualizado = actual.usuario.copy(foto = local)
         cacheUsuariosLocal?.guardar(usuarioActualizado)

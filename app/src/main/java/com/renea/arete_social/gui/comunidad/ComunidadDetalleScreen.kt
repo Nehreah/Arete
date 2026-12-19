@@ -74,7 +74,10 @@ import com.renea.arete_social.feature.comunidades.ComunidadDetalleUiState
 import com.renea.arete_social.feature.comunidades.ComunidadDetalleViewModel
 import com.renea.arete_social.feature.comunidades.EventoComunidad
 import com.renea.arete_social.feature.comunidades.MiembroComunidad
+import com.renea.arete_social.domain.model.MotivoReporte
 import com.renea.arete_social.domain.model.PublicacionMuro
+import com.renea.arete_social.domain.model.ReporteModeracion
+import com.renea.arete_social.gui.moderacion.DialogoReportar
 
 /**
  * Pantalla de Detalle de Comunidad profesional y conectada a datos reales:
@@ -100,7 +103,7 @@ fun ComunidadDetalleScreen(
     onVerPerfil: (String) -> Unit = {},
     onVerEventoEnMapa: (EventoComunidad) -> Unit = {},
     onCrearEventoComunitario: () -> Unit = {},
-    repositorioMurales: com.renea.arete_social.data.local.mural.RepositorioMuralesLocal? = null,
+    repositorioMurales: com.renea.arete_social.domain.repository.RepositorioMurales? = null,
     repositorioModeracion: com.renea.arete_social.domain.repository.RepositorioModeracion? = null,
     autorNombre: String = "Miembro"
 ) {
@@ -165,7 +168,7 @@ fun ComunidadDetalleScreen(
             is ComunidadDetalleUiState.Listo -> {
                 val context = androidx.compose.ui.platform.LocalContext.current
                 LaunchedEffect(Unit) {
-                    viewModel.sincronizarNotificaciones(context)
+                    viewModel.sincronizarNotificaciones()
                 }
                 ComunidadDetalleContenido(
                     comunidad = actual.comunidad,
@@ -187,7 +190,7 @@ fun ComunidadDetalleScreen(
                     repositorioModeracion = repositorioModeracion,
                     autorNombre = autorNombre,
                     onToggleMembresia = { viewModel.toggleMembresia() },
-                    onAlternarNotificaciones = { viewModel.alternarNotificaciones(context) },
+                    onAlternarNotificaciones = viewModel::alternarNotificaciones,
                     onActualizarComunidad = { nombre, desc, tipo ->
                         viewModel.actualizarComunidad(nombre, desc, tipo, onError = { mensaje ->
                             android.widget.Toast.makeText(context, mensaje, android.widget.Toast.LENGTH_SHORT).show()
@@ -237,6 +240,15 @@ fun ComunidadDetalleScreen(
                             android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
                         }
                     },
+                    reportes = actual.reportes,
+                    puedeRevisarReportes = actual.puedeRevisarReportes,
+                    onReportarMiembro = { id, motivo, descripcion, bloquear, onResultado ->
+                        viewModel.reportarMiembro(id, motivo, descripcion, bloquear, onResultado)
+                    },
+                    onDescartarReporte = { reporteId -> viewModel.descartarReporte(reporteId) },
+                    onExpulsarReportado = { reporteId, miembroId ->
+                        viewModel.expulsarReportado(reporteId, miembroId)
+                    },
                      progresoArchivos = progresoArchivos,
                      onDescargarArchivo = viewModel::descargarArchivoLan,
                      onSincronizarArchivos = viewModel::solicitarArchivosLan
@@ -264,7 +276,7 @@ private fun ComunidadDetalleContenido(
     solicitudesPendientes: List<String> = emptyList(),
     contactosInvitables: List<MiembroComunidad> = emptyList(),
     usuarioIdActual: String = "",
-    repositorioMurales: com.renea.arete_social.data.local.mural.RepositorioMuralesLocal? = null,
+    repositorioMurales: com.renea.arete_social.domain.repository.RepositorioMurales? = null,
     repositorioModeracion: com.renea.arete_social.domain.repository.RepositorioModeracion? = null,
     autorNombre: String = "Miembro",
     onToggleMembresia: () -> Unit,
@@ -291,6 +303,12 @@ private fun ComunidadDetalleContenido(
     onRechazarSolicitud: (String) -> Unit = {},
     onExpulsarMiembro: (String) -> Unit = {},
     onInvitarMiembro: (String) -> Unit = {},
+    reportes: List<ReporteModeracion> = emptyList(),
+    puedeRevisarReportes: Boolean = false,
+    onReportarMiembro: (String, MotivoReporte, String, Boolean, (Boolean) -> Unit) -> Unit =
+        { _, _, _, _, _ -> },
+    onDescartarReporte: (String) -> Unit = {},
+    onExpulsarReportado: (String, String) -> Unit = { _, _ -> },
      progresoArchivos: Map<String, ProgresoArchivoLan> = emptyMap(),
      onDescargarArchivo: (String) -> Unit = {},
      onSincronizarArchivos: () -> Unit = {}
@@ -305,7 +323,9 @@ private fun ComunidadDetalleContenido(
     var mostrarDialogoEliminar by remember { mutableStateOf(false) }
     var mostrarDialogoMiembros by remember { mutableStateOf(false) }
     var mostrarDialogoInvitar by remember { mutableStateOf(false) }
+    var mostrarDialogoReportes by remember { mutableStateOf(false) }
     var miembroParaGestionar by remember { mutableStateOf<MiembroComunidad?>(null) }
+    var miembroParaReportar by remember { mutableStateOf<MiembroComunidad?>(null) }
     val scopeImportacion = rememberCoroutineScope()
     var importacionAvatar by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
@@ -357,8 +377,40 @@ private fun ComunidadDetalleContenido(
                 onEliminarComunidad = { mostrarDialogoEliminar = true },
                 onSalirComunidad = onToggleMembresia,
                 onAtras = onAtras,
-                onVerMiembrosClick = if (puedeGestionar) { { mostrarDialogoMiembros = true } } else null
+                onVerMiembrosClick = if (esMiembro || puedeGestionar) { { mostrarDialogoMiembros = true } } else null
             )
+        }
+
+        if (puedeRevisarReportes) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                        .clickable { mostrarDialogoReportes = true }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "🚩 REPORTES DE MIEMBROS (${reportes.size})",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "REVISAR",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+            }
         }
 
         // ====================================================
@@ -969,6 +1021,10 @@ private fun ComunidadDetalleContenido(
                                     },
                                     onGestionar = {
                                         miembroParaGestionar = miembro
+                                    },
+                                    onReportar = {
+                                        mostrarDialogoMiembros = false
+                                        miembroParaReportar = miembro
                                     }
                                 )
                             }
@@ -1191,6 +1247,101 @@ private fun ComunidadDetalleContenido(
             }
         )
     }
+
+    miembroParaReportar?.let { m ->
+        DialogoReportar(
+            titulo = "Reportar a ${m.nombre}",
+            nombreObjetivo = m.nombre,
+            onDismiss = { miembroParaReportar = null },
+            onConfirmar = { motivo, descripcion, bloquear ->
+                miembroParaReportar = null
+                onReportarMiembro(m.id, motivo, descripcion, bloquear) { ok ->
+                    val msg = if (ok) "Reporte registrado localmente." else "No se pudo registrar el reporte."
+                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+    }
+
+    if (mostrarDialogoReportes) {
+        AlertDialog(
+            onDismissRequest = { mostrarDialogoReportes = false },
+            title = {
+                Text(
+                    text = "Reportes de miembros (${reportes.size})",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                if (reportes.isEmpty()) {
+                    Text(
+                        text = "No hay reportes pendientes en esta comunidad.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(reportes, key = { it.id }) { reporte ->
+                            val reportado = miembros.firstOrNull { it.id == reporte.reportadoId }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "🚩 ${reporte.motivo.etiqueta}",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Reportado: ${reportado?.nombre ?: reporte.reportadoId?.take(16) ?: "Usuario"}",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                reporte.descripcion?.takeIf { it.isNotBlank() }?.let { desc ->
+                                    Text(
+                                        text = desc,
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    val reportadoId = reporte.reportadoId
+                                    if (puedeGestionar && !reportadoId.isNullOrBlank()) {
+                                        TextButton(
+                                            onClick = {
+                                                onExpulsarReportado(reporte.id, reportadoId)
+                                            }
+                                        ) {
+                                            Text("Expulsar", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                    TextButton(onClick = { onDescartarReporte(reporte.id) }) {
+                                        Text("Descartar", color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { mostrarDialogoReportes = false }) {
+                    Text("Cerrar")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -1277,17 +1428,15 @@ private fun ComunidadBannerHeader(
                              val puedeGestionar = rol.puedeGestionar()
                              val esLider = rol.esLiderODueno()
 
-                            if (puedeGestionar) {
-                                if (onVerMiembrosClick != null) {
-                                    DropdownMenuItem(
-                                        text = { Text("👥 Ver miembros ($miembrosCount)", color = MaterialTheme.colorScheme.onSurface) },
-                                        onClick = {
-                                            menuAbierto = false
-                                            onVerMiembrosClick()
-                                        }
-                                    )
-                                }
-                             }
+                            if (onVerMiembrosClick != null) {
+                                DropdownMenuItem(
+                                    text = { Text("👥 Ver miembros ($miembrosCount)", color = MaterialTheme.colorScheme.onSurface) },
+                                    onClick = {
+                                        menuAbierto = false
+                                        onVerMiembrosClick()
+                                    }
+                                )
+                            }
                              if (rol == RolComunidad.OWNER) {
                                  DropdownMenuItem(
                                      text = { Text("✏️ Editar información", color = MaterialTheme.colorScheme.onSurface) },
@@ -1666,7 +1815,8 @@ private fun MiembroCardItem(
     esLider: Boolean = false,
     esPropio: Boolean = false,
     onVerPerfil: () -> Unit,
-    onGestionar: () -> Unit = {}
+    onGestionar: () -> Unit = {},
+    onReportar: () -> Unit = {}
 ) {
     Box(
         modifier = modifier
@@ -1766,6 +1916,20 @@ private fun MiembroCardItem(
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold
                     )
+                }
+
+                if (!esPropio && miembro.rol != "Líder") {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable(onClick = onReportar),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("🚩", fontSize = 11.sp)
+                    }
                 }
 
                 if (esLider && !esPropio && miembro.rol != "Líder") {

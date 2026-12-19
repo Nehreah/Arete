@@ -57,7 +57,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.renea.arete_social.data.local.mural.RepositorioMuralesLocal
 import com.renea.arete_social.domain.model.CambioFotoPublicacion
 import androidx.compose.runtime.key
 import com.renea.arete_social.domain.model.Comunidad
@@ -65,6 +64,7 @@ import com.renea.arete_social.domain.model.MotivoReporte
 import com.renea.arete_social.domain.model.PublicacionMural
 import com.renea.arete_social.domain.model.TipoReporte
 import com.renea.arete_social.domain.repository.RepositorioModeracion
+import com.renea.arete_social.domain.repository.RepositorioMurales
 import com.renea.arete_social.gui.moderacion.DialogoReportar
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -81,7 +81,7 @@ import com.renea.arete_social.domain.util.formatearFechaHoraMural
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MuralesScreen(
-    repositorio: RepositorioMuralesLocal,
+    repositorio: RepositorioMurales,
 
     usuarioId: String,
     autorNombre: String,

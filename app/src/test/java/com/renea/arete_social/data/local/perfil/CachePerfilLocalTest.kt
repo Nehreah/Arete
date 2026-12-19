@@ -199,6 +199,24 @@ class CachePerfilLocalTest {
         assertEquals(ahora, reabierta.recibido("otra")!!.actualizadoEn)
     }
 
+    @Test fun `lo recibido de un bloqueado no se sirve y la purga elimina alias de todos los ambitos`() {
+        val c = CachePerfilLocal(prefs, reloj = { ahora }, esUsuarioBloqueado = { it == "bloqueado" })
+        assertTrue(c.guardarRecibido(recibido("bloqueado")))
+        assertNull(c.recibido("bloqueado"))
+
+        val guardable = CachePerfilLocal(prefs, reloj = { ahora })
+        assertTrue(guardable.guardarRecibido(recibido("alias-a")))
+        assertTrue(guardable.guardarRecibido(recibido("alias-b")))
+        assertTrue(guardable.guardarRecibido(recibido("persona-real")))
+        assertTrue(guardable.guardarRecibido(recibido("otra")))
+        guardable.purgarRecibidos { it == "alias-a" || it == "alias-b" || it == "persona-real" }
+        assertNull(guardable.recibido("alias-a"))
+        assertNull(guardable.recibido("alias-b"))
+        assertNull(guardable.recibido("persona-real"))
+        assertNotNull(guardable.recibido("otra"))
+        assertNull(CachePerfilLocal(prefs, reloj = { ahora }).recibido("alias-a"))
+    }
+
     @Test fun `lo recibido vence a los siete dias`() {
         val c = cache()
         c.guardarRecibido(recibido("otra"))

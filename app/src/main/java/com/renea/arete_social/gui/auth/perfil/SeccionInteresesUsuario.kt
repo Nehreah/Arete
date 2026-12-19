@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.renea.arete_social.domain.model.CatalogoIntereses
 import com.renea.arete_social.domain.model.CategoriaInteres
-import com.renea.arete_social.data.local.perfil.GestorInteresesUsuario
+import com.renea.arete_social.domain.repository.InteresesDePerfil
 
 /**
  * Componente modular para el Perfil que muestra la encuesta de gustos e intereses:
@@ -39,9 +39,10 @@ import com.renea.arete_social.data.local.perfil.GestorInteresesUsuario
  */
 @Composable
 fun SeccionInteresesUsuario(
+    repositorio: InteresesDePerfil,
     modifier: Modifier = Modifier
 ) {
-    val perfilIntereses by GestorInteresesUsuario.intereses.collectAsStateWithLifecycle()
+    val perfilIntereses by repositorio.intereses.collectAsStateWithLifecycle()
     var categoriaDesplegadaId by remember { mutableStateOf<String?>(null) }
     var nuevoGustoTexto by remember { mutableStateOf("") }
 
@@ -100,7 +101,7 @@ fun SeccionInteresesUsuario(
                         RoundedCornerShape(14.dp)
                     )
                     .clickable {
-                        GestorInteresesUsuario.alternarCategoria(categoria.id)
+                        repositorio.alternarCategoria(categoria.id)
                         if (!isSelected) {
                             categoriaDesplegadaId = categoria.id
                         }
@@ -176,7 +177,7 @@ fun SeccionInteresesUsuario(
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(if (isSubSelected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface.copy(alpha = 0.15f))
                                         .clickable {
-                                            GestorInteresesUsuario.alternarSubcategoria(sub.id)
+                                            repositorio.alternarSubcategoria(sub.id)
                                         }
                                         .padding(horizontal = 8.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -238,7 +239,7 @@ fun SeccionInteresesUsuario(
                     .background(MaterialTheme.colorScheme.primary)
                     .clickable {
                         if (nuevoGustoTexto.isNotBlank()) {
-                            GestorInteresesUsuario.agregarGustoPersonalizado(nuevoGustoTexto)
+                            repositorio.agregarGustoPersonalizado(nuevoGustoTexto)
                             nuevoGustoTexto = ""
                         }
                     }
@@ -271,7 +272,7 @@ fun SeccionInteresesUsuario(
                             color = MaterialTheme.colorScheme.error,
                             fontSize = 9.sp,
                             modifier = Modifier.clickable {
-                                GestorInteresesUsuario.eliminarGustoPersonalizado(gusto)
+                                repositorio.eliminarGustoPersonalizado(gusto)
                             }
                         )
                     }

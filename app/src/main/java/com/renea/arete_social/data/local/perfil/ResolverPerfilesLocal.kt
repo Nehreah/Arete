@@ -23,11 +23,17 @@ class ResolverPerfilesLocal(
     private val esAmigoProveedor: (String) -> Boolean = { uid ->
         runCatching { com.renea.arete_social.feature.auth.GestorAmistades.esAmigo(uid) }.getOrDefault(false)
     },
-    private val esMediaPropiaEnUso: (String) -> Boolean = { false }
+    private val esMediaPropiaEnUso: (String) -> Boolean = { false },
+    private val esUsuarioBloqueado: (String) -> Boolean = { false }
 ) : ResolverPerfiles {
 
+    private fun bloqueado(usuarioId: String?): Boolean {
+        if (usuarioId.isNullOrBlank()) return false
+        return runCatching { esUsuarioBloqueado(usuarioId) }.getOrDefault(false)
+    }
+
     private fun esAmigoSeguro(usuarioId: String): Boolean =
-        runCatching { esAmigoProveedor(usuarioId) }.getOrDefault(false)
+        !bloqueado(usuarioId) && runCatching { esAmigoProveedor(usuarioId) }.getOrDefault(false)
 
     private fun perfilVisible(
         usuarioId: String,
@@ -53,48 +59,51 @@ class ResolverPerfilesLocal(
     }
 
     override suspend fun resolverNombre(usuarioId: String): String {
-        if (usuarioId.isBlank()) return "Alguien"
+        if (usuarioId.isBlank() || bloqueado(usuarioId)) return "Alguien"
         val peer = peerProfileDao.getPeer(usuarioId)
-        if (peer != null && peer.nombre.isNotBlank() && peer.nombre != "Cargando…") {
+        if (peer != null && !bloqueado(peer.usuarioId) && peer.nombre.isNotBlank() && peer.nombre != "Cargando…") {
             return peer.nombre
         }
         val ble = cachePerfilLocal?.recibido(usuarioId)
-        if (ble != null && ble.nombre.isNotBlank()) {
+        if (ble != null && !bloqueado(ble.usuarioId) && ble.nombre.isNotBlank()) {
             return ble.nombre
         }
         val usuario = cacheUsuariosLocal?.obtener(usuarioId)
-        if (usuario != null && usuario.nombre.isNotBlank()) {
+        if (usuario != null && !bloqueado(usuario.id) && usuario.nombre.isNotBlank()) {
             return usuario.nombre
         }
-        return peer?.nombre?.takeIf { it.isNotBlank() && it != "Cargando…" } ?: "Alguien"
+        return peer?.nombre?.takeIf { !bloqueado(peer.usuarioId) && it.isNotBlank() && it != "Cargando…" } ?: "Alguien"
     }
 
     override suspend fun resolverFoto(usuarioId: String): String? {
-        if (usuarioId.isBlank()) return null
+        if (usuarioId.isBlank() || bloqueado(usuarioId)) return null
         val amigo = esAmigoSeguro(usuarioId)
         val peer = peerProfileDao.getPeer(usuarioId)
         if (peer != null) {
+            if (bloqueado(peer.usuarioId)) return null
             if (peer.esPrivado && !amigo && !peer.esAmigo) return null
             if (!peer.fotoPath.isNullOrBlank()) return peer.fotoPath
             if (peer.fotoHash == null) return null
         }
         val ble = cachePerfilLocal?.recibido(usuarioId)
         if (ble != null) {
+            if (bloqueado(ble.usuarioId)) return null
             if (ble.privado && !amigo) return null
             if (!ble.foto.isNullOrBlank()) return ble.foto
             if (ble.fotoHash == null) return null
         }
         val usuario = cacheUsuariosLocal?.obtener(usuarioId)
-        if (usuario != null && (!usuario.perfilPrivado || amigo) && !usuario.foto.isNullOrBlank()) {
+        if (usuario != null && !bloqueado(usuario.id) && (!usuario.perfilPrivado || amigo) && !usuario.foto.isNullOrBlank()) {
             return usuario.foto
         }
         return null
     }
 
     override suspend fun obtenerPerfil(usuarioId: String): PerfilPar? {
-        if (usuarioId.isBlank()) return null
+        if (usuarioId.isBlank() || bloqueado(usuarioId)) return null
         val peer = peerProfileDao.getPeer(usuarioId)
         if (peer != null) {
+            if (bloqueado(peer.usuarioId)) return null
             return perfilVisible(
                 usuarioId = peer.usuarioId,
                 nombre = peer.nombre,
@@ -108,6 +117,7 @@ class ResolverPerfilesLocal(
         }
         val ble = cachePerfilLocal?.recibido(usuarioId)
         if (ble != null) {
+            if (bloqueado(ble.usuarioId)) return null
             return perfilVisible(
                 usuarioId = ble.usuarioId,
                 nombre = ble.nombre,
@@ -121,6 +131,7 @@ class ResolverPerfilesLocal(
         }
         val usuario = cacheUsuariosLocal?.obtener(usuarioId)
         if (usuario != null) {
+            if (bloqueado(usuario.id)) return null
             return perfilVisible(
                 usuarioId = usuario.id,
                 nombre = usuario.nombre,
@@ -136,8 +147,9 @@ class ResolverPerfilesLocal(
     }
 
     override fun observarPerfil(usuarioId: String): Flow<PerfilPar?> {
+        if (bloqueado(usuarioId)) return kotlinx.coroutines.flow.flowOf(null)
         return peerProfileDao.observePeer(usuarioId).map { peer ->
-            peer?.let {
+            peer?.takeUnless { bloqueado(it.usuarioId) }?.let {
                 perfilVisible(
                     usuarioId = it.usuarioId,
                     nombre = it.nombre,
@@ -153,7 +165,7 @@ class ResolverPerfilesLocal(
     }
 
     override suspend fun registrarParDescubierto(usuarioId: String, nombreProvisional: String?) {
-        if (usuarioId.isBlank()) return
+        if (usuarioId.isBlank() || bloqueado(usuarioId)) return
         val previo = peerProfileDao.getPeer(usuarioId)
         val nombreLimpio = nombreProvisional?.trim()?.takeIf { it.isNotEmpty() && it != "Cargando…" }
         val nombreFinal = when {
@@ -183,7 +195,7 @@ class ResolverPerfilesLocal(
 
     override suspend fun registrarPerfilRecibido(snapshot: SnapshotPerfil) {
         val cuenta = cachePerfilLocal?.cuentaRecibidosActual()
-        if (snapshot.usuarioId.isBlank()) return
+        if (snapshot.usuarioId.isBlank() || bloqueado(snapshot.usuarioId)) return
         val amigo = esAmigoSeguro(snapshot.usuarioId)
         val ocultarPrivado = snapshot.privado && !amigo
         val previo = peerProfileDao.getPeer(snapshot.usuarioId)
@@ -245,7 +257,7 @@ class ResolverPerfilesLocal(
     }
 
     override suspend fun registrarInteraccionMensaje(remitenteId: String, remitenteNombre: String?, remitenteFoto: String?) {
-        if (remitenteId.isBlank()) return
+        if (remitenteId.isBlank() || bloqueado(remitenteId)) return
         val previo = peerProfileDao.getPeer(remitenteId)
         val nombre = remitenteNombre?.takeIf { it.isNotBlank() && it != "Alguien" } ?: previo?.nombre ?: "Alguien"
         val amigo = esAmigoSeguro(remitenteId) || previo?.esAmigo == true
@@ -272,6 +284,7 @@ class ResolverPerfilesLocal(
     }
 
     override suspend fun actualizarRutaMediaPar(usuarioId: String, hashSha256: String, rutaArchivo: String) {
+        if (bloqueado(usuarioId)) return
         val peer = peerProfileDao.getPeer(usuarioId) ?: return
         if (peer.esPrivado && !esAmigoSeguro(usuarioId) && !peer.esAmigo) return
         var nuevoFotoPath = peer.fotoPath
@@ -311,6 +324,11 @@ class ResolverPerfilesLocal(
     }
 
     override suspend fun revocarAccesoPerfil(usuarioId: String, mantenerNombre: Boolean) {
+        if (usuarioId.isBlank() || bloqueado(usuarioId)) return
+        revocarAccesoPerfilInterno(usuarioId, mantenerNombre)
+    }
+
+    private suspend fun revocarAccesoPerfilInterno(usuarioId: String, mantenerNombre: Boolean) {
         if (usuarioId.isBlank()) return
         val cuenta = cachePerfilLocal?.cuentaRecibidosActual()
         val previo = peerProfileDao.getPeer(usuarioId)
@@ -361,6 +379,26 @@ class ResolverPerfilesLocal(
         limpiarMediaHuerfanaSiCorresponde(previo?.portadaPath, null)
         limpiarMediaHuerfanaSiCorresponde(usuarioPrevio?.foto, null)
         limpiarMediaHuerfanaSiCorresponde(usuarioPrevio?.portada, null)
+    }
+
+    /** Borra de todos los almacenes locales los perfiles y secciones de un usuario bloqueado. */
+    suspend fun purgarDatosDeUsuario(esMismoUsuario: (String) -> Boolean): Int {
+        val ids = linkedSetOf<String>()
+        peerProfileDao.getAllPeers().map { it.usuarioId }.filterTo(ids, esMismoUsuario)
+        cacheUsuariosLocal?.idsCoincidentes(esMismoUsuario)?.let(ids::addAll)
+        cachePerfilLocal?.idsRecibidosCoincidentes(esMismoUsuario)?.let(ids::addAll)
+        var purgados = 0
+        val cuenta = cachePerfilLocal?.cuentaRecibidosActual()
+        for (id in ids) {
+            peerSectionDao?.deleteGustos(id)
+            if (cuenta != null) peerSectionDao?.clearBitacora(id, cuenta)
+            peerSectionDao?.deleteLibreria(id)
+            revocarAccesoPerfilInterno(id, mantenerNombre = false)
+            purgados++
+        }
+        cachePerfilLocal?.purgarRecibidos(esMismoUsuario)
+        purgados += cacheUsuariosLocal?.eliminarCoincidentes(esMismoUsuario) ?: 0
+        return purgados
     }
 
     private suspend fun limpiarMediaHuerfanaSiCorresponde(rutaAnterior: String?, rutaActual: String?) {

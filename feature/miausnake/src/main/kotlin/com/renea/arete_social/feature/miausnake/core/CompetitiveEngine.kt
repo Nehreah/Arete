@@ -60,7 +60,7 @@ class CompetitiveEngine(
     val seed: Long,
     val snakeCollision: Boolean,
     val goalBites: Int = level.goalBites ?: DEFAULT_COMPETITIVE_GOAL_BITES,
-    private val minStepMs: Int = 0,
+    minStepMs: Int = 0,
     private val rivalDecision: (CompetitiveState, Level) -> Direction = { st, lv ->
         CompetitiveBot.nextDirection(st, lv)
     }
@@ -75,11 +75,16 @@ class CompetitiveEngine(
 
     private var playerAccMs: Long = 0L
     private var rivalAccMs: Long = 0L
+    private var minStepMs: Int = minStepMs
     private val scheduledPlayerTurns = sortedMapOf<Long, ScheduledCompetitiveTurn>()
     private val scheduledRivalTurns = sortedMapOf<Long, ScheduledCompetitiveTurn>()
 
     val currentPlayerAccMs: Long get() = playerAccMs
     val currentRivalAccMs: Long get() = rivalAccMs
+
+    fun increaseMinimumStepMs(stepMs: Int) {
+        minStepMs = maxOf(minStepMs, stepMs)
+    }
 
     private fun crearEstadoInicial(): CompetitiveState {
         val playerSnake = List(3) { i ->

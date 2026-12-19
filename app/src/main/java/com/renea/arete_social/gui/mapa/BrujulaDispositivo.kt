@@ -65,7 +65,7 @@ internal class BrujulaDispositivo(private val vista: View) {
 
                 // Promedia por el arco corto: de 359° a 1° no se pasa por el sur.
                 val suave = AngulosMapa.normalizar360(rumboSuavizado?.let {
-                    it + AngulosMapa.diferenciaMasCorta(it, rumbo) * 0.35f
+                    it + AngulosMapa.diferenciaMasCorta(it, rumbo) * 0.5f
                 } ?: rumbo)
                 rumboSuavizado = suave
                 val ultimo = ultimoRumboEnviado
@@ -83,7 +83,8 @@ internal class BrujulaDispositivo(private val vista: View) {
             override fun onAccuracyChanged(sensor: Sensor, precision: Int) = Unit
         }
 
-        val periodoUs = 50_000
+        // 10 Hz basta para una brújula suave y reduce a la mitad el consumo del sensor.
+        val periodoUs = 100_000
         if (rotacion != null && gestor.registerListener(oyente, rotacion, periodoUs)) {
             return { gestor.unregisterListener(oyente) }
         }

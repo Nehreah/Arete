@@ -14,9 +14,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Consume únicamente las vistas y repositorios que ya usa Areté; no solicita descubrimientos. */
 class AreteMichiContextProvider(private val app: ContenedorApp, private val map: () -> MapaUiState,
     private val communities: () -> ComunidadesUiState) : MichiContextProvider {
+    override val interesesParaEventos get() = app.interesesDelPerfil.intereses
+
     /** Temporary selector only. No remote pet identity is derived from a public profile. */
     internal suspend fun exchangeCandidates(ownerId: String): List<MichiContextFact> = withContext(Dispatchers.IO) {
-        val router = app.messageRouter as? com.renea.arete_social.data.mesh.MessageRouterMesh ?: return@withContext emptyList()
+        val router = app.canalMichiPrivado
         if (GestorSesionLocal.obtenerUltimoUsuario() != ownerId || GestorSesionLocal.obtenerUltimaVisibilidad() == Visibilidad.INVISIBLE) return@withContext emptyList()
         val snapshot = read(ownerId, setOf(MichiContextKind.FRIEND)) ?: return@withContext emptyList()
         val eligible = MichiAccessPolicy.visible(snapshot, ownerId, setOf(MichiContextKind.FRIEND), System.currentTimeMillis())
@@ -33,7 +35,7 @@ class AreteMichiContextProvider(private val app: ContenedorApp, private val map:
     ): com.renea.arete_social.feature.tamagotchi.data.MichiIdentifiedExchange? {
         if (!com.renea.arete_social.BuildConfig.DEBUG || candidate.kind != MichiContextKind.FRIEND ||
             !MichiAccessPolicy.eligible(candidate, System.currentTimeMillis())) return null
-        val router = app.messageRouter as? com.renea.arete_social.data.mesh.MessageRouterMesh ?: return null
+        val router = app.canalMichiPrivado
         val remote = candidate.sourceId
         fun permitted(): Boolean {
             if (!consent.live() || GestorSesionLocal.obtenerUltimoUsuario() != local.owner ||

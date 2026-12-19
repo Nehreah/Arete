@@ -1,6 +1,6 @@
 package com.renea.arete_social.feature.personajes.logic
 
-import com.renea.arete_social.data.crypto.GestorIdentidadEcdsa
+import com.renea.arete_social.domain.crypto.FirmaIdentidadLocal
 import com.renea.arete_social.feature.personajes.model.escena.AccionObjeto
 import com.renea.arete_social.feature.personajes.model.escena.CasaSnapshot
 import com.renea.arete_social.feature.personajes.model.escena.CatalogoObjetosCasa
@@ -138,7 +138,7 @@ object MotorCasa {
      */
     fun firmarSnapshot(
         snapshot: CasaSnapshot,
-        gestorIdentidad: GestorIdentidadEcdsa?
+        gestorIdentidad: FirmaIdentidadLocal?
     ): CasaSnapshot {
         if (gestorIdentidad == null) return snapshot
         val firma = gestorIdentidad.firmar(snapshot.datosFirmados())
@@ -151,7 +151,7 @@ object MotorCasa {
     fun verificarFirmaSnapshot(
         snapshot: CasaSnapshot,
         clavePublicaPropietario: String,
-        gestorIdentidad: GestorIdentidadEcdsa?
+        gestorIdentidad: FirmaIdentidadLocal?
     ): Boolean {
         val firma = snapshot.firmaPropietario ?: return false
         if (gestorIdentidad == null) return false

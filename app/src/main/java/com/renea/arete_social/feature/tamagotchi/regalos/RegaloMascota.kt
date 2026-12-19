@@ -20,6 +20,7 @@ sealed interface ResultadoEnvioRegalo {
     data object ATiMismo : ResultadoEnvioRegalo
     data object SinMascota : ResultadoEnvioRegalo
     data object SinChispas : ResultadoEnvioRegalo
+    data object Bloqueado : ResultadoEnvioRegalo
     data class EsperaMedicina(val segundos: Long) : ResultadoEnvioRegalo
 
     val exito: Boolean get() = this is Enviado
@@ -35,6 +36,7 @@ sealed interface ResultadoEnvioRegalo {
             ATiMismo -> "No puedes enviarte regalos a ti."
             SinMascota -> "Todavía no tienes mascota. Abre su pantalla una vez para que nazca."
             SinChispas -> "No tienes raciones solares. Se consiguen al encontrarte con amigos."
+            Bloqueado -> "No puedes enviar regalos a una persona bloqueada."
             is EsperaMedicina -> {
                 val min = (segundos + 59) / 60
                 "Ya le enviaste medicina a $quien. Espera ${if (min <= 1) "1 minuto" else "$min minutos"}."

@@ -1,10 +1,12 @@
 package com.renea.arete_social.feature.tamagotchi.brain
 
+import com.renea.arete_social.domain.model.PerfilIntereses
 import java.text.Normalizer
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.flow.StateFlow
 
 /** Contexto de lectura efímero. Nunca se serializa ni se añade a recuerdos. */
 enum class MichiContextKind(val label: String) { FRIEND("Amistades"), PET("Michis"), EVENT("Eventos"), COMMUNITY("Comunidades"), PLACE("Lugares") }
@@ -13,6 +15,7 @@ data class MichiContextFact(val kind: MichiContextKind, val sourceId: String, va
     val blocked: Boolean = false, val eventAt: Long? = null, val detail: String? = null)
 data class MichiContextSnapshot(val ownerId: String, val capturedAt: Long, val facts: List<MichiContextFact>)
 fun interface MichiContextProvider {
+    val interesesParaEventos: StateFlow<PerfilIntereses>? get() = null
     suspend fun read(ownerId: String, kinds: Set<MichiContextKind>): MichiContextSnapshot?
 }
 object MichiAccessPolicy {

@@ -1,5 +1,7 @@
 package com.renea.arete_social.data.crypto
 
+import com.renea.arete_social.domain.crypto.PinesDeRemitente
+
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
@@ -27,7 +29,7 @@ enum class EstadoVerificacionIdentidad {
 class PinesIdentidad(
     private val context: Context? = null,
     private val prefsOverride: SharedPreferences? = null
-) {
+) : PinesDeRemitente {
 
     private val prefs: SharedPreferences by lazy {
         prefsOverride ?: abrirPrefsCifradas(
@@ -61,7 +63,7 @@ class PinesIdentidad(
         }
     }
 
-    fun obtener(usuarioId: String): String? {
+    override fun obtener(usuarioId: String): String? {
         val k = claveCache(usuarioId)
         if (k.isEmpty()) return null
         pinCache[k]?.let { return it }
@@ -74,6 +76,11 @@ class PinesIdentidad(
             }
         }
         return null
+    }
+
+    override fun fijarRemitente(usuarioId: String, clavePublica: String, verificado: Boolean) {
+        val estado = if (verificado) EstadoVerificacionIdentidad.VERIFICADO else EstadoVerificacionIdentidad.NO_VERIFICADO
+        fijar(usuarioId, clavePublica, estado)
     }
 
     fun obtenerEstado(usuarioId: String): EstadoVerificacionIdentidad {

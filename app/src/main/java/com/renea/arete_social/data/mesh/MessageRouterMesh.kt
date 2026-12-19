@@ -1,5 +1,8 @@
 package com.renea.arete_social.data.mesh
 
+import com.renea.arete_social.domain.mesh.CanalMichiPrivado
+import com.renea.arete_social.domain.mesh.ConexionMichiPrivada
+
 import android.util.Log
 import com.renea.arete_social.data.crypto.EstadoVerificacionIdentidad
 import com.renea.arete_social.data.crypto.GestorIdentidadEcdsa
@@ -60,7 +63,7 @@ class MessageRouterMesh(
     cifradorE2ee: com.renea.arete_social.domain.crypto.CifradorE2ee? = null,
     private val puedeAnunciarIdentidad: () -> Boolean = { true },
     private val chatGrupalRestringido: suspend (String) -> Boolean = { false }
-) : MessageRouter, IdentidadSesionGatt, RecepcionRelayMesh {
+) : MessageRouter, IdentidadSesionGatt, RecepcionRelayMesh, CanalMichiPrivado {
 
     private val cifradorMichi = cifradorE2ee
     private val proteccion = cifradorE2ee?.let(::ProteccionMesh)
@@ -255,7 +258,7 @@ class MessageRouterMesh(
     }.getOrNull()
 
     /** Read-only readiness hint, not an authorization or proof of remote pet identity. */
-    internal fun michiPeerReady(local: String, remote: String): Boolean =
+    override fun michiPeerReady(local: String, remote: String): Boolean =
         usuarioIdProveedor() == local && MichiPrivateChannel.owners(local, remote) &&
             claveMichiVerificada(remote) != null && claveMichiCifrado(remote) != null &&
             candidatosPara(remote).any { peer ->
@@ -267,18 +270,18 @@ class MessageRouterMesh(
     /** Only an explicit foreground feature session may call this. No automatic subscription.
      * permitted must check current friendship, block state, foreground and local authorization.
      * The caller MUST validate structured messages and bilateral consent before durable storage. */
-    internal class MichiConnection internal constructor(val localKey: String, val remoteKey: String,
+    private class MichiConnection(override val localKey: String, override val remoteKey: String,
         private val valid: () -> Boolean, private val send: suspend (String) -> Boolean,
         private val signer: (String) -> String?,
-        private val finish: () -> Unit) : AutoCloseable {
-        fun live() = valid()
-        suspend fun transmit(clear: String) = send(clear)
-        fun sign(data: String) = signer(data)
+        private val finish: () -> Unit) : ConexionMichiPrivada {
+        override fun live() = valid()
+        override suspend fun transmit(clear: String) = send(clear)
+        override fun sign(data: String) = signer(data)
         override fun close() = finish()
     }
 
-    @Synchronized internal fun abrirMichiPrivado(local: String, remote: String,
-        permitted: () -> Boolean, recibir: suspend (String) -> Unit): MichiConnection? {
+    @Synchronized override fun abrirMichiPrivado(local: String, remote: String,
+        permitted: () -> Boolean, recibir: suspend (String) -> Unit): ConexionMichiPrivada? {
         // El intercambio Michi sigue siendo experimental: ningún llamador puede abrirlo en release.
         if (!com.renea.arete_social.BuildConfig.DEBUG) return null
         if (usuarioIdProveedor() != local || gestorIdentidad == null || !MichiPrivateChannel.owners(local, remote)) return null

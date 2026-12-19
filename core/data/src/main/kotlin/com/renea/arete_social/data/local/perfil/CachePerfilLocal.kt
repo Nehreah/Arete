@@ -1,10 +1,13 @@
 package com.renea.arete_social.data.local.perfil
 
+import com.renea.arete_social.domain.repository.CopiaDelPerfilPropio
+
 import android.content.SharedPreferences
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.domain.model.CartaResumenP2P
 import com.renea.arete_social.domain.model.ManifiestoPerfil
 import com.renea.arete_social.domain.model.ObraLibreria
+import com.renea.arete_social.domain.model.Usuario
 import com.renea.arete_social.domain.model.PerfilIntereses
 import com.renea.arete_social.domain.model.PublicacionPerfil
 import com.renea.arete_social.domain.model.SeccionBaseDatos
@@ -61,8 +64,9 @@ class CachePerfilLocal(
     private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
     private val publicacionesLegadas: (String) -> List<PublicacionPerfil> = { emptyList() },
     private val cuentaRecibidosProveedor: (() -> String?)? = null,
-    private val publicacionesLocalesActuales: ((String) -> List<PublicacionPerfil>?)? = null
-) : CopiasPerfilCercano {
+    private val publicacionesLocalesActuales: ((String) -> List<PublicacionPerfil>?)? = null,
+    private val esUsuarioBloqueado: (String) -> Boolean = { false }
+) : CopiasPerfilCercano, CopiaDelPerfilPropio {
     companion object {
         const val MAX_RECIBIDOS = 50
         const val VIGENCIA_RECIBIDO_MS = 7L * 24 * 60 * 60 * 1000L
@@ -284,7 +288,27 @@ class CachePerfilLocal(
         }
     }
 
-    fun actualizarMisEstados(miId: String, publicaciones: List<PublicacionPerfil>): Boolean =
+    override fun actualizarPerfilPropio(miId: String, usuario: Usuario, fotoHash: String?, portadaHash: String?) {
+        actualizarMiPerfil(
+            miId = miId,
+            nombre = usuario.nombre,
+            descripcion = usuario.descripcion,
+            privado = usuario.perfilPrivado,
+            foto = usuario.foto,
+            portada = usuario.portada,
+            fotoHash = fotoHash,
+            portadaHash = portadaHash,
+            hobby = usuario.hobby,
+            deporte = usuario.deporte,
+            ritmoMusical = usuario.ritmoMusical,
+            serieFavorita = usuario.serieFavorita,
+            libroFavorito = usuario.libroFavorito,
+            signoZodiacal = usuario.signoZodiacal,
+            reemplazarCamposOpcionales = true
+        )
+    }
+
+    override fun actualizarMisEstados(miId: String, publicaciones: List<PublicacionPerfil>): Boolean =
         modificarMio(miId, reemplazarBitacora = true) {
             // El almacén antiguo puede contener entradas recibidas de otros autores.
             val propias = (publicacionesLocalesActuales?.invoke(miId) ?: publicaciones)
@@ -687,6 +711,7 @@ class CachePerfilLocal(
     }
 
     override fun recibido(duenoId: String): SnapshotPerfil? = synchronized(this) {
+        if (esUsuarioBloqueado(duenoId)) return@synchronized null
         actualizarCuentaRecibidos()
         buscarRecibido(recibidos.value.perfiles, duenoId)
     }
@@ -743,9 +768,41 @@ class CachePerfilLocal(
         )
     }
 
-    fun podarFotosBitacoraRecibidas() = synchronized(this) {
-        val cuenta = cuentaAceptada(cuentaRecibidosActual()) ?: return@synchronized
+    /**
+     * Poda las fotos de bitácora recibidas y devuelve el próximo vencimiento relevante
+     * (epoch ms) para que el llamador pueda dormir hasta esa fecha sin sondear.
+     */
+    fun podarFotosBitacoraRecibidas(): Long? = synchronized(this) {
+        val cuenta = cuentaAceptada(cuentaRecibidosActual()) ?: return@synchronized null
         limpiarFotosBitacoraRecibidas(cuenta)
+        proximoVencimientoFotosBitacoraRecibidas()
+    }
+
+    private fun proximoVencimientoFotosBitacoraRecibidas(): Long? {
+        val ahora = reloj()
+        val limiteBitacora = ahora - VIGENCIA_BITACORA_MS
+        var proximo: Long? = null
+        fun considerar(vence: Long) {
+            val actual = proximo
+            if (vence > ahora && (actual == null || vence < actual)) proximo = vence
+        }
+        for (perfil in recibidos.value.perfiles.values) {
+            if (vencido(perfil)) continue
+            val tieneFotosPerfil = !perfil.avatarLanHash.isNullOrBlank() || !perfil.portadaLanHash.isNullOrBlank()
+            var tieneFotosEstado = false
+            for (estado in perfil.estados) {
+                val tieneFoto = !estado.fotoHash.isNullOrBlank() || !estado.fotoLanHash.isNullOrBlank()
+                if (!tieneFoto) continue
+                if (estado.ts > limiteBitacora) {
+                    tieneFotosEstado = true
+                    considerar(estado.ts + VIGENCIA_BITACORA_MS)
+                }
+            }
+            if (tieneFotosPerfil || tieneFotosEstado) {
+                considerar(perfil.actualizadoEn + VIGENCIA_RECIBIDO_MS)
+            }
+        }
+        return proximo
     }
 
     private fun limpiarFotosBitacoraRecibidas(cuenta: String) {
@@ -762,13 +819,16 @@ class CachePerfilLocal(
     }
 
     private fun buscarRecibido(perfiles: Map<String, SnapshotPerfil>, duenoId: String): SnapshotPerfil? {
-        perfiles[duenoId]?.takeUnless(::vencido)?.let { return it }
+        if (esUsuarioBloqueado(duenoId)) return null
+        perfiles[duenoId]?.takeUnless { vencido(it) || esUsuarioBloqueado(it.usuarioId) }?.let { return it }
         val res = resolverIdentidad ?: return null
         val alias = listOfNotNull(res.ikDe(duenoId), res.usuarioDe(duenoId))
         for (a in alias) {
-            perfiles[a]?.takeUnless(::vencido)?.let { return it }
+            perfiles[a]?.takeUnless { vencido(it) || esUsuarioBloqueado(it.usuarioId) }?.let { return it }
         }
-        return perfiles.values.firstOrNull { !vencido(it) && res.mismoUsuario(it.usuarioId, duenoId) }
+        return perfiles.values.firstOrNull {
+            !vencido(it) && !esUsuarioBloqueado(it.usuarioId) && res.mismoUsuario(it.usuarioId, duenoId)
+        }
     }
 
     override fun observarRecibido(duenoId: String): Flow<SnapshotPerfil?> = synchronized(this) {
@@ -777,6 +837,46 @@ class CachePerfilLocal(
         recibidos.map { lote ->
             if (lote.cuenta == cuenta && cuenta == cuentaRecibidosActual()) buscarRecibido(lote.perfiles, duenoId) else null
         }.distinctUntilChanged()
+    }
+
+    /** Devuelve los ids de copias recibidas que coinciden con el usuario bloqueado. */
+    fun idsRecibidosCoincidentes(esMismoUsuario: (String) -> Boolean): Set<String> = synchronized(this) {
+        actualizarCuentaRecibidos()
+        val ids = linkedSetOf<String>()
+        recibidos.value.perfiles.keys.filterTo(ids, esMismoUsuario)
+        val cuenta = recibidos.value.cuenta ?: cuentaRecibidosActual()
+        if (cuenta != null) {
+            val prefijo = prefijoRecibidos(cuenta)
+            prefs.all.keys.asSequence()
+                .filter { it.startsWith(PREFIJO_RECIBIDO) || it.startsWith(prefijo) }
+                .mapNotNull { prefs.getString(it, null)?.let(::decodificar)?.usuarioId }
+                .filter(esMismoUsuario)
+                .forEach(ids::add)
+        }
+        ids
+    }
+
+    /** Elimina de la copia recibida todo snapshot que pertenezca a un usuario bloqueado. */
+    fun purgarRecibidos(esMismoUsuario: (String) -> Boolean) = synchronized(this) {
+        val cuenta = recibidos.value.cuenta ?: cuentaRecibidosActual() ?: return@synchronized
+        val prefijo = prefijoRecibidos(cuenta)
+        val claves = prefs.all.keys.filter { clave ->
+            clave.startsWith(PREFIJO_RECIBIDO) || clave.startsWith(prefijo)
+        }.filter { clave ->
+            val snapshot = prefs.getString(clave, null)?.let(::decodificar) ?: return@filter false
+            esMismoUsuario(snapshot.usuarioId)
+        }
+        if (claves.isNotEmpty()) {
+            val ed = prefs.edit()
+            claves.forEach(ed::remove)
+            ed.apply()
+        }
+        val restantes = recibidos.value.perfiles.filterValues {
+            !vencido(it) && !esMismoUsuario(it.usuarioId)
+        }
+        if (restantes.size != recibidos.value.perfiles.size) {
+            recibidos.value = Recibidos(cuenta, restantes)
+        }
     }
 
     fun actualizarRutaMedia(usuarioId: String, hashSha256: String, rutaArchivo: String) = synchronized(this) {

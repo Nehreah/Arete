@@ -13,13 +13,13 @@ internal fun currentRoutineTime(): MichiRoutineTime? = runCatching {
 }.getOrNull()
 
 /** Only local own-pet habits. No owner location, device activity or network data. */
-internal class MichiRoutineStore(context: Context, pet: PetEntity) {
+internal class MichiRoutineStore(context: Context, private val pet: PetEntity) {
     private val prefs = context.applicationContext.getSharedPreferences("michi_routine_v1", Context.MODE_PRIVATE)
-    private val key = MessageDigest.getInstance("SHA-256").digest(
-        "${pet.ownerId.length}:${pet.ownerId}:${pet.personajeId.length}:${pet.personajeId}:${pet.birthMillis}".toByteArray(Charsets.UTF_8)
-    ).joinToString("") { "%02x".format(it.toInt() and 255) }
+    private val key = clavePara(pet.ownerId, pet.personajeId, pet.birthMillis)
     private fun validZone(value: String) = value.length in 1..100 && runCatching { ZoneId.of(value) }.isSuccess
-    fun read(): MichiRoutineState = try {
+    fun read(): MichiRoutineState {
+        if (MichiBloqueo.bloqueado(pet.ownerId)) return MichiRoutineState(enabled = false, learning = false)
+        return try {
         val json = JSONObject(MichiStoragePolicy.checked(prefs.getString(key, null), MichiStoragePolicy.ROUTINE_CHARS) ?: "{}")
         val overrides = json.optJSONObject("overrides") ?: JSONObject()
         val samples = json.optJSONArray("samples") ?: JSONArray()
@@ -37,8 +37,10 @@ internal class MichiRoutineStore(context: Context, pet: PetEntity) {
             receipts = (maxOf(0, receipts.length() - MichiRoutineState.MAX_RECEIPTS) until receipts.length()).map { receipts.optString(it) }.filter { it.isNotBlank() && it.length <= 80 }.distinct(),
             lastRecord = json.optLong("lastRecord", 0).coerceAtLeast(0), lastSeen = json.optLong("lastSeen", 0).coerceAtLeast(0),
             lastZone = json.optString("lastZone").takeIf(::validZone).orEmpty())
-    } catch (_: Exception) { MichiRoutineState(enabled = false, learning = false) }
+        } catch (_: Exception) { MichiRoutineState(enabled = false, learning = false) }
+    }
     fun write(state: MichiRoutineState) {
+        if (MichiBloqueo.bloqueado(pet.ownerId)) return
         val overrides = JSONObject(); state.overrides.forEach { (period, goal) -> overrides.put(period.name, goal.name) }
         val samples = JSONArray(); state.samples.forEach { sample -> samples.put(JSONObject().put("period", sample.period.name).put("goal", sample.goal.name).put("day", sample.day).put("zone", sample.zone)) }
         val receipts = JSONArray(); state.receipts.forEach { receipts.put(it) }
@@ -47,4 +49,11 @@ internal class MichiRoutineStore(context: Context, pet: PetEntity) {
             .put("lastRecord", state.lastRecord).put("lastSeen", state.lastSeen).put("lastZone", state.lastZone).toString()).apply()
     }
     fun checkpointOnExit() { val state = read(); if (state.enabled) write(state.checkpoint(currentRoutineTime())) }
+
+    companion object {
+        fun clavePara(ownerId: String, personajeId: String, birthMillis: Long): String =
+            MessageDigest.getInstance("SHA-256").digest(
+                "${ownerId.length}:$ownerId:${personajeId.length}:$personajeId:$birthMillis".toByteArray(Charsets.UTF_8)
+            ).joinToString("") { "%02x".format(it.toInt() and 255) }
+    }
 }

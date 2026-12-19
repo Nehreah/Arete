@@ -84,9 +84,12 @@ class SincronizadorCercanos(
 
         scope.launch {
             try {
-                // Pausa preventiva si el usuario está usando el chat
-                while (System.currentTimeMillis() - ultimoChatMs.get() < PAUSA_CHAT_ACTIVO_MS) {
-                    delay(500)
+                // Pausa preventiva si el usuario está usando el chat: dormir el resto exacto
+                // hasta 2,5 s sin actividad en vez de despertar cada 500 ms.
+                while (true) {
+                    val restante = PAUSA_CHAT_ACTIVO_MS - (System.currentTimeMillis() - ultimoChatMs.get())
+                    if (restante <= 0L) break
+                    delay(restante)
                 }
 
                 // Amigos tienen prioridad (delay menor antes de pedir)

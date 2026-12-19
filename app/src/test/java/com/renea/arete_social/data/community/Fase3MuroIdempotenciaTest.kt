@@ -3,7 +3,7 @@ package com.renea.arete_social.data.community
 import android.content.Context
 import android.content.SharedPreferences
 import com.renea.arete_social.domain.model.PublicacionMuro
-import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
+import com.renea.arete_social.data.local.mural.GestorMuroComunidades
 import com.renea.arete_social.testutils.FakeSharedPreferences
 import io.mockk.every
 import io.mockk.mockk

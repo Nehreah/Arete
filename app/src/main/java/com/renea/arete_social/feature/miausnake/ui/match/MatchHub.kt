@@ -144,6 +144,7 @@ fun MatchHub(
                             rivalLabel = v.peerName,
                             snakeCollisionOverride = v.snakeCollision,
                             liveTiming = timing,
+                            bluetoothFallback = { coordinator.hasLiveBluetoothFallback(v.peerId) },
                             remoteRivalTurns = coordinator.liveTurns,
                             onPublishSnapshot = { snap, imp -> coordinator.broadcastLiveState(v.sessionId, snap, imp) },
                             allowPause = false

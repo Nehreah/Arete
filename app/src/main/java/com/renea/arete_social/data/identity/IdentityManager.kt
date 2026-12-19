@@ -1,5 +1,7 @@
 package com.renea.arete_social.data.identity
 
+import com.renea.arete_social.domain.repository.IdentidadDeCuenta
+
 import com.renea.arete_social.data.local.prefs.PreferenciasCifradasFactory
 import java.math.BigInteger
 import java.nio.ByteBuffer
@@ -33,7 +35,7 @@ import com.renea.arete_social.domain.util.toHex
  * Convive con GestorIdentidadEcdsa: NO reemplaza a ese gestor. Los usuarios que ya
  * tienen claves almacenadas ahí no se migran automáticamente en esta etapa.
  */
-class IdentityManager {
+class IdentityManager : IdentidadDeCuenta {
 
     // ─── Constantes de derivación ───────────────────────────────────────────
 
@@ -210,13 +212,13 @@ class IdentityManager {
     /**
      * ¿Tiene el manager una IK cargada en memoria?
      */
-    val isLoaded: Boolean get() = _ikPrivate != null
+    override val isLoaded: Boolean get() = _ikPrivate != null
 
     /**
      * Clave pública de identidad en formato sin comprimir (0x04 || X || Y), 65 bytes.
      * Lanza IllegalStateException si no hay IK cargada.
      */
-    val ikPublicBytes: ByteArray
+    override val ikPublicBytes: ByteArray
         get() {
             val pub = _ikPublic ?: error("IK no cargada. Llama a loadFromPhrase() primero.")
             val w = pub.w
@@ -251,7 +253,7 @@ class IdentityManager {
      * @param words Lista de 12 (o 24) palabras en español/inglés BIP39.
      * @param passphrase Frase de paso adicional (vacía por defecto).
      */
-    fun loadFromPhrase(words: List<String>, passphrase: String = "") {
+    override fun loadFromPhrase(words: List<String>, passphrase: String) {
         require(words.size == 12 || words.size == 24) {
             "Se esperan 12 o 24 palabras, se recibieron ${words.size}."
         }
@@ -268,7 +270,7 @@ class IdentityManager {
      *
      * @return Frase de 12 palabras (BIP39 simplificado con wordlist interna).
      */
-    fun generateAndLoad(): List<String> {
+    override fun generateAndLoad(): List<String> {
         val entropy = ByteArray(16) // 128 bits → 12 palabras BIP39
         SecureRandom().nextBytes(entropy)
         val words = entropyToWords(entropy)
@@ -279,7 +281,7 @@ class IdentityManager {
     /**
      * Limpia la IK de memoria (logout / pantalla de bloqueo).
      */
-    fun wipeMemory() {
+    override fun wipeMemory() {
         _ikPrivate = null
         _ikPublic = null
     }

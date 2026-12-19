@@ -67,7 +67,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.feature.auth.GestorSesionLocal
 import com.renea.arete_social.feature.tamagotchi.data.PetRepository
 import com.renea.arete_social.feature.tamagotchi.model.PetType
@@ -84,6 +83,7 @@ import kotlinx.coroutines.launch
 fun BienvenidaScreen(
     petRepository: PetRepository,
     usuarioId: String,
+    guardarAvatar: (ByteArray) -> String?,
     onCompletado: () -> Unit
 ) {
     val context = LocalContext.current
@@ -314,8 +314,7 @@ fun BienvenidaScreen(
                                 runCatching {
                                     val bytes = context.contentResolver.openInputStream(fotoUri!!)?.use { it.readBytes() }
                                     if (bytes != null && bytes.isNotEmpty()) {
-                                        val res = AlmacenMediaPerfil.guardarImagen(bytes, esAvatar = true, extension = "jpg")
-                                        fotoFinalRuta = res.rutaMiniatura
+                                        fotoFinalRuta = guardarAvatar(bytes)
                                     }
                                 }
                             }

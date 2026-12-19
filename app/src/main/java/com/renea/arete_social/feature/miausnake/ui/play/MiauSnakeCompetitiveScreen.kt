@@ -109,6 +109,7 @@ fun MiauSnakeCompetitiveScreen(
     rivalLabel: String = "RIVAL",
     snakeCollisionOverride: Boolean? = null,
     liveTiming: LiveMatchTiming? = null,
+    bluetoothFallback: (() -> Boolean)? = null,
     remoteRivalTurns: Flow<ScheduledCompetitiveTurn>? = null,
     onPublishSnapshot: ((LiveCompetitiveSnapshot, Boolean) -> Unit)? = null,
     allowPause: Boolean = true
@@ -131,6 +132,7 @@ fun MiauSnakeCompetitiveScreen(
     val vibrate by rememberUpdatedState(settings.vibration)
     val resultCallback by rememberUpdatedState(onResult)
     val publishSnapshotCallback by rememberUpdatedState(onPublishSnapshot)
+    val hasBluetoothFallback by rememberUpdatedState(bluetoothFallback)
     val restartHost by rememberUpdatedState(onRestart)
     val restart: () -> Unit = {
         val host = restartHost
@@ -140,6 +142,17 @@ fun MiauSnakeCompetitiveScreen(
     LaunchedEffect(controller, remoteRivalTurns) {
         remoteRivalTurns?.collect { dir ->
             controller.remoteRivalTurn(dir)
+        }
+    }
+
+    LaunchedEffect(controller, liveTiming) {
+        if (liveTiming != LiveMatchTiming.WIFI) return@LaunchedEffect
+        while (controller.phase == PlayPhase.Playing) {
+            if (hasBluetoothFallback?.invoke() == true) {
+                controller.useBluetoothTiming()
+                break
+            }
+            delay(120L)
         }
     }
 

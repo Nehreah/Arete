@@ -2,7 +2,12 @@ package com.renea.arete_social.feature.eventos
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.renea.arete_social.domain.model.MotivoReporte
+import com.renea.arete_social.domain.model.ReporteModeracion
+import com.renea.arete_social.domain.model.TipoReporte
 import com.renea.arete_social.domain.repository.RepositorioEventos
+import com.renea.arete_social.domain.repository.RepositorioModeracion
+import com.renea.arete_social.domain.repository.RepositorioReportesDeEspacio
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,7 +17,10 @@ class EventoDetalleViewModel(
     private val repositorioEventos: RepositorioEventos,
     private val eventoId: String,
     val usuarioId: String,
-    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
+    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
+    private val repositorioReportes: RepositorioReportesDeEspacio? = null,
+    private val repositorioModeracion: RepositorioModeracion? = null,
+    private val emitirReporteEvento: ((String, ReporteModeracion) -> Unit)? = null
 ) : ViewModel() {
 
     private fun mismoId(a: String?, b: String?): Boolean {
@@ -21,12 +29,24 @@ class EventoDetalleViewModel(
         return resolverIdentidad?.mismoUsuario(a, b) == true
     }
 
+    fun esMismoUsuario(otroId: String?): Boolean = mismoId(otroId, usuarioId)
+
     private val _estado = MutableStateFlow<EventoDetalleUiState>(EventoDetalleUiState.Cargando)
     val estado: StateFlow<EventoDetalleUiState> = _estado.asStateFlow()
 
     init {
         viewModelScope.launch { cargar() }
         viewModelScope.launch { repositorioEventos.eventosActualizados.collect { cargar() } }
+        if (repositorioReportes != null) {
+            viewModelScope.launch {
+                repositorioReportes.observarReportes(RepositorioReportesDeEspacio.ambitoEvento(eventoId)).collect { lista ->
+                    val actual = _estado.value
+                    if (actual is EventoDetalleUiState.Listo) {
+                        _estado.value = actual.copy(reportes = if (actual.esCreador) lista else emptyList())
+                    }
+                }
+            }
+        }
     }
 
     fun recargar() {
@@ -43,13 +63,20 @@ class EventoDetalleViewModel(
 
         val participantesConRoles = repositorioEventos.listarParticipantesConRoles(eventoId)
         val esCreador = mismoId(evento.creadorId, usuarioId)
+        val reportes = if (esCreador) {
+            runCatching {
+                repositorioReportes?.listarReportes(RepositorioReportesDeEspacio.ambitoEvento(eventoId))
+                    ?: emptyList()
+            }.getOrDefault(emptyList())
+        } else emptyList()
         _estado.value = EventoDetalleUiState.Listo(
             evento = evento,
             uniendose = false,
             participantesConRoles = participantesConRoles,
             puedeGestionar = esCreador && !evento.cancelado,
             esCreador = esCreador,
-            asistenciaElegida = evento.asistenciaElegida(evento.participantesIds.any { mismoId(it, usuarioId) })
+            asistenciaElegida = evento.asistenciaElegida(evento.participantesIds.any { mismoId(it, usuarioId) }),
+            reportes = reportes
         )
     }
 
@@ -146,6 +173,83 @@ class EventoDetalleViewModel(
             runCatching {
                 repositorioEventos.expulsarParticipante(eventoId, asistenteId)
             }.onSuccess {
+                cargar()
+            }.onFailure(::mostrarError)
+        }
+    }
+
+    /**
+     * Reporta localmente a un participante del evento. El reporte se guarda en el dispositivo
+     * y se intenta entregar por la red P2P al organizador del evento.
+     */
+    fun reportarUsuario(
+        usuarioReportadoId: String,
+        motivo: MotivoReporte,
+        descripcion: String,
+        bloquearTambien: Boolean = false,
+        onResultado: (Boolean) -> Unit = {}
+    ) {
+        val actual = _estado.value
+        if (actual !is EventoDetalleUiState.Listo || mismoId(usuarioReportadoId, usuarioId)) {
+            onResultado(false)
+            return
+        }
+        viewModelScope.launch {
+            val reporte = ReporteModeracion(
+                id = java.util.UUID.randomUUID().toString(),
+                reportadorId = usuarioId,
+                reportadoId = usuarioReportadoId,
+                tipo = TipoReporte.USUARIO,
+                referenciaId = eventoId,
+                motivo = motivo,
+                descripcion = descripcion.trim().take(500).ifEmpty { null },
+                creadoEn = System.currentTimeMillis()
+            )
+            val guardado = runCatching {
+                repositorioReportes?.guardarReporte(
+                    RepositorioReportesDeEspacio.ambitoEvento(eventoId), reporte
+                ) == true
+            }.getOrDefault(false)
+            if (!guardado) {
+                onResultado(false)
+                return@launch
+            }
+            // Emitir antes de un posible bloqueo: el bloqueo purga los datos locales sobre esa persona.
+            runCatching { emitirReporteEvento?.invoke(eventoId, reporte) }
+            if (bloquearTambien) {
+                runCatching { repositorioModeracion?.bloquearUsuario(usuarioReportadoId) }
+            }
+            onResultado(true)
+        }
+    }
+
+    /** Descarta un reporte revisado por el organizador del evento. */
+    fun descartarReporte(reporteId: String) {
+        val actual = _estado.value
+        if (actual !is EventoDetalleUiState.Listo || !actual.esCreador) return
+        viewModelScope.launch {
+            runCatching {
+                repositorioReportes?.eliminarReporte(
+                    RepositorioReportesDeEspacio.ambitoEvento(eventoId), reporteId
+                )
+            }
+            cargar()
+        }
+    }
+
+    /** Expulsa al participante reportado y cierra el reporte. */
+    fun expulsarReportado(reporteId: String, participanteId: String) {
+        val actual = _estado.value
+        if (actual !is EventoDetalleUiState.Listo || !actual.puedeGestionar) return
+        viewModelScope.launch {
+            runCatching {
+                repositorioEventos.expulsarParticipante(eventoId, participanteId)
+            }.onSuccess {
+                runCatching {
+                    repositorioReportes?.eliminarReporte(
+                        RepositorioReportesDeEspacio.ambitoEvento(eventoId), reporteId
+                    )
+                }
                 cargar()
             }.onFailure(::mostrarError)
         }

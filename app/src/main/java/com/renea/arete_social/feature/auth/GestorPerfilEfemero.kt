@@ -29,11 +29,30 @@ object GestorPerfilEfemero {
     private var prefs: SharedPreferences? = null
     private var almacenFotos: AlmacenFotosBitacora? = null
     private var usuarioActualId: String? = null
+    private var contextoApp: Context? = null
+    @Volatile
+    private var esUsuarioBloqueado: (String) -> Boolean = { false }
     private var abrirPreferencias: (Context, String) -> SharedPreferences = { contexto, nombre ->
         contexto.getSharedPreferences(nombre, Context.MODE_PRIVATE)
     }
     private val _publicaciones = MutableStateFlow<List<PublicacionPerfil>>(emptyList())
     val publicaciones: StateFlow<List<PublicacionPerfil>> = _publicaciones.asStateFlow()
+
+    private fun bloqueado(usuarioId: String?): Boolean =
+        !usuarioId.isNullOrBlank() && runCatching { esUsuarioBloqueado(usuarioId) }.getOrDefault(false)
+
+    private fun filtrar(lista: List<PublicacionPerfil>): List<PublicacionPerfil> =
+        lista.filterNot { bloqueado(it.usuarioId) }.map { pub ->
+            val likes = pub.usuariosLike.filterNot { bloqueado(it) }.toSet()
+            if (likes.size == pub.usuariosLike.size) pub
+            else pub.copy(usuariosLike = likes, likes = likes.size)
+        }
+
+    /** Inyecta el predicado de bloqueo de la sesión activa. */
+    internal fun configurarBloqueo(predicado: (String) -> Boolean) {
+        esUsuarioBloqueado = predicado
+        _publicaciones.value = filtrar(_publicaciones.value)
+    }
 
     @Synchronized
     internal fun configurarPreferencias(abrir: (Context, String) -> SharedPreferences) {
@@ -47,6 +66,7 @@ object GestorPerfilEfemero {
         if (prefs != null && usuarioActualId == usuarioId) return
         limpiar()
         if (usuarioId.isBlank() || usuarioId == "invitado") return
+        contextoApp = context.applicationContext
         val destino = preferencias(context, usuarioId)
         val migrar = !destino.getBoolean(KEY_MIGRADA, false)
         val previas = leerPublicaciones(destino)
@@ -65,8 +85,54 @@ object GestorPerfilEfemero {
         prefs = destino
         almacenFotos = fotos
         usuarioActualId = usuarioId
-        _publicaciones.value = publicaciones
-        limpiarFotos(usuarioId, publicaciones)
+        _publicaciones.value = filtrar(publicaciones)
+        limpiarFotos(usuarioId, _publicaciones.value)
+    }
+
+    /** Borra de las preferencias de la cuenta activa todo dato que coincida con [esMismoUsuario]. */
+    @Synchronized
+    fun purgarDatosDeUsuario(esMismoUsuario: (String) -> Boolean): Int {
+        val actuales = _publicaciones.value
+        val restantes = actuales.filterNot { esMismoUsuario(it.usuarioId) }.map { pub ->
+            val likes = pub.usuariosLike.filterNot(esMismoUsuario).toSet()
+            pub.copy(usuariosLike = likes, likes = likes.size)
+        }
+        var borrados = actuales.size - restantes.size
+        val likesEliminados = actuales.sumOf { pub -> pub.usuariosLike.count(esMismoUsuario) }
+        borrados += likesEliminados
+        if (restantes != actuales) {
+            val sp = prefs
+            if (sp != null) {
+                guardarEnPrefs(sp, restantes, bajas = restantes)
+                _publicaciones.value = restantes
+                val cuenta = usuarioActualId
+                if (cuenta != null) {
+                    val fotos = rutasFotos(restantes)
+                    if (rutasFotos(actuales) != fotos) almacenFotos?.limpiarFotosBitacora(cuenta, fotos)
+                }
+            } else {
+                _publicaciones.value = restantes
+            }
+        }
+        val ctx = contextoApp
+        val cuenta = usuarioActualId
+        if (ctx != null && cuenta != null && esMismoUsuario(cuenta)) {
+            runCatching {
+                preferencias(ctx, cuenta).edit().clear().apply()
+            }
+        }
+        // También revisa las publicaciones persistidas de la cuenta activa por si la caché no estaba cargada.
+        val almacen = almacenFotos
+        if (almacen != null && _publicaciones.value.isEmpty()) {
+            val ctx2 = contextoApp
+            if (ctx2 != null) {
+                val persistidas = runCatching { leerPublicacionesPropiasPersistidas(ctx2, cuenta ?: "") }.getOrDefault(emptyList())
+                if (persistidas.any { esMismoUsuario(it.usuarioId) || it.usuariosLike.any(esMismoUsuario) }) {
+                    borrados += persistidas.count { esMismoUsuario(it.usuarioId) }
+                }
+            }
+        }
+        return borrados
     }
 
     @Synchronized
@@ -75,6 +141,7 @@ object GestorPerfilEfemero {
         prefs = null
         almacenFotos = null
         usuarioActualId = null
+        contextoApp = null
     }
 
     private fun preferencias(context: Context, usuarioId: String): SharedPreferences =
@@ -86,7 +153,11 @@ object GestorPerfilEfemero {
         val almacenes = if (propias.getBoolean(KEY_MIGRADA, false)) listOf(propias)
         else listOf(propias, preferencias(context, "invitado"))
         return almacenes.flatMap(::leerPublicaciones)
-            .filter { it.usuarioId == usuarioId && it.estaVigenteSemanal() }
+            .filter { it.usuarioId == usuarioId && it.estaVigenteSemanal() && !bloqueado(it.usuarioId) }
+            .map { pub ->
+                val likes = pub.usuariosLike.filterNot { bloqueado(it) }.toSet()
+                pub.copy(usuariosLike = likes, likes = likes.size)
+            }
             .distinctBy { it.id }
     }
 
@@ -159,7 +230,7 @@ object GestorPerfilEfemero {
     fun agregarPublicacionTexto(
         usuarioId: String, autorNombre: String, texto: String, id: String = java.util.UUID.randomUUID().toString()
     ): PublicacionPerfil? {
-        if (usuarioId != usuarioActualId || texto.isBlank() || id.isBlank()) return null
+        if (usuarioId != usuarioActualId || texto.isBlank() || id.isBlank() || bloqueado(usuarioId)) return null
         _publicaciones.value.firstOrNull { it.id == id }?.let {
             return it.takeIf { it.tipo == TipoPublicacionPerfil.TEXTO_RETRO && it.estaVigenteSemanal() }
         }
@@ -179,7 +250,7 @@ object GestorPerfilEfemero {
     fun agregarPublicacionFoto(
         usuarioId: String, autorNombre: String, fotoBase64OUrl: String, id: String = java.util.UUID.randomUUID().toString()
     ): PublicacionPerfil? {
-        if (usuarioId != usuarioActualId || fotoBase64OUrl.isBlank() || id.isBlank()) return null
+        if (usuarioId != usuarioActualId || fotoBase64OUrl.isBlank() || id.isBlank() || bloqueado(usuarioId)) return null
         _publicaciones.value.firstOrNull { it.id == id }?.let {
             return it.takeIf { it.tipo == TipoPublicacionPerfil.FOTO_MATRIX && it.estaVigenteSemanal() }
         }
@@ -198,7 +269,7 @@ object GestorPerfilEfemero {
 
     @Synchronized
     fun editarPublicacion(id: String, autorId: String, tipo: TipoPublicacionPerfil, contenido: String): Boolean {
-        if (autorId != usuarioActualId || contenido.isBlank()) return false
+        if (autorId != usuarioActualId || contenido.isBlank() || bloqueado(autorId)) return false
         val actual = _publicaciones.value.firstOrNull {
             it.id == id && it.usuarioId == autorId && it.tipo == tipo && it.estaVigenteSemanal()
         } ?: return false
@@ -219,6 +290,7 @@ object GestorPerfilEfemero {
         _publicaciones.value.takeIf { cuenta == usuarioActualId }
 
     private fun agregar(nueva: PublicacionPerfil): PublicacionPerfil? {
+        if (bloqueado(nueva.usuarioId)) return null
         val actualizadas = listOf(nueva) + _publicaciones.value.filter { it.estaVigenteSemanal() }
         return nueva.takeIf { actualizarPublicaciones(actualizadas) }
     }
@@ -270,15 +342,15 @@ object GestorPerfilEfemero {
     }
 
     fun obtenerPublicacionesUsuario(usuarioId: String) = _publicaciones.map { lista ->
-        lista.filter { it.usuarioId == usuarioId && it.estaVigenteSemanal() }
+        if (bloqueado(usuarioId)) emptyList() else lista.filter { it.usuarioId == usuarioId && it.estaVigenteSemanal() }
     }
 
     fun obtenerFotosUsuario(usuarioId: String) = _publicaciones.map { lista ->
-        lista.filter { it.usuarioId == usuarioId && it.tipo == TipoPublicacionPerfil.FOTO_MATRIX && it.estaVigenteSemanal() }
+        if (bloqueado(usuarioId)) emptyList() else lista.filter { it.usuarioId == usuarioId && it.tipo == TipoPublicacionPerfil.FOTO_MATRIX && it.estaVigenteSemanal() }
     }
 
     fun obtenerTextosUsuario(usuarioId: String) = _publicaciones.map { lista ->
-        lista.filter { it.usuarioId == usuarioId && it.tipo == TipoPublicacionPerfil.TEXTO_RETRO && it.estaVigenteSemanal() }
+        if (bloqueado(usuarioId)) emptyList() else lista.filter { it.usuarioId == usuarioId && it.tipo == TipoPublicacionPerfil.TEXTO_RETRO && it.estaVigenteSemanal() }
     }
 
     private fun actualizarPublicaciones(lista: List<PublicacionPerfil>): Boolean {

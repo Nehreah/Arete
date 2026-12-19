@@ -7,6 +7,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import com.renea.arete_social.data.crypto.CifradorE2eeAndroid
+import com.renea.arete_social.data.mesh.AccesoChatsRestringidos
 import com.renea.arete_social.data.mesh.CicloTransportesMesh
 import com.renea.arete_social.data.mesh.MessageRouterMesh
 import com.renea.arete_social.data.mesh.RepositorioMensajesHibrido
@@ -36,10 +37,9 @@ import com.renea.arete_social.data.local.amistades.RepositorioAmistadesLocal
 import com.renea.arete_social.data.local.encuentros.RepositorioEncuentrosLocal
 import com.renea.arete_social.data.local.perfil.RepositorioPublicacionesPerfilLocal
 import com.renea.arete_social.data.local.moderacion.RepositorioModeracionLocal
+import com.renea.arete_social.data.local.mural.GestorMuroComunidades
 import com.renea.arete_social.domain.crypto.CifradorE2ee
 import com.renea.arete_social.domain.mesh.MessageRouter
-import com.renea.arete_social.domain.model.esTipoComunidadAbierta
-import com.renea.arete_social.domain.model.esVisibilidadEventoPublica
 import com.renea.arete_social.domain.repository.RepositorioMensajes
 import com.renea.arete_social.data.identity.GestorResolverIdentidad
 import com.renea.arete_social.domain.util.hexToByteArray
@@ -49,9 +49,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import com.renea.arete_social.feature.auth.GestorPerfilEfemero
@@ -74,11 +72,17 @@ class ContenedorApp(private val context: Context) {
     init {
         val abrirPreferenciasPrivadas = com.renea.arete_social.data.local.prefs.MigracionPreferenciasPrivadas::abrir
         GestorPerfilEfemero.configurarPreferencias(abrirPreferenciasPrivadas)
-        com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades.configurarPreferencias(abrirPreferenciasPrivadas)
+        GestorPerfilEfemero.configurarBloqueo(::esUsuarioBloqueadoActual)
+        GestorMuroComunidades.configurarPreferencias(abrirPreferenciasPrivadas)
+        GestorMuroComunidades.configurarBloqueo(::esUsuarioBloqueadoActual)
+        com.renea.arete_social.feature.auth.GestorAmistades.configurarBloqueo(::esUsuarioBloqueadoActual)
+        com.renea.arete_social.feature.personajes.data.RepositorioPersonajesLocal.configurarBloqueo(::esUsuarioBloqueadoActual)
+        com.renea.arete_social.feature.tamagotchi.brain.MichiBloqueo.esUsuarioBloqueado = ::esUsuarioBloqueadoActual
         com.renea.arete_social.data.local.media.AlmacenMediaPerfil.inicializar(context.applicationContext)
-        com.renea.arete_social.feature.auth.GestorPerfilDatosTemporales.inicializar(context.applicationContext)
+        val migrarRutaPerfil = com.renea.arete_social.data.local.media.AlmacenMediaPerfil::migrarSiEsDataUrl
+        com.renea.arete_social.feature.auth.GestorPerfilDatosTemporales.inicializar(context.applicationContext, migrarRutaPerfil)
         com.renea.arete_social.feature.auth.GestorAmistades.inicializar(context.applicationContext)
-        com.renea.arete_social.feature.auth.GestorSesionLocal.inicializar(context.applicationContext)
+        com.renea.arete_social.feature.auth.GestorSesionLocal.inicializar(context.applicationContext, migrarRutaPerfil)
         com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimoUsuario()?.let {
             runCatching {
                 GestorPerfilEfemero.inicializar(
@@ -88,7 +92,7 @@ class ContenedorApp(private val context: Context) {
             identityManager.abrirCuenta(context, it, puedeMigrarLegado = true)
         }
         runCatching {
-            com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades.inicializar(context.applicationContext)
+            GestorMuroComunidades.inicializar(context.applicationContext)
         }.onFailure { android.util.Log.w("ContenedorApp", "No se pudo abrir el muro cifrado") }
     }
 
@@ -108,7 +112,8 @@ class ContenedorApp(private val context: Context) {
     }
 
     val cacheUsuarios = com.renea.arete_social.data.local.perfil.CacheUsuariosLocal(
-        context.applicationContext.getSharedPreferences("antired_usuarios_cache_prefs", Context.MODE_PRIVATE)
+        context.applicationContext.getSharedPreferences("antired_usuarios_cache_prefs", Context.MODE_PRIVATE),
+        esUsuarioBloqueado = ::esUsuarioBloqueadoActual
     )
 
     val repositorioUsuarios: com.renea.arete_social.domain.repository.RepositorioUsuarios by lazy {
@@ -116,12 +121,91 @@ class ContenedorApp(private val context: Context) {
             cacheUsuariosLocal = cacheUsuarios,
             peerProfileDao = localDatabase.peerProfileDao(),
             miIdProveedor = usuarioIdConFallback,
-            resolverIdentidad = resolverIdentidad
+            resolverIdentidad = resolverIdentidad,
+            esUsuarioBloqueado = ::esUsuarioBloqueadoActual
         )
     }
 
     private val moderacionLocal by lazy {
-        RepositorioModeracionLocal(context.applicationContext, usuarioIdConFallback)
+        RepositorioModeracionLocal(
+            context = context.applicationContext,
+            miUsuarioIdProveedor = usuarioIdConFallback,
+            onUsuarioBloqueado = { usuarioId -> purgarDatosDeUsuarioBloqueado(usuarioId) }
+        )
+    }
+
+    val reportesComunidad: com.renea.arete_social.data.local.moderacion.RepositorioReportesComunidadLocal by lazy {
+        com.renea.arete_social.data.local.moderacion.RepositorioReportesComunidadLocal(context.applicationContext).also {
+            it.configurarBloqueo(::esUsuarioBloqueadoActual)
+        }
+    }
+
+    /** Comprueba si [usuarioId] está bloqueado por la cuenta actual, resolviendo alias ID/IK. */
+    private fun esUsuarioBloqueadoActual(usuarioId: String?): Boolean {
+        if (usuarioId.isNullOrBlank()) return false
+        if (runCatching { resolverIdentidad.esMio(usuarioId) }.getOrDefault(false)) return false
+        usuarioIdConFallback()?.let { miId ->
+            if (resolverIdentidad.mismoUsuario(miId, usuarioId) || miId.equals(usuarioId, ignoreCase = true)) return false
+        }
+        val bloqueados = runCatching { moderacionLocal.bloqueosMichiActuales() }.getOrNull() ?: return false
+        if (bloqueados.isEmpty()) return false
+        return bloqueados.any { bloqueado ->
+            bloqueado.equals(usuarioId, ignoreCase = true) ||
+                resolverIdentidad.mismoUsuario(bloqueado, usuarioId) ||
+                resolverIdentidad.ikDe(bloqueado)?.equals(usuarioId, ignoreCase = true) == true ||
+                resolverIdentidad.usuarioDe(bloqueado)?.equals(usuarioId, ignoreCase = true) == true
+        }
+    }
+
+    /** Borra en todos los almacenes locales los datos asociados a la persona recién bloqueada. */
+    private suspend fun purgarDatosDeUsuarioBloqueado(usuarioId: String) {
+        if (usuarioId.isBlank()) return
+        val esMismoUsuario: (String) -> Boolean = { otro ->
+            !otro.isBlank() && (otro.equals(usuarioId, ignoreCase = true) ||
+                runCatching { resolverIdentidad.mismoUsuario(usuarioId, otro) }.getOrDefault(false))
+        }
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            runCatching { gestorOutboxLocal.purgarDatosDeUsuario(esMismoUsuario) }
+            runCatching { cacheUsuarios.eliminarCoincidentes(esMismoUsuario) }
+            runCatching { cachePerfil.purgarRecibidos(esMismoUsuario) }
+            runCatching { GestorPerfilEfemero.purgarDatosDeUsuario(esMismoUsuario) }
+            runCatching { GestorMuroComunidades.purgarDatosDeUsuario(esMismoUsuario) }
+            runCatching { GestorAmistades.purgarDatosDeUsuario(esMismoUsuario) }
+            runCatching {
+                com.renea.arete_social.feature.tamagotchi.mensajes.GestorHistorialMichi
+                    .purgarDatosDeUsuario(context.applicationContext, esMismoUsuario)
+            }
+            runCatching { (resolverPerfiles as? com.renea.arete_social.data.local.perfil.ResolverPerfilesLocal)?.purgarDatosDeUsuario(esMismoUsuario) }
+            runCatching { (modulo.salas as? RepositorioSalasLocal)?.purgarDatosDeUsuario(esMismoUsuario) }
+            runCatching { (modulo.encuentros as? RepositorioEncuentrosLocal)?.purgarDatosDeUsuario(esMismoUsuario) }
+            runCatching {
+                (cartas as? com.renea.arete_social.data.local.cartas.RepositorioCartasLocalFirst)
+                    ?.purgarDatosDeUsuario(esMismoUsuario)
+            }
+            runCatching {
+                (libreria as? com.renea.arete_social.data.local.libreria.RepositorioLibreriaLocalFirst)
+                    ?.purgarDatosDeUsuario(esMismoUsuario)
+            }
+            runCatching { gestorDescubrimientosLocal.purgarDatosDeUsuario(esMismoUsuario) }
+            runCatching {
+                (repositorioComunidades as? RepositorioComunidadesLocalFirst)?.purgarDatosDeUsuario(esMismoUsuario)
+            }
+            runCatching {
+                (repositorioEventos as? com.renea.arete_social.data.event.RepositorioEventosLocalFirst)
+                    ?.purgarDatosDeUsuario(esMismoUsuario)
+            }
+            runCatching {
+                (petRepository as? com.renea.arete_social.feature.tamagotchi.data.PetRepositoryLocal)
+                    ?.purgarDatosDeUsuario(esMismoUsuario)
+            }
+            runCatching { gestorRegalosMascota.purgarDatosDeUsuario(esMismoUsuario) }
+            runCatching { reportesComunidad.purgarDatosDeUsuario(esMismoUsuario) }
+            runCatching {
+                com.renea.arete_social.feature.personajes.data.RepositorioPersonajesLocal(
+                    context.applicationContext
+                ).purgarDatosDeUsuario(esMismoUsuario)
+            }
+        }
     }
 
     internal fun bloqueosMichiActuales(): Set<String>? = moderacionLocal.bloqueosMichiActuales()
@@ -130,10 +214,10 @@ class ContenedorApp(private val context: Context) {
         ModuloLocal(
             lugares = RepositorioLugaresLocal(context.applicationContext),
             mensajes = mensajes,
-            salas = RepositorioSalasLocal(context.applicationContext),
+            salas = RepositorioSalasLocal(context.applicationContext, esUsuarioBloqueado = ::esUsuarioBloqueadoActual),
             libreria = libreria,
             amistades = RepositorioAmistadesLocal(),
-            encuentros = RepositorioEncuentrosLocal(usuarioIdConFallback),
+            encuentros = RepositorioEncuentrosLocal(esUsuarioBloqueado = ::esUsuarioBloqueadoActual, miUsuarioIdProveedor = usuarioIdConFallback),
             publicacionesPerfil = RepositorioPublicacionesPerfilLocal(),
             regiones = RepositorioRegionesLocal(),
             moderacion = moderacionLocal
@@ -147,8 +231,21 @@ class ContenedorApp(private val context: Context) {
 
     val cifradorE2ee: CifradorE2ee = CifradorE2eeAndroid(context.applicationContext)
 
+    val interesesDelPerfil: com.renea.arete_social.domain.repository.InteresesDePerfil =
+        com.renea.arete_social.data.local.perfil.GestorInteresesUsuario
+    val mediosDelPerfil: com.renea.arete_social.domain.repository.MediosDelPerfil =
+        com.renea.arete_social.data.local.media.AlmacenMediaPerfil
+    val ajustesDelPerfil: com.renea.arete_social.domain.repository.AjustesDelPerfil =
+        com.renea.arete_social.data.local.ajustes.AjustesDelPerfilLocal(context)
+
     val petRepository: com.renea.arete_social.feature.tamagotchi.data.PetRepository =
-        com.renea.arete_social.feature.tamagotchi.data.PetRepositoryLocal(context.applicationContext)
+        com.renea.arete_social.feature.tamagotchi.data.PetRepositoryLocal(
+            context.applicationContext,
+            esUsuarioBloqueado = ::esUsuarioBloqueadoActual,
+            factorDesgaste = {
+                if (com.renea.arete_social.data.local.ajustes.AjustesParche.activado(context.applicationContext)) 1.6 else 1.0
+            }
+        )
 
     val gestorOutboxLocal = com.renea.arete_social.data.local.outbox.GestorOutboxLocal(context.applicationContext)
     val gestorIdentidad = com.renea.arete_social.data.crypto.GestorIdentidadEcdsa(context.applicationContext)
@@ -173,122 +270,17 @@ class ContenedorApp(private val context: Context) {
         )
     }
 
-    private suspend fun chatGrupalRestringido(chatId: String): Boolean {
-        // Los chats de comunidad y evento usan el SHA-256 de la entidad como ID.
-        if (chatId.length != 64 || !chatId.all { it in "0123456789abcdefABCDEF" }) return false
-        val id = chatId.lowercase()
-        val comunidad = localDatabase.communityDao().getCommunity(id)
-        if (comunidad != null) return comunidad.isDissolved || !comunidad.tipo.esTipoComunidadAbierta()
-        val evento = localDatabase.eventDao().getEvent(id) ?: return false
-        return evento.isCancelled || !evento.privacy.esVisibilidadEventoPublica()
-    }
-
-    private suspend fun puedeEnChatRestringido(chatId: String, usuarioId: String): Boolean {
-        if (chatId.length != 64 || !chatId.all { it in "0123456789abcdefABCDEF" }) return true
-        val id = chatId.lowercase()
-        val comunidad = localDatabase.communityDao().getCommunity(id)
-        if (comunidad != null) {
-            if (comunidad.isDissolved) return false
-            if (!communityMeshSyncManager.esMiembroConAcceso(id, usuarioId)) return false
-            if (!comunidad.tipo.esTipoComunidadAbierta() && resolverIdentidad.esMio(usuarioId)) {
-                return communityRepositoryLocal.getCurrentEpochKeyPair(id) != null
-            }
-            return true
-        }
-        val evento = localDatabase.eventDao().getEvent(id) ?: return false
-        if (evento.isCancelled) return false
-        if (gestorEventosBle.fueExpulsado(id, usuarioId)) return false
-        return when (evento.privacy.trim().uppercase()) {
-            "COMMUNITY", "COMUNIDAD" -> evento.communityIdHex?.let {
-                communityMeshSyncManager.esMiembroConAcceso(it, usuarioId)
-            } == true
-            "FRIENDS", "AMIGOS" -> gestorEventosBle.esOrganizador(evento, usuarioId) ||
-                (resolverIdentidad.esMio(usuarioId) && gestorEventosBle.esOrganizadorLocal(evento)) ||
-                localDatabase.eventParticipantDao().getParticipants(evento.id).any {
-                    resolverIdentidad.mismoUsuario(it.usuarioId, usuarioId)
-                } ||
-                gestorEventosBle.puedeAcceder(evento, usuarioId)
-            else -> evento.privacy.esVisibilidadEventoPublica()
-        }
-    }
-
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private fun cambiosAccesoChat(chatId: String): kotlinx.coroutines.flow.Flow<Unit> {
-        val sesion = com.renea.arete_social.feature.auth.GestorSesionLocal.usuarioActivo.map { Unit }
-        if (chatId.length != 64 || chatId.any { it !in "0123456789abcdefABCDEF" }) return sesion
-        val id = chatId.lowercase()
-        val cambiosEvento = localDatabase.eventDao().observeEvent(id).flatMapLatest { evento ->
-            val comunidad = evento?.communityIdHex
-            if (comunidad == null) kotlinx.coroutines.flow.flowOf(Unit)
-            else localDatabase.communityDao().observeMembers(comunidad).map { Unit }
-        }
-        return merge(sesion, cambiosEvento,
-            localDatabase.communityDao().observeCommunity(id).map { Unit },
-            localDatabase.communityDao().observeMembers(id).map { Unit },
-            localDatabase.eventParticipantDao().observeParticipants(id).map { Unit },
-            com.renea.arete_social.feature.auth.GestorAmistades.amigosIds.map { Unit }
+    private val accesoChats: AccesoChatsRestringidos by lazy {
+        AccesoChatsRestringidos(
+            database = { localDatabase },
+            comunidades = { communityRepositoryLocal },
+            eventos = { gestorEventosBle },
+            esMiembro = { id, usuario -> communityMeshSyncManager.esMiembroConAcceso(id, usuario) },
+            identidad = resolverIdentidad,
+            clavesEpoca = epochKeyManager,
+            cuenta = com.renea.arete_social.feature.auth.GestorSesionLocal.usuarioActivo,
+            amigos = GestorAmistades.amigosIds
         )
-    }
-
-    private suspend fun audienciaChatRestringido(chatId: String): List<String> {
-        if (chatId.length != 64 || !chatId.all { it in "0123456789abcdefABCDEF" }) return emptyList()
-        val id = chatId.lowercase()
-        val comunidad = localDatabase.communityDao().getCommunity(id)
-        if (comunidad != null) {
-            if (comunidad.isDissolved) return emptyList()
-            val ledgerMembers = runCatching {
-                communityRepositoryLocal.getLedger(id).getState().members.values
-                    .filter { it.status == com.renea.arete_social.data.community.CommunityMemberState.MemberStatus.ACTIVE }
-                    .map { it.authorIk.toHex() }
-            }.getOrDefault(emptyList())
-            val roomMembers = localDatabase.communityDao().getActiveMembers(id).map { it.authorIkHex }
-            return (ledgerMembers + roomMembers)
-                .distinct()
-                .map { resolverIdentidad.usuarioDe(it) ?: it }
-                .filter { it.isNotBlank() && !resolverIdentidad.esMio(it) }
-                .distinct()
-        }
-        val evento = localDatabase.eventDao().getEvent(id) ?: return emptyList()
-        if (evento.isCancelled) return emptyList()
-        val participantes = localDatabase.eventParticipantDao().getParticipants(evento.id)
-            .map { resolverIdentidad.usuarioDe(it.usuarioId) ?: it.usuarioId }
-        val organizador = resolverIdentidad.usuarioDe(evento.organizerIkHex) ?: evento.organizerIkHex
-        val extra = when (evento.privacy.trim().uppercase()) {
-            "COMMUNITY", "COMUNIDAD" -> evento.communityIdHex?.let { cid ->
-                localDatabase.communityDao().getActiveMembers(cid)
-                    .map { resolverIdentidad.usuarioDe(it.authorIkHex) ?: it.authorIkHex }
-            }.orEmpty()
-            "FRIENDS", "AMIGOS" -> if (gestorEventosBle.esOrganizadorLocal(evento)) {
-                com.renea.arete_social.feature.auth.GestorAmistades.amigosIds.value.toList()
-            } else emptyList()
-            else -> emptyList()
-        }
-        return (listOf(organizador) + participantes + extra)
-            .filter { it.isNotBlank() && !resolverIdentidad.esMio(it) }
-            .distinct()
-    }
-
-    private suspend fun requiereCifradoEpocaGrupo(chatId: String): Boolean {
-        if (chatId.length != 64 || !chatId.all { it in "0123456789abcdefABCDEF" }) return false
-        val comunidad = localDatabase.communityDao().getCommunity(chatId.lowercase()) ?: return false
-        return !comunidad.tipo.esTipoComunidadAbierta()
-    }
-
-    private suspend fun cifrarGrupoRestringido(chatId: String, contexto: String, datos: ByteArray): ByteArray? {
-        val id = chatId.lowercase()
-        if (communityRepositoryLocal.getCurrentEpochKeyPair(id) == null) return null
-        return com.renea.arete_social.data.remote.BuzonCiegoCripto.envolverSobreV2Comunidad(
-            datos, id, contexto, epochKeyManager
-        )
-    }
-
-    private suspend fun descifrarGrupoRestringido(chatId: String, contexto: String, datos: ByteArray): ByteArray? {
-        val id = chatId.lowercase()
-        communityRepositoryLocal.getCurrentEpochKeyPair(id)
-        val res = com.renea.arete_social.data.remote.BuzonCiegoCripto.desenvolverSobreV2(
-            datos, contexto, emptyList(), listOf(id), epochKeyManager = epochKeyManager
-        )
-        return (res as? com.renea.arete_social.data.remote.BuzonCiegoCripto.ResultadoDesenvolverSobre.Ok)?.payloadBytes
     }
     val repositorioComunidades by lazy {
         RepositorioComunidadesLocalFirst(
@@ -303,7 +295,8 @@ class ContenedorApp(private val context: Context) {
             context = context.applicationContext,
             gestorArchivosLanProveedor = { gestorArchivosLan },
             resolverIdentidad = resolverIdentidad,
-            cambiosCuenta = com.renea.arete_social.feature.auth.GestorSesionLocal.usuarioActivo.map { Unit }
+            cambiosCuenta = com.renea.arete_social.feature.auth.GestorSesionLocal.usuarioActivo.map { Unit },
+            esUsuarioBloqueado = ::esUsuarioBloqueadoActual
         )
     }
 
@@ -318,20 +311,38 @@ class ContenedorApp(private val context: Context) {
             almacenMedia = com.renea.arete_social.data.local.media.AlmacenMediaPerfil,
             repositorioUsuarios = repositorioUsuarios,
             miUsuarioId = usuarioIdConFallback,
-            puedeVerEvento = { evento, usuario -> gestorEventosBle.puedeAcceder(evento, usuario) }
+            puedeVerEvento = { evento, usuario -> gestorEventosBle.puedeAcceder(evento, usuario) },
+            esUsuarioBloqueado = ::esUsuarioBloqueadoActual
         )
     }
     val communityFileManager = CommunityFileManager(epochKeyManager)
     val recoveryManager = RecoveryManager(identityManager)
     val communityJoinRequests = CommunityJoinRequests(epochKeyManager)
-    val repositorioMurales by lazy {
+    val silencioDeComunidad: com.renea.arete_social.domain.repository.SilencioDeComunidad =
+        object : com.renea.arete_social.domain.repository.SilencioDeComunidad {
+            override fun estaSilenciada(comunidadId: String): Boolean =
+                com.renea.arete_social.data.local.ajustes.AjustesNotificacionesComunidad.estaSilenciada(context, comunidadId)
+
+            override fun alternar(comunidadId: String): Boolean =
+                com.renea.arete_social.data.local.ajustes.AjustesNotificacionesComunidad.alternarSilenciado(context, comunidadId)
+        }
+
+    val sincronizacionComunidades: com.renea.arete_social.domain.repository.SincronizacionComunidades
+        get() = communityMeshSyncManager
+
+    val repositorioMurales: com.renea.arete_social.domain.repository.RepositorioMurales by lazy {
         com.renea.arete_social.data.local.mural.RepositorioMuralesLocal(
-            context.applicationContext, repositorioComunidades, resolverIdentidad::usuarioDe
+            context.applicationContext, repositorioComunidades, resolverIdentidad::usuarioDe,
+            esUsuarioBloqueado = ::esUsuarioBloqueadoActual
         )
     }
 
+    fun guardarAvatarDeBienvenida(bytes: ByteArray): String =
+        com.renea.arete_social.data.local.media.AlmacenMediaPerfil
+            .guardarImagen(bytes, esAvatar = true, extension = "jpg").rutaMiniatura
 
-    val messageRouter: MessageRouter = MessageRouterMesh(
+
+    private val routerMesh = MessageRouterMesh(
         usuarioIdProveedor = usuarioIdConFallback,
         gestorIdentidad    = gestorIdentidad,
         pinesIdentidad     = pinesIdentidad,
@@ -344,10 +355,12 @@ class ContenedorApp(private val context: Context) {
             com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimaVisibilidad() !=
                 com.renea.arete_social.domain.model.Visibilidad.INVISIBLE
         },
-        chatGrupalRestringido = ::chatGrupalRestringido
+        chatGrupalRestringido = accesoChats::esRestringido
     ).also { router ->
         router.recibirComunidadRelay = { communityMeshSyncManager.procesarComunidadRelay(it) }
     }
+    val messageRouter: MessageRouter = routerMesh
+    internal val canalMichiPrivado: com.renea.arete_social.domain.mesh.CanalMichiPrivado = routerMesh
 
     internal fun canalesLocalesAutenticados(usuarioId: String): Set<String> =
         (messageRouter as MessageRouterMesh).canalesLocalesAutenticados(usuarioId)
@@ -381,7 +394,8 @@ class ContenedorApp(private val context: Context) {
             identidadMuro            = identityManager,
             deviceKeyManager         = deviceKeyManager,
             deviceIdProvider         = { identityManager.getOrLoadDeviceId(context) },
-            context                  = context.applicationContext
+            context                  = context.applicationContext,
+            reportes                 = reportesComunidad
         )
     }
 
@@ -433,7 +447,8 @@ class ContenedorApp(private val context: Context) {
             esMediaPropiaEnUso = { ruta ->
                 val miSnap = usuarioIdConFallback()?.let(cachePerfil::miSnapshot)
                 ruta == miSnap?.foto || ruta == miSnap?.portada
-            }
+            },
+            esUsuarioBloqueado = ::esUsuarioBloqueadoActual
         )
     }
 
@@ -492,6 +507,7 @@ class ContenedorApp(private val context: Context) {
         mismoUsuario = resolverIdentidad::mismoUsuario,
         guardarMedioRecibido = cachePerfil::guardarMediaPerfilRecibida,
         podarMediosRecibidos = cachePerfil::podarFotosBitacoraRecibidas,
+        observarCambiosMediosRecibidos = cachePerfil.observarCambiosFotosBitacora(),
         puedeServirFotoLan = { hash, solicitante ->
             perfilPropioVisiblePara(solicitante)?.let { perfil ->
                 perfil.avatarLanHash == hash || perfil.portadaLanHash == hash ||
@@ -571,7 +587,8 @@ class ContenedorApp(private val context: Context) {
         firmarEventoCompleto = { datos -> identityManager.signWithIk(datos).toHex() },
         verificarEventoCompleto = { ik, datos, firma ->
             runCatching { identityManager.verifyWithPublicKey(ik.hexToByteArray(), datos, firma.hexToByteArray()) }.getOrDefault(false)
-        }
+        },
+        reportes = reportesComunidad
     ).also { gestor ->
         gestor.iniciar()
         // Conectar la señal mesh → señal reactiva del repositorio → refresco de UI.
@@ -606,6 +623,7 @@ class ContenedorApp(private val context: Context) {
             }
         },
         esAmigo = { id -> com.renea.arete_social.feature.auth.GestorAmistades.esAmigo(id) },
+        estaBloqueado = ::esUsuarioBloqueadoActual,
         esInvisible = {
             com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimaVisibilidad() ==
                 com.renea.arete_social.domain.model.Visibilidad.INVISIBLE
@@ -619,7 +637,8 @@ class ContenedorApp(private val context: Context) {
             messageRouter = messageRouter,
             remoteRepo = null,
             miIdProveedor = usuarioIdConFallback,
-            resolverIdentidad = resolverIdentidad
+            resolverIdentidad = resolverIdentidad,
+            esUsuarioBloqueado = ::esUsuarioBloqueadoActual
         )
     }
 
@@ -628,7 +647,8 @@ class ContenedorApp(private val context: Context) {
             context = context,
             cachePerfil = cachePerfil,
             remoteRepo = null,
-            resolverIdentidad = resolverIdentidad
+            resolverIdentidad = resolverIdentidad,
+            esUsuarioBloqueado = ::esUsuarioBloqueadoActual
         )
     }
 
@@ -640,16 +660,14 @@ class ContenedorApp(private val context: Context) {
         pinesIdentidad         = pinesIdentidad,
         resolverIdentidad      = resolverIdentidad,
         gestorIdentidad        = gestorIdentidad,
-        estaBloqueado          = { id ->
-            modulo.moderacion.obtenerUsuariosBloqueados().any { resolverIdentidad.mismoUsuario(it, id) }
-        },
-        chatGrupalRestringido      = ::chatGrupalRestringido,
-        puedeEnChatRestringido     = ::puedeEnChatRestringido,
-        audienciaChatRestringido   = ::audienciaChatRestringido,
-        cifrarGrupoRestringido     = ::cifrarGrupoRestringido,
-        descifrarGrupoRestringido  = ::descifrarGrupoRestringido,
-        requiereCifradoEpocaGrupo  = ::requiereCifradoEpocaGrupo,
-        cambiosAccesoChat         = ::cambiosAccesoChat
+        estaBloqueado          = ::esUsuarioBloqueadoActual,
+        chatGrupalRestringido      = accesoChats::esRestringido,
+        puedeEnChatRestringido     = accesoChats::permite,
+        audienciaChatRestringido   = accesoChats::audiencia,
+        cifrarGrupoRestringido     = accesoChats::cifrar,
+        descifrarGrupoRestringido  = accesoChats::descifrar,
+        requiereCifradoEpocaGrupo  = accesoChats::requiereClaveDeEpoca,
+        cambiosAccesoChat         = accesoChats::observarCambios
     )
 
     val mensajes: RepositorioMensajes = mensajesHibrido
@@ -700,7 +718,8 @@ class ContenedorApp(private val context: Context) {
         puedeAnunciar = {
             com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimaVisibilidad() !=
                 com.renea.arete_social.domain.model.Visibilidad.INVISIBLE
-        }
+        },
+        visibilidadFlujo = com.renea.arete_social.feature.auth.GestorSesionLocal.visibilidad
     )
 
     // ─── Internet Mesh: Puente sobre Wi-Fi y Datos Móviles (Amigos, Gacetas y Radar 2 km) ───
@@ -744,6 +763,8 @@ class ContenedorApp(private val context: Context) {
         usuarioIdProveedor = usuarioIdConFallback,
         nombreProveedor = { com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimoNombre() },
         visibilidadProveedor = { com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimaVisibilidad() },
+        visibilidadFlujo = com.renea.arete_social.feature.auth.GestorSesionLocal.visibilidad,
+        usuarioIdFlujo = com.renea.arete_social.feature.auth.GestorSesionLocal.usuarioActivo,
         onDispositivoDetectado = { id, nombre ->
             val ahora = System.currentTimeMillis()
             val ultimo = ultimoDescubrimientoPorPar[id] ?: 0L
@@ -789,6 +810,7 @@ class ContenedorApp(private val context: Context) {
     val gestorAutoPausaUbicacion = GestorAutoPausaUbicacion(
         context = context.applicationContext,
         scope = scopeApp,
+        proveedorMinutos = { ajustesDelPerfil.minutosInactividad },
         onPausarUbicacion = {
             // Al pausarse, borramos la posición en el repositorio local para no dejar un punto fantasma
             val uid = usuarioIdConFallback() ?: return@GestorAutoPausaUbicacion
@@ -959,7 +981,10 @@ class ContenedorApp(private val context: Context) {
             repositorioMensajes = mensajes,
             repositorioUsuarios = repositorioUsuarios,
             usuarioIdActualProveedor = { usuarioIdConFallback() ?: "" },
-            puedeCompartirEstadoPublico = ::puedeCompartirEstadoPublico
+            puedeCompartirEstadoPublico = ::puedeCompartirEstadoPublico,
+            leerEstadoPublico = {
+                com.renea.arete_social.data.local.ajustes.AjustesParche.estadoPublico(context.applicationContext)
+            }
         ).also { gestor ->
 
             gestor.conectarConMesh(
@@ -1051,7 +1076,8 @@ class ContenedorApp(private val context: Context) {
                     claveDedupe = "regalo:${regalo.regaloId}"
                 )
             )
-        }
+        },
+        esUsuarioBloqueado = ::esUsuarioBloqueadoActual
     ).also { gestor -> gestorLlamadas.alRecibirRegaloMascota = gestor::recibir }
 
     // ── Descubrimiento de lugares y eventos, regiones y Modo Súper de Michi ──────────────────────
@@ -1063,7 +1089,10 @@ class ContenedorApp(private val context: Context) {
 
     /** Memoria de los lugares y eventos descubiertos (SQLite propio, sin tocar la base del Outbox). */
     val gestorDescubrimientosLocal =
-        com.renea.arete_social.data.local.descubrimientos.GestorDescubrimientosLocal(context.applicationContext)
+        com.renea.arete_social.data.local.descubrimientos.GestorDescubrimientosLocal(
+            context.applicationContext,
+            esUsuarioBloqueado = ::esUsuarioBloqueadoActual
+        )
 
     val servicioDescubrimiento = com.renea.arete_social.feature.descubrimiento.ServicioDescubrimiento(
         almacen = gestorDescubrimientosLocal,

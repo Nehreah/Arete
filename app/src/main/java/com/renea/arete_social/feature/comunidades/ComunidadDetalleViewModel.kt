@@ -7,12 +7,19 @@ import com.renea.arete_social.domain.model.PublicacionMuro
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.renea.arete_social.domain.repository.RepositorioReportesDeEspacio
+import com.renea.arete_social.domain.model.MotivoReporte
+import com.renea.arete_social.domain.model.ReporteModeracion
 import com.renea.arete_social.domain.model.RolComunidad
+import com.renea.arete_social.domain.model.TipoReporte
 import com.renea.arete_social.domain.model.Visibilidad
 import com.renea.arete_social.domain.model.esTipoComunidadAbierta
 import com.renea.arete_social.domain.repository.RepositorioComunidades
 import com.renea.arete_social.domain.repository.RepositorioEventos
+import com.renea.arete_social.domain.repository.RepositorioModeracion
 import com.renea.arete_social.domain.repository.RepositorioUsuarios
+import com.renea.arete_social.domain.repository.SilencioDeComunidad
+import com.renea.arete_social.domain.repository.SincronizacionComunidades
 import com.renea.arete_social.domain.util.formatearFechaNumericaLocal
 import java.util.Locale
 import java.util.UUID
@@ -28,8 +35,11 @@ class ComunidadDetalleViewModel(
     private val repositorioUsuarios: RepositorioUsuarios,
     private val comunidadId: String,
     val usuarioId: String,
-    private val syncManager: com.renea.arete_social.data.mesh.sync.CommunityMeshSyncManager? = null,
-    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
+    private val sincronizacion: SincronizacionComunidades? = null,
+    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
+    private val repositorioReportes: RepositorioReportesDeEspacio? = null,
+    private val repositorioModeracion: RepositorioModeracion? = null,
+    private val silencio: SilencioDeComunidad? = null
 ) : ViewModel() {
 
     private fun mismoId(a: String?, b: String?): Boolean {
@@ -53,29 +63,19 @@ class ComunidadDetalleViewModel(
                 if (actual is ComunidadDetalleUiState.Listo) _estado.value = actual.copy(archivos = archivos)
             }
         }
-        if (syncManager != null) {
+        if (sincronizacion != null) {
             viewModelScope.launch {
-                syncManager.eventosSincronizacion.collect { evento ->
-                    when (evento) {
-                        is com.renea.arete_social.data.mesh.sync.CommunityMeshSyncManager.SyncEvent.MiembrosActualizados -> {
-                            if (evento.communityIdHex.equals(comunidadId, ignoreCase = true)) {
-                                cargar()
-                            }
-                        }
-                        is com.renea.arete_social.data.mesh.sync.CommunityMeshSyncManager.SyncEvent.OperacionesRecibidas -> {
-                            if (evento.communityIdHex.equals(comunidadId, ignoreCase = true)) {
-                                cargar()
-                            }
-                        }
-                        is com.renea.arete_social.data.mesh.sync.CommunityMeshSyncManager.SyncEvent.PublicacionesActualizadas -> {
-                            if (evento.communityIdHex.equals(comunidadId, ignoreCase = true)) {
-                                cargar()
-                            }
-                        }
-                        is com.renea.arete_social.data.mesh.sync.CommunityMeshSyncManager.SyncEvent.AvatarActualizado -> {
-                            if (evento.communityIdHex.equals(comunidadId, ignoreCase = true)) cargar()
-                        }
-                        else -> {}
+                sincronizacion.cambiosDelDetalle(comunidadId).collect { cargar() }
+            }
+        }
+        if (repositorioReportes != null) {
+            viewModelScope.launch {
+                repositorioReportes.observarReportes(RepositorioReportesDeEspacio.ambitoComunidad(comunidadId)).collect { lista ->
+                    val actual = _estado.value
+                    if (actual is ComunidadDetalleUiState.Listo) {
+                        _estado.value = actual.copy(
+                            reportes = if (actual.puedeRevisarReportes) lista else emptyList()
+                        )
                     }
                 }
             }
@@ -111,10 +111,7 @@ class ComunidadDetalleViewModel(
     }
 
     private fun cargar() {
-        runCatching {
-            syncManager?.emitirTodosLosMiembros(comunidadId)
-            syncManager?.emitirTodasLasPublicaciones(comunidadId)
-        }
+        runCatching { sincronizacion?.anunciarMiembrosYPublicaciones(comunidadId) }
         viewModelScope.launch {
             val comunidad = runCatching { repositorioComunidades.obtenerComunidad(comunidadId) }.getOrNull()
             if (comunidad == null) {
@@ -211,6 +208,14 @@ class ComunidadDetalleViewModel(
 
             val anterior = _estado.value
             val silenciada = if (anterior is ComunidadDetalleUiState.Listo) anterior.notificacionesSilenciadas else false
+            val rolObj = RolComunidad.desdeCodigo(miRol)
+            val puedeRevisar = rolObj.puedeGestionar() || rolObj == RolComunidad.MODERATOR
+            val reportes = if (puedeRevisar) {
+                runCatching {
+                    repositorioReportes?.listarReportes(RepositorioReportesDeEspacio.ambitoComunidad(comunidadId))
+                        ?: emptyList()
+                }.getOrDefault(emptyList())
+            } else emptyList()
 
             _estado.value = ComunidadDetalleUiState.Listo(
                 comunidad = comunidad,
@@ -224,7 +229,8 @@ class ComunidadDetalleViewModel(
                 archivos = archivosObservados ?: listaArchivos,
                 solicitudesPendientes = solicitudes,
                 solicitudEnviada = solicitudEnviada,
-                contactosInvitables = invitables
+                contactosInvitables = invitables,
+                reportes = reportes
             )
 
         }
@@ -328,8 +334,6 @@ class ComunidadDetalleViewModel(
         }
 
         viewModelScope.launch {
-            com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades.inicializar(context)
-
             val miUsuario = runCatching { repositorioUsuarios.obtenerPorId(usuarioId) }.getOrNull()
             val miNombre = miUsuario?.nombre?.ifBlank { "Tú" } ?: "Tú"
 
@@ -427,17 +431,17 @@ class ComunidadDetalleViewModel(
         }
     }
 
-    fun alternarNotificaciones(context: android.content.Context) {
+    fun alternarNotificaciones() {
         val actual = _estado.value
         if (actual !is ComunidadDetalleUiState.Listo) return
-        val nuevoSilenciado = com.renea.arete_social.data.local.ajustes.AjustesNotificacionesComunidad.alternarSilenciado(context, comunidadId)
+        val nuevoSilenciado = silencio?.alternar(comunidadId) ?: return
         _estado.value = actual.copy(notificacionesSilenciadas = nuevoSilenciado)
     }
 
-    fun sincronizarNotificaciones(context: android.content.Context) {
+    fun sincronizarNotificaciones() {
         val actual = _estado.value
         if (actual !is ComunidadDetalleUiState.Listo) return
-        val silenciada = com.renea.arete_social.data.local.ajustes.AjustesNotificacionesComunidad.estaSilenciada(context, comunidadId)
+        val silenciada = silencio?.estaSilenciada(comunidadId) ?: return
         if (actual.notificacionesSilenciadas != silenciada) {
             _estado.value = actual.copy(notificacionesSilenciadas = silenciada)
         }
@@ -576,6 +580,85 @@ class ComunidadDetalleViewModel(
             runCatching {
                 repositorioComunidades.expulsarMiembro(comunidadId, miembroId)
             }.onSuccess {
+                cargar()
+            }
+        }
+    }
+
+    /**
+     * Reporta localmente a un miembro de esta comunidad. El reporte se guarda en el dispositivo
+     * y se intenta entregar por la red P2P a los administradores/moderadores del espacio.
+     */
+    fun reportarMiembro(
+        miembroId: String,
+        motivo: MotivoReporte,
+        descripcion: String,
+        bloquearTambien: Boolean = false,
+        onResultado: (Boolean) -> Unit = {}
+    ) {
+        val actual = _estado.value
+        if (actual !is ComunidadDetalleUiState.Listo || mismoId(miembroId, usuarioId) ||
+            (!actual.esMiembro && !actual.puedeRevisarReportes)
+        ) {
+            onResultado(false)
+            return
+        }
+        viewModelScope.launch {
+            val reporte = ReporteModeracion(
+                id = java.util.UUID.randomUUID().toString(),
+                reportadorId = usuarioId,
+                reportadoId = miembroId,
+                tipo = TipoReporte.USUARIO,
+                referenciaId = comunidadId,
+                motivo = motivo,
+                descripcion = descripcion.trim().take(500).ifEmpty { null },
+                creadoEn = System.currentTimeMillis()
+            )
+            val guardado = runCatching {
+                repositorioReportes?.guardarReporte(
+                    RepositorioReportesDeEspacio.ambitoComunidad(comunidadId), reporte
+                ) == true
+            }.getOrDefault(false)
+            if (!guardado) {
+                onResultado(false)
+                return@launch
+            }
+            // Emitir antes de un posible bloqueo: el bloqueo purga los datos locales sobre esa persona.
+            runCatching { sincronizacion?.emitirReporteComunidad(comunidadId, reporte) }
+            if (bloquearTambien) {
+                runCatching { repositorioModeracion?.bloquearUsuario(miembroId) }
+            }
+            onResultado(true)
+        }
+    }
+
+    /** Descarta un reporte revisado por un administrador o moderador de la comunidad. */
+    fun descartarReporte(reporteId: String) {
+        val actual = _estado.value
+        if (actual !is ComunidadDetalleUiState.Listo || !actual.puedeRevisarReportes) return
+        viewModelScope.launch {
+            runCatching {
+                repositorioReportes?.eliminarReporte(
+                    RepositorioReportesDeEspacio.ambitoComunidad(comunidadId), reporteId
+                )
+            }
+            cargar()
+        }
+    }
+
+    /** Expulsa al miembro reportado y cierra el reporte (solo administradores). */
+    fun expulsarReportado(reporteId: String, miembroId: String) {
+        val actual = _estado.value
+        if (actual !is ComunidadDetalleUiState.Listo || !actual.puedeGestionar) return
+        viewModelScope.launch {
+            runCatching {
+                repositorioComunidades.expulsarMiembro(comunidadId, miembroId)
+            }.onSuccess {
+                runCatching {
+                    repositorioReportes?.eliminarReporte(
+                        RepositorioReportesDeEspacio.ambitoComunidad(comunidadId), reporteId
+                    )
+                }
                 cargar()
             }
         }

@@ -615,6 +615,7 @@ fun MapaScreen(
                                     viewModel = perfilViewModel,
                                     cartasViewModel = cartasViewModel,
                                     libreriaViewModel = libreriaViewModel,
+                                    ajustesDelPerfil = contenedor.ajustesDelPerfil,
                                     onAbrirChat = { id, t -> abrirPantalla(PantallaSecundaria.AbrirChat(id, t)) },
                                     onAbrirChatConUsuario = { usuarioId, nombre ->
                                         abrirPantalla(PantallaSecundaria.AbrirChatConUsuario(usuarioId, "Chat: $nombre"))

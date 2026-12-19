@@ -15,7 +15,8 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 class RepositorioSalasLocal(
-    context: Context? = null
+    context: Context? = null,
+    private val esUsuarioBloqueado: (String) -> Boolean = { false }
 ) : RepositorioSalas {
 
     private val prefs: SharedPreferences? = context?.getSharedPreferences("antired_salas_local_prefs", Context.MODE_PRIVATE)
@@ -61,9 +62,13 @@ class RepositorioSalasLocal(
         }
     }
 
+    private fun esVisible(sala: Sala): Boolean =
+        sala.id == ID_SALA_GENERAL || !esUsuarioBloqueado(sala.creadorId)
+
     private fun actualizarFlujo() {
         val lista = (listOf(salaGeneralFija) + salasEnMemoria.values.filter { it.id != ID_SALA_GENERAL })
             .distinctBy { it.id }
+            .filter(::esVisible)
             .sortedWith(compareBy<Sala> { it.tipo != TipoSala.GENERAL }.thenByDescending { it.fechaCreacion })
         _flujoSalas.value = lista
     }
@@ -77,6 +82,7 @@ class RepositorioSalasLocal(
         esPublica: Boolean,
         clave: String?
     ): Sala {
+        require(!esUsuarioBloqueado(creadorId)) { "No se puede crear una sala para un usuario bloqueado." }
         val chatId = UUID.randomUUID().toString()
         val sala = Sala(
             id = UUID.randomUUID().toString(),
@@ -96,19 +102,36 @@ class RepositorioSalasLocal(
         return sala
     }
 
-    override suspend fun listarSalas(): List<Sala> = _flujoSalas.value
+    override suspend fun listarSalas(): List<Sala> =
+        _flujoSalas.value.filter(::esVisible)
 
     override fun observarSalas(): Flow<List<Sala>> = _flujoSalas.asStateFlow()
 
     override suspend fun obtenerSala(id: String): Sala? {
         if (id == ID_SALA_GENERAL) return salaGeneralFija
-        return salasEnMemoria[id]
+        return salasEnMemoria[id]?.takeIf(::esVisible)
     }
 
     override suspend fun unirseASala(salaId: String, clave: String?): Boolean {
-        val sala = salasEnMemoria[salaId] ?: return false
+        val sala = salasEnMemoria[salaId]?.takeIf(::esVisible) ?: return false
         if (sala.esPublica) return true
         return sala.clave == null || sala.clave == clave?.trim()
+    }
+
+    /** Borra de este dispositivo las salas y preferencias asociadas a un usuario bloqueado. */
+    fun purgarDatosDeUsuario(esMismoUsuario: (String) -> Boolean): Int {
+        val ids = salasEnMemoria.values
+            .filter { it.id != ID_SALA_GENERAL && esMismoUsuario(it.creadorId) }
+            .map { it.id }
+        if (ids.isEmpty()) return 0
+        val editor = prefs?.edit()
+        ids.forEach { id ->
+            salasEnMemoria.remove(id)
+            editor?.remove("sala_$id")
+        }
+        editor?.apply()
+        actualizarFlujo()
+        return ids.size
     }
 
     fun limpiarTodo() {

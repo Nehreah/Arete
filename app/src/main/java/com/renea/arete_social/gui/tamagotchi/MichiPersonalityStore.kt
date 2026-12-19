@@ -24,12 +24,12 @@ internal data class MichiPersonalitySettings(val autonomy: Boolean = true,
     val suggestions: Boolean = false)
 
 /** Private on-device storage, separated by owner, character and birth. No public profile fields. */
-internal class MichiPersonalityStore(context: Context, pet: PetEntity) {
+internal class MichiPersonalityStore(context: Context, private val pet: PetEntity) {
     private val prefs = context.applicationContext.getSharedPreferences("michi_personality_v1", Context.MODE_PRIVATE)
-    private val key = MessageDigest.getInstance("SHA-256").digest(
-        "${pet.ownerId.length}:${pet.ownerId}:${pet.personajeId.length}:${pet.personajeId}:${pet.birthMillis}".toByteArray(Charsets.UTF_8)
-    ).joinToString("") { "%02x".format(it.toInt() and 255) }
-    fun read(): MichiPersonalitySettings = try {
+    private val key = clavePara(pet.ownerId, pet.personajeId, pet.birthMillis)
+    fun read(): MichiPersonalitySettings {
+        if (MichiBloqueo.bloqueado(pet.ownerId)) return MichiPersonalitySettings(autonomy = false, learning = false, thoughts = MichiThoughtFrequency.OFF)
+        return try {
         val json = JSONObject(MichiStoragePolicy.checked(prefs.getString(key, null), MichiStoragePolicy.PERSONALITY_CHARS) ?: "{}")
         val values = json.optJSONObject("preferences") ?: JSONObject()
         val entries = MichiObject.entries.mapNotNull { kind ->
@@ -44,9 +44,11 @@ internal class MichiPersonalityStore(context: Context, pet: PetEntity) {
         MichiPersonalitySettings(json.optBoolean("autonomy", true), json.optBoolean("learning", true),
             MichiThoughtFrequency.entries.firstOrNull { it.name == json.optString("thoughts") } ?: MichiThoughtFrequency.NORMAL,
             MichiPreferences(entries, receipts), json.optBoolean("initiative", false), json.optBoolean("suggestions", false))
-    } catch (_: Exception) { MichiPersonalitySettings(autonomy = false, learning = false, thoughts = MichiThoughtFrequency.OFF) }
+        } catch (_: Exception) { MichiPersonalitySettings(autonomy = false, learning = false, thoughts = MichiThoughtFrequency.OFF) }
+    }
 
     fun write(state: MichiPersonalitySettings) {
+        if (MichiBloqueo.bloqueado(pet.ownerId)) return
         val values = JSONObject()
         state.preferences.entries.forEach { (kind, pref) ->
             values.put(kind.name, JSONObject().put("count", pref.count).put("time", pref.observedAt))
@@ -54,6 +56,13 @@ internal class MichiPersonalityStore(context: Context, pet: PetEntity) {
         val ids = JSONArray(); state.preferences.recentReceipts.forEach { ids.put(it) }
         prefs.edit().putString(key, JSONObject().put("autonomy", state.autonomy).put("learning", state.learning)
             .put("suggestions", state.suggestions).put("initiative", state.initiative).put("thoughts", state.thoughts.name).put("preferences", values).put("receipts", ids).toString()).apply()
+    }
+
+    companion object {
+        fun clavePara(ownerId: String, personajeId: String, birthMillis: Long): String =
+            MessageDigest.getInstance("SHA-256").digest(
+                "${ownerId.length}:$ownerId:${personajeId.length}:$personajeId:$birthMillis".toByteArray(Charsets.UTF_8)
+            ).joinToString("") { "%02x".format(it.toInt() and 255) }
     }
 }
 

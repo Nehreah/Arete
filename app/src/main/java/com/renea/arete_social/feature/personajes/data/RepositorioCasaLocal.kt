@@ -2,7 +2,7 @@ package com.renea.arete_social.feature.personajes.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.renea.arete_social.data.crypto.GestorIdentidadEcdsa
+import com.renea.arete_social.domain.crypto.FirmaIdentidadLocal
 import com.renea.arete_social.feature.personajes.logic.MotorCasa
 import com.renea.arete_social.feature.personajes.model.escena.CasaSnapshot
 import com.renea.arete_social.feature.personajes.model.escena.ObjetoColocado
@@ -26,7 +26,7 @@ interface RepositorioCasa {
 class RepositorioCasaLocal(
     context: Context? = null,
     prefsOverride: SharedPreferences? = null,
-    private val gestorIdentidad: GestorIdentidadEcdsa? = null
+    private val gestorIdentidad: FirmaIdentidadLocal? = null
 ) : RepositorioCasa {
 
     private val prefs: SharedPreferences? =

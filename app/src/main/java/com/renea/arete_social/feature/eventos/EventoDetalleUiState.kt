@@ -1,6 +1,7 @@
 package com.renea.arete_social.feature.eventos
 
 import com.renea.arete_social.domain.model.Evento
+import com.renea.arete_social.domain.model.ReporteModeracion
 
 sealed interface EventoDetalleUiState {
     data object Cargando : EventoDetalleUiState
@@ -11,7 +12,9 @@ sealed interface EventoDetalleUiState {
         val puedeGestionar: Boolean = false,
         val esCreador: Boolean = false,
         val errorAccion: String? = null,
-        val asistenciaElegida: Boolean = false
+        val asistenciaElegida: Boolean = false,
+        /** Reportes de participantes visibles solo para el organizador del evento. */
+        val reportes: List<ReporteModeracion> = emptyList()
     ) : EventoDetalleUiState
     data class Error(val mensaje: String) : EventoDetalleUiState
 }

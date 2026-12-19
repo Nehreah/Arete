@@ -65,6 +65,7 @@ import com.renea.arete_social.gui.theme.RadarLoadingScreen
 import com.renea.arete_social.gui.theme.RadarOutlinedButton
 import com.renea.arete_social.gui.theme.RadarScreenColumn
 import com.renea.arete_social.gui.theme.RadarSectionTitle
+import com.renea.arete_social.gui.moderacion.DialogoReportar
 import com.renea.arete_social.domain.util.formatearFechaHoraEventoUtc
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -84,6 +85,7 @@ fun EventoDetalleScreen(
     var mostrarDialogoEditar by remember { mutableStateOf(false) }
     var mostrarDialogoEliminar by remember { mutableStateOf(false) }
     var participanteParaGestionar by remember { mutableStateOf<ParticipanteEvento?>(null) }
+    var participanteParaReportar by remember { mutableStateOf<ParticipanteEvento?>(null) }
     var menuGestionAbierto by remember { mutableStateOf(false) }
     val scopePortada = rememberCoroutineScope()
     var importacionPortada by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -383,10 +385,84 @@ fun EventoDetalleScreen(
                                             )
                                         }
 
-                                        if (actual.puedeGestionar && !esCreador && part.usuarioId != viewModel.usuarioId) {
+                                        if (!viewModel.esMismoUsuario(part.usuarioId) && !esCreador && !actual.evento.cancelado) {
+                                            Spacer(Modifier.width(6.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(24.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                                    .clickable { participanteParaReportar = part },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text("🚩", fontSize = 10.sp)
+                                            }
+                                        }
+
+                                        if (actual.puedeGestionar && !esCreador && !viewModel.esMismoUsuario(part.usuarioId)) {
                                             Spacer(Modifier.width(6.dp))
                                             Text("⚙️", fontSize = 12.sp)
                                         }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (actual.esCreador && actual.reportes.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "REPORTES DE PARTICIPANTES (${actual.reportes.size})",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        actual.reportes.forEach { reporte ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "🚩 ${reporte.motivo.etiqueta}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Reportado: ${reporte.reportadoId?.take(20) ?: "Usuario"}",
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                reporte.descripcion?.takeIf { it.isNotBlank() }?.let { desc ->
+                                    Text(
+                                        text = desc,
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    val reportadoId = reporte.reportadoId
+                                    if (!reportadoId.isNullOrBlank()) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                viewModel.expulsarReportado(reporte.id, reportadoId)
+                                            },
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f))
+                                        ) {
+                                            Text("Expulsar", color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                    TextButton(onClick = { viewModel.descartarReporte(reporte.id) }) {
+                                        Text("Descartar")
                                     }
                                 }
                             }
@@ -524,6 +600,21 @@ fun EventoDetalleScreen(
                         confirmButton = {
                             TextButton(onClick = { participanteParaGestionar = null }) {
                                 Text("Cerrar")
+                            }
+                        }
+                    )
+                }
+
+                participanteParaReportar?.let { part ->
+                    DialogoReportar(
+                        titulo = "Reportar a ${part.nombre}",
+                        nombreObjetivo = part.nombre,
+                        onDismiss = { participanteParaReportar = null },
+                        onConfirmar = { motivo, descripcion, bloquear ->
+                            participanteParaReportar = null
+                            viewModel.reportarUsuario(part.usuarioId, motivo, descripcion, bloquear) { ok ->
+                                val msg = if (ok) "Reporte registrado localmente." else "No se pudo registrar el reporte."
+                                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
                             }
                         }
                     )

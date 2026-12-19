@@ -29,7 +29,7 @@ class CompetitivePlayController(
     val level: Level,
     val seed: Long,
     val snakeCollision: Boolean,
-    private val liveTiming: LiveMatchTiming? = null,
+    private var liveTiming: LiveMatchTiming? = null,
     private val countdownStepNs: Long = SnakePlayController.COUNTDOWN_STEP_NS,
     private val eatingMoodNs: Long = SnakePlayController.EATING_MOOD_NS,
     skipCountdown: Boolean = liveTiming != null
@@ -137,8 +137,9 @@ class CompetitivePlayController(
     fun turn(d: Direction) {
         if (phase == PlayPhase.Paused || phase == PlayPhase.Finished) return
         val p = engine.state.player
-        if (liveTiming != null) {
-            val turn = liveTiming.planTurn(
+        val timing = liveTiming
+        if (timing != null) {
+            val turn = timing.planTurn(
                 p, d, engine.pendingPlayerTurns(), engine.playerTickMs(), engine.currentPlayerAccMs
             ) ?: return
             engine.scheduleTurn(CompetitorId.PLAYER, turn)
@@ -153,6 +154,15 @@ class CompetitivePlayController(
 
     fun remoteRivalTurn(turn: ScheduledCompetitiveTurn) {
         if (liveTiming != null && phase == PlayPhase.Playing) engine.scheduleTurn(CompetitorId.RIVAL, turn)
+    }
+
+    fun useBluetoothTiming() {
+        if (liveTiming != LiveMatchTiming.WIFI || phase != PlayPhase.Playing) return
+        liveTiming = LiveMatchTiming.BLUETOOTH
+        engine.increaseMinimumStepMs(LiveMatchTiming.BLUETOOTH.minStepMs)
+        playerTickMs = engine.playerTickMs()
+        rivalTickMs = engine.rivalTickMs()
+        publishSnapshot(important = true)
     }
 
     fun pause() {

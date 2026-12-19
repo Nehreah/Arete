@@ -6,7 +6,11 @@ import com.renea.arete_social.domain.util.hexToByteArray
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** Tareas de comunidades de nivel aplicación y gestión de la caché de claves de la sesión. */
@@ -40,10 +44,18 @@ internal class CicloSincronizacionComunidades(
                 }
         }
         scope.launch {
-            while (true) {
-                delay(15_000L)
-                runCatching { sincronizador().reintentarEntregasPrivadas() }
-            }
+            // Sin pares conectados no hay nada que reenviar: dormimos hasta que vuelva la conexión.
+            router.peersConectados
+                .map { it > 0 }
+                .distinctUntilChanged()
+                .catch { /* El error del flujo queda aislado de las otras tareas de comunidades. */ }
+                .collectLatest { hayPares ->
+                    if (!hayPares) return@collectLatest
+                    while (isActive) {
+                        delay(15_000L)
+                        runCatching { sincronizador().reintentarEntregasPrivadas() }
+                    }
+                }
         }
     }
 

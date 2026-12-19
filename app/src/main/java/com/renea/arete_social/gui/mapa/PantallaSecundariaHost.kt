@@ -134,7 +134,10 @@ fun PantallaSecundariaHost(
                             contenedor.repositorioEventos,
                             pantalla.eventoId,
                             usuarioIdActual,
-                            contenedor.resolverIdentidad
+                            contenedor.resolverIdentidad,
+                            contenedor.reportesComunidad,
+                            contenedor.modulo.moderacion,
+                            contenedor.gestorEventosBle::emitirReporteEvento
                         )
                     }
                 }
@@ -171,20 +174,21 @@ fun PantallaSecundariaHost(
         }
 
         is PantallaSecundaria.VerComunidad -> {
-            val context = androidx.compose.ui.platform.LocalContext.current
             val vm: ComunidadDetalleViewModel = viewModel(
                 key = pantalla.toString(),
                 factory = viewModelFactory {
                     initializer {
-                        com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades.inicializar(context)
                         ComunidadDetalleViewModel(
                             contenedor.repositorioComunidades,
                             contenedor.repositorioEventos,
                             contenedor.repositorioUsuarios,
                             pantalla.comunidadId,
                             usuarioIdActual,
-                            contenedor.communityMeshSyncManager,
-                            contenedor.resolverIdentidad
+                            contenedor.sincronizacionComunidades,
+                            contenedor.resolverIdentidad,
+                            contenedor.reportesComunidad,
+                            contenedor.modulo.moderacion,
+                            contenedor.silencioDeComunidad
                         )
                     }
                 }
@@ -286,7 +290,7 @@ fun PantallaSecundariaHost(
                 val comunVM: com.renea.arete_social.feature.comunidades.ComunidadesViewModel = viewModel(
                     key = "comunidades_chat_selector",
                     factory = viewModelFactory {
-                        initializer { com.renea.arete_social.feature.comunidades.ComunidadesViewModel(contenedor.repositorioComunidades, contenedor.communityMeshSyncManager) }
+                        initializer { com.renea.arete_social.feature.comunidades.ComunidadesViewModel(contenedor.repositorioComunidades, contenedor.sincronizacionComunidades) }
                     }
                 )
                 val comState by comunVM.estado.collectAsStateWithLifecycle()
@@ -332,6 +336,15 @@ fun PantallaSecundariaHost(
         }
 
         is PantallaSecundaria.Habitacion -> {
+            val contextoMichi = androidx.compose.runtime.remember(contenedor) {
+                object : com.renea.arete_social.feature.tamagotchi.brain.MichiContextProvider {
+                    override val interesesParaEventos = contenedor.interesesDelPerfil.intereses
+                    override suspend fun read(
+                        ownerId: String,
+                        kinds: Set<com.renea.arete_social.feature.tamagotchi.brain.MichiContextKind>
+                    ): com.renea.arete_social.feature.tamagotchi.brain.MichiContextSnapshot? = null
+                }
+            }
             com.renea.arete_social.gui.tamagotchi.PetScreen(
                 repository = contenedor.petRepository,
                 ownerId = pantalla.ownerId,
@@ -341,6 +354,7 @@ fun PantallaSecundariaHost(
                 repositorioEventos = contenedor.repositorioEventos,
                 repositorioUsuarios = contenedor.repositorioUsuarios,
                 repositorioLibreria = contenedor.libreria,
+                michiContextProvider = contextoMichi,
                 onEstadoCambiado = { texto, vence ->
                     contenedor.gestorLlamadas.transmitirEstadoMascota()
                     contenedor.detectorProximidad.actualizarEstadoDispositivo(usuarioIdActual, texto, vence)

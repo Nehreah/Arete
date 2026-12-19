@@ -59,6 +59,10 @@ private const val CHAT_ID_ENCUENTROS_MESH = ProtocoloCanalesMesh.CANAL_ENCUENTRO
 object GestorEncuentros {
 
     private const val INTERVALO_SONDEO_MS = 2_500L
+    /** Sin sesión ni invitaciones en curso no hace falta consultar el repositorio cada 2,5 s. */
+    private const val INTERVALO_SONDEO_INACTIVO_MS = 10_000L
+    /** Reemisión de la misma posición como latido (no repetirla en cada sondeo). */
+    private const val PAUSA_LATIDO_UBICACION_MS = 5_000L
     private const val DESVIO_RECALCULO_M = 25.0
     private const val PAUSA_RECALCULO_MS = 15_000L
     private const val PAUSA_REINTENTO_RESPALDO_MS = 30_000L
@@ -97,6 +101,8 @@ object GestorEncuentros {
 
     @Volatile private var miUbicacion: Ubicacion? = null
     @Volatile private var ultimoCalculo: UltimoCalculo? = null
+    private data class UltimaTransmisionUbicacion(val encuentroId: String, val timestamp: Long, val enviadaEn: Long)
+    @Volatile private var ultimaTransmisionUbicacion: UltimaTransmisionUbicacion? = null
     private val nombres = ConcurrentHashMap<String, String>()
     /** Invitaciones que estoy respondiendo, asociadas a quien las envió. */
     private val enRespuesta = ConcurrentHashMap<String, String>()
@@ -159,7 +165,10 @@ object GestorEncuentros {
         sondeo = alcance.launch {
             while (isActive) {
                 mutex.withLock { sincronizar() }
-                delay(INTERVALO_SONDEO_MS)
+                val hayActividad = _sesionActiva.value != null ||
+                    _solicitudesRecibidas.value.isNotEmpty() ||
+                    enRespuesta.isNotEmpty()
+                delay(if (hayActividad) INTERVALO_SONDEO_MS else INTERVALO_SONDEO_INACTIVO_MS)
             }
         }
     }
@@ -182,6 +191,7 @@ object GestorEncuentros {
         _solicitudesRecibidas.value = emptyList()
         _aviso.value = null
         ultimoCalculo = null
+        ultimaTransmisionUbicacion = null
         miUbicacion = null
         nombres.clear()
         enRespuesta.clear()
@@ -428,7 +438,12 @@ object GestorEncuentros {
         alcance.launch {
             val activa = _sesionActiva.value
             if (activa?.id != encuentroId || activa.estado != EstadoEncuentro.ACTIVO || !ubi.esPosicionReciente()) return@launch
-            emitirPaqueteLocal(d, amigoId) {
+            val ahora = System.currentTimeMillis()
+            val ultima = ultimaTransmisionUbicacion
+            if (ultima != null && ultima.encuentroId == encuentroId &&
+                ultima.timestamp == ubi.timestamp && ahora - ultima.enviadaEn < PAUSA_LATIDO_UBICACION_MS
+            ) return@launch
+            val enviado = emitirPaqueteLocal(d, amigoId) {
                 put("type", "ENCUENTRO_UBICACION")
                 put("encuentroId", encuentroId)
                 put("remitenteId", d.miId)
@@ -436,6 +451,9 @@ object GestorEncuentros {
                 put("lat", ubi.latitud)
                 put("lon", ubi.longitud)
                 put("timestamp", ubi.timestamp)
+            }
+            if (enviado) {
+                ultimaTransmisionUbicacion = UltimaTransmisionUbicacion(encuentroId, ubi.timestamp, ahora)
             }
         }
     }

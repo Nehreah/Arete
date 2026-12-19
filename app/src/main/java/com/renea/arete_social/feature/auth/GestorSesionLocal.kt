@@ -2,7 +2,6 @@ package com.renea.arete_social.feature.auth
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -26,20 +25,31 @@ object GestorSesionLocal {
     private const val KEY_ULTIMA_UBI_TS = "ultima_ubicacion_ts"
 
     private var prefs: SharedPreferences? = null
+    private var migrarRuta: (String?, Boolean) -> String? = { ruta, _ -> rutaSinMigrar(ruta) }
     private val _usuarioActivo = MutableStateFlow<String?>(null)
     val usuarioActivo = _usuarioActivo.asStateFlow()
+    private val _visibilidad = MutableStateFlow(com.renea.arete_social.domain.model.Visibilidad.VISIBLE)
+    val visibilidad: kotlinx.coroutines.flow.StateFlow<com.renea.arete_social.domain.model.Visibilidad> =
+        _visibilidad.asStateFlow()
 
 
-    fun inicializar(context: Context) {
+    fun inicializar(context: Context, migrarRuta: (String?, Boolean) -> String?) {
         if (prefs != null) return
+        this.migrarRuta = migrarRuta
         prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         _usuarioActivo.value = obtenerUltimoUsuario()
+        _visibilidad.value = obtenerUltimaVisibilidad()
     }
 
     internal fun inicializarConPrefs(prefsParaPrueba: SharedPreferences?) {
         prefs = prefsParaPrueba
+        migrarRuta = { ruta, _ -> rutaSinMigrar(ruta) }
         _usuarioActivo.value = obtenerUltimoUsuario()
+        _visibilidad.value = obtenerUltimaVisibilidad()
     }
+
+    private fun rutaSinMigrar(ruta: String?): String? =
+        ruta?.takeIf { it.isNotBlank() && !it.startsWith("data:image/") }
 
     /** Se llama tras registrar(), iniciarSesion() o entrarComoInvitado() exitosos. */
     fun guardarUltimoUsuario(usuarioId: String) {
@@ -74,7 +84,7 @@ object GestorSesionLocal {
 
     fun obtenerUltimaFoto(): String? {
         val f = prefs?.getString(KEY_ULTIMA_FOTO, null)
-        return AlmacenMediaPerfil.migrarSiEsDataUrl(f, esAvatar = true)
+        return migrarRuta(f, true)
     }
 
     /** Última portada conocida (ruta o URL), para mostrarla sin red. Con null o vacío se borra (la quitaron). */
@@ -90,7 +100,7 @@ object GestorSesionLocal {
 
     fun obtenerUltimaPortada(): String? {
         val p = prefs?.getString(KEY_ULTIMA_PORTADA, null)
-        return AlmacenMediaPerfil.migrarSiEsDataUrl(p, esAvatar = false)
+        return migrarRuta(p, false)
     }
 
     /**
@@ -110,6 +120,7 @@ object GestorSesionLocal {
 
     fun guardarUltimaVisibilidad(visibilidad: com.renea.arete_social.domain.model.Visibilidad) {
         prefs?.edit()?.putString("ultima_visibilidad", visibilidad.name)?.apply()
+        _visibilidad.value = obtenerUltimaVisibilidad()
     }
 
     fun obtenerUltimaVisibilidad(): com.renea.arete_social.domain.model.Visibilidad =
@@ -176,5 +187,6 @@ object GestorSesionLocal {
             ?.remove(KEY_NOMBRE_MICHI)
             ?.apply()
         _usuarioActivo.value = null
+        _visibilidad.value = obtenerUltimaVisibilidad()
     }
 }

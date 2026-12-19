@@ -1,4 +1,4 @@
-package com.renea.arete_social.feature.comunidades.data
+package com.renea.arete_social.data.local.mural
 
 import android.content.Context
 import android.content.SharedPreferences
@@ -28,9 +28,20 @@ object GestorMuroComunidades {
     private var abrirPreferencias: (Context, String) -> SharedPreferences = { contexto, nombre ->
         contexto.getSharedPreferences(nombre, Context.MODE_PRIVATE)
     }
+    @Volatile
+    private var esUsuarioBloqueado: (String) -> Boolean = { false }
+
+    private fun bloqueado(id: String?): Boolean =
+        !id.isNullOrBlank() && runCatching { esUsuarioBloqueado(id) }.getOrDefault(false)
+
+    /** Inyecta el predicado de bloqueo; los datos ya guardados de bloqueados dejan de mostrarse. */
+    @Synchronized
+    fun configurarBloqueo(predicado: (String) -> Boolean) {
+        esUsuarioBloqueado = predicado
+    }
 
     @Synchronized
-    internal fun configurarPreferencias(abrir: (Context, String) -> SharedPreferences) {
+    fun configurarPreferencias(abrir: (Context, String) -> SharedPreferences) {
         if (abrirPreferencias == abrir) return
         prefs = null
         abrirPreferencias = abrir
@@ -48,7 +59,9 @@ object GestorMuroComunidades {
         val sp = prefs ?: return emptyList()
         val raw = sp.getString("$KEY_PUBLICACIONES_PREFIX$comunidadId", null) ?: return emptyList()
         return runCatching {
-            json.decodeFromString<List<PublicacionMuro>>(raw).map { publicacion ->
+            json.decodeFromString<List<PublicacionMuro>>(raw)
+                .filterNot { bloqueado(it.autorId) }
+                .map { publicacion ->
                 val imagen = publicacion.imagenUri?.let {
                     com.renea.arete_social.data.local.media.AlmacenMediaPerfil.archivoImagenLocal(it)?.absolutePath
                 }
@@ -57,10 +70,10 @@ object GestorMuroComunidades {
         }.getOrDefault(emptyList())
     }
 
-    internal fun observarCambios(comunidadId: String): Flow<Unit> =
+    fun observarCambios(comunidadId: String): Flow<Unit> =
         observarPreferencia("$KEY_PUBLICACIONES_PREFIX$comunidadId")
 
-    internal fun observarCambiosArchivos(comunidadId: String): Flow<Unit> =
+    fun observarCambiosArchivos(comunidadId: String): Flow<Unit> =
         observarPreferencia("$KEY_ARCHIVOS_PREFIX$comunidadId")
 
     private fun observarPreferencia(clave: String): Flow<Unit> = callbackFlow {
@@ -74,18 +87,18 @@ object GestorMuroComunidades {
     }.buffer(Channel.CONFLATED)
 
     @Synchronized
-    internal fun obtenerPublicacionesParaReplica(comunidadId: String): List<PublicacionMuro> =
+    fun obtenerPublicacionesParaReplica(comunidadId: String): List<PublicacionMuro> =
         obtenerBajas(comunidadId) + obtenerPublicaciones(comunidadId)
 
     @Synchronized
-    internal fun obtenerPublicacionParaReplica(comunidadId: String, id: String, autorId: String): PublicacionMuro? =
+    fun obtenerPublicacionParaReplica(comunidadId: String, id: String, autorId: String): PublicacionMuro? =
         obtenerBajas(comunidadId).firstOrNull { it.id == id && it.autorId == autorId }
             ?: obtenerPublicaciones(comunidadId).firstOrNull { it.id == id }
 
     private fun obtenerBajas(comunidadId: String): List<PublicacionMuro> =
         prefs?.getString("bajas_muro_$comunidadId", null)?.let { raw ->
             json.decodeFromString<List<PublicacionMuro>>(raw)
-        }.orEmpty()
+        }.orEmpty().filterNot { bloqueado(it.autorId) }
 
     @Synchronized
     fun guardarPublicacion(
@@ -94,7 +107,7 @@ object GestorMuroComunidades {
         confirmarEscritura: Boolean = false,
         versionEsperada: PublicacionMuro? = null
     ): Boolean {
-        if (publicacion.revision < 0L) return false
+        if (publicacion.revision < 0L || bloqueado(publicacion.autorId)) return false
         val bajas = obtenerBajas(comunidadId)
         if (bajas.any { it.id == publicacion.id && it.autorId == publicacion.autorId }) return false
         val actuales = obtenerPublicaciones(comunidadId).toMutableList()
@@ -149,7 +162,7 @@ object GestorMuroComunidades {
     }
 
     @Synchronized
-    internal fun guardarFotoLan(comunidadId: String, esperada: PublicacionMuro, ruta: String): Boolean {
+    fun guardarFotoLan(comunidadId: String, esperada: PublicacionMuro, ruta: String): Boolean {
         val actuales = obtenerPublicaciones(comunidadId).toMutableList()
         val index = actuales.indexOfFirst {
             it.id == esperada.id && it.autorId == esperada.autorId && it.revision == esperada.revision &&
@@ -162,7 +175,7 @@ object GestorMuroComunidades {
     }
 
     @Synchronized
-    internal fun confirmarReplica(
+    fun confirmarReplica(
         comunidadId: String,
         publicacionId: String,
         coincide: (PublicacionMuro) -> Boolean
@@ -186,7 +199,9 @@ object GestorMuroComunidades {
     fun guardarLista(comunidadId: String, publicaciones: List<PublicacionMuro>) {
         runCatching {
             val retiradas = obtenerBajas(comunidadId).mapTo(mutableSetOf()) { it.id to it.autorId }
-            val visibles = publicaciones.filterNot { it.retirada || (it.id to it.autorId) in retiradas }
+            val visibles = publicaciones.filterNot {
+                it.retirada || bloqueado(it.autorId) || (it.id to it.autorId) in retiradas
+            }
             guardarListaInterna(comunidadId, visibles, confirmarEscritura = false)
         }
     }
@@ -231,6 +246,7 @@ object GestorMuroComunidades {
 
     @Synchronized
     fun toggleLike(comunidadId: String, publicacionId: String, miUsuarioId: String): PublicacionMuro? {
+        if (bloqueado(miUsuarioId)) return null
         val actuales = obtenerPublicaciones(comunidadId).toMutableList()
         val index = actuales.indexOfFirst { it.id == publicacionId }
         if (index < 0) return null
@@ -265,7 +281,7 @@ object GestorMuroComunidades {
         usuarioRemotoId: String,
         confirmarEscritura: Boolean = false
     ): PublicacionMuro? {
-        if (usuarioRemotoId.isBlank()) return null
+        if (usuarioRemotoId.isBlank() || bloqueado(usuarioRemotoId)) return null
         val actuales = obtenerPublicaciones(comunidadId).toMutableList()
         val index = actuales.indexOfFirst { it.id == publicacionId }
         if (index < 0) {
@@ -299,7 +315,7 @@ object GestorMuroComunidades {
     // commit() puede fallar después de publicar el cambio en memoria. Un reintento
     // que encuentra el dato duplicado aún debe confirmar que la generación llegó al disco.
     @Synchronized
-    internal fun confirmarEstadoActual() {
+    fun confirmarEstadoActual() {
         confirmar(editorParaConfirmar())
     }
 
@@ -314,13 +330,14 @@ object GestorMuroComunidades {
         val sp = prefs ?: return emptyList()
         val raw = sp.getString("${KEY_LIKERS_PREFIX}${comunidadId}_$publicacionId", null) ?: return emptyList()
         return runCatching {
-            json.decodeFromString<List<String>>(raw)
+            json.decodeFromString<List<String>>(raw).filterNot(::bloqueado)
         }.getOrDefault(emptyList())
     }
 
     private fun guardarLikers(comunidadId: String, publicacionId: String, likers: List<String>) {
         val sp = prefs ?: return
-        val acotados = if (likers.size > MAX_LIKERS_POR_POST) likers.takeLast(MAX_LIKERS_POR_POST) else likers
+        val visibles = likers.filterNot(::bloqueado)
+        val acotados = if (visibles.size > MAX_LIKERS_POR_POST) visibles.takeLast(MAX_LIKERS_POR_POST) else visibles
         runCatching {
             sp.edit()
                 .putString("${KEY_LIKERS_PREFIX}${comunidadId}_$publicacionId", json.encodeToString(acotados))
@@ -335,7 +352,7 @@ object GestorMuroComunidades {
         val sp = prefs ?: return emptyList()
         val raw = sp.getString("$KEY_ARCHIVOS_PREFIX$comunidadId", null) ?: return emptyList()
         return runCatching {
-            json.decodeFromString<List<ArchivoComunidad>>(raw)
+            json.decodeFromString<List<ArchivoComunidad>>(raw).filterNot { bloqueado(it.descriptor?.autorIk) }
         }.getOrDefault(emptyList())
     }
 
@@ -345,6 +362,7 @@ object GestorMuroComunidades {
         archivo: ArchivoComunidad,
         confirmarEscritura: Boolean = false
     ) {
+        if (bloqueado(archivo.descriptor?.autorIk)) return
         val actuales = obtenerArchivos(comunidadId).toMutableList()
         val index = actuales.indexOfFirst { it.id == archivo.id }
         if (index >= 0) {
@@ -366,6 +384,65 @@ object GestorMuroComunidades {
             sp.edit().putString(clave, anterior).apply()
             throw java.io.IOException("No se pudo publicar el archivo en el inventario.")
         }
+    }
+
+    /** Borra las publicaciones, bajas, likes y archivos locales del usuario bloqueado. */
+    @Synchronized
+    fun purgarDatosDeUsuario(esMismoUsuario: (String) -> Boolean): Int {
+        val sp = prefs ?: return 0
+        var cambios = 0
+        val editor = sp.edit()
+        val rutasFotoBorrar = mutableListOf<String>()
+        val rutasArchivoBorrar = mutableListOf<String>()
+        for (clave in sp.all.keys.toList()) {
+            when {
+                clave.startsWith(KEY_PUBLICACIONES_PREFIX) || clave.startsWith("bajas_muro_") -> {
+                    val raw = sp.getString(clave, null) ?: continue
+                    val lista = runCatching { json.decodeFromString<List<PublicacionMuro>>(raw) }
+                        .getOrDefault(emptyList())
+                    val filtradas = lista.filterNot { esMismoUsuario(it.autorId) }
+                    if (filtradas.size != lista.size) {
+                        cambios += lista.size - filtradas.size
+                        rutasFotoBorrar += lista.filter { esMismoUsuario(it.autorId) }
+                            .mapNotNull { it.imagenUri }
+                        if (filtradas.isEmpty()) editor.remove(clave)
+                        else editor.putString(clave, json.encodeToString(filtradas))
+                    }
+                }
+                clave.startsWith(KEY_LIKERS_PREFIX) -> {
+                    val raw = sp.getString(clave, null) ?: continue
+                    val lista = runCatching { json.decodeFromString<List<String>>(raw) }
+                        .getOrDefault(emptyList())
+                    val filtradas = lista.filterNot(esMismoUsuario)
+                    if (filtradas.size != lista.size) {
+                        cambios += lista.size - filtradas.size
+                        if (filtradas.isEmpty()) editor.remove(clave)
+                        else editor.putString(clave, json.encodeToString(filtradas))
+                    }
+                }
+                clave.startsWith(KEY_ARCHIVOS_PREFIX) -> {
+                    val raw = sp.getString(clave, null) ?: continue
+                    val lista = runCatching { json.decodeFromString<List<ArchivoComunidad>>(raw) }
+                        .getOrDefault(emptyList())
+                    val filtradas = lista.filterNot { esMismoUsuario(it.descriptor?.autorIk.orEmpty()) }
+                    if (filtradas.size != lista.size) {
+                        cambios += lista.size - filtradas.size
+                        rutasArchivoBorrar += lista.filter { esMismoUsuario(it.descriptor?.autorIk.orEmpty()) }
+                            .map { it.url }
+                        if (filtradas.isEmpty()) editor.remove(clave)
+                        else editor.putString(clave, json.encodeToString(filtradas))
+                    }
+                }
+            }
+        }
+        if (cambios > 0) editor.apply()
+        rutasFotoBorrar.distinct().forEach { ruta ->
+            runCatching { com.renea.arete_social.data.local.media.AlmacenMediaPerfil.borrarFotoMural(ruta) }
+        }
+        rutasArchivoBorrar.distinct().forEach { ruta ->
+            if (ruta.startsWith("/")) runCatching { java.io.File(ruta).takeIf(java.io.File::exists)?.delete() }
+        }
+        return cambios
     }
 
     @Synchronized

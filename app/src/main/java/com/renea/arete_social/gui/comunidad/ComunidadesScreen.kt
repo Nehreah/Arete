@@ -87,7 +87,7 @@ fun ComunidadesScreen(
     /** chatId de lugares/eventos visibles → origen y vencimiento (etiquetas). */
     visibilidadPorChat: Map<String, com.renea.arete_social.domain.model.VisibilidadMapa> = emptyMap(),
     onSeleccionarChat: (String, String) -> Unit = { _, _ -> },
-    repositorioMurales: com.renea.arete_social.data.local.mural.RepositorioMuralesLocal? = null,
+    repositorioMurales: com.renea.arete_social.domain.repository.RepositorioMurales? = null,
     repositorioModeracion: com.renea.arete_social.domain.repository.RepositorioModeracion? = null,
     usuarioId: String = "",
     autorNombre: String = "",
@@ -205,7 +205,7 @@ private fun ComunidadesContenido(
     regionDestacadaChatId: String?,
     visibilidadPorChat: Map<String, com.renea.arete_social.domain.model.VisibilidadMapa>,
     onSeleccionarChat: (String, String) -> Unit,
-    repositorioMurales: com.renea.arete_social.data.local.mural.RepositorioMuralesLocal?,
+    repositorioMurales: com.renea.arete_social.domain.repository.RepositorioMurales?,
     repositorioModeracion: com.renea.arete_social.domain.repository.RepositorioModeracion? = null,
     usuarioId: String,
     autorNombre: String,

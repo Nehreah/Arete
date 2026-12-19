@@ -2,8 +2,11 @@ package com.renea.arete_social.domain.repository
 
 import com.renea.arete_social.domain.model.Carta
 import com.renea.arete_social.domain.model.NuevaCarta
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 interface RepositorioCartas {
+    val cartasActualizadas: Flow<Unit> get() = emptyFlow()
     suspend fun enviar(remitenteId: String, remitenteNombre: String, nueva: NuevaCarta): Carta
     suspend fun recibidas(usuarioId: String): List<Carta>
     suspend fun enviadas(usuarioId: String): List<Carta>

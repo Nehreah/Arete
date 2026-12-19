@@ -5,6 +5,7 @@ import com.renea.arete_social.domain.model.Comunidad
 import com.renea.arete_social.domain.model.Evento
 import com.renea.arete_social.domain.model.ArchivoComunidad
 import com.renea.arete_social.domain.model.PublicacionMuro
+import com.renea.arete_social.domain.model.ReporteModeracion
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -49,11 +50,14 @@ sealed interface ComunidadDetalleUiState {
         /** true cuando el propio usuario envió solicitud de membresía pero aún no fue aprobado. */
         val solicitudEnviada: Boolean = false,
         /** Amistades elegibles para invitar a esta comunidad privada. */
-        val contactosInvitables: List<MiembroComunidad> = emptyList()
+        val contactosInvitables: List<MiembroComunidad> = emptyList(),
+        /** Reportes de miembros visibles solo para administradores y moderadores de la comunidad. */
+        val reportes: List<ReporteModeracion> = emptyList()
     ) : ComunidadDetalleUiState {
         val esLider: Boolean get() = RolComunidad.desdeCodigo(miRol).esLiderODueno()
         val esModerador: Boolean get() = RolComunidad.desdeCodigo(miRol) == RolComunidad.MODERATOR || RolComunidad.desdeCodigo(miRol) == RolComunidad.ADMIN
         val puedeGestionar: Boolean get() = RolComunidad.desdeCodigo(miRol).puedeGestionar()
+        val puedeRevisarReportes: Boolean get() = puedeGestionar || RolComunidad.desdeCodigo(miRol) == RolComunidad.MODERATOR
         val puedeCrearEventos: Boolean get() = RolComunidad.desdeCodigo(miRol).puedeCrearEventos()
     }
     data class Error(val mensaje: String) : ComunidadDetalleUiState

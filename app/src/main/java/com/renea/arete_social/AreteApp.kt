@@ -25,7 +25,9 @@ class AreteApp : Application() {
         configurarOsmdroid()
 
         // Inicialización de sesiones e intereses locales antes de componer servicios
-        com.renea.arete_social.feature.auth.GestorSesionLocal.inicializar(this)
+        com.renea.arete_social.feature.auth.GestorSesionLocal.inicializar(
+            this, com.renea.arete_social.data.local.media.AlmacenMediaPerfil::migrarSiEsDataUrl
+        )
         com.renea.arete_social.data.local.perfil.GestorInteresesUsuario.inicializar(this)
 
         // Arquitectura 100% Descentralizada / Local-First soberana

@@ -3,7 +3,7 @@
 **Última actualización:** 23 de noviembre de 2026  
 **Versión:** 1.0 (Arquitectura 100% Local-First & Malla P2P)  
 **Licencia:** GNU General Public License v3.0 (GPL-3.0)  
-**Contacto oficial:** `politicaarete@gmail.com`  
+**Proyecto:** Aréte · Software Libre y descentralizado
 
 ---
 
@@ -22,7 +22,7 @@ Para que esta red comunitaria siga siendo un espacio seguro, confiable y respetu
 1. **Exclusividad para adultos:** Aréte está destinada y reservada **única y exclusivamente para personas mayores de dieciocho (18) años**.
 2. **Prohibición de acceso a menores:** Queda terminantemente prohibido el acceso, descarga, uso o participación de menores de edad en cualquier área de la plataforma.
 3. **Declaración responsable:** Al instalar, abrir o registrar tu identidad local en Aréte, declaras bajo tu entera responsabilidad ser mayor de edad legal.
-4. **Tolerancia cero:** Cualquier cuenta o nodo que sea detectado o denunciado como perteneciente a un menor de edad será expulsado y bloqueado de forma inmediata y definitiva.
+4. **Bloqueo y reporte comunitario:** Como Aréte no opera un registro central de cuentas ni un equipo central de moderación, si detectas una cuenta o nodo perteneciente a un menor de edad puedes bloquearlo y reportarlo a los moderadores de la comunidad o evento correspondiente, quienes pueden retirar contenido o miembros. También puedes denunciar el caso ante las autoridades competentes.
 
 ---
 
@@ -69,9 +69,8 @@ Al utilizar Aréte, te comprometes de manera formal a **NO** publicar, transmiti
 ## 🛡️ 6. Estándares de Seguridad Infantil y Tolerancia Cero CSAM
 
 1. **Tolerancia Cero Incondicional:** Aréte rechaza y prohíbe de forma total cualquier material de abuso sexual infantil (CSAM) o explotación sexual infantil (CSAE).
-2. **Acción judicial y penal inmediata:** Cualquier intento de distribución, tenencia o promoción de este material resultará en la eliminación local del contenido, el bloqueo irreversible del nodo y la notificación prioritaria a las autoridades judiciales y organismos internacionales de protección infantil (Policía Judicial, Fiscalía General de la Nación, Te Protejo y NCMEC).
-3. **Canal de denuncia urgente:** Para denunciar casos de abuso infantil o contenido que atente contra menores, comunícate de inmediato a:  
-   📧 **`politicaarete@gmail.com`** con el asunto **`[DENUNCIA URGENTE CSAM]`**.
+2. **Límites técnicos y acción local:** Aréte es una aplicación local-first y P2P sin servidores centrales ni equipo central de moderación. No existe eliminación remota automática, notificación automática a autoridades ni expulsión global de nodos. Si detectas contenido prohibido en tu dispositivo, puedes borrar los datos locales de la app, bloquear al usuario y retirar su contenido de tus espacios. En comunidades y eventos, los moderadores correspondientes pueden retirar contenido o miembros.
+3. **Canal de denuncia urgente:** Si presencias o tienes conocimiento de abuso o explotación sexual infantil, acude de inmediato a las autoridades locales (emergencias/policía) y a organismos oficiales de protección infantil. Esta aplicación no cuenta con un canal central de denuncias ni con un correo de contacto para reportes.
 
 ---
 
@@ -79,16 +78,18 @@ Al utilizar Aréte, te comprometes de manera formal a **NO** publicar, transmiti
 
 Aréte pone a tu disposición herramientas accesibles en todo momento:
 
-- **Botón de Reporte (🚩):** Presente en perfiles, mensajes y publicaciones para denunciar infracciones a estas normas.
-- **Botón de Bloqueo (🚫):** Al pulsar "Bloquear", se corta de forma inmediata e irrevocable cualquier comunicación con ese nodo: el usuario no podrá enviarte mensajes, ni tú a él, y ambos desaparecerán recíprocamente del radar.
+- **Botón de Reporte (🚩):** El envío de reportes solo está disponible para reportar miembros en comunidades y eventos. Allí el reporte se guarda localmente y se intenta entregar por la red P2P a los administradores o moderadores de ese espacio, que pueden retirar contenido o miembros. En perfiles, mensajes, chats y murales el envío de reportes no está disponible. No existe un servicio central de reportes ni se garantizan plazos de respuesta.
+- **Botón de Bloqueo (🚫):** Al pulsar "Bloquear", se corta de forma inmediata cualquier comunicación con ese usuario, el bloqueo se aplica en eventos, comunidades y publicaciones de otros espacios, y se borran de tu dispositivo los datos locales asociados a esa persona. Ambos desaparecen recíprocamente del radar.
 - **Modo Invisible / Fantasma:** Puedes apagar tu visibilidad en el radar en cualquier momento desde los ajustes de privacidad para que nadie a tu alrededor detecte tu presencia.
 
 ---
 
-## ⏱️ 8. Moderación Humana Activa (Plazo Menor a 24 Horas)
+## 🚩 8. Moderación Comunitaria y Reportes
 
-- Todas las denuncias enviadas a través de la aplicación o por correo electrónico son revisadas por moderadores humanos en un plazo **inferior a 24 horas** (con atención inmediata y prioritaria para reportes vinculados a seguridad física o infantil).
-- El equipo de moderación comunitaria cuenta con la facultad de aplicar advertencias, eliminación de contenido y expulsión definitiva de nodos infractores.
+- Aréte no opera un equipo central de moderación ni dispone de un servicio central que reciba reportes o garantice plazos de respuesta.
+- En comunidades y eventos, los moderadores designados por cada espacio pueden retirar contenido o miembros de acuerdo con sus propias normas. El reporte de miembros se guarda localmente y se intenta entregar por la red P2P a esos moderadores o administradores cuando están cerca; fuera de esos espacios el envío de reportes no está disponible.
+- Ningún reporte se transmite automáticamente a autoridades ni a un equipo central; para incidentes graves, contacta directamente con las autoridades competentes.
+- Para incidentes graves o delitos, contacta directamente a las autoridades competentes de tu jurisdicción.
 
 ---
 
@@ -109,8 +110,8 @@ Aréte pone a tu disposición herramientas accesibles en todo momento:
 
 ## 📬 11. Contacto y Consultas
 
-Para preguntas legales, denuncias comunitarias, reportes de vulnerabilidades o sugerencias:
+Para preguntas sobre el proyecto, reportes de vulnerabilidades o sugerencias:
 
-- 📧 **Correo electrónico:** `politicaarete@gmail.com`
 - 🌐 **Sitio Web Oficial:** [https://nehreah.github.io/Arete/](https://nehreah.github.io/Arete/)
 - 💻 **Repositorio de Código Abierto:** [https://github.com/Nehreah/Arete](https://github.com/Nehreah/Arete)
+- 🐛 **Incidencias de código:** usa el gestor de issues del repositorio. No existe un correo central para reportes de moderación.

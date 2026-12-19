@@ -42,7 +42,7 @@ class SesionLifecycleTest {
         val cacheUsuarios = CacheUsuariosLocal(FakeSharedPreferences())
         val vm = SesionViewModel()
 
-        vm.cerrarSesion(gestorOutboxLocal = outbox, cacheUsuariosLocal = cacheUsuarios)
+        vm.cerrarSesion(gestorOutboxLocal = outbox, limpiarCacheUsuarios = cacheUsuarios::limpiar)
         advanceUntilIdle()
 
         coVerify(exactly = 0) { outbox.purgarTodo() }

@@ -55,6 +55,5 @@ Usted es libre de:
 
 ## 3. Contacto para Consultas de Licenciamiento
 
-Para cualquier consulta sobre los derechos de autor o licenciamiento de estos activos, puede contactar al comité del proyecto a través de:
-- Correo: `politicaarete@gmail.com`
+Para cualquier consulta sobre los derechos de autor o licenciamiento de estos activos, puedes acudir al repositorio oficial del proyecto (no existe un correo central de moderación ni de reportes):
 - Repositorio: [https://github.com/Nehreah/Arete](https://github.com/Nehreah/Arete)

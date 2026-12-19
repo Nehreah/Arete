@@ -1,5 +1,7 @@
 package com.renea.arete_social.data.local.outbox
 
+import com.renea.arete_social.domain.repository.CambiosChatsDirectos
+
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
@@ -26,10 +28,10 @@ const val MAX_INTENTOS_OUTBOX = 20
 /**
  * Cola de salida + historial local de mensajes (SQLite).
  */
-class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION), CambiosChatsDirectos {
 
     private val _outboxCambios = MutableStateFlow(System.currentTimeMillis())
-    val outboxCambios: Flow<Long> = _outboxCambios.asStateFlow()
+    override val outboxCambios: Flow<Long> = _outboxCambios.asStateFlow()
     @Volatile
     private var ultimaPurgaVistosMs: Long = 0L
 
@@ -267,6 +269,29 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
                 limite = limite.toString()
             )
         }
+
+    /**
+     * Devuelve el menor `proximo_intento` de los mensajes aún pendientes de salida, o `null`
+     * si no hay nada que reintentar. Permite despertar al drenador justo en la fecha debida
+     * en lugar de sondear cada pocos segundos.
+     */
+    suspend fun proximoVencimientoOutbox(miId: String): Long? = withContext(Dispatchers.IO) {
+        try {
+            readableDatabase.rawQuery(
+                """
+                SELECT MIN(proximo_intento) FROM $TABLA_OUTBOX
+                WHERE remitente_id = ? AND cuenta_local IN ('', ?) AND (
+                    estado IN ('PENDIENTE', 'ACEPTADO_POR_ENLACE', 'PUBLICADO_POR_ENLACE')
+                    OR (estado = 'REPLICADO' AND $replicaPendiente)
+                )
+                """.trimIndent(),
+                arrayOf(miId, miId)
+            ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error consultando próximo vencimiento del outbox: ${e.message}", e)
+            null
+        }
+    }
 
     internal suspend fun prepararDestinosGrupo(miId: String, id: String, destinos: List<String>): List<String> =
         withContext(Dispatchers.IO) {
@@ -531,7 +556,7 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
         }
 
     /** chatId -> timestamp de creación de DMs conocidos localmente de [miId]. */
-    suspend fun obtenerChatsDirectosConTimestamp(miId: String): Map<String, Long> =
+    override suspend fun obtenerChatsDirectosConTimestamp(miId: String): Map<String, Long> =
         withContext(Dispatchers.IO) {
             val mapa = mutableMapOf<String, Long>()
             try {
@@ -666,6 +691,79 @@ class GestorOutboxLocal(context: Context) : SQLiteOpenHelper(context, DB_NAME, n
             Log.e(TAG, "Error eliminando conversación $chatId: ${e.message}", e)
             false
         }
+    }
+
+    /**
+     * Borra localmente todo rastro de un usuario bloqueado: mensajes enviados/recibidos,
+     * conversaciones directas asociadas y destinos de réplica pendientes.
+     */
+    suspend fun purgarDatosDeUsuario(esMismoUsuario: (String) -> Boolean): Int = withContext(Dispatchers.IO) {
+        val db = writableDatabase
+        var borradas = 0
+        try {
+            val filasOutbox = mutableListOf<Long>()
+            db.query(
+                TABLA_OUTBOX,
+                arrayOf("rowid", "remitente_id", "destinatario_id", "cuenta_local"),
+                null, null, null, null, null
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val remitente = c.getString(1)
+                    val destinatario = if (c.isNull(2)) null else c.getString(2)
+                    val cuenta = c.getString(3)
+                    if (esMismoUsuario(remitente) || destinatario?.let(esMismoUsuario) == true ||
+                        cuenta.isNotBlank() && esMismoUsuario(cuenta)
+                    ) {
+                        filasOutbox += c.getLong(0)
+                    }
+                }
+            }
+            val chatsDirectos = mutableListOf<Pair<String, String>>()
+            db.query(
+                TABLA_DIRECTOS,
+                arrayOf("chat_id", "mi_id", "otro_id"),
+                null, null, null, null, null
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val mi = c.getString(1)
+                    val otro = c.getString(2)
+                    if (esMismoUsuario(mi) || esMismoUsuario(otro)) {
+                        chatsDirectos += c.getString(0) to mi
+                    }
+                }
+            }
+            val destinosReplica = mutableListOf<Pair<String, String>>()
+            db.query(
+                TABLA_REPLICAS_GRUPO,
+                arrayOf("cuenta", "id_mensaje", "destino"),
+                null, null, null, null, null
+            ).use { c ->
+                while (c.moveToNext()) {
+                    if (esMismoUsuario(c.getString(2))) {
+                        destinosReplica += c.getString(0) to c.getString(1)
+                    }
+                }
+            }
+            db.beginTransaction()
+            try {
+                for (fila in filasOutbox) {
+                    borradas += db.delete(TABLA_OUTBOX, "rowid = ?", arrayOf(fila.toString()))
+                }
+                for ((chatId, miId) in chatsDirectos) {
+                    borradas += db.delete(TABLA_DIRECTOS, "chat_id = ? AND mi_id = ?", arrayOf(chatId, miId))
+                }
+                for ((cuenta, idMensaje) in destinosReplica) {
+                    borradas += db.delete(TABLA_REPLICAS_GRUPO, "cuenta = ? AND id_mensaje = ?", arrayOf(cuenta, idMensaje))
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+            if (borradas > 0) notificarCambio()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error purgando datos del usuario bloqueado: ${e.message}", e)
+        }
+        borradas
     }
 
     suspend fun purgarTodo(): Unit = withContext(Dispatchers.IO) {

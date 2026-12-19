@@ -20,7 +20,7 @@ class LibreriaViewModel(
     private val usuarioId: String,
     private val esInvitado: Boolean = false,
     // Copia en texto de mi librería para entregarla por Bluetooth (público a cualquiera cercano; privado solo a mis amistades).
-    private val cachePerfil: com.renea.arete_social.data.local.perfil.CachePerfilLocal? = null,
+    private val actualizarCopiaDeObras: ((String, List<ObraLibreria>) -> Unit)? = null,
     private val onPerfilGuardado: (() -> Unit)? = null
 ) : ViewModel() {
 
@@ -124,7 +124,7 @@ class LibreriaViewModel(
 
     private fun guardarCopiaBluetooth() {
         if (esInvitado) return
-        runCatching { cachePerfil?.actualizarMisObras(usuarioId, _estado.value.obras) }
+        runCatching { actualizarCopiaDeObras?.invoke(usuarioId, _estado.value.obras) }
         onPerfilGuardado?.invoke()
     }
 

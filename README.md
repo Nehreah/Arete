@@ -101,13 +101,12 @@ Frente al desplazamiento infinito (*infinite scroll*) y los algoritmos diseñado
 Para garantizar que Aréte sea un espacio seguro, sano y confiable:
 
 - 🔞 **Exclusiva para mayores de 18 años:** Por seguridad y responsabilidad comunitaria, el acceso está reservado estrictamente para adultos.
-- 🛑 **Tolerancia cero ante el acoso y el odio:** No se tolera ninguna forma de violencia, discriminación, extorsión ni abuso infantil (CSAM). Quien infrinja estas normas es bloqueado de inmediato y reportado a las autoridades judiciales.
-- 🚩 **Herramientas de reporte y bloqueo:** Si alguien te molesta, puedes bloquearlo con un toque (🚫) y ambos desaparecerán del radar de forma definitiva.
+- 🛑 **Tolerancia cero ante el acoso y el odio:** No se tolera ninguna forma de violencia, discriminación, extorsión ni abuso infantil (CSAM). Si alguien infringe estas normas, puedes bloquearlo y reportarlo a los moderadores de la comunidad o evento correspondiente, que pueden retirar contenido o miembros. Aréte no dispone de un equipo central de moderación ni notifica automáticamente a autoridades.
+- 🚩 **Herramientas de reporte y bloqueo:** Si alguien te molesta, puedes bloquearlo con un toque (🚫); desaparecerá del radar y de tus espacios, y se borrarán de tu dispositivo sus datos locales. En comunidades y eventos, el botón de reporte (🚩) guarda el aviso localmente e intenta entregarlo por la red P2P a los administradores o moderadores del espacio correspondiente, que pueden retirar contenido o miembros; en perfiles, mensajes y murales el envío de reportes no está disponible. No existe un servicio central de reportes.
 
 📄 **Documentos completos:**
 - [**📜 Términos de Servicio, EULA y Normas Comunitarias**](docs/EULA.md) · [Versión Web](https://nehreah.github.io/Arete/eula.html)
 - [**🔒 Política de Privacidad Integral**](docs/POLITICA_PRIVACIDAD.md) · [Versión Web](https://nehreah.github.io/Arete/politica_privacidad.html)
-- 📧 **Contacto de soporte y reportes:** `politicaarete@gmail.com`
 
 ---
 

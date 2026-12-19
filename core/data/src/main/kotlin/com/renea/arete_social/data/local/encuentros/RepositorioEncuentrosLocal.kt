@@ -7,13 +7,23 @@ import com.renea.arete_social.domain.repository.RepositorioEncuentros
 import java.util.concurrent.ConcurrentHashMap
 
 class RepositorioEncuentrosLocal(
+    private val esUsuarioBloqueado: (String) -> Boolean = { false },
     private val miUsuarioIdProveedor: () -> String?
 ) : RepositorioEncuentros {
 
     private val encuentros = ConcurrentHashMap<String, EncuentroRemoto>()
     private val ubicaciones = ConcurrentHashMap<String, ConcurrentHashMap<String, Ubicacion>>()
 
+    private fun otroParticipante(encuentro: EncuentroRemoto): String? {
+        val mi = miUsuarioIdProveedor()
+        return if (mi == null) encuentro.invitadoId else if (encuentro.solicitanteId == mi) encuentro.invitadoId else encuentro.solicitanteId
+    }
+
+    private fun esVisible(encuentro: EncuentroRemoto): Boolean =
+        !esUsuarioBloqueado(encuentro.solicitanteId) && !esUsuarioBloqueado(encuentro.invitadoId)
+
     override suspend fun solicitar(amigoId: String, encuentroId: String) {
+        if (esUsuarioBloqueado(amigoId)) return
         val miId = miUsuarioIdProveedor() ?: "yo"
         val ahora = System.currentTimeMillis()
         val remoto = EncuentroRemoto(
@@ -28,7 +38,7 @@ class RepositorioEncuentrosLocal(
     }
 
     override suspend fun responder(encuentroId: String, acepta: Boolean): EstadoEncuentro {
-        val actual = encuentros[encuentroId] ?: return EstadoEncuentro.EXPIRADO
+        val actual = encuentros[encuentroId]?.takeIf(::esVisible) ?: return EstadoEncuentro.EXPIRADO
         val nuevoEstado = if (acepta) EstadoEncuentro.ACTIVO else EstadoEncuentro.RECHAZADO
         val ahora = System.currentTimeMillis()
         val actualizado = actual.copy(
@@ -55,15 +65,33 @@ class RepositorioEncuentrosLocal(
         val miId = miUsuarioIdProveedor() ?: return emptyList()
         val ahora = System.currentTimeMillis()
         return encuentros.values.filter {
+            esVisible(it) &&
             (it.solicitanteId == miId || it.invitadoId == miId) &&
             (it.estado == EstadoEncuentro.PENDIENTE || it.estado == EstadoEncuentro.ACTIVO) &&
             it.expiraEnMillis > ahora
         }
     }
 
-    override suspend fun obtener(encuentroId: String): EncuentroRemoto? = encuentros[encuentroId]
+    override suspend fun obtener(encuentroId: String): EncuentroRemoto? =
+        encuentros[encuentroId]?.takeIf(::esVisible)
 
     override suspend fun ubicacionDe(encuentroId: String, usuarioId: String): Ubicacion? {
+        if (esUsuarioBloqueado(usuarioId)) return null
+        val encuentro = encuentros[encuentroId]?.takeIf(::esVisible)
+        if (encuentro != null && esUsuarioBloqueado(otroParticipante(encuentro) ?: "")) return null
         return ubicaciones[encuentroId]?.get(usuarioId)
+    }
+
+    /** Borra de este dispositivo los encuentros y ubicaciones compartidas con un bloqueado. */
+    fun purgarDatosDeUsuario(esMismoUsuario: (String) -> Boolean): Int {
+        val ids = encuentros.values.filter {
+            esMismoUsuario(it.solicitanteId) || esMismoUsuario(it.invitadoId)
+        }.map { it.id }
+        if (ids.isEmpty()) return 0
+        ids.forEach { id ->
+            encuentros.remove(id)
+            ubicaciones.remove(id)
+        }
+        return ids.size
     }
 }

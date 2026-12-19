@@ -40,6 +40,12 @@ interface EventRsvpDao {
     """)
     suspend fun eventosPorActualizar(cuenta: String): List<EventEntity>
 
+    @Query("SELECT DISTINCT cuenta_local FROM local_event_rsvp")
+    suspend fun cuentasLocales(): List<String>
+
+    @Query("DELETE FROM local_event_rsvp WHERE cuenta_local = :cuenta")
+    suspend fun eliminarDeCuenta(cuenta: String)
+
     @Query("""
         UPDATE local_event_rsvp SET aceptada = :aceptada, version_confirmada = :versionEvento
         WHERE cuenta_local = :cuenta AND evento_id = :eventoId AND solicitud_id = :solicitudId

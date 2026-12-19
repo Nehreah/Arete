@@ -48,7 +48,7 @@ class CicloSincronizacionComunidadesTest {
     }
 
     @Test
-    fun conservaElReintentoPeriodicoYDelegaLaCargaYLimpiezaDeClaves() = runTest {
+    fun reintentaPeriodicamenteSoloConParesYDelegaLaCargaYLimpiezaDeClaves() = runTest {
         val fixture = Fixture(backgroundScope)
         fixture.ciclo.iniciarObservacion()
         fixture.ciclo.cargarClavesDeSesion()
@@ -59,15 +59,29 @@ class CicloSincronizacionComunidadesTest {
             fixture.repositorio.clearSessionCache()
         }
 
-        advanceTimeBy(14_999)
+        advanceTimeBy(30_000)
         runCurrent()
         coVerify(exactly = 0) { fixture.sync.reintentarEntregasPrivadas() }
-        advanceTimeBy(1)
+
+        fixture.pares.value = 1
         runCurrent()
         coVerify(exactly = 1) { fixture.sync.reintentarEntregasPrivadas() }
-        advanceTimeBy(15_000)
+
+        advanceTimeBy(14_999)
+        runCurrent()
+        coVerify(exactly = 1) { fixture.sync.reintentarEntregasPrivadas() }
+        advanceTimeBy(1)
         runCurrent()
         coVerify(exactly = 2) { fixture.sync.reintentarEntregasPrivadas() }
+        advanceTimeBy(15_000)
+        runCurrent()
+        coVerify(exactly = 3) { fixture.sync.reintentarEntregasPrivadas() }
+
+        fixture.pares.value = 0
+        runCurrent()
+        advanceTimeBy(45_000)
+        runCurrent()
+        coVerify(exactly = 3) { fixture.sync.reintentarEntregasPrivadas() }
     }
 
     private class Fixture(scope: CoroutineScope) {

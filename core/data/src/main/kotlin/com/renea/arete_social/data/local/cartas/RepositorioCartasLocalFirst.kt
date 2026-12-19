@@ -32,7 +32,8 @@ class RepositorioCartasLocalFirst(
     private val remoteRepo: RepositorioCartas? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val miIdProveedor: (() -> String?)? = null,
-    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null
+    private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
+    private val esUsuarioBloqueado: (String) -> Boolean = { false }
 ) : RepositorioCartas {
 
     private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(
@@ -61,7 +62,7 @@ class RepositorioCartasLocalFirst(
     )
 
     private val _cartasActualizadas = MutableSharedFlow<Unit>(extraBufferCapacity = 10)
-    val cartasActualizadas: SharedFlow<Unit> = _cartasActualizadas.asSharedFlow()
+    override val cartasActualizadas: SharedFlow<Unit> = _cartasActualizadas.asSharedFlow()
 
     init {
         // Escuchar cartas entrantes desde el router mesh
@@ -78,6 +79,9 @@ class RepositorioCartasLocalFirst(
         if (!paquete.contenido.startsWith(PREFIJO_CARTA) || !paquete.contenido.endsWith("]")) return
         val crudo = paquete.contenido.removePrefix(PREFIJO_CARTA).removeSuffix("]")
         val payload = runCatching { json.decodeFromString<CartaPayload>(crudo) }.getOrNull() ?: return
+        if (esUsuarioBloqueado(paquete.remitenteId) || esUsuarioBloqueado(payload.remitenteId) ||
+            esUsuarioBloqueado(payload.destinatarioId)
+        ) return
 
         val remitenteValido = payload.remitenteId == paquete.remitenteId ||
             resolverIdentidad?.mismoUsuario(payload.remitenteId, paquete.remitenteId) == true
@@ -128,6 +132,9 @@ class RepositorioCartasLocalFirst(
         remitenteNombre: String,
         nueva: NuevaCarta
     ): Carta {
+        require(!esUsuarioBloqueado(remitenteId) && !esUsuarioBloqueado(nueva.destinatarioId)) {
+            "No se pueden enviar cartas a un usuario bloqueado."
+        }
         val cartaId = UUID.randomUUID().toString()
         val ahora = System.currentTimeMillis()
 
@@ -191,16 +198,21 @@ class RepositorioCartasLocalFirst(
         }
     }.filter { it.isNotBlank() }.distinct()
 
+    private fun cartaVisible(carta: Carta): Boolean =
+        !esUsuarioBloqueado(carta.remitenteId) && !esUsuarioBloqueado(carta.destinatarioId)
+
     override suspend fun recibidas(usuarioId: String): List<Carta> {
-        val locales = aliasesDe(usuarioId).flatMap { obtenerCartas(CLAVE_RECIBIDAS + it) }
+        if (esUsuarioBloqueado(usuarioId)) return emptyList()
+        val locales = aliasesDe(usuarioId).flatMap { obtenerCartas(CLAVE_RECIBIDAS + it) }.filter(::cartaVisible)
         val remotas = runCatching { remoteRepo?.recibidas(usuarioId) }.getOrNull() ?: emptyList()
-        return (locales + remotas).distinctBy { it.id }.sortedByDescending { it.creadaEn }
+        return (locales + remotas.filter(::cartaVisible)).distinctBy { it.id }.sortedByDescending { it.creadaEn }
     }
 
     override suspend fun enviadas(usuarioId: String): List<Carta> {
-        val locales = aliasesDe(usuarioId).flatMap { obtenerCartas(CLAVE_ENVIADAS + it) }
+        if (esUsuarioBloqueado(usuarioId)) return emptyList()
+        val locales = aliasesDe(usuarioId).flatMap { obtenerCartas(CLAVE_ENVIADAS + it) }.filter(::cartaVisible)
         val remotas = runCatching { remoteRepo?.enviadas(usuarioId) }.getOrNull() ?: emptyList()
-        return (locales + remotas).distinctBy { it.id }.sortedByDescending { it.creadaEn }
+        return (locales + remotas.filter(::cartaVisible)).distinctBy { it.id }.sortedByDescending { it.creadaEn }
     }
 
     override suspend fun marcarLeida(cartaId: String) {
@@ -214,6 +226,30 @@ class RepositorioCartasLocalFirst(
             }
         }
         scope.launch { runCatching { remoteRepo?.marcarLeida(cartaId) } }
+    }
+
+    /** Borra de este dispositivo las cartas enviadas o recibidas que involucren a un bloqueado. */
+    fun purgarDatosDeUsuario(esMismoUsuario: (String) -> Boolean): Int {
+        var purgadas = 0
+        synchronized(this) {
+            val claves = prefs.all.keys.filter {
+                it.startsWith(CLAVE_RECIBIDAS) || it.startsWith(CLAVE_ENVIADAS)
+            }
+            for (clave in claves) {
+                val lista = obtenerCartas(clave)
+                if (lista.isEmpty()) continue
+                val filtrada = lista.filterNot {
+                    esMismoUsuario(it.remitenteId) || esMismoUsuario(it.destinatarioId)
+                }
+                if (filtrada.size != lista.size) {
+                    purgadas += lista.size - filtrada.size
+                    if (filtrada.isEmpty()) prefs.edit().remove(clave).apply()
+                    else prefs.edit().putString(clave, json.encodeToString(filtrada)).apply()
+                }
+            }
+        }
+        if (purgadas > 0) _cartasActualizadas.tryEmit(Unit)
+        return purgadas
     }
 
     override suspend fun eliminar(cartaId: String) {

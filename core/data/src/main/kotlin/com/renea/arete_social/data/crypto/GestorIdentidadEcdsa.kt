@@ -1,5 +1,7 @@
 package com.renea.arete_social.data.crypto
 
+import com.renea.arete_social.domain.crypto.IdentidadMeshActiva
+
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
@@ -34,7 +36,7 @@ private const val ALGORITMO_FIRMA = "SHA256withECDSA"
 class GestorIdentidadEcdsa(
     private val context: Context? = null,
     prefsOverride: SharedPreferences? = null
-) {
+) : IdentidadMeshActiva {
 
     private val prefs: SharedPreferences? by lazy {
         prefsOverride ?: runCatching {
@@ -128,7 +130,7 @@ class GestorIdentidadEcdsa(
     fun estaDisponible(): Boolean = miClavePrivada != null && miClavePublica != null
 
     /** Obtiene la clave pública local en formato Base64. */
-    fun obtenerClavePublicaBase64(): String? {
+    override fun obtenerClavePublicaBase64(): String? {
         val pub = miClavePublica ?: return null
         return Base64.getEncoder().encodeToString(pub.encoded)
     }
@@ -137,7 +139,7 @@ class GestorIdentidadEcdsa(
      * Firma digitalmente una cadena de caracteres con la clave privada local.
      * @return Firma digital codificada en Base64, o null si falla.
      */
-    fun firmar(datos: String): String? {
+    override fun firmar(datos: String): String? {
         val priv = miClavePrivada ?: return null
         return runCatching {
             val sig = Signature.getInstance(algoritmoSignature)
@@ -155,7 +157,7 @@ class GestorIdentidadEcdsa(
      * @param clavePublicaBase64 Clave pública del remitente en Base64.
      * @return true si la firma es válida y auténtica; false en caso contrario.
      */
-    fun verificarFirma(datos: String, firmaBase64: String, clavePublicaBase64: String): Boolean {
+    override fun verificarFirma(datos: String, firmaBase64: String, clavePublicaBase64: String): Boolean {
         if (firmaBase64.isBlank() || clavePublicaBase64.isBlank()) return false
         return runCatching {
             val keyFactory = KeyFactory.getInstance(algoritmoKey)
@@ -232,7 +234,7 @@ class GestorIdentidadEcdsa(
      * claves en memoria (modo "sin sesión").
      */
     @Synchronized
-    fun cambiarUsuario(usuarioId: String?) {
+    override fun cambiarUsuario(usuarioId: String?) {
         if (usuarioId == null) {
             limpiarIdentidad()
             return

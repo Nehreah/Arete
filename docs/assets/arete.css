@@ -111,7 +111,7 @@ body[data-page=privacidad] article .notice,.notice-green{background:var(--primar
 .notice-green{background:var(--verde-bg)!important;border-color:color-mix(in srgb,var(--mint) 40%,transparent)!important;border-left-color:var(--mint)!important}
 .badge{display:inline-block;margin-left:8px;padding:2px 10px;border-radius:99px;font:800 .68rem var(--f-body);letter-spacing:.04em;background:var(--tag-bg);color:var(--tag-text);vertical-align:2px}.badge-green{background:var(--verde-bg);color:var(--mint)}
 .card-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin:16px 0}.card-box{background:var(--panel2);border:1px solid var(--line);border-radius:18px;padding:18px}.card-box h4{margin:0 0 6px;font:800 1rem var(--f-display);color:var(--sn-cy)}.card-box p{margin:0;font-size:.94rem}
-.top-btn{display:inline-flex;align-items:center;gap:7px;margin-top:26px;padding:9px 16px;border:1px solid var(--line);border-radius:99px;background:var(--panel2);color:var(--ink)!important;text-decoration:none!important;font-weight:700;font-size:.88rem}.top-btn:hover{border-color:var(--sn-cy)}
+.top-btn{display:inline-flex;align-items:center;gap:7px;margin-top:26px;padding:9px 16px;border:1px solid var(--line);border-radius:99px;background:var(--panel2);color:var(--ink);text-decoration:none!important;font-weight:700;font-size:.88rem}.top-btn:hover{border-color:var(--sn-cy)}
 body[data-page=eula] article table,body[data-page=privacidad] article table{width:100%;border-collapse:collapse;display:block;overflow-x:auto;margin:16px 0}body[data-page=privacidad] article th,body[data-page=privacidad] article td{border:1px solid var(--line);padding:10px 12px;text-align:left;color:var(--muted)}body[data-page=privacidad] article th{background:var(--panel2);color:var(--ink)}
 body[data-page=eula] article ul,body[data-page=eula] article ol,body[data-page=privacidad] article ul,body[data-page=privacidad] article ol{padding-left:1.3em}
 /* ===== Responsive ===== */
@@ -151,3 +151,4 @@ html[data-theme=dark] body[data-page=inicio] .release-status-title{color:#cfe9e3
 html[data-theme=dark] body[data-page=inicio] .release-status time,
 html[data-theme=dark] body[data-page=inicio] .release-status-state{color:#c7f9d9}
 html[data-theme=dark] body[data-page=inicio] .release-status-note{color:#a9c9c1}
+html[data-theme=dark] body[data-page=inicio] .origin-note{color:#b2ccc5}

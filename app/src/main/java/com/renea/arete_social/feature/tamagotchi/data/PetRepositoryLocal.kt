@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.renea.arete_social.feature.tamagotchi.brain.*
 import com.renea.arete_social.feature.tamagotchi.model.HabitatCareKind
-import com.renea.arete_social.data.local.ajustes.AjustesParche
 import com.renea.arete_social.feature.tamagotchi.logic.AccionResultado
 import com.renea.arete_social.feature.tamagotchi.logic.SesionesJuego
 import com.renea.arete_social.feature.tamagotchi.logic.acariciar
@@ -58,7 +57,11 @@ import java.util.concurrent.ConcurrentHashMap
  * (SharedPreferences + kotlinx.serialization). Todas las escrituras pasan por un [Mutex],
  * así dos acciones simultáneas nunca se pisan.
  */
-class PetRepositoryLocal(context: Context) : PetRepository {
+class PetRepositoryLocal(
+    context: Context,
+    private val esUsuarioBloqueado: (String) -> Boolean = { false },
+    private val factorDesgaste: () -> Double = { 1.0 }
+) : PetRepository {
 
     private val appContext = context.applicationContext
     private val prefs: SharedPreferences =
@@ -72,13 +75,18 @@ class PetRepositoryLocal(context: Context) : PetRepository {
     private val petFlows = ConcurrentHashMap<String, MutableStateFlow<PetEntity?>>()
     private val mutex = Mutex()
 
-    private fun getOrCreatePetFlow(ownerId: String): MutableStateFlow<PetEntity?> =
-        petFlows.computeIfAbsent(ownerId) { id ->
+    private fun bloqueado(ownerId: String?): Boolean =
+        !ownerId.isNullOrBlank() && runCatching { esUsuarioBloqueado(ownerId) }.getOrDefault(false)
+
+    private fun getOrCreatePetFlow(ownerId: String): MutableStateFlow<PetEntity?> {
+        if (bloqueado(ownerId)) return MutableStateFlow(null)
+        return petFlows.computeIfAbsent(ownerId) { id ->
             val raw = prefs.getString(clave(id), null)
             val pet = raw?.let { runCatching { json.decodeFromString<PetEntity>(it) }.getOrNull() }
                 ?.let { migrarSiNecesario(it, id) }
             MutableStateFlow(pet)
         }
+    }
 
     /**
      * Sube mascotas guardadas con un esquema viejo al actual. Los campos nuevos ya toman
@@ -114,6 +122,7 @@ class PetRepositoryLocal(context: Context) : PetRepository {
     }
 
     override suspend fun ensurePetExists(ownerId: String, name: String, type: PetType) {
+        if (bloqueado(ownerId)) return
         mutex.withLock {
             val flow = getOrCreatePetFlow(ownerId)
             if (flow.value == null) {
@@ -149,9 +158,10 @@ class PetRepositoryLocal(context: Context) : PetRepository {
     // ni iniciar una ruta por una mutación que no pudo persistirse.
     override suspend fun setHabitatSleep(ownerId: String, sleeping: Boolean, room: String): ResultadoCuidado =
         mutex.withLock {
+            if (bloqueado(ownerId)) return@withLock ResultadoCuidado.SIN_MASCOTA
             val flow = getOrCreatePetFlow(ownerId)
             val current = flow.value ?: return@withLock ResultadoCuidado.SIN_MASCOTA
-            val updated = current.applyTick(factorDesgaste = if (AjustesParche.activado(appContext)) 1.6 else 1.0)
+            val updated = current.applyTick(factorDesgaste = factorDesgaste())
             val result = updated.setHabitatSleep(sleeping, room)
             if (!guardarConfirmado(mapOf(clave(ownerId) to json.encodeToString(result.pet))) { flow.value = result.pet })
                 return@withLock ResultadoCuidado.NO_DISPONIBLE
@@ -160,6 +170,7 @@ class PetRepositoryLocal(context: Context) : PetRepository {
 
     override suspend fun confirmHabitatCare(ownerId: String, ticket: HabitatCareTicket): ResultadoCuidado =
         mutex.withLock {
+            if (bloqueado(ownerId)) return@withLock ResultadoCuidado.SIN_MASCOTA
             val flow = getOrCreatePetFlow(ownerId)
             val current = flow.value ?: return@withLock ResultadoCuidado.SIN_MASCOTA
             val key = "habitat_care_$ownerId"
@@ -168,7 +179,7 @@ class PetRepositoryLocal(context: Context) : PetRepository {
                 prefs.getString(key, null)?.let { json.decodeFromString<HabitatCareLedger>(it) } ?: HabitatCareLedger()
             } catch (_: Exception) { return@withLock ResultadoCuidado.NO_DISPONIBLE }
             val now = System.currentTimeMillis()
-            val updated = current.applyTick(now = now, factorDesgaste = if (AjustesParche.activado(appContext)) 1.6 else 1.0)
+            val updated = current.applyTick(now = now, factorDesgaste = factorDesgaste())
             val decision = HabitatCareTransactions.confirm(updated, ledger, ticket, now)
             if (!decision.write) return@withLock decision.result
             val values = mutableMapOf(clave(ownerId) to json.encodeToString(decision.pet), key to json.encodeToString(decision.ledger))
@@ -188,6 +199,7 @@ class PetRepositoryLocal(context: Context) : PetRepository {
     override suspend fun receiveMedicine(ownerId: String) = mutate(ownerId) { it.recibirMedicina() }
 
     override suspend fun actualizarPet(ownerId: String, pet: PetEntity) {
+        if (bloqueado(ownerId)) return
         mutex.withLock {
             val flow = getOrCreatePetFlow(ownerId)
             flow.value = pet
@@ -203,9 +215,10 @@ class PetRepositoryLocal(context: Context) : PetRepository {
      */
     private suspend fun mutate(ownerId: String, accion: (PetEntity) -> AccionResultado): ResultadoCuidado =
         mutex.withLock {
+            if (bloqueado(ownerId)) return@withLock ResultadoCuidado.SIN_MASCOTA
             val flow = getOrCreatePetFlow(ownerId)
             val actual = flow.value ?: return@withLock ResultadoCuidado.SIN_MASCOTA
-            val alDia = actual.applyTick(factorDesgaste = if (AjustesParche.activado(appContext)) 1.6 else 1.0)
+            val alDia = actual.applyTick(factorDesgaste = factorDesgaste())
             val resultado = accion(alDia)
             flow.value = resultado.pet
             guardarPet(ownerId, resultado.pet)
@@ -241,10 +254,11 @@ class PetRepositoryLocal(context: Context) : PetRepository {
         falloGuardado: T,
         bloque: (PetEntity, LibroSesionesJuego, Long) -> Triple<PetEntity, LibroSesionesJuego, T>
     ): T = mutex.withLock {
+        if (bloqueado(ownerId)) return@withLock sinMascota
         val flow = getOrCreatePetFlow(ownerId)
         val actual = flow.value ?: return@withLock sinMascota
         val ahora = System.currentTimeMillis()
-        val alDia = actual.applyTick(now = ahora, factorDesgaste = if (AjustesParche.activado(appContext)) 1.6 else 1.0)
+        val alDia = actual.applyTick(now = ahora, factorDesgaste = factorDesgaste())
         val previo = leerLibro(ownerId) ?: return@withLock falloGuardado
         val (pet, libro, resultado) = bloque(alDia, previo, ahora)
         val values = mutableMapOf(clave(ownerId) to json.encodeToString(pet), claveLibro(ownerId) to json.encodeToString(libro))
@@ -284,6 +298,7 @@ class PetRepositoryLocal(context: Context) : PetRepository {
     }
 
     override suspend fun michiMemory(ownerId: String, characterId: String, birthMillis: Long, edit: MichiMemoryEdit?): MichiMemory? = mutex.withLock {
+        if (bloqueado(ownerId)) return@withLock null
         val pet = getOrCreatePetFlow(ownerId).value ?: return@withLock null
         if (!eligibleMemory(ownerId, pet) || pet.personajeId != characterId || pet.birthMillis != birthMillis) return@withLock null
         val key = memoryKey(ownerId, pet)
@@ -296,6 +311,7 @@ class PetRepositoryLocal(context: Context) : PetRepository {
     }
 
     override suspend fun michiChat(ownerId: String, characterId: String, birthMillis: Long, command: MichiChatCommand, routine: String?): MichiChatResult? = mutex.withLock {
+        if (bloqueado(ownerId)) return@withLock null
         val pet = getOrCreatePetFlow(ownerId).value ?: return@withLock null
         if (!eligibleMemory(ownerId, pet) || pet.personajeId != characterId || pet.birthMillis != birthMillis) return@withLock null
         val key = "chat_" + memoryKey(ownerId, pet)
@@ -347,6 +363,7 @@ class PetRepositoryLocal(context: Context) : PetRepository {
     /** Receiver commit through the explicit exchange bridge; never acknowledge before true. */
     internal suspend fun commitMichiEncounter(local: MichiPeer, receipt: MichiEncounterReceipt,
         authorize: () -> MichiEncounterAuthorization?): Boolean = mutex.withLock {
+        if (bloqueado(local.owner)) return@withLock false
         val pet = getOrCreatePetFlow(local.owner).value ?: return@withLock false
         if (!eligibleMemory(local.owner, pet) || pet.personajeId != local.character || pet.birthMillis != local.birth)
             return@withLock false
@@ -363,6 +380,7 @@ class PetRepositoryLocal(context: Context) : PetRepository {
     internal suspend fun commitMichiOutgoing(local: MichiPeer, remote: MichiPeer, receipt: MichiEncounterReceipt,
         localKey: String, remoteKey: String, permitted: () -> Boolean): Boolean = mutex.withLock {
         if (!runCatching(permitted).getOrDefault(false)) return@withLock false
+        if (bloqueado(local.owner)) return@withLock false
         val pet = getOrCreatePetFlow(local.owner).value ?: return@withLock false
         if (!eligibleMemory(local.owner, pet) || pet.personajeId != local.character || pet.birthMillis != local.birth ||
             !runCatching(permitted).getOrDefault(false)) return@withLock false
@@ -374,6 +392,7 @@ class PetRepositoryLocal(context: Context) : PetRepository {
 
     /** No legacy migration: old global social memories cannot be attributed to this identity. */
     internal suspend fun clearMichiEncounters(local: MichiPeer): Boolean = mutex.withLock {
+        if (bloqueado(local.owner)) return@withLock false
         val pet = getOrCreatePetFlow(local.owner).value ?: return@withLock false
         if (!eligibleMemory(local.owner, pet) || pet.personajeId != local.character || pet.birthMillis != local.birth)
             return@withLock false
@@ -422,6 +441,52 @@ class PetRepositoryLocal(context: Context) : PetRepository {
             if (committed) publish()
             committed
         }
+    }
+
+    /** Borra todo dato local (mascota, memoria, chat, encuentros, personalidad/rutina) del usuario bloqueado. */
+    suspend fun purgarDatosDeUsuario(esMismoUsuario: (String) -> Boolean): Int = mutex.withLock {
+        val owners = mutableSetOf<String>()
+        for (k in prefs.all.keys.toList()) {
+            if (k.startsWith("pet_")) owners.add(k.removePrefix("pet_"))
+            if (k.startsWith("sesiones_juego_")) owners.add(k.removePrefix("sesiones_juego_"))
+            if (k.startsWith("habitat_care_")) owners.add(k.removePrefix("habitat_care_"))
+        }
+        owners.addAll(petFlows.keys)
+        var borrados = 0
+        val editor = prefs.edit()
+        for (owner in owners) {
+            if (!esMismoUsuario(owner)) continue
+            val raw = prefs.getString(clave(owner), null)
+            val pet = raw?.let { runCatching { json.decodeFromString<PetEntity>(it) }.getOrNull() }
+            val claves = mutableSetOf(clave(owner), claveLibro(owner), "habitat_care_$owner")
+            if (pet != null) {
+                val memoryKey = MichiMemory.key(owner, pet.personajeId, pet.birthMillis)
+                claves += memoryKey
+                claves += "chat_$memoryKey"
+                claves += MichiEncounterLedger.key(MichiPeer(owner, pet.personajeId, pet.birthMillis))
+                runCatching {
+                    appContext.getSharedPreferences("michi_personality_v1", Context.MODE_PRIVATE)
+                        .edit().remove(com.renea.arete_social.gui.tamagotchi.MichiPersonalityStore.clavePara(owner, pet.personajeId, pet.birthMillis)).apply()
+                    appContext.getSharedPreferences("michi_routine_v1", Context.MODE_PRIVATE)
+                        .edit().remove(com.renea.arete_social.gui.tamagotchi.MichiRoutineStore.clavePara(owner, pet.personajeId, pet.birthMillis)).apply()
+                }
+            }
+            for (k in claves) {
+                if (prefs.contains(k)) {
+                    editor.remove(k)
+                    borrados++
+                }
+            }
+            petFlows.remove(owner)?.value = null
+        }
+        // Limpia cualquier flujo residual cuyos ids coincidan por alias.
+        for (id in petFlows.keys.toList()) {
+            if (!esMismoUsuario(id)) continue
+            petFlows.remove(id)?.value = null
+            borrados++
+        }
+        if (borrados > 0) editor.apply()
+        borrados
     }
 
     private fun guardarPet(ownerId: String, pet: PetEntity) {

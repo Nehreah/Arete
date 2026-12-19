@@ -22,7 +22,10 @@ private const val TABLA = "descubrimientos"
  * tocar su esquema). Una fila por persona y por lugar/evento; guarda una copia de lo esencial
  * para dibujarlo sin internet y las marcas de tiempo que usan las reglas de 24 h.
  */
-class GestorDescubrimientosLocal(context: Context) :
+class GestorDescubrimientosLocal(
+    context: Context,
+    private val esUsuarioBloqueado: (String) -> Boolean = { false }
+) :
     SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION), AlmacenDescubrimientos {
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -59,10 +62,17 @@ class GestorDescubrimientosLocal(context: Context) :
     }
 
     override fun cargar(usuarioId: String): List<Descubrimiento> = runCatching {
+        if (esUsuarioBloqueado(usuarioId)) return emptyList()
         readableDatabase.query(
             TABLA, null, "usuario_id = ?", arrayOf(usuarioId), null, null, null
         ).use { c ->
-            buildList { while (c.moveToNext()) add(c.aDescubrimiento()) }
+            buildList {
+                while (c.moveToNext()) {
+                    val d = c.aDescubrimiento()
+                    val emisor = d.paseEmisorId
+                    if (emisor.isNullOrBlank() || !esUsuarioBloqueado(emisor)) add(d)
+                }
+            }
         }
     }.getOrElse {
         Log.e(TAG, "No se pudieron leer los descubrimientos: ${it.message}")
@@ -70,6 +80,9 @@ class GestorDescubrimientosLocal(context: Context) :
     }
 
     override fun guardar(usuarioId: String, descubrimiento: Descubrimiento) {
+        if (esUsuarioBloqueado(usuarioId)) return
+        val emisor = descubrimiento.paseEmisorId
+        if (!emisor.isNullOrBlank() && esUsuarioBloqueado(emisor)) return
         runCatching {
             val s = descubrimiento.snapshot
             val valores = ContentValues().apply {
@@ -106,6 +119,29 @@ class GestorDescubrimientosLocal(context: Context) :
             if (usuarioId == null) writableDatabase.delete(TABLA, null, null)
             else writableDatabase.delete(TABLA, "usuario_id = ?", arrayOf(usuarioId))
         }.onFailure { Log.e(TAG, "No se pudo limpiar: ${it.message}") }
+    }
+
+    /** Borra de SQLite los descubrimientos recibidos de un usuario bloqueado. */
+    fun purgarDatosDeUsuario(esMismoUsuario: (String) -> Boolean): Int {
+        var borrados = 0
+        runCatching {
+            val db = writableDatabase
+            val ids = mutableListOf<Pair<String, String>>()
+            db.query(TABLA, arrayOf("usuario_id", "clave", "pase_emisor_id"), null, null, null, null, null)
+                .use { c ->
+                    while (c.moveToNext()) {
+                        val usuario = c.getString(0)
+                        val emisor = if (c.isNull(2)) null else c.getString(2)
+                        if (esMismoUsuario(usuario) || emisor?.let(esMismoUsuario) == true) {
+                            ids += usuario to c.getString(1)
+                        }
+                    }
+                }
+            for ((usuario, clave) in ids) {
+                borrados += db.delete(TABLA, "usuario_id = ? AND clave = ?", arrayOf(usuario, clave))
+            }
+        }.onFailure { Log.e(TAG, "No se pudieron purgar los descubrimientos: ${it.message}") }
+        return borrados
     }
 
     private fun Cursor.aDescubrimiento(): Descubrimiento {

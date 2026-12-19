@@ -1,5 +1,7 @@
 package com.renea.arete_social.data.mesh.sync
 
+import com.renea.arete_social.domain.repository.SincronizacionComunidades
+
 import android.annotation.SuppressLint
 import android.util.Base64
 import android.util.Log
@@ -16,6 +18,7 @@ import com.renea.arete_social.data.diagnostico.SyncLogger
 import com.renea.arete_social.data.identity.DeviceKeyManager
 import com.renea.arete_social.data.identity.IdentityManager
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
+import com.renea.arete_social.data.local.moderacion.RepositorioReportesComunidadLocal
 import com.renea.arete_social.data.local.room.AppLocalDatabase
 import com.renea.arete_social.data.local.room.entity.CommunityEntity
 import com.renea.arete_social.data.local.room.entity.CommunityDeliveryEntity
@@ -40,6 +43,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -50,7 +54,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.builtins.ListSerializer
 import com.renea.arete_social.domain.model.PublicacionMuro
 import com.renea.arete_social.domain.model.FotoPublicacionLan
-import com.renea.arete_social.feature.comunidades.data.GestorMuroComunidades
+import com.renea.arete_social.domain.model.MotivoReporte
+import com.renea.arete_social.domain.model.ReporteModeracion
+import com.renea.arete_social.domain.model.TipoReporte
+import com.renea.arete_social.data.local.mural.GestorMuroComunidades
 import java.security.KeyFactory
 import java.security.MessageDigest
 import java.security.spec.X509EncodedKeySpec
@@ -75,8 +82,9 @@ class CommunityMeshSyncManager(
     private val identidadMuro: IdentityManager? = null,
     private val deviceKeyManager: DeviceKeyManager? = null,
     private val deviceIdProvider: (() -> UUID)? = null,
-    private val context: android.content.Context? = null
-) {
+    private val context: android.content.Context? = null,
+    private val reportes: RepositorioReportesComunidadLocal? = null
+) : SincronizacionComunidades {
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val json = Json { ignoreUnknownKeys = true }
     private val firmasMuro = identidadMuro?.let(::FirmaPublicacionMuro)
@@ -87,6 +95,27 @@ class CommunityMeshSyncManager(
 
     private val _eventosSincronizacion = MutableSharedFlow<SyncEvent>(replay = 1, extraBufferCapacity = 64)
     val eventosSincronizacion: SharedFlow<SyncEvent> = _eventosSincronizacion.asSharedFlow()
+
+    override val cambiosDelListado = eventosSincronizacion.mapNotNull { evento ->
+        Unit.takeIf { evento is SyncEvent.OperacionesRecibidas || evento is SyncEvent.AvatarActualizado }
+    }
+
+    override fun cambiosDelDetalle(comunidadId: String) = eventosSincronizacion.mapNotNull { evento ->
+        val id = when (evento) {
+            is SyncEvent.OperacionesRecibidas -> evento.communityIdHex
+            is SyncEvent.MiembrosActualizados -> evento.communityIdHex
+            is SyncEvent.PublicacionesActualizadas -> evento.communityIdHex
+            is SyncEvent.AvatarActualizado -> evento.communityIdHex
+            is SyncEvent.ReportesActualizados -> evento.communityIdHex
+            else -> null
+        }
+        Unit.takeIf { id.equals(comunidadId, ignoreCase = true) }
+    }
+
+    override fun anunciarMiembrosYPublicaciones(comunidadId: String) {
+        emitirTodosLosMiembros(comunidadId)
+        emitirTodasLasPublicaciones(comunidadId)
+    }
 
     // G-01: Cola de operaciones pendientes cuando se detecta un salto de secuencia (Gap Repair)
     private val colaPendientePorComunidad = java.util.concurrent.ConcurrentHashMap<String, MutableList<String>>()
@@ -110,6 +139,16 @@ class CommunityMeshSyncManager(
     )
 
     @Serializable
+    internal data class ReporteComunidadPayload(
+        val id: String,
+        val reportadorId: String,
+        val reportadoId: String,
+        val motivo: String,
+        val descripcion: String? = null,
+        val creadoEn: Long = 0L
+    )
+
+    @Serializable
     internal data class EpochKeySharePayload(
         val communityIdHex: String,
         val epochIdHex: String,
@@ -130,6 +169,7 @@ class CommunityMeshSyncManager(
         data class MiembrosActualizados(val communityIdHex: String) : SyncEvent()
         data class PublicacionesActualizadas(val communityIdHex: String) : SyncEvent()
         data class AvatarActualizado(val communityIdHex: String) : SyncEvent()
+        data class ReportesActualizados(val communityIdHex: String) : SyncEvent()
         data class ErrorSincronizacion(val communityIdHex: String, val mensaje: String) : SyncEvent()
     }
 
@@ -160,6 +200,7 @@ class CommunityMeshSyncManager(
         const val PREFIX_DELIVERY_RECEIPT = "COMM_SYNC_RECEIPT:"
         const val PREFIX_PRIVATE_MEMBER_OP = "COMM_SYNC_MEMBER_OP:"
         const val PREFIX_PRIVATE_LEAVE = "COMM_SYNC_LEAVE_OP:"
+        const val PREFIX_REPORT = "COMM_SYNC_REPORT:"
         private const val RECIPIENT_USER = "user:"
         private const val CHUNK_SIZE_OPERACIONES = 5
         private val ID_SAFE_REGEX = Regex("^[a-zA-Z0-9_\\-]{2,130}$")
@@ -879,6 +920,75 @@ class CommunityMeshSyncManager(
         }
     }
 
+    /** Devuelve los destinos con rol de administración o moderación de la comunidad. */
+    private suspend fun destinosRevisionComunidad(communityIdHex: String, comunidad: CommunityEntity): List<String> {
+        val destinos = linkedSetOf<String>()
+        destinos.addAll(destinosAdminConocidos(communityIdHex, comunidad))
+        val rolesRevision = setOf("OWNER", "LEADER", "ADMIN", "MODERATOR")
+        database.communityDao().getActiveMembers(communityIdHex)
+            .filter { it.role.uppercase() in rolesRevision }
+            .mapNotNull { miembro ->
+                usuarioConocidoDeIk(miembro.authorIkHex) ?: resolverIdentidad?.usuarioDe(miembro.authorIkHex)
+            }
+            .forEach { destinos.add(it) }
+        val miId = miUsuarioIdProveedor()
+        return destinos.filter { it.isNotBlank() && it != miId && resolverIdentidad?.esMio(it) != true }
+    }
+
+    /** Comprueba si [usuarioId] tiene rol de administración o moderación en la comunidad. */
+    private suspend fun esRevisorComunidad(communityIdHex: String, usuarioId: String, comunidad: CommunityEntity): Boolean {
+        if (esMiembroAutorizado(communityIdHex, usuarioId, comunidad, soloAdmin = true)) return true
+        val ik = resolverIdentidad?.ikDe(usuarioId)?.lowercase()
+        val miembro = listOfNotNull(usuarioId, ik)
+            .mapNotNull { database.communityDao().getMember(communityIdHex, it) }
+            .firstOrNull()
+            ?: database.communityDao().getActiveMembers(communityIdHex).firstOrNull {
+                resolverIdentidad?.mismoUsuario(it.authorIkHex, usuarioId) == true
+            }
+        return miembro?.status == "ACTIVE" && miembro.role.uppercase() in setOf("OWNER", "LEADER", "ADMIN", "MODERATOR")
+    }
+
+    /**
+     * Envía un reporte de miembro a los administradores/moderadores de la comunidad por la red P2P.
+     * Es un envío best-effort: sin pares cercanos el reporte permanece solo en el dispositivo local.
+     */
+    override fun emitirReporteComunidad(communityIdHex: String, reporte: ReporteModeracion) {
+        val remitenteId = miUsuarioIdProveedor() ?: return
+        if (communityIdHex.isBlank() || reporte.id.isBlank()) return
+        scope.launch {
+            runCatching {
+                val comunidad = database.communityDao().getCommunity(communityIdHex) ?: return@runCatching
+                if (comunidad.isDissolved ||
+                    !esMiembroAutorizado(communityIdHex, remitenteId, comunidad, soloAdmin = false)
+                ) return@runCatching
+                val reportadoId = reporte.reportadoId?.takeIf { it.isNotBlank() } ?: return@runCatching
+                val payload = ReporteComunidadPayload(
+                    id = reporte.id,
+                    reportadorId = remitenteId,
+                    reportadoId = reportadoId,
+                    motivo = reporte.motivo.name,
+                    descripcion = reporte.descripcion?.take(500),
+                    creadoEn = reporte.creadoEn
+                )
+                val contenido = "$PREFIX_REPORT$communityIdHex|" +
+                    json.encodeToString(ReporteComunidadPayload.serializer(), payload)
+                if (contenido.length > PaqueteMesh.MAX_CONTENIDO_MESH_CHARS) return@runCatching
+                for (destino in destinosRevisionComunidad(communityIdHex, comunidad)) {
+                    enviarComunidad(PaqueteMesh(
+                        id = UUID.randomUUID().toString(),
+                        chatId = "$CHAT_PREFIX$communityIdHex",
+                        remitenteId = remitenteId,
+                        destinatarioId = destino,
+                        contenido = contenido
+                    ))
+                }
+            }.onFailure { e ->
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                SyncLogger.w(TAG, "No se pudo emitir reporte comunitario: ${e.message}")
+            }
+        }
+    }
+
     /**
      * Emite un like/reacción sobre una publicación del muro/gaceta.
      */
@@ -1422,6 +1532,10 @@ class CommunityMeshSyncManager(
                         true
                     }
 
+                    paquete.contenido.startsWith(PREFIX_REPORT) -> {
+                        procesarReporteComunidad(communityIdHex, paquete, remitenteId)
+                    }
+
                     paquete.contenido.startsWith(PREFIX_POST_LIKE) -> {
                         val payload = paquete.contenido.removePrefix(PREFIX_POST_LIKE)
                         val parts = payload.split("|")
@@ -1454,6 +1568,52 @@ class CommunityMeshSyncManager(
                 false
             }
         }
+    }
+
+    private suspend fun procesarReporteComunidad(
+        communityIdHex: String,
+        paquete: PaqueteMesh,
+        miUsuarioId: String
+    ): Boolean {
+        val destino = paquete.destinatarioId ?: return false
+        if (destino != miUsuarioId && resolverIdentidad?.esMio(destino) != true) return false
+        val cuerpo = paquete.contenido.removePrefix(PREFIX_REPORT)
+        val partes = cuerpo.split('|', limit = 2)
+        if (partes.size != 2 || !partes[0].equals(communityIdHex, ignoreCase = true)) return false
+        val comunidad = database.communityDao().getCommunity(communityIdHex) ?: return false
+        if (comunidad.isDissolved ||
+            !esMiembroAutorizado(communityIdHex, paquete.remitenteId, comunidad, soloAdmin = false) ||
+            !esRevisorComunidad(communityIdHex, miUsuarioId, comunidad)
+        ) return false
+        val payload = runCatching {
+            json.decodeFromString(ReporteComunidadPayload.serializer(), partes[1])
+        }.getOrNull() ?: return false
+        if (payload.id.isBlank() || payload.id.length > 128 ||
+            payload.reportadoId.isBlank() || payload.reportadoId.length > 128 ||
+            payload.motivo.length > 32
+        ) return false
+        if (!(payload.reportadorId.equals(paquete.remitenteId, ignoreCase = true) ||
+                resolverIdentidad?.mismoUsuario(payload.reportadorId, paquete.remitenteId) == true)
+        ) return false
+        if (payload.reportadoId.equals(paquete.remitenteId, ignoreCase = true) ||
+            resolverIdentidad?.mismoUsuario(payload.reportadoId, paquete.remitenteId) == true
+        ) return false
+        val motivo = runCatching { MotivoReporte.valueOf(payload.motivo) }.getOrNull() ?: MotivoReporte.OTRO
+        val reporte = ReporteModeracion(
+            id = payload.id,
+            reportadorId = paquete.remitenteId,
+            reportadoId = payload.reportadoId,
+            tipo = TipoReporte.USUARIO,
+            referenciaId = communityIdHex,
+            motivo = motivo,
+            descripcion = payload.descripcion?.take(500),
+            creadoEn = if (payload.creadoEn > 0L) payload.creadoEn else System.currentTimeMillis()
+        )
+        val guardado = reportes?.guardarReporte(
+            RepositorioReportesComunidadLocal.ambitoComunidad(communityIdHex), reporte
+        ) == true
+        if (guardado) _eventosSincronizacion.emit(SyncEvent.ReportesActualizados(communityIdHex))
+        return true
     }
 
     private fun operacionValidaParaInventario(comunidad: String, hex: String): Boolean = runCatching {

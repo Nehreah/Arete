@@ -22,6 +22,8 @@ import android.os.Build
 import android.os.ParcelUuid
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import com.renea.arete_social.domain.model.Dispositivo
 import com.renea.arete_social.domain.model.Ubicacion
 import com.renea.arete_social.domain.proximity.DetectorProximidad
@@ -29,6 +31,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -36,11 +39,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.charset.Charset
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -109,7 +115,9 @@ class ProximityManagerBle(
     private val nombreProveedor: () -> String? = { null },
     private val visibilidadProveedor: () -> com.renea.arete_social.domain.model.Visibilidad = { com.renea.arete_social.domain.model.Visibilidad.VISIBLE },
     private val onDispositivoDetectado: ((String, String?) -> Unit)? = null,
-    private val resolverNombreProveedor: ((String) -> String?)? = null
+    private val resolverNombreProveedor: ((String) -> String?)? = null,
+    private val visibilidadFlujo: kotlinx.coroutines.flow.StateFlow<com.renea.arete_social.domain.model.Visibilidad>? = null,
+    private val usuarioIdFlujo: kotlinx.coroutines.flow.StateFlow<String?>? = null
 ) : DetectorProximidad {
 
     private val bluetoothManager: BluetoothManager? by lazy {
@@ -139,6 +147,9 @@ class ProximityManagerBle(
     private val dispositivosBt = ConcurrentHashMap<String, android.bluetooth.BluetoothDevice>()
     private val paquetesConectables = ConcurrentHashMap<String, Boolean>()
     private val activo = MutableStateFlow(true)
+    private val despertaresPublicidad = Channel<Unit>(Channel.CONFLATED)
+    private val despertarExpiracion = Channel<Unit>(Channel.CONFLATED)
+    private val despertaresEscaneo = Channel<Unit>(Channel.CONFLATED)
     private val estadosLocalesPorUsuario = ConcurrentHashMap<String, Pair<String, Long>>()
 
     fun obtenerBluetoothDevice(mac: String): android.bluetooth.BluetoothDevice? = dispositivosBt[mac]
@@ -162,6 +173,7 @@ class ProximityManagerBle(
             limpiarDispositivosExpirados()
             emisorDescubrimiento?.trySend(dispositivosDescubiertos.values.toList())
             onDispositivoDetectado?.invoke(usuarioId, null)
+            despertarExpiracion.trySend(Unit)
         } else {
             dispositivosDescubiertos.computeIfPresent(mac) { _, previo -> previo.copy(ultimaConexion = System.currentTimeMillis()) }
         }
@@ -378,6 +390,7 @@ class ProximityManagerBle(
                 ultimoUsuarioAnunciado = usuarioId
                 tierActivo = tier
                 cayoEnFallback = (tier > 1)
+                despertaresPublicidad.trySend(Unit)
             }
 
             override fun onStartFailure(errorCode: Int) {
@@ -394,6 +407,7 @@ class ProximityManagerBle(
                 Log.e(TAG, "Publicidad BLE Tier $tier falló ($errorMsg)")
                 publicidadActiva = false
                 cayoEnFallback = true
+                despertaresPublicidad.trySend(Unit)
 
                 if (errorCode == ADVERTISE_FAILED_FEATURE_UNSUPPORTED) {
                     Log.w(TAG, "Hardware BLE no soporta anuncios (FEATURE_UNSUPPORTED). Abortando tiers adicionales.")
@@ -424,7 +438,10 @@ class ProximityManagerBle(
                 if (tier < 4) {
                     delay(350L)
                     ejecutarTierPublicidad(usuarioId, tier + 1)
-                } else publicidadIniciandose = false
+                } else {
+                    publicidadIniciandose = false
+                    despertaresPublicidad.trySend(Unit)
+                }
             }
         }
 
@@ -445,6 +462,7 @@ class ProximityManagerBle(
                 }
             } else {
                 publicidadIniciandose = false
+                despertaresPublicidad.trySend(Unit)
             }
         }
     }
@@ -488,6 +506,7 @@ class ProximityManagerBle(
         publicidadActiva  = false
         publicidadIniciandose = false
         tierActivo        = 0
+        despertaresPublicidad.trySend(Unit)
     }
 
     @Volatile
@@ -512,24 +531,73 @@ class ProximityManagerBle(
         // Emisión inicial inmediata para no bloquear a combine() en ProximityManagerHibrido
         trySend(emptyList())
 
+        val despertaresRequisitos = Channel<Unit>(Channel.CONFLATED)
+        val receptorRequisitos = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    BluetoothAdapter.ACTION_STATE_CHANGED,
+                    android.location.LocationManager.PROVIDERS_CHANGED_ACTION -> {
+                        despertaresRequisitos.trySend(Unit)
+                        despertaresPublicidad.trySend(Unit)
+                    }
+                }
+            }
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receptorRequisitos,
+            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            ContextCompat.RECEIVER_EXPORTED
+        )
+        ContextCompat.registerReceiver(
+            context,
+            receptorRequisitos,
+            IntentFilter(android.location.LocationManager.PROVIDERS_CHANGED_ACTION),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        val cicloVisible = ProcessLifecycleOwner.get().lifecycle.currentStateFlow
+            .map { it.isAtLeast(Lifecycle.State.STARTED) }
+            .distinctUntilChanged()
+        launch {
+            cicloVisible.collect {
+                despertaresRequisitos.trySend(Unit)
+                despertaresPublicidad.trySend(Unit)
+            }
+        }
+        usuarioIdFlujo?.let { flujo ->
+            launch {
+                flujo.collect {
+                    despertaresRequisitos.trySend(Unit)
+                    despertaresPublicidad.trySend(Unit)
+                }
+            }
+        }
+
         // Esperar (sin terminar el flujo) a que existan: sesión (id para anunciar), permisos y
         // Bluetooth encendido. Con flujo compartido, solo existe una única instancia activa de
         // escáner y publicidad BLE para toda la app.
         var adapter = bluetoothAdapter
         var scanner: BluetoothLeScanner? = if (tienePermisosBle()) adapter?.bluetoothLeScanner else null
         var avisado = false
-        while (!tienePermisosBle() || adapter == null || !adapter.isEnabled || scanner == null ||
-            !com.renea.arete_social.util.GestorCompatibilidadFabricantes.estaUbicacionHabilitada(context) ||
-            usuarioIdProveedor() == null
-        ) {
-            if (!avisado) {
-                val ubiActiva = com.renea.arete_social.util.GestorCompatibilidadFabricantes.estaUbicacionHabilitada(context)
-                Log.d(TAG, "BLE en espera: adaptador=${adapter != null}, scanner=${scanner != null}, permisos=${tienePermisosBle()}, ubicación=$ubiActiva")
-                avisado = true
+        var esperaRequisitos = REINTENTO_REQUISITOS_MS
+        try {
+            while (!tienePermisosBle() || adapter == null || !adapter.isEnabled || scanner == null ||
+                !com.renea.arete_social.util.GestorCompatibilidadFabricantes.estaUbicacionHabilitada(context) ||
+                usuarioIdProveedor() == null
+            ) {
+                if (!avisado) {
+                    val ubiActiva = com.renea.arete_social.util.GestorCompatibilidadFabricantes.estaUbicacionHabilitada(context)
+                    Log.d(TAG, "BLE en espera: adaptador=${adapter != null}, scanner=${scanner != null}, permisos=${tienePermisosBle()}, ubicación=$ubiActiva")
+                    avisado = true
+                }
+                // Despertar por eventos del sistema/sesión; el respaldo crece hasta 60 s.
+                withTimeoutOrNull(esperaRequisitos) { despertaresRequisitos.receive() }
+                esperaRequisitos = (esperaRequisitos * 2).coerceAtMost(60_000L)
+                adapter = bluetoothAdapter
+                scanner = if (tienePermisosBle()) adapter?.bluetoothLeScanner else null
             }
-            delay(REINTENTO_REQUISITOS_MS)
-            adapter = bluetoothAdapter
-            scanner = if (tienePermisosBle()) adapter?.bluetoothLeScanner else null
+        } finally {
+            runCatching { context.unregisterReceiver(receptorRequisitos) }
         }
 
         Log.d(TAG, "Requisitos BLE cumplidos. Iniciando publicidad y escáner...")
@@ -713,6 +781,7 @@ class ProximityManagerBle(
                 dispositivosDescubiertos[deviceAddress] = dispositivo
                 result.device?.let { dispositivosBt[deviceAddress] = it }
                 if (serviceData != null) paquetesConectables[deviceAddress] = result.isConnectable
+                if (esNuevo) despertarExpiracion.trySend(Unit)
                 val huboExpirados = limpiarDispositivosExpirados()
                 val ahoraMsEmision = System.currentTimeMillis()
                 if (esNuevo || huboExpirados || ahoraMsEmision - ultimaEmisionScanMs >= 400L) {
@@ -736,15 +805,27 @@ class ProximityManagerBle(
                 .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
                 .setReportDelay(0L)
                 .build()
-            var ultimoCambio = 0L
-            while (isActive) {
-                val visible = androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState
-                    .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
-                val deseado = if (visible) settingsAgresivos else settingsBalanceados
-                val ahora = android.os.SystemClock.elapsedRealtime()
-                if (settingsActivos !== deseado && ahora - ultimoCambio >= 6_000L && tienePermisosBle()) {
-                    val actual = bluetoothAdapter?.bluetoothLeScanner
-                    if (actual != null) {
+            val observadorVisible = launch {
+                cicloVisible.collect { despertaresEscaneo.trySend(Unit) }
+            }
+            try {
+                var ultimoCambio = 0L
+                while (isActive) {
+                    val visible = ProcessLifecycleOwner.get().lifecycle.currentState
+                        .isAtLeast(Lifecycle.State.STARTED)
+                    val deseado = if (visible) settingsAgresivos else settingsBalanceados
+                    if (settingsActivos !== deseado) {
+                        val ahora = android.os.SystemClock.elapsedRealtime()
+                        val restante = 6_000L - (ahora - ultimoCambio)
+                        if (restante > 0L) {
+                            withTimeoutOrNull(restante) { despertaresEscaneo.receive() }
+                            continue
+                        }
+                        val actual = if (tienePermisosBle()) bluetoothAdapter?.bluetoothLeScanner else null
+                        if (actual == null) {
+                            despertaresEscaneo.receive()
+                            continue
+                        }
                         ultimoCambio = ahora
                         runCatching {
                             actual.stopScan(scanCallback)
@@ -752,8 +833,11 @@ class ProximityManagerBle(
                             settingsActivos = deseado
                         }
                     }
+                    // Sin cambio de estado, esperar un evento de ciclo de vida o Bluetooth.
+                    despertaresEscaneo.receive()
                 }
-                delay(2_000L)
+            } finally {
+                observadorVisible.cancel()
             }
         }
 
@@ -763,6 +847,8 @@ class ProximityManagerBle(
                 when (intent?.action) {
                     BluetoothAdapter.ACTION_STATE_CHANGED -> {
                         val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                        despertaresEscaneo.trySend(Unit)
+                        despertaresPublicidad.trySend(Unit)
                         if (state == BluetoothAdapter.STATE_ON) {
                             Log.d(TAG, "Bluetooth reactivado por el sistema: reiniciando publicidad y escáner")
                             if (com.renea.arete_social.util.GestorCompatibilidadFabricantes.estaUbicacionHabilitada(context)) {
@@ -777,10 +863,13 @@ class ProximityManagerBle(
                             Log.d(TAG, "Bluetooth desactivado por el sistema: limpiando dispositivos")
                             detenerPublicidad()
                             dispositivosDescubiertos.clear()
+                            despertarExpiracion.trySend(Unit)
                             trySend(emptyList())
                         }
                     }
                     android.location.LocationManager.PROVIDERS_CHANGED_ACTION -> {
+                        despertaresEscaneo.trySend(Unit)
+                        despertaresPublicidad.trySend(Unit)
                         val adapterActual = bluetoothAdapter
                         if (adapterActual != null && adapterActual.isEnabled && tienePermisosBle() &&
                             com.renea.arete_social.util.GestorCompatibilidadFabricantes.estaUbicacionHabilitada(context)
@@ -810,42 +899,90 @@ class ProximityManagerBle(
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
-        // Limpieza periódica continua de dispositivos BLE que salieron del alcance (sin requerir nuevos paquetes)
+        // Limpieza por vencimiento de dispositivos BLE (despierta solo en la próxima fecha límite).
         launch {
-            val INTERVALO_EXPIRACION_MS = 3_000L
             while (isActive) {
-                delay(INTERVALO_EXPIRACION_MS)
+                val ahora = System.currentTimeMillis()
+                val venceDispositivo = dispositivosDescubiertos.values
+                    .minOfOrNull { it.ultimaConexion + VENTANA_EXPIRACION_BLE_MS }
+                val venceEstado = estadosLocalesPorUsuario.values.minOfOrNull { it.second }
+                val vencimiento = listOfNotNull(venceDispositivo, venceEstado).minOrNull()
+                if (vencimiento == null) {
+                    despertarExpiracion.receive()
+                    continue
+                }
+                val espera = vencimiento - ahora + 1L
+                if (espera > 0L) {
+                    withTimeoutOrNull(espera) { despertarExpiracion.receive() }
+                    continue
+                }
                 if (limpiarDispositivosExpirados()) {
                     trySend(dispositivosDescubiertos.values.toList())
+                } else {
+                    withTimeoutOrNull(1_000L) { despertarExpiracion.receive() }
                 }
             }
         }
 
-        // §1.2 y H-03 — Monitoreo periódico de visibilidad y reintento de publicidad con nombre.
+        // §1.2 y H-03 — Reacción a visibilidad y reintento de publicidad con nombre.
+        val flujoVisibilidad = visibilidadFlujo
+        if (flujoVisibilidad != null) {
+            launch {
+                var ultimaVisibilidad = visibilidadProveedor()
+                flujoVisibilidad.collect { visActual ->
+                    if (visActual != ultimaVisibilidad) {
+                        ultimaVisibilidad = visActual
+                        Log.d(TAG, "Cambio de visibilidad detectado en BLE: $visActual")
+                        if (visActual == com.renea.arete_social.domain.model.Visibilidad.INVISIBLE) {
+                            detenerPublicidad()
+                        } else {
+                            iniciarPublicidad()
+                        }
+                        despertaresPublicidad.trySend(Unit)
+                    }
+                }
+            }
+        } else {
+            // Respaldo para usos sin flujo de visibilidad (sondeo lento).
+            launch {
+                val INTERVALO_CHECK_MS = 5_000L
+                var ultimaVisibilidad = visibilidadProveedor()
+                while (isActive) {
+                    delay(INTERVALO_CHECK_MS)
+                    val visActual = visibilidadProveedor()
+                    if (visActual != ultimaVisibilidad) {
+                        ultimaVisibilidad = visActual
+                        Log.d(TAG, "Cambio de visibilidad detectado en BLE: $visActual")
+                        if (visActual == com.renea.arete_social.domain.model.Visibilidad.INVISIBLE) {
+                            detenerPublicidad()
+                        } else {
+                            iniciarPublicidad()
+                        }
+                        despertaresPublicidad.trySend(Unit)
+                    }
+                }
+            }
+        }
         launch {
-            val INTERVALO_CHECK_MS = 5_000L
-            var contadorFallback = 0
-            var ultimaVisibilidad = visibilidadProveedor()
+            var proximoReintento: Long? = null
             while (isActive) {
-                delay(INTERVALO_CHECK_MS)
-                val visActual = visibilidadProveedor()
-                if (visActual != ultimaVisibilidad) {
-                    ultimaVisibilidad = visActual
-                    Log.d(TAG, "Cambio de visibilidad detectado en BLE: $visActual")
-                    if (visActual == com.renea.arete_social.domain.model.Visibilidad.INVISIBLE) {
-                        detenerPublicidad()
-                    } else {
-                        iniciarPublicidad()
-                    }
+                val visible = visibilidadProveedor() != com.renea.arete_social.domain.model.Visibilidad.INVISIBLE
+                val listo = visible && tienePermisosBle() && bluetoothAdapter?.isEnabled == true &&
+                    usuarioIdProveedor() != null
+                if (publicidadActiva || publicidadIniciandose || !listo) {
+                    proximoReintento = null
+                    despertaresPublicidad.receive()
+                    continue
                 }
-                contadorFallback += 5
-                if (contadorFallback >= 60) {
-                    contadorFallback = 0
-                    if (!publicidadActiva && !publicidadIniciandose && visActual != com.renea.arete_social.domain.model.Visibilidad.INVISIBLE) {
-                        Log.d(TAG, "Reintentando publicidad BLE óptima (cayoEnFallback=$cayoEnFallback, activa=$publicidadActiva)...")
-                        iniciarPublicidad()
-                    }
+                val ahora = android.os.SystemClock.elapsedRealtime()
+                val objetivo = proximoReintento ?: (ahora + 60_000L).also { proximoReintento = it }
+                if (objetivo > ahora) {
+                    withTimeoutOrNull(objetivo - ahora) { despertaresPublicidad.receive() }
+                    continue
                 }
+                proximoReintento = null
+                Log.d(TAG, "Reintentando publicidad BLE óptima (cayoEnFallback=$cayoEnFallback, activa=$publicidadActiva)...")
+                iniciarPublicidad()
             }
         }
 
@@ -962,6 +1099,7 @@ class ProximityManagerBle(
         }
         if (modificado || dispositivosDescubiertos.isNotEmpty()) {
             limpiarDispositivosExpirados()
+            despertarExpiracion.trySend(Unit)
             emisorDescubrimiento?.trySend(dispositivosDescubiertos.values.toList())
         }
     }
