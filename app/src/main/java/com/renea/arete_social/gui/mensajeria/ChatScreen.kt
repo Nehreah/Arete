@@ -668,45 +668,6 @@ fun ChatScreen(
                         )
                     }
 
-                    // Barra de Canal de Voz / Estado PTT y Videollamada 1-a-1
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 3.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        // Estado de Voz
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (audioEstado.transmitiendoVoz) Color(0xFFD92332)
-                                        else if (audioEstado.chatAudioActivo) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (audioEstado.transmitiendoVoz) "🎙️ TRANSMITIENDO VOZ..."
-                                else if (audioEstado.hablantes.isNotEmpty()) "🔊 ${audioEstado.hablantes.first().nombre} HABLANDO"
-                                else if (audioEstado.chatAudioActivo) "🔊 CANAL DE VOZ ACTIVO (PTT)"
-                                else "🔇 AUDIO SILENCIADO",
-                                color = if (audioEstado.transmitiendoVoz) Color(0xFFD92332) else MaterialTheme.colorScheme.primary,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        // Botón de Videollamada 1-a-1 (si aplica)
-                    }
-
                     actual.errorEnvio?.let { mensajeError ->
                         Text(
                             text = mensajeError,
@@ -769,29 +730,6 @@ fun ChatScreen(
                                         .padding(horizontal = 4.dp, vertical = 2.dp)
                                 )
                             }
-                        }
-                    }
-
-                    if (actual.esE2ee) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer)
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                                .pixelCorners(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Text(
-                                text = "🔒 CANAL CIFRADO DE EXTREMO A EXTREMO (E2EE)",
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 1.sp
-                            )
                         }
                     }
 

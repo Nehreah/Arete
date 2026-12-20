@@ -29,7 +29,7 @@ import com.renea.arete_social.gui.theme.PixelUiArt
 internal fun AccesoMichiMapa(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
-    val shape = RoundedCornerShape(20.dp)
+    val shape = CircleShape
     val borderBrush = androidx.compose.ui.graphics.Brush.linearGradient(
         listOf(neon.neonRed, neon.accent)
     )
@@ -40,20 +40,15 @@ internal fun AccesoMichiMapa(onClick: () -> Unit, modifier: Modifier = Modifier)
         shadowElevation = 8.dp,
         border = androidx.compose.foundation.BorderStroke(1.5.dp, borderBrush)
     ) {
-        Column(
-            modifier = Modifier.widthIn(min = 64.dp).padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            PixelArtImage(
-                resource = PixelUiArt.michiRostroMarca,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(44.dp).clip(CircleShape)
-                    .background(if (neon.isDark) neon.background else scheme.primaryContainer)
-                    .border(1.5.dp, neon.neonRed.copy(alpha = 0.75f), CircleShape)
-                    .padding(2.dp)
-            )
-            Text("Aréte", color = neon.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text("ALPHA", color = neon.neonRed, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-        }
+        PixelArtImage(
+            resource = PixelUiArt.michiRostroMarca,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .padding(4.dp)
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(if (neon.isDark) neon.background else scheme.primaryContainer)
+                .padding(2.dp)
+        )
     }
 }

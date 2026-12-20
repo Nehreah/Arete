@@ -327,15 +327,6 @@ fun PerfilScreen(
                         .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    TiraGustosPerfil(
-                        hobby = actual.usuario.hobby,
-                        deporte = actual.usuario.deporte,
-                        ritmoMusical = actual.usuario.ritmoMusical,
-                        serieFavorita = actual.usuario.serieFavorita,
-                        libroFavorito = actual.usuario.libroFavorito,
-                        signoZodiacal = actual.usuario.signoZodiacal
-                    )
-
                 // ====================================================
                 // 2. CONTENIDO SEGÚN PESTAÑA SOCIAL
                 // ====================================================

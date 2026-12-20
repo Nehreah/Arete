@@ -39,11 +39,11 @@ object FeatureFlags {
     var CHAT_SELECTOR_EMOJI: Boolean = true
     var CHAT_TARJETAS_V2: Boolean = true
 
-    /** Pendiente de validar la entrega LAN entre dispositivos y la privacidad de las salas. */
-    var CHAT_FOTOS: Boolean = false
+    /** Fase 5: Fotos privadas en chat (DMs E2EE y chats de comunidad/evento). */
+    var CHAT_FOTOS: Boolean = true
 
     /** Fase 6: Vídeo por LAN bajo demanda (streaming cifrado por bloques). */
-    var CHAT_VIDEO_LAN: Boolean = false
+    var CHAT_VIDEO_LAN: Boolean = true
 }
 
 /**

@@ -1413,7 +1413,8 @@ private fun PanelChatGeneral(
                 audioChat = contenedor.gestorLlamadas,
                 onVolverAlMapa = onCerrar,
                 esVistaHub = false,
-                ocultarBarraSuperior = true
+                ocultarBarraSuperior = true,
+                gestorMediaChat = contenedor.gestorMediaChatLan
             )
 
             // Divisor minimalista entre el chat y el mapa cuando está ampliado a la mitad

@@ -778,6 +778,7 @@ fun MapaScreen(
                                         },
                                         onCrearSala = { mostrarDialogoCrearSala = true },
                                         esVistaHub = !chatEnFoco,
+                                        gestorMediaChat = contenedor.gestorMediaChatLan,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }

@@ -439,6 +439,24 @@ internal fun CabeceraSocialPerfil(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                val gustos = listOf(
+                    "Hobby" to hobby,
+                    "Deporte" to deporte,
+                    "Música" to ritmoMusical,
+                    "Serie" to serieFavorita,
+                    "Libro" to libroFavorito,
+                    "Signo" to signoZodiacal
+                ).filter { !it.second.isNullOrBlank() }
+                if (gustos.isNotEmpty()) {
+                    Text(
+                        text = gustos.joinToString("  ·  ") { "${it.first}: ${it.second}" },
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
 
