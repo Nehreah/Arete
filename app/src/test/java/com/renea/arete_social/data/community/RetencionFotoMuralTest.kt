@@ -8,7 +8,9 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -19,10 +21,12 @@ import org.robolectric.annotation.GraphicsMode
 @Config(manifest = Config.NONE, sdk = [34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RetencionFotoMuralTest {
+    @get:Rule val carpeta = TemporaryFolder()
+
     @Test
     fun alRetirarEntradasEliminaSoloFotosPropiasDelAlmacenMural() {
         val contexto = RuntimeEnvironment.getApplication()
-        AlmacenMediaPerfil.inicializar(contexto)
+        AlmacenMediaPerfil.inicializarConDirectorio(carpeta.root)
         GestorMuroComunidades.inicializar(contexto)
         val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
         val bytes = try {

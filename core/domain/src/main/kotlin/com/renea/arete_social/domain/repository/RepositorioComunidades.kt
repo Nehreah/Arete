@@ -78,6 +78,8 @@ interface RepositorioComunidades {
     ): ArchivoComunidad
 
     suspend fun listarArchivosComunidad(comunidadId: String): List<ArchivoComunidad>
+    suspend fun prepararArchivoParaAbrir(comunidadId: String, archivoId: String): ArchivoComunidad? =
+        listarArchivosComunidad(comunidadId).firstOrNull { it.id == archivoId }
     fun observarArchivosComunidad(comunidadId: String): Flow<List<ArchivoComunidad>> =
         kotlinx.coroutines.flow.flow { emit(listarArchivosComunidad(comunidadId)) }
 

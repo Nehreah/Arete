@@ -182,7 +182,7 @@ Se conservan controles comprobables en código: reto mutuo en GATT y LAN, cifrad
 | Fotos propias de Bitácora | Las fotos gestionadas y sus miniaturas se guardan con cifrado autenticado y clave de Android Keystore. Las rutas se conservan; una foto legada se reemplaza solo tras verificar la copia cifrada. La UI y el transporte recuperan los bytes en memoria; los hashes de sincronización siguen siendo los de la imagen original. |
 | Fotos recibidas de Bitácora | El cifrado autentica el nombre y la carpeta de la cuenta receptora. Al mostrar una copia legada de la cuenta activa, se migra solo si su hash coincide. El cargador vuelve a comprobar la cuenta en cada lectura y no vuelve a servir estas fotos desde la caché de imágenes tras cambiar de sesión. |
 | Fotos del Mural | Las fotos nuevas se guardan con cifrado autenticado y clave protegida por Android Keystore. Las fotos legadas gestionadas se migran al mostrarlas, en la misma ruta y tras verificar el reemplazo. El reenvío LAN comprueba el tamaño y SHA‑256 de los bytes originales. Al salir de la cuota se retiran las fotos gestionadas sin referencias vigentes. |
-| Archivos comunitarios | Los nuevos archivos completos y nuevas réplicas LAN verificadas se guardan con cifrado autenticado por bloques. La protección de los parciales nuevos de archivos firmados y fotos LAN está en verificación: cada tramo se autentica al leer y la descarga se reanuda en el último tramo confirmado. Los parciales legados caducan con el barrido existente. Al salir de la cuota se retiran las réplicas sin referencias vigentes; se conservan los originales y archivos legados. |
+| Archivos comunitarios | Los nuevos archivos completos y nuevas réplicas LAN verificadas se guardan con cifrado autenticado por bloques. En los parciales nuevos de archivos firmados y fotos LAN, cada tramo se autentica al leer y la descarga se reanuda en el último tramo confirmado. Los parciales legados caducan con el barrido existente. Al salir de la cuota se retiran las réplicas sin referencias vigentes; se conservan los originales y archivos legados. |
 
 La verificación del Mural en una copia aislada del commit `47bb0dc` con la corrección de resolución de rutas pasó **11 pruebas JVM en tres suites** y **tres pruebas instrumentadas en Android 14 AOSP**. La prueba del Mural verificó el cifrado de una foto nueva, la migración al mostrar una foto legada, la lectura de los mismos bytes y la retirada del archivo seleccionado. Las otras dos pruebas comprobaron fotos propias y recibidas de Bitácora.
 
@@ -195,6 +195,8 @@ Los archivos completos protegidos añaden `.cif` al nombre local. La clave de Ti
 Pasaron **dos pruebas instrumentadas** en Android 14 AOSP: apertura del archivo legado seleccionado y apertura del archivo cifrado por `content://`, con tamaño original, lectura desde un desplazamiento, rechazo de escritura y sin otra copia en el directorio. También se comprobó que un hash incorrecto impide publicar la copia cifrada. Estas pruebas no simulan una transferencia LAN entre dispositivos.
 
 La regresión dirigida de LAN, repositorio comunitario y cuotas pasó **22 pruebas JVM en tres suites**, sin fallos ni omisiones. Se mantiene pendiente la validación del reenvío de archivos comunitarios cifrados entre teléfonos.
+
+Para los parciales cifrados pasaron **16 pruebas JVM en tres suites** y **una instrumentada** en Android 14 AOSP, en la copia aislada basada en `47bb0dc`. El ensayo de almacenamiento reabrió el parcial, sobrescribió el tramo escrito pero no confirmado y recuperó los bytes originales; también rechazó un tramo alterado. La reanudación con radios reales sigue pendiente.
 
 La regresión de la cuota pasó **22 pruebas JVM en tres suites**, sin fallos ni omisiones. Al añadir entradas a un inventario lleno, la prueba comprobó que se retira la réplica versionada expulsada y que el archivo legado sigue en disco con su contenido intacto.
 
@@ -212,7 +214,11 @@ En el APK debug actual de Android 14 se repitieron con éxito la migración de p
 
 En el recorrido de borrado con una instalación descartable de Android 14, el diálogo de producción solicitó el borrado; Android terminó el proceso por `clear data`, la marca sintética desapareció y el directorio privado quedó vacío. Tras reiniciar el emulador, se observó el formulario de bienvenida sin la cuenta anterior. El sistema del emulador mostró un aviso de que no respondía durante el relanzamiento, por lo que no se certificó su tiempo ni la interacción posterior.
 
-Quedan por cerrar la protección de los archivos y la comprobación física de borrado, cambio de cuenta y transferencia con datos sintéticos. Los binarios sin entrada vigente ni reemplazo verificable se conservan; el nombre por sí solo no prueba que se pueda recuperar su contenido.
+Queda pendiente la comprobación física de borrado, cambio de cuenta y transferencia con datos sintéticos. Los binarios sin entrada vigente ni reemplazo verificable se conservan; el nombre por sí solo no prueba que se pueda recuperar su contenido.
+
+La migración de archivos legados con descriptor firmado se intenta al seleccionar «Abrir». Comprueba el tamaño y SHA‑256, vuelve a comprobar el acceso y cambia la ruta del inventario solo después de publicar la copia cifrada. El archivo anterior se retira tras confirmar el inventario. Si la migración falla y la entrada sigue siendo accesible, se conserva la apertura del archivo original. Los archivos sin descriptor válido permanecen disponibles por su ruta anterior.
+
+La regresión integrada pasó **1.465 pruebas JVM en 228 suites de siete módulos**, sin fallos, errores ni omisiones. Compilaron los APK de depuración e instrumentación. La prueba de migración del inventario confirmó que un fallo de guardado deja el original disponible y que el reintento solo lo retira tras confirmar la ruta cifrada.
 
 **Criterios para completar la protección en disco:**
 

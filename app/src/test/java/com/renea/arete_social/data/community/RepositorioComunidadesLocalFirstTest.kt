@@ -254,6 +254,59 @@ class RepositorioComunidadesLocalFirstTest {
     }
 
     @Test
+    fun `una migracion legada solo retira el original despues de confirmar el inventario`() = runBlocking {
+        val comunidadId = "ab".repeat(32)
+        val dueño = identityManager.ikPublicBytes.toHex()
+        coEvery { localRepo.getCommunity(comunidadId) } returns
+            CommunityEntity(comunidadId, "Nombre", "", dueño, tipo = "ABIERTA")
+        val contexto = mockk<Context>()
+        val almacen = mockk<com.renea.arete_social.data.local.media.AlmacenArchivosComunidad>()
+        val directorio = archivosTemporales.newFolder()
+        val original = java.io.File(directorio, "archivo.dat")
+        val bytes = byteArrayOf(3, 1, 4)
+        original.writeBytes(bytes)
+        val archivo = DescriptorArchivoComunitario(identityManager).firmar(
+            ArchivoComunidad(
+                id = "archivo", comunidadId = comunidadId, nombre = "archivo.bin",
+                url = original.path, tamanoBytes = bytes.size.toLong()
+            ),
+            bytes
+        )
+        val destino = java.io.File(directorio, "archivo.dat.cif")
+        val protegida = archivo.copy(url = destino.path)
+        val repo = RepositorioComunidadesLocalFirst(
+            localRepo, remoteRepo, identityManager, deviceKeyManager, context = contexto, almacenArchivos = almacen
+        )
+        every { almacen.rutaLocal(archivo) } returns original
+        every { almacen.rutaLocal(protegida) } returns destino
+        every { almacen.preparar(destino, any(), archivo.tamanoBytes, checkNotNull(archivo.descriptor).sha256) } answers {
+            assertArrayEquals(bytes, secondArg<java.io.InputStream>().readBytes())
+            java.io.File.createTempFile("protegido-", ".tmp", directorio).apply { writeText("copia cifrada") }
+        }
+        var inventario = archivo
+        var confirmar = false
+        mockkObject(GestorMuroComunidades)
+        try {
+            every { GestorMuroComunidades.inicializar(contexto) } returns Unit
+            every { GestorMuroComunidades.obtenerArchivos(comunidadId) } answers { listOf(inventario) }
+            every { GestorMuroComunidades.guardarArchivo(comunidadId, protegida, confirmarEscritura = true) } answers {
+                assertTrue(original.isFile && destino.isFile)
+                if (!confirmar) throw java.io.IOException("Escritura de prueba fallida")
+                inventario = protegida
+            }
+            assertEquals(archivo, repo.prepararArchivoParaAbrir(comunidadId, archivo.id))
+            assertArrayEquals(bytes, original.readBytes())
+
+            confirmar = true
+            assertEquals(protegida, repo.prepararArchivoParaAbrir(comunidadId, archivo.id))
+            assertTrue(!original.exists() && destino.isFile)
+            assertEquals(protegida, repo.prepararArchivoParaAbrir(comunidadId, archivo.id))
+        } finally {
+            unmockkObject(GestorMuroComunidades)
+        }
+    }
+
+    @Test
     fun testListarComunidadesCombinesLocalesAndRemotas() = runBlocking {
         val remota = Comunidad(
             id = "remota-1",

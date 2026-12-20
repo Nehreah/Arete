@@ -1044,6 +1044,48 @@ class RepositorioComunidadesLocalFirst(
         return emptyList()
     }
 
+    override suspend fun prepararArchivoParaAbrir(comunidadId: String, archivoId: String): ArchivoComunidad? =
+        withContext(Dispatchers.IO) {
+            val cuenta = resolverIdentidad?.miUsuarioId()
+            val archivo = listarArchivosComunidad(comunidadId).firstOrNull { it.id == archivoId } ?: return@withContext null
+            val almacen = almacenArchivos ?: return@withContext archivo
+            val origen = almacen.rutaLocal(archivo) ?: return@withContext null
+            val sufijo = ArchivoComunidad.SUFIJO_CIFRADO_LOCAL
+            val descriptor = archivo.descriptor ?: return@withContext archivo
+            if (origen.name.endsWith(sufijo) || !DescriptorArchivoComunitario(identityManager).verificar(archivo)) {
+                return@withContext archivo
+            }
+            val destino = java.io.File(origen.parentFile, origen.name + sufijo)
+            val migrado = archivo.copy(url = destino.absolutePath)
+            try {
+                val temporal = origen.inputStream().use { almacen.preparar(destino, it, archivo.tamanoBytes, descriptor.sha256) }
+                try {
+                    if (resolverIdentidad?.miUsuarioId() != cuenta || !puedeLeerContenido(comunidadId)) return@withContext null
+                    synchronized(GestorMuroComunidades) {
+                        val vigente = GestorMuroComunidades.obtenerArchivos(comunidadId).firstOrNull { it.id == archivoId }
+                        if (vigente != archivo) return@withContext vigente
+                        java.nio.file.Files.move(
+                            temporal.toPath(), destino.toPath(),
+                            java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                        )
+                        GestorMuroComunidades.guardarArchivo(comunidadId, migrado, confirmarEscritura = true)
+                        if (GestorMuroComunidades.obtenerArchivos(comunidadId).any { it == migrado }) {
+                            origen.delete()
+                            return@withContext migrado
+                        }
+                    }
+                } finally {
+                    temporal.delete()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("RepositorioComunidades", "No se pudo migrar el archivo legado (${e.javaClass.simpleName})")
+            }
+            if (resolverIdentidad?.miUsuarioId() == cuenta) listarArchivosComunidad(comunidadId).firstOrNull { it.id == archivoId }
+            else null
+        }
+
     override fun observarArchivosComunidad(comunidadId: String): Flow<List<ArchivoComunidad>> {
         val ctx = context ?: return flow { emit(emptyList()) }
         GestorMuroComunidades.inicializar(ctx)

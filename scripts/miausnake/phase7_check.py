@@ -178,7 +178,8 @@ add("stateDescription" in pl and "liveRegion" in pl, "Tablero con estado y resul
 
 # 12. Documentos de la versión
 docs = ["README.md", "PRIVACIDAD.md", "QA_MATRIZ.md", "CHECKLIST_RELEASE.md"]
-falta = [d for d in docs if not os.path.isfile(os.path.join(ROOT, "docs", "miau-snake", d))]
+rutas_docs = [os.path.join("docs", "guias", "miau-snake", d) for d in docs]
+falta = [ruta for ruta in rutas_docs if not os.path.isfile(os.path.join(ROOT, ruta))]
 add(not falta, "Documentación de la versión completa", ", ".join(falta))
 
 w = max(len(n) for _, n, _ in res)

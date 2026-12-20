@@ -18,10 +18,7 @@ internal fun archivoComunitarioLocal(context: Context, comunidadId: String, arch
         val local = File(archivo.url)
         if (!local.isAbsolute || directorio.canonicalFile != directorio) return@runCatching null
         val canonico = local.canonicalFile
-        canonico.takeIf {
-            it.parentFile == directorio && it.isFile &&
-                archivo.esNombreLocal(it.name)
-        }
+        canonico.takeIf { it.parentFile == directorio && it.isFile && archivo.esNombreLocal(it.name) }
     }.getOrNull()
 }
 

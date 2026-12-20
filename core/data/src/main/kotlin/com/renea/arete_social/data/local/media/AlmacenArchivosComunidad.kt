@@ -27,6 +27,8 @@ class AlmacenArchivosComunidad(contexto: Context) {
     private val app = contexto.applicationContext
     private val cifrado by lazy { abrirCifrado(app) }
 
+    fun rutaLocal(archivo: ArchivoComunidad): File? = rutaLocal(app, archivo)
+
     fun preparar(destino: File, origen: InputStream, tamano: Long, sha256: String): File {
         require(tamano in 0..ArchivoComunidad.MAX_BYTES.toLong())
         val temporal = File.createTempFile("archivo-cifrado-", ".tmp", destino.parentFile)
@@ -89,6 +91,19 @@ class AlmacenArchivosComunidad(contexto: Context) {
         private const val TAMANO_BUFFER = 64 * 1024
         private const val PREFERENCIAS = "arete_claves_archivos_comunidad"
         private const val CLAVE = "archivos_v1"
+        private val ID = Regex("[a-zA-Z0-9_-]{1,64}")
+
+        fun rutaLocal(contexto: Context, archivo: ArchivoComunidad): File? {
+            if (!ID.matches(archivo.comunidadId) || !ID.matches(archivo.id)) return null
+            return runCatching {
+                val directorio = File(contexto.filesDir.canonicalFile, "media/comunidades/${archivo.comunidadId}")
+                val local = File(archivo.url)
+                if (!local.isAbsolute || directorio.canonicalFile != directorio) return null
+                local.canonicalFile.takeIf {
+                    it.parentFile == directorio && it.isFile && archivo.esNombreLocal(it.name)
+                }
+            }.getOrNull()
+        }
 
         @Synchronized
         private fun abrirCifrado(contexto: Context): StreamingAead {

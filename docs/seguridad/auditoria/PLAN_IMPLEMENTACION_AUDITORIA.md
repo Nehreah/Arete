@@ -134,7 +134,7 @@ Cubrir en la matriz de release al menos los tramos Android 8–11 (permisos BLE 
 
 ## Verificación final con dos teléfonos del release con R8
 
-Esta verificación física se realiza **después de integrar las correcciones de la auditoría y completar las fases 0–4 del [plan de mejora estructural](PLAN_MEJORA_ESTRUCTURAL.md)**. Las correcciones y los refactors se verifican por separado durante el trabajo; antes de pasar a teléfonos, se ejecutan las regresiones sobre el árbol integrado y se compila el release. Se usa el mismo APK firmado con R8 en ambos teléfonos y un tercer teléfono para los casos de privacidad que requieren un nodo no autorizado. El reemplazo final de `docs/arete.apk` se hace tras superar esta verificación.
+Esta verificación física se realiza **después de integrar las correcciones de la auditoría y completar las fases 0–4 del [plan de mejora estructural](../../arquitectura/PLAN_MEJORA_ESTRUCTURAL.md)**. Las correcciones y los refactors se verifican por separado durante el trabajo; antes de pasar a teléfonos, se ejecutan las regresiones sobre el árbol integrado y se compila el release. Para esta entrega se usa el mismo APK firmado con R8 (`versionCode 1`) en ambos teléfonos y un tercer teléfono para los casos que requieren otro miembro autorizado o un nodo sin acceso. El reemplazo de `docs/web/arete.apk` se hace después de que ese APK exacto supere la matriz.
 
 **Preparación**
 
@@ -191,8 +191,16 @@ Esta verificación física se realiza **después de integrar las correcciones de
 
 **Registro de resultados**
 
+**Candidato del 20 de diciembre de 2026:** `Nika`, `versionCode 1`, SHA‑256 `bf5f735991515b5abf727990595f8eb14a1371c5dbdcac00dcc320ccb4cdb934`. `assembleRelease` terminó correctamente; se comprobó el paquete `com.renea.arete_social`, que no es depurable, la firma v2 con el certificado de distribución y la alineación ZIP de 16 KiB. El archivo se archivó para pruebas y coincide con la copia local existente de `docs/web/arete.apk` (ignorada por Git). No se publicó desde esta ejecución. No había teléfonos conectados al verificarlo.
+
 | Fecha | APK / SHA‑256 | Modelos | Transporte | Caso | Resultado | p50 / p95 | Incidencias |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| 20/12/2026 | R8 · `bf5f73599151…b934` (huella completa arriba) | Emulador Android 14 AOSP x86_64 | — | Instalación limpia y arranque en frío | Pasó: `MainActivity` mostró la bienvenida y el proceso seguía activo; sin crash de Aréte en el registro. | Una ejecución: `TotalTime` 6.386 ms | No cubre inicio de sesión ni radios físicas. |
+| 20/12/2026 | R8 · `bf5f73599151…b934` | Edge 50 Neo (Android 16, parche 2026-11-01) y Moto G86 Power 5G (Android 15, parche 2025-05-01) | — | Actualización en sitio y arranque | Pasó. Se verificó el SHA‑256 del `base.apk` instalado en ambos. Abrieron en el mapa con su sesión existente. | `TotalTime`: 894 ms y 1.276 ms, una ejecución por teléfono | Sin desinstalar ni borrar datos. |
+| 20/12/2026 | R8 · `bf5f73599151…b934` | Edge 50 Neo + Moto G86 Power 5G | Wi‑Fi + Bluetooth ↔ solo Bluetooth local | Quitar y restaurar el Wi‑Fi de un teléfono; repetir en el otro | Pasó en «Cercanos»: ambos mantuvieron una persona detectada y una ruta Bluetooth autenticada. Wi‑Fi local pasó de una ruta a cero y volvió a una. | Sin medición de latencia; capturas después de 14 s de corte y 25 s de restauración | El diagnóstico del Edge indicaba relay activo; el del G86, inactivo. |
+| 20/12/2026 | R8 · `bf5f73599151…b934` | Edge 50 Neo + Moto G86 Power 5G | Solo Wi‑Fi local | Apagar Bluetooth en ambos | Pasó en «Cercanos»: una persona detectada, cero rutas Bluetooth y una ruta Wi‑Fi local autenticada en ambos. | Sin medición | Se restauró Bluetooth al terminar. |
+| 20/12/2026 | R8 · `bf5f73599151…b934` | Edge 50 Neo + Moto G86 Power 5G | Bluetooth activo, Wi‑Fi apagado en ambos | DM sintético en ambos sentidos | Ambos mensajes aparecieron en los dos chats. | Sin medición | El ajuste de datos móviles seguía en `1`; no se certifica aislamiento del relay ni se atribuye el estado de recibo a los mensajes de prueba. |
+| 20/12/2026 | R8 · `bf5f73599151…b934` | Edge 50 Neo + Moto G86 Power 5G | Bluetooth apagado, Wi‑Fi activo en ambos | DM sintético | El mensaje del Edge apareció en el G86. | Sin medición | La vista del Edge dejó el chat durante la automatización. El retorno y el recibo no quedaron comprobados. Ambos teléfonos quedaron con Bluetooth y Wi‑Fi restaurados. |
 |  |  |  | BLE / LAN / datos |  |  |  |  |
 
 **Criterio de salida:** mismo SHA‑256 en ambos teléfonos, cero crashes, mensajes y solicitudes sin duplicados, amistad y encuentros operativos en BLE y LAN, DMs y recibos operativos por relay, y los objetivos de latencia de la matriz cumplidos o con una desviación justificada. Si falla un caso, conservar el APK, los logs y la hora exacta; no publicar hasta corregirlo y repetir la verificación.

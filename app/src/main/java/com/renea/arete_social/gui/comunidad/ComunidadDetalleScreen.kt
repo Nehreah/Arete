@@ -250,7 +250,8 @@ fun ComunidadDetalleScreen(
                         viewModel.expulsarReportado(reporteId, miembroId)
                     },
                      progresoArchivos = progresoArchivos,
-                     onDescargarArchivo = viewModel::descargarArchivoLan,
+                      onDescargarArchivo = viewModel::descargarArchivoLan,
+                      prepararArchivoParaAbrir = viewModel::prepararArchivoParaAbrir,
                      onSincronizarArchivos = viewModel::solicitarArchivosLan
                 )
 
@@ -310,7 +311,8 @@ private fun ComunidadDetalleContenido(
     onDescartarReporte: (String) -> Unit = {},
     onExpulsarReportado: (String, String) -> Unit = { _, _ -> },
      progresoArchivos: Map<String, ProgresoArchivoLan> = emptyMap(),
-     onDescargarArchivo: (String) -> Unit = {},
+      onDescargarArchivo: (String) -> Unit = {},
+      prepararArchivoParaAbrir: suspend (ArchivoComunidad) -> ArchivoComunidad? = { it },
      onSincronizarArchivos: () -> Unit = {}
 ) {
 
@@ -960,7 +962,8 @@ private fun ComunidadDetalleContenido(
                         archivos = archivos,
                         onSubirArchivo = onSubirArchivo,
                          progresoArchivos = progresoArchivos,
-                        onDescargarArchivo = onDescargarArchivo,
+                         onDescargarArchivo = onDescargarArchivo,
+                         prepararArchivoParaAbrir = prepararArchivoParaAbrir,
                         onSincronizarArchivos = onSincronizarArchivos
                     )
                 }
@@ -2101,10 +2104,12 @@ private fun ArchivosTabContenido(
     archivos: List<ArchivoComunidad>,
     onSubirArchivo: (Uri) -> Unit,
      progresoArchivos: Map<String, ProgresoArchivoLan>,
-     onDescargarArchivo: (String) -> Unit,
-     onSincronizarArchivos: () -> Unit
-) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+      onDescargarArchivo: (String) -> Unit,
+      prepararArchivoParaAbrir: suspend (ArchivoComunidad) -> ArchivoComunidad?,
+      onSincronizarArchivos: () -> Unit
+ ) {
+     val context = androidx.compose.ui.platform.LocalContext.current
+     val scope = rememberCoroutineScope()
     LaunchedEffect(comunidadId) { onSincronizarArchivos() }
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -2253,13 +2258,18 @@ private fun ArchivosTabContenido(
                                 .background(MaterialTheme.colorScheme.surface)
                                 .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(6.dp))
                                  .clickable(enabled = estaEnLocal || (archivo.descriptor != null && !enCurso)) {
-                                    if (estaEnLocal) {
-                                        try {
-                                            val intent = requireNotNull(intentAbrirArchivoComunitario(context, comunidadId, archivo))
-                                            context.startActivity(intent)
-                                        } catch (_: Exception) {
-                                            android.widget.Toast.makeText(context, "No se pudo abrir el archivo", android.widget.Toast.LENGTH_SHORT).show()
-                                        }
+                                     if (estaEnLocal) {
+                                         scope.launch {
+                                             try {
+                                                 val preparado = requireNotNull(prepararArchivoParaAbrir(archivo))
+                                                 val intent = requireNotNull(intentAbrirArchivoComunitario(context, comunidadId, preparado))
+                                                 context.startActivity(intent)
+                                             } catch (e: kotlinx.coroutines.CancellationException) {
+                                                 throw e
+                                             } catch (_: Exception) {
+                                                 android.widget.Toast.makeText(context, "No se pudo abrir el archivo", android.widget.Toast.LENGTH_SHORT).show()
+                                             }
+                                         }
                                     } else {
                                          onDescargarArchivo(archivo.id)
                                     }

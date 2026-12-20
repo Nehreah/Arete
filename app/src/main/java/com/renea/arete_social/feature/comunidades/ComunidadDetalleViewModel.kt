@@ -295,6 +295,9 @@ class ComunidadDetalleViewModel(
         repositorioComunidades.descargarArchivoLan(comunidadId, archivoId)
     }
 
+    suspend fun prepararArchivoParaAbrir(archivo: ArchivoComunidad): ArchivoComunidad? =
+        repositorioComunidades.prepararArchivoParaAbrir(comunidadId, archivo.id)
+
     fun toggleMembresia() {
         val actual = _estado.value
         if (actual !is ComunidadDetalleUiState.Listo) return
