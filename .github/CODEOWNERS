@@ -1,0 +1,9 @@
+# Definición de propietarios de código para Aréte
+# Rutas críticas de seguridad, criptografía y backend
+
+* @security-team
+/core/data/src/main/kotlin/com/renea/arete_social/data/crypto/ @crypto-leads
+/core/data/src/main/kotlin/com/renea/arete_social/data/local/prefs/ @crypto-leads
+/core/domain/src/main/kotlin/com/renea/arete_social/domain/crypto/ @crypto-leads
+/app/src/main/java/com/renea/arete_social/data/mesh/ @mesh-leads
+/.github/ @infra-leads

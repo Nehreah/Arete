@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   Reglas de respaldo para versiones anteriores a Android 12.
+   Las preferencias incluyen archivos con nombres generados por cuenta.
+-->
+<full-backup-content>
+    <exclude domain="sharedpref" path="." />
+
+    <!-- Exclusión de archivos privados y bases de datos locales (Room, Outbox, Descubrimientos) -->
+    <exclude domain="file" path="crypto" />
+    <exclude domain="file" path="media" />
+    <exclude domain="file" path="libreria_pdfs" />
+    <exclude domain="database" path="antired_outbox.db" />
+    <exclude domain="database" path="antired_outbox.db-wal" />
+    <exclude domain="database" path="antired_outbox.db-shm" />
+    <exclude domain="database" path="arete_local_p2p.db" />
+    <exclude domain="database" path="arete_local_p2p.db-wal" />
+    <exclude domain="database" path="arete_local_p2p.db-shm" />
+    <exclude domain="database" path="antired_descubrimientos.db" />
+    <exclude domain="database" path="antired_descubrimientos.db-wal" />
+    <exclude domain="database" path="antired_descubrimientos.db-shm" />
+</full-backup-content>

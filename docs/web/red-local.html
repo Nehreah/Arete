@@ -1,0 +1,310 @@
+<!doctype html><html lang="es" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b171d"><meta name="description" content="Imagina una red local de 100 a 9.600 personas en Univalle: encuentros, mensajería y comunidad sin depender siempre de internet."><title>La red empieza entre nosotros — Aréte</title><link rel="stylesheet" href="assets/pages.css"><style>
+.local-hero{background:radial-gradient(ellipse at 78% 25%,#30475a66,transparent 50%),radial-gradient(ellipse at 40% 85%,#31584855,transparent 55%)}.local-hero h1{font-size:clamp(2.65rem,6vw,5.5rem)}.local-hero .lead{max-width:640px}.signal-art{position:relative;min-height:300px;display:grid;place-items:center;overflow:hidden}.signal-art svg{width:100%;max-width:470px;filter:drop-shadow(0 18px 35px #0005)}.signal-art:before{content:'';position:absolute;width:72%;aspect-ratio:1;border-radius:50%;background:#b6a0ff14;filter:blur(55px)}.micro{font-size:.82rem;color:var(--muted)}.sim{background:var(--panel);border:1px solid var(--line);border-radius:28px;padding:clamp(18px,3vw,35px);margin-top:26px}.sim-head{display:flex;justify-content:space-between;gap:20px;align-items:start;flex-wrap:wrap}.scale{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}.scale button{border-radius:999px;padding:9px 17px;font-weight:800}.scale button[aria-pressed=true]{background:var(--lime);color:#17281b;border-color:var(--lime)}.network-svg{display:block;width:100%;height:auto;aspect-ratio:2.4/1;min-height:210px;background:radial-gradient(circle at 50% 50%,#253f4c,transparent 60%),#101f28;border-radius:18px;border:1px solid #34515c}.sim-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px}.stat{background:var(--panel2);border:1px solid var(--line);border-radius:16px;padding:14px}.stat strong{display:block;font-size:clamp(1.3rem,3vw,2rem);line-height:1.1;color:var(--lime)}.stat span{font-size:.81rem;color:var(--muted)}.explain{margin-top:18px;font-size:1.03rem;line-height:1.7}.local-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.local-card{border:1px solid var(--line);border-radius:22px;background:var(--panel);padding:25px}.local-card .number{color:var(--cyan);font-size:.76rem;font-weight:850;letter-spacing:.13em}.local-card h3{font-size:1.45rem;margin:12px 0}.local-card p{color:var(--muted)}.local-card:nth-child(2) .number{color:var(--lime)}.local-card:nth-child(3) .number{color:var(--violet)}.local-card:nth-child(4) .number{color:var(--orange)}.events{display:grid;grid-template-columns:repeat(2,1fr);gap:13px}.event{padding:20px;border:1px solid var(--line);border-radius:18px;background:var(--panel)}.event small{display:block;color:var(--mint);font-weight:800;letter-spacing:.1em;text-transform:uppercase}.event h3{margin:10px 0;font-size:1.2rem}.event p{color:var(--muted);font-size:.9rem;margin:0}.route{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.route>div{border:1px solid var(--line);border-radius:18px;padding:22px;background:var(--panel2)}.route b{color:var(--lime)}.route p{color:var(--muted);margin:10px 0 0}.caution{padding:22px;border-left:4px solid var(--orange);background:var(--panel);border-radius:0 16px 16px 0;color:var(--muted)}.caution strong{color:var(--ink)}.big-line{font-size:clamp(1.6rem,3.3vw,3rem);font-weight:800;letter-spacing:-.04em;line-height:1.22;max-width:900px}.source-list{padding-left:22px;color:var(--muted)}.source-list li{margin:10px 0}.source-list a{color:var(--cyan)}.local-banner{background:linear-gradient(125deg,#194d47,#20394b 55%,#3c315c);padding:35px;border-radius:26px;border:1px solid #54827b}.local-banner h2{color:#f5ffed}.local-banner p{color:#d7e9e2}.local-banner .btn{margin-top:10px}@media(max-width:750px){.local-grid,.events,.route{grid-template-columns:1fr}.sim-stats{grid-template-columns:1fr 1fr}.network-svg{aspect-ratio:1.25/1}.signal-art{min-height:210px}.sim{padding:15px}}
+
+/* Ajustes compactos de la pagina de red local */
+.local-hero h1{font-size:clamp(2.1rem,4.2vw,3.85rem)}
+.local-hero .lead{font-size:clamp(.96rem,1.4vw,1.1rem)}
+.signal-art{min-height:190px}.signal-art svg{max-width:340px}
+.local-hero{padding-block:clamp(24px,4vw,52px)}
+#imagina.section,#cotidiano.section,#encuentros.section,#fuentes.section{padding-block:clamp(26px,4vw,52px)}
+.sim{padding:clamp(12px,2vw,22px);margin-top:16px;border-radius:18px}
+.sim-head{gap:8px}.sim-head h3{font-size:1.15rem!important}
+.scale{gap:6px;margin:12px 0}.scale button{padding:6px 11px;font-size:.83rem}
+.network-svg{aspect-ratio:2.5/1;min-height:0;height:auto;max-height:390px}
+.sim-stats{gap:8px;margin-top:10px}.stat{padding:10px;border-radius:12px}.stat strong{font-size:1.25rem}.stat span{font-size:.73rem}
+.explain{margin-top:10px;font-size:.94rem;line-height:1.55}
+.local-grid{gap:10px}.local-card{padding:16px;border-radius:15px}.local-card h3{font-size:1.12rem;margin:7px 0}.local-card p{font-size:.91rem;line-height:1.55}
+.events{gap:9px}.event{padding:13px;border-radius:13px}.event h3{font-size:1.06rem;margin:6px 0}
+.route{gap:9px}.route>div{padding:14px;border-radius:13px}.route p{margin:6px 0 0}
+.caution{padding:14px}.local-banner{padding:22px;border-radius:18px}
+.mesh-wrap{position:relative}.mesh-legend{position:absolute;left:10px;bottom:10px;display:flex;gap:11px;flex-wrap:wrap;background:#0b1823d9;padding:6px 9px;border:1px solid #3e5866;border-radius:9px;color:#d9eae7;font-size:.69rem}
+.mesh-legend span{display:flex;gap:5px;align-items:center}.mesh-legend i{width:8px;height:8px;border-radius:50%;display:inline-block}.key-node{background:#85dec9}.key-carrier{background:#ffbd7c}.key-packet{background:#d7fb7c}
+.mesh-status{margin-top:8px;font-size:.82rem;color:var(--muted);min-height:1.3em}.mesh-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}.mesh-controls button{background:var(--panel2);border:1px solid var(--line);color:var(--ink);border-radius:9px;padding:7px 10px;font:inherit;font-size:.79rem;cursor:pointer}.mesh-controls button:hover{border-color:var(--mint)}
+@media(min-width:900px){.sim{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(245px,.75fr);gap:0 20px}.sim-head,.scale,.mesh-wrap,.mesh-status,.mesh-controls{grid-column:1}.sim-stats,.explain{grid-column:2}.sim-stats{grid-row:3 / span 2;grid-template-columns:1fr;align-self:start}.explain{grid-row:5;align-self:start}.mesh-wrap{grid-row:3}.mesh-status{grid-row:4}.mesh-controls{grid-row:5}.network-svg{aspect-ratio:2.15/1}.sim-head{grid-column:1/-1}.scale{grid-column:1/-1}}
+@media(max-width:750px){.sim-stats{grid-template-columns:repeat(3,minmax(0,1fr))}.network-svg{aspect-ratio:1.55/1}.mesh-legend{font-size:.61rem;gap:7px}.local-hero .hero-grid{gap:8px}.signal-art{min-height:145px}.signal-art svg{max-width:245px}}
+
+/* Composición orgánica: conserva intactos los contenidos y la zona de simulación. */
+#cotidiano .local-grid{grid-template-columns:1.05fr .95fr;gap:13px;align-items:stretch}
+#cotidiano .local-card{position:relative;overflow:hidden;min-height:188px;padding:clamp(18px,2.1vw,26px);background:radial-gradient(circle at 92% 10%,rgba(126,220,230,.08),transparent 43%),var(--panel);border-radius:30px 12px 32px 12px}
+#cotidiano .local-card:nth-child(2){border-radius:14px 80px 16px 56px;background:radial-gradient(circle at 95% 5%,rgba(215,251,124,.11),transparent 52%),var(--panel)}
+#cotidiano .local-card:nth-child(3){border-radius:70px 15px 60px 15px;background:radial-gradient(circle at 5% 90%,rgba(182,160,255,.12),transparent 52%),var(--panel)}
+#cotidiano .local-card:nth-child(4){border-radius:15px 58px 16px 70px}
+#cotidiano .local-card h3{font-size:clamp(1.12rem,1.6vw,1.43rem);max-width:35ch;margin:9px 0}
+#cotidiano .local-card p{font-size:.91rem;line-height:1.65}
+#encuentros .events{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:stretch}
+#encuentros .event{min-height:210px;padding:20px 16px;border-radius:90px 90px 22px 22px;display:flex;flex-direction:column;justify-content:flex-end;background:radial-gradient(circle at 50% 18%,rgba(126,220,230,.13),transparent 50%),var(--panel)}
+#encuentros .event:nth-child(2){border-radius:22px 80px 22px 80px;background:radial-gradient(circle at 60% 15%,rgba(182,160,255,.16),transparent 50%),var(--panel)}
+#encuentros .event:nth-child(3){border-radius:75px 20px 75px 20px;background:radial-gradient(circle at 55% 10%,rgba(215,251,124,.13),transparent 55%),var(--panel)}
+#encuentros .event:nth-child(4){border-radius:22px 22px 90px 90px;background:radial-gradient(circle at 50% 80%,rgba(255,187,119,.12),transparent 60%),var(--panel)}
+#encuentros .event small{font-size:.68rem}#encuentros .event h3{font-size:1.1rem;margin:7px 0}#encuentros .event p{font-size:.84rem;line-height:1.55}
+#sin-internet .route{gap:0;grid-template-columns:repeat(3,minmax(0,1fr));position:relative;margin-block:22px}
+#sin-internet .route>div{border-radius:60px 20px 60px 20px;position:relative;padding:22px 24px;min-height:145px;background:radial-gradient(circle at 5% 0%,rgba(126,220,230,.09),transparent 65%),var(--panel2)}
+#sin-internet .route>div:nth-child(2){border-radius:20px 70px 20px 70px;transform:translateY(14px)}
+#sin-internet .route>div:nth-child(3){border-radius:70px 20px 70px 20px}
+#filosofia .big-line{border-left:5px solid var(--lime);padding-left:clamp(18px,3vw,42px);max-width:100%;font-size:clamp(1.65rem,3vw,2.75rem)}
+#filosofia .local-banner{border-radius:90px 24px 90px 24px;padding:clamp(26px,4vw,48px)}
+.mesh-wrap{position:relative}.network-svg{border-radius:30px 12px 30px 12px}
+.mesh-legend{display:flex;flex-wrap:wrap;gap:12px}.mesh-legend span{display:inline-flex;align-items:center;gap:5px}
+@media(max-width:850px){#encuentros .events{grid-template-columns:repeat(2,minmax(0,1fr))}#sin-internet .route{gap:10px}}
+@media(max-width:600px){#cotidiano .local-grid,#encuentros .events,#sin-internet .route{grid-template-columns:1fr}#cotidiano .local-card{min-height:0}#encuentros .event{min-height:150px;border-radius:42px 12px 42px 12px!important}#sin-internet .route>div{min-height:0;transform:none!important;border-radius:35px 12px 35px 12px!important}#filosofia .local-banner{border-radius:40px 12px 40px 12px}}
+
+/* Aprovechamiento del espacio del módulo, sin reducir el área de la red. */
+#imagina .sim{column-gap:16px;row-gap:0;padding:clamp(12px,1.65vw,20px)}
+#imagina .sim-head{align-items:center;gap:8px}
+#imagina .sim-head .micro{max-width:66ch;line-height:1.35}
+#imagina .scale{margin:7px 0 10px;gap:5px}
+#imagina .scale button{padding:5px 11px}
+#imagina .mesh-status{margin-top:5px;line-height:1.35;min-height:0}
+#imagina .mesh-controls{margin-top:5px;gap:6px}
+#imagina .mesh-controls button{padding:6px 10px}
+#imagina .sim-stats{margin:0;gap:6px}
+#imagina .stat{padding:9px 11px}
+#imagina .explain{margin:8px 0 0;font-size:.87rem;line-height:1.48}
+@media(min-width:900px){
+ #imagina .sim{grid-template-columns:minmax(0,1.9fr) minmax(215px,.68fr);grid-template-rows:auto auto auto auto;align-items:start}
+ #imagina .sim-head{grid-column:1/-1;grid-row:1}
+ #imagina .scale{grid-column:1/-1;grid-row:2}
+ #imagina .mesh-wrap{grid-column:1;grid-row:3 / span 2}
+ #imagina .sim-stats{grid-column:2;grid-row:3;grid-template-columns:1fr;align-self:start}
+ #imagina .explain{grid-column:2;grid-row:4;align-self:start}
+ #imagina .mesh-status{grid-column:1;grid-row:5}
+ #imagina .mesh-controls{grid-column:1/-1;grid-row:6}
+ #imagina .network-svg{aspect-ratio:2.15/1;max-height:none}
+}
+@media(max-width:899px){#imagina .sim{display:flex;flex-direction:column}#imagina .sim-stats{margin-top:7px}#imagina .explain{margin-top:6px}}
+@media(max-width:520px){#imagina .sim-stats{grid-template-columns:repeat(3,minmax(0,1fr))}#imagina .stat strong{font-size:1.05rem}#imagina .stat span{font-size:.67rem}#imagina .scale button{font-size:.76rem;padding:5px 9px}}
+</style><style>.radar-layout{display:grid;grid-template-columns:1.3fr .8fr;gap:clamp(18px,4vw,45px);align-items:center}.radar-story p{line-height:1.65}.radar-note{padding:16px 20px;background:var(--panel);border-left:3px solid var(--cyan);border-radius:8px 24px 24px 8px;color:var(--muted);font-size:.92rem}.radar-note strong{color:var(--ink)}.radar-demo{text-align:center;padding:18px 12px}.radar-rings{position:relative;width:min(100%,340px);aspect-ratio:1;margin:auto;border-radius:50%;background:repeating-radial-gradient(circle at center,transparent 0,transparent 47px,#7edce633 48px,#7edce633 49px),radial-gradient(circle,#3d716f55,#132630 75%);border:1px solid #7edce644;overflow:hidden}.radar-rings:after{content:'';position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 20deg,transparent 0deg,#7edce622 55deg,transparent 90deg);animation:radar-rotate 7s linear infinite}.radar-person{position:absolute;z-index:2;display:grid;place-items:center;border-radius:50%;font-weight:800;font-size:.78rem;box-shadow:0 0 0 6px #142c30a6}.radar-me{width:53px;height:53px;left:calc(50% - 26px);top:calc(50% - 26px);background:var(--lime);color:#16251c}.radar-friend{width:64px;height:64px;left:72%;top:23%;background:var(--violet);color:#17202a;animation:friend-pulse 2.6s ease-in-out infinite}.radar-tag{display:inline-flex;gap:8px;align-items:center;border-radius:999px;padding:8px 13px;background:var(--panel);border:1px solid var(--line);margin:15px auto 8px;font-weight:700;font-size:.85rem}.radar-dot{width:8px;height:8px;border-radius:50%;background:var(--lime)}@keyframes radar-rotate{to{transform:rotate(360deg)}}@keyframes friend-pulse{50%{box-shadow:0 0 0 14px #b6a0ff20}}@media(max-width:780px){.radar-layout{grid-template-columns:1fr}.radar-rings{max-width:270px}}@media(prefers-reduced-motion:reduce){.radar-rings:after,.radar-friend{animation:none}}</style><link rel="icon" type="image/png" href="assets/icono-192.png"><link rel="apple-touch-icon" href="assets/icono-192.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Instrument+Sans:wght@400;500;600;700&display=swap"><script>try{document.documentElement.dataset.theme=localStorage.getItem('arete-theme')||'dark'}catch(e){}</script><link rel="stylesheet" href="assets/arete.css"></head><body data-page="redlocal"><nav id="sn"></nav><div data-toc></div><div class="notice"><div class="container"><strong>ARÉTE · +18</strong> &nbsp; Proyecto progresista de software libre. Sin tolerancia a la violencia ni al acoso.</div></div><main>
+<header class="hero local-hero"><div class="container hero-grid"><div><div class="eyebrow">Imaginación colectiva / Universidad del Valle</div><h1>La red empieza <em>entre nosotros.</em></h1><p class="lead">¿Y si nuestra universidad pudiera comunicarse por sí misma? Sin depender siempre de un servidor lejano. Sin pedirle permiso a un algoritmo para encontrarnos. Una red que nace donde estamos: entre aulas, corredores, bibliotecas y espacios de encuentro.</p><div class="actions"><a class="btn primary" href="#imagina">Imagina la red</a><a class="btn secondary" href="#encuentros">Descubre lo que podríamos hacer</a></div><p class="micro">Una visión para Aréte, no una promesa de cobertura o funcionamiento ya demostrados.</p></div><div class="signal-art" role="img" aria-label="Composición abstracta de planos fracturados y conexiones entre nodos"><svg viewBox="0 0 470 380" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="grad" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#d7fb7c"/><stop offset=".52" stop-color="#7edce6"/><stop offset="1" stop-color="#b6a0ff"/></linearGradient></defs><g fill="none" stroke="#56737e" stroke-width="1.2"><circle cx="235" cy="180" r="137" stroke-dasharray="3 11"/><circle cx="235" cy="180" r="93"/><path d="M30 270 155 75 390 55 450 270 235 360Z M155 75 235 180 390 55 M30 270 235 180 450 270 M235 180 235 360"/></g><path d="M87 44 200 26 241 131 127 170Z" fill="#b6a0ff" opacity=".76"/><path d="M293 72 440 118 386 236 286 195Z" fill="#7edce6" opacity=".7"/><path d="M48 240 155 191 222 278 128 352Z" fill="#d7fb7c" opacity=".78"/><path d="M274 270 369 248 420 333 315 362Z" fill="#ffbb77" opacity=".75"/><circle cx="235" cy="180" r="55" fill="#132730" stroke="url(#grad)" stroke-width="6"/><circle cx="235" cy="180" r="26" fill="#d7fb7c"/><g fill="#7edce6"><circle cx="155" cy="75" r="9"/><circle cx="390" cy="55" r="9"/><circle cx="30" cy="270" r="9"/><circle cx="450" cy="270" r="9"/><circle cx="235" cy="360" r="9"/></g></svg></div></div></header>
+<section class="section" id="imagina" data-nav="Imagina"><div class="container"><div class="eyebrow">01 / La red es la gente</div><h2>2. 100. 300. 500. 1.000. 5.000. Hasta 9.600 personas.</h2><p class="lead">No son cifras mágicas. Son siete formas de imaginar una comunidad que crece, empezando por dos personas que quieren encontrarse. Selecciona una escala y observa una representación conceptual de cómo podrían distribuirse sus participantes y conexiones.</p><div class="sim"><div class="sim-head"><div><h3 style="font-size:1.45rem;margin:0">Una red que se multiplica</h3><p class="micro" style="margin:5px 0">Visualización ilustrativa, no simulación de cobertura Bluetooth real. En las escalas mayores se dibuja una muestra de nodos para mantener el rendimiento.</p></div><span class="micro" id="scale-caption" aria-live="polite">2 participantes</span></div><div class="scale" role="group" aria-label="Número de personas"><button type="button" data-count="2" aria-pressed="true">2 personas</button><button type="button" data-count="100" aria-pressed="false">100</button><button type="button" data-count="300" aria-pressed="false">300</button><button type="button" data-count="500" aria-pressed="false">500</button><button type="button" data-count="1000" aria-pressed="false">1.000</button><button type="button" data-count="5000" aria-pressed="false">5.000</button><button type="button" data-count="9600" aria-pressed="false">80 % · 9.600</button></div><div class="mesh-wrap"><canvas id="mesh" class="network-svg" width="1000" height="400" role="img" aria-label="Simulación conceptual animada de comunidades, personas móviles y mensajes que esperan para cruzar entre grupos"></canvas><div class="mesh-legend"><span><i class="key-node"></i>Comunidades</span><span><i class="key-carrier"></i>Personas en movimiento</span><span><i class="key-packet"></i>Mensajes de colores</span></div></div><div class="mesh-status" id="mesh-status" aria-live="off">Varias señales de colores distintos se transmiten y esperan conexiones entre personas.</div><div class="mesh-controls"><button id="mesh-toggle" type="button" aria-pressed="true">Pausar movimiento</button><button id="mesh-restart" type="button">Reiniciar recorrido</button><span class="micro">Modelo educativo de transporte y reenvío, no una medición de Aréte.</span></div><div class="sim-stats"><div class="stat"><strong id="people">2</strong><span>Personas imaginadas</span></div><div class="stat"><strong id="groups">1</strong><span>Comunidades visualizadas</span></div><div class="stat"><strong id="radius">Local</strong><span>Alcance: depende de la conectividad real</span></div></div><p class="explain" id="scenario" aria-live="polite">Dos personas pueden encontrarse e intercambiar mensajes sin internet si sus dispositivos están dentro del alcance Bluetooth efectivo y ambos autorizan la conexión.</p></div><div class="caution" style="margin-top:20px"><strong>Más personas no significa automáticamente más cobertura.</strong> Para que una red de varios saltos funcione, los dispositivos deben estar suficientemente próximos, permitir las conexiones y disponer de una implementación compatible que retransmita mensajes. Un teléfono desconectado, una zona vacía o las restricciones del sistema operativo pueden romper la ruta. La imagen muestra una posibilidad social, no un resultado medido.</div></div></section>
+<section class="section" id="radar-cercania" data-nav="Radar de cercanía"><div class="container"><div class="eyebrow">01.5 / La red comienza con dos personas</div><h2>Quedamos aquí. Nos encontramos sin datos.</h2><div class="radar-layout"><div class="radar-story"><p class="lead">Quedas con una amiga en una plazoleta de Univalle. Llegas, pero no tienes datos móviles y la señal Wi-Fi no alcanza ese rincón. Sabes que ella está por allí, aunque no consigues verla entre la gente. No necesitas encontrar una red de internet para intentar encontrarla: necesitas que sus teléfonos puedan descubrirse cerca.</p><p>Imaginamos un <strong>radar de cercanía voluntario</strong>: cuando ambos activan la función y permiten ser visibles, Aréte podría indicar que están próximos, permitir intercambiar mensajes locales y facilitar el encuentro. Un aviso como «Tu amiga está cerca» sería más útil que una ubicación exacta que el sistema no puede medir con fiabilidad.</p><p>También serviría para quedar en una biblioteca, una Audición o una función de teatro: acordar el lugar y la hora, llegar sin conexión y comprobar si la otra persona está en el entorno inmediato.</p><div class="radar-note"><strong>¿Cuántos metros alcanza Bluetooth?</strong> No existe un radio único. Unos <strong>10 metros</strong> pueden servir como ejemplo prudente para una conexión cercana, pero el alcance efectivo cambia con el teléfono, las paredes, la interferencia y la versión de Bluetooth; algunas conexiones alcanzan bastante más y otras menos. El radar no sería un GPS, no mostraría dirección precisa ni garantizaría detectar a alguien a 10 metros.</div></div><div class="radar-demo" aria-label="Ilustración conceptual de dos personas que pueden descubrirse cerca, sin mostrar una ubicación exacta"><div class="radar-rings"><span class="radar-person radar-me">Tú</span><span class="radar-person radar-friend">Amiga</span><span class="radar-sweep"></span></div><div class="radar-tag"><span class="radar-dot"></span> Cerca, si ambos lo permiten</div><p class="micro">Visualización conceptual. No detecta dispositivos ni calcula distancias reales.</p></div></div></div></section><section class="section" id="cotidiano" data-nav="Vida universitaria"><div class="container"><div class="eyebrow">02 / La vida universitaria</div><h2>La tecnología vuelve a tener un lugar: el encuentro.</h2><div class="local-grid"><article class="local-card"><div class="number">01 / MENSAJERÍA</div><h3>Una conversación no debería depender de un centro de datos.</h3><p>Imagina enviar un mensaje a una compañera que está en la biblioteca o coordinar una reunión entre estudiantes cercanos sin conexión a internet. En una red local compatible, los mensajes pueden circular entre dispositivos conectados; cuando no existe una ruta, pueden retrasarse o no llegar.</p></article><article class="local-card"><div class="number">02 / CERCANÍA</div><h3>Conocer a quienes comparten nuestro espacio.</h3><p>La cercanía podría ayudarte a descubrir personas que decidieron hacerse visibles, intereses compartidos o publicaciones breves de lo que están pensando. No se trata de rastrear a nadie: aparecer debe ser voluntario, con controles de visibilidad y bloqueo.</p></article><article class="local-card"><div class="number">03 / UBICACIÓN</div><h3>Encontrar un lugar, no vigilar a una persona.</h3><p>Vincular una actividad a un punto del campus permite saber dónde reunirse: una plazoleta, un auditorio o una sala. Compartir una ubicación personal debería ser una decisión explícita y revocable. La ubicación no se vuelve privada por el mero hecho de transmitirse localmente.</p></article><article class="local-card"><div class="number">04 / COMUNIDAD</div><h3>Pasar de mirar una pantalla a hacer algo juntos.</h3><p>Una invitación a estudiar, tocar música, debatir o conversar puede nacer de una persona y convertirse en un encuentro real. La prioridad no es acumular visualizaciones, sino facilitar que quienes quieren participar se encuentren en un tiempo y un lugar.</p></article></div></div></section>
+<section class="section" id="encuentros" data-nav="Encuentros"><div class="container"><div class="eyebrow">03 / Un campus que se convoca</div><h2>Alguien propone. Otras personas se suman.</h2><p class="lead">Los eventos pueden reunir una descripción, un lugar, un horario y participantes. Así, una idea deja de perderse en un chat y se convierte en una invitación concreta. Estos son ejemplos ilustrativos, no eventos anunciados ni confirmados.</p><div class="events"><article class="event"><small>Viernes / Encuentro cultural</small><h3>Audiciones</h3><p>La tradicional rumba universitaria de los viernes: punto de encuentro, hora y personas interesadas en asistir.</p></article><article class="event"><small>Escena / Cultura</small><h3>Obra de teatro</h3><p>Un colectivo publica la función, el lugar y la hora. Quien quiera asistir puede unirse a la convocatoria.</p></article><article class="event"><small>Música / Comunidad</small><h3>Concierto en el campus</h3><p>Una banda invita a escuchar su presentación y a compartir el encuentro con otras personas cercanas.</p></article><article class="event"><small>Palabra / Espacio abierto</small><h3>Lectura de poemas</h3><p>«Hoy, a las cinco, traigamos un poema». Una propuesta sencilla que encuentra a quienes desean compartirla.</p></article></div><p class="micro" style="margin-top:18px">Los ejemplos describen posibilidades de uso. La disponibilidad efectiva de cada función debe comprobarse en la versión instalada de Aréte y en las condiciones de conectividad.</p></div></section>
+<section class="section" id="sin-internet" data-nav="Sin internet"><div class="container"><div class="eyebrow">04 / Autonomía y resiliencia</div><h2>¿Y si internet deja de estar disponible?</h2><p>En las movilizaciones de 2021 en Colombia se reportaron interrupciones y dificultades de conectividad, especialmente en Cali. Organizaciones de derechos digitales documentaron afectaciones y solicitaron explicaciones; las causas y el alcance de cada episodio no deben atribuirse automáticamente a una orden deliberada de desconexión. Aquella experiencia puso sobre la mesa una pregunta importante: ¿cómo sostener la comunicación cuando la infraestructura habitual falla?</p><p>Una red local entre dispositivos puede ofrecer <strong>una vía complementaria</strong> para intercambiar información dentro de su alcance, sin consultar continuamente servidores de internet. Eso no significa comunicación garantizada durante una emergencia: las rutas pueden fragmentarse, los teléfonos quedarse sin batería y algunas funciones requerir internet o infraestructura adicional.</p><div class="route"><div><b>01 / Sin conexión externa</b><p>Los dispositivos próximos pueden intentar comunicarse directamente mediante tecnologías locales compatibles.</p></div><div><b>02 / Entre grupos</b><p>Si existe retransmisión real entre dispositivos, un mensaje podría viajar por varios saltos. Sin una cadena disponible, no llega.</p></div><div><b>03 / Con internet de nuevo</b><p>Las funciones que necesitan servicios remotos pueden sincronizarse cuando la conexión regresa, si la aplicación las implementa.</p></div></div><div class="caution" style="margin-top:20px"><strong>Privacidad no equivale a invisibilidad.</strong> Una red local reduce ciertas dependencias de servidores, pero puede exponer identificadores, proximidad o metadatos. Para proteger mensajes y ubicaciones se necesitan permisos claros, seguridad y cifrado bien implementados. No debe considerarse una solución de emergencia comprobada sin pruebas independientes.</div></div></section>
+<section class="section" id="filosofia" data-nav="Filosofía"><div class="container"><div class="eyebrow">05 / La idea que nos reúne</div><p class="big-line">No queremos que la tecnología nos diga con quién relacionarnos. Queremos construir tecnología que nos permita encontrarnos.</p><p>Aréte imagina una universidad donde compartir una idea no dependa de ganar la atención de un algoritmo; donde una convocatoria cultural pueda surgir de cualquier persona; donde la comunicación local sea una posibilidad real y auditable. La red es un medio. El fin es la libertad de relacionarnos, aprender y organizarnos.</p><div class="local-banner"><h2>Una red no se construye solo con dispositivos.</h2><p>Se construye con confianza, consentimiento, software libre, pruebas técnicas y una comunidad dispuesta a cuidar lo que comparte. El proyecto comenzó con un estudiante; su horizonte es una infraestructura que podamos comprender y mejorar entre todos.</p><a class="btn primary" href="software-libre.html">Por qué defendemos el software libre</a></div></div></section>
+<section class="section" id="fuentes" data-nav="Fuentes"><div class="container"><div class="eyebrow">06 / Contexto y transparencia</div><h2>Qué sabemos y qué todavía hay que demostrar.</h2><p>Las cifras de 2, 100, 300, 500, 1.000, 5.000 y 9.600 son escenarios para imaginar participación, no estimaciones de alcance, rendimiento ni adopción. Tampoco constituyen una validación de que Aréte pueda transportar mensajes entre todos esos dispositivos. La conectividad debe probarse con equipos reales, densidades distintas y escenarios de movilidad. El escenario de 9.600 representa el 80 % de una población hipotética de 12.000 estudiantes; no es una cifra oficial de matrícula verificada, y debe recalcularse cuando se disponga de datos oficiales del campus correspondiente.</p><ul class="source-list"><li><a href="https://www.accessnow.org/" target="_blank" rel="noopener">Access Now</a>: organización de derechos digitales que documenta cortes de internet y riesgos para la conectividad.</li><li><a href="https://netblocks.org/" target="_blank" rel="noopener">NetBlocks</a>: observatorio técnico de interrupciones de internet; consultar sus reportes sobre Colombia en 2021.</li><li><a href="https://www.bluetooth.com/learn-about-bluetooth/tech-overview/" target="_blank" rel="noopener">Bluetooth SIG</a>: descripción general de la tecnología Bluetooth y sus capacidades; no implica que cualquier aplicación implemente una red mesh.</li><li><a href="https://www.bluetooth.com/learn-about-bluetooth/key-attributes/range/" target="_blank" rel="noopener">Bluetooth SIG — Range</a>: el alcance depende de potencia, sensibilidad, antenas, obstáculos y entorno; no existe una distancia universal garantizada.</li><li><a href="https://github.com/Nehreah/Arete" target="_blank" rel="noopener">Código fuente de Aréte</a>: referencia para comprobar qué funciones están implementadas y cuáles siguen en desarrollo.</li></ul><div class="actions"><a class="btn secondary" href="index.html">Volver a Aréte</a><a class="btn secondary" href="que-hacer.html">Qué podemos hacer</a></div></div></section>
+<section class="section sn-wrap"><div class="container"><div data-journey></div><div data-related></div><div data-net></div></div></section></main><footer id="sf"></footer><script src="assets/arete.js"></script><script>
+(function(){
+'use strict';
+const canvas=document.getElementById('mesh'),ctx=canvas.getContext('2d');
+const buttons=[...document.querySelectorAll('[data-count]')],toggle=document.getElementById('mesh-toggle');
+const scenarios={
+2:{groups:1,text:'Dos personas pueden descubrirse y comunicarse directamente cuando sus teléfonos están dentro del alcance efectivo de Bluetooth, si ambos tienen la función activada y conceden los permisos necesarios. Como orientación, unos 10 metros son una referencia orientativa para muchos usos cotidianos, pero no un límite universal: paredes, interferencias, hardware y sistema operativo pueden reducir o ampliar el alcance. El radar mostraría cercanía aproximada, no una ubicación GPS exacta.'},
+100:{groups:5,text:'Con 100 personas, una comunidad piloto podría coordinar encuentros y probar mensajería local en zonas concretas del campus. La continuidad entre grupos dependería de que existan dispositivos capaces de comunicarse o retransmitir.'},
+300:{groups:8,text:'Con 300 personas, podrían surgir grupos en diferentes espacios de la universidad: biblioteca, aulas, plazoletas y actividades culturales. Ser más numerosos aumenta las oportunidades de encuentro, pero no asegura rutas técnicas entre esos espacios.'},
+500:{groups:12,text:'Con 500 personas, la red social universitaria podría sostener más convocatorias simultáneas, conversaciones y comunidades de intereses. Para que los mensajes crucen zonas distintas harían falta pruebas de alcance, retransmisión y disponibilidad de dispositivos.'},
+1000:{groups:18,text:'Con 1.000 personas, imaginamos una comunidad universitaria activa que comparte eventos, conversaciones y puntos de encuentro. Mil cuentas no equivalen a mil nodos conectados: la topología, los permisos y la movilidad determinan qué puede comunicarse realmente.'},
+5000:{groups:34,text:'Con 5.000 participantes —aproximadamente el 41,7 % de una población hipotética de 12.000 estudiantes— podrían surgir múltiples comunidades, convocatorias y conversaciones simultáneas. El reto técnico sería mucho mayor: no todos estarían presentes ni conectados a la vez, y sería necesario evaluar la capacidad de los dispositivos, las rutas y la entrega real de mensajes.'},
+9600:{groups:48,text:'Con 9.600 participantes, el equivalente al 80 % de una población estudiantil hipotética de 12.000, Aréte podría convertirse en una infraestructura social compartida a escala de campus. Es una visión de adopción, no una promesa de cobertura: incluso con alta participación, la comunicación local depende de la distribución física, los permisos, la retransmisión y pruebas de rendimiento.'}
+};
+const SIGNALS=['#d7fb7c','#7edce6','#b6a0ff','#ffbb77','#ff86b5'];
+const W=1000,H=400,TAU=Math.PI*2,colors=['#d7fb7c','#7edce6','#b6a0ff','#ffbb77','#b6f6c8'];
+let current=100,groups=[],nodes=[],carriers=[],edges=[],clock=0,last=0,frame=0,paused=false,visible=true,raf=0,delivered=0,waiting=0,signalCount=0;
+const reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function rand(i,k=0){let x=Math.sin((i+1)*127.1+(k+1)*311.7)*43758.5453;return x-Math.floor(x)}
+function init(n){
+ current=n;clock=0;frame=0;groups=[];nodes=[];carriers=[];edges=[];delivered=0;waiting=0;signalCount=0;
+ const g=scenarios[n].groups;
+ if(n===2){
+  groups=[{x:500,y:200,r:120,informed:false,seen:-1,mask:0,bursts:[]}];
+  nodes=[{group:0,dx:-105,dy:0,phase:0,seed:0,informed:true,seen:0,mask:1,bursts:[{color:0,at:0}]},{group:0,dx:105,dy:0,phase:1,seed:1,informed:false,seen:-1,mask:0,bursts:[]}];
+  edges=[[0,1]];signalCount=2;
+  document.getElementById('people').textContent='2';document.getElementById('groups').textContent='1';
+  document.getElementById('radius').textContent='≈ 10 m*';
+  document.getElementById('scenario').textContent=scenarios[n].text;
+  document.getElementById('scale-caption').textContent='2 personas · enlace directo ilustrativo';
+  canvas.setAttribute('aria-label','Dos teléfonos próximos con un enlace Bluetooth directo ilustrativo. Los mensajes se transmiten cuando están al alcance.');
+  buttons.forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.count===n)));
+  document.getElementById('mesh-status').textContent='Dos personas próximas: descubrimiento voluntario y mensajes locales sin internet. Distancia ilustrativa, no medición real.';
+  render();return;
+ }
+ document.getElementById('radius').textContent='Local';
+ // At 100 participants the little communities form separate spiral constellations.
+ // As adoption grows, the spiral tightens and neighboring constellations overlap.
+ const cohesion=({100:0,300:.17,500:.34,1000:.58,5000:.84,9600:1})[n];
+ const shown=Math.min(n,n>=5000?780:n>=1000?620:n);
+ const clusterRadius= n===100?23:n===300?28:n===500?33:n===1000?43:n===5000?58:66;
+ for(let i=0;i<g;i++){
+  const theta=i*2.399963229728653; // golden-angle spiral
+  const r=Math.sqrt((i+.5)/g);
+  const spread=1-cohesion*.67;
+  const x=500+Math.cos(theta)*r*425*spread;
+  const y=200+Math.sin(theta)*r*175*spread;
+  groups.push({x,y,r:clusterRadius,informed:false,seen:-1,mask:0,bursts:[]});
+ }
+ for(let i=0;i<shown;i++){
+  const group=i%g, k=Math.floor(i/g),a=k*2.3999632297+group*.3;
+  const r=Math.sqrt((k+.5)/(Math.ceil(shown/g)+.5))*clusterRadius;
+  const dx=Math.cos(a)*r,dy=Math.sin(a)*r*.76;
+  nodes.push({group,dx,dy,phase:rand(i,6)*TAU,seed:i,informed:false,seen:-1,mask:0,bursts:[]});
+ }
+ // Construct actual person-to-person links. At large scales links bridge clusters,
+ // making one continuous web rather than a set of isolated colored islands.
+ const maxDistance= n===100?24:n===300?27:n===500?30:n===1000?39:n===5000?57:70;
+ const limit=n>=5000?5:n>=1000?4:3;
+ const positions=nodes.map(v=>[groups[v.group].x+v.dx,groups[v.group].y+v.dy]);
+ const adjacency=Array.from({length:shown},()=>0),used=new Set();
+ for(let i=0;i<shown;i++){
+  const nearby=[];
+  for(let j=0;j<shown;j++){
+   if(i===j)continue;
+   const dx=positions[i][0]-positions[j][0],dy=positions[i][1]-positions[j][1],d=dx*dx+dy*dy;
+   if(d<maxDistance*maxDistance)nearby.push([d,j]);
+  }
+  nearby.sort((a,b)=>a[0]-b[0]);
+  for(const [,j] of nearby.slice(0,limit)){
+   const key=Math.min(i,j)+'-'+Math.max(i,j);
+   if(!used.has(key)){used.add(key);edges.push([i,j]);adjacency[i]++;adjacency[j]++;}
+  }
+ }
+ // Walkers travel between spiral neighborhoods carrying a stored message.
+ const movers=Math.min(36,Math.max(4,Math.ceil(g*.65)));
+ for(let i=0;i<movers;i++){
+  const from=i%g,to=(from+1+Math.floor(rand(i,8)*(g-1)))%g;
+  carriers.push({from,to,t:rand(i,9),speed:.13+rand(i,10)*.14,has:false,mask:0,phase:rand(i,11)*TAU});
+ }
+ // Several independent conversations begin in distant parts of the spiral.
+ // Each colored message has its own origin, arrival time and forwarding path.
+ signalCount=n<=300?3:n<=1000?4:5;
+ for(let k=0;k<signalCount;k++){
+  const origin=Math.floor((k+.23)*g/signalCount)%g;
+  const source=nodes.find(v=>v.group===origin);
+  if(source){source.mask|=1<<k;source.bursts.push({color:k,at:-k*.65});}
+ }
+ document.getElementById('people').textContent=n.toLocaleString('es-CO');
+ document.getElementById('groups').textContent=g;
+ document.getElementById('scenario').textContent=scenarios[n].text;
+ document.getElementById('scale-caption').textContent=n.toLocaleString('es-CO')+' participantes'+(shown<n?' · muestra visual de '+shown.toLocaleString('es-CO')+' nodos':'');
+ canvas.setAttribute('aria-label','Simulación conceptual de '+n+' participantes: pequeños grupos en espiral que se van uniendo al aumentar la participación. Varios mensajes de colores se propagan por enlaces y mediante personas móviles.');
+ buttons.forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.count===n)));
+ document.getElementById('mesh-status').textContent=n<=300?'Comunidades en espiral: la información circula dentro de los grupos y espera a personas que se desplazan entre ellos.':'La espiral se densifica: aparecen conexiones entre comunidades y la información puede cruzar por enlaces o con personas móviles.';
+ render();
+}
+function receive(node,mask){
+ const added=mask&~node.mask;
+ if(!added)return;
+ node.mask|=added;node.informed=true;node.seen=clock;
+ for(let k=0;k<signalCount;k++)if(added&(1<<k))node.bursts.push({color:k,at:clock});
+ if(node.bursts.length>9)node.bursts.splice(0,node.bursts.length-9);
+}
+function advance(dt){
+ clock+=dt;frame++;
+ if(current===2){
+  if(clock>1.5&&!nodes[1].mask)receive(nodes[1],1);
+  if(clock>3.4&&!(nodes[0].mask&2))receive(nodes[0],2);
+  if(clock>3.4&&!(nodes[1].mask&2))receive(nodes[1],2);
+  if(frame%75===0)document.getElementById('mesh-status').textContent='Enlace directo ilustrativo: ambos teléfonos intercambian mensajes cuando están dentro del alcance efectivo.';
+  return;
+ }
+ // Distinct messages advance independently, with different forwarding intervals.
+ // Nodes may receive multiple colors and pass them to different neighbors.
+ for(let k=0;k<signalCount;k++){
+  if(frame%(8+k*3)!==0)continue;
+  const bit=1<<k,transfers=[];
+  for(const [a,b] of edges){
+   if((nodes[a].mask&bit)&&!(nodes[b].mask&bit))transfers.push(b);
+   if((nodes[b].mask&bit)&&!(nodes[a].mask&bit))transfers.push(a);
+  }
+  for(const id of transfers)receive(nodes[id],bit);
+ }
+ // A moving person stores several messages, carries them across a gap,
+ // and exchanges messages with the new neighborhood on arrival.
+ for(const c of carriers){
+  if(c.t<.1)c.mask|=groups[c.from].mask;
+  c.t+=dt*c.speed;
+  if(c.t>=1){
+   const dest=groups[c.to];
+   const fresh=c.mask&~dest.mask;
+   if(fresh){dest.mask|=fresh;dest.seen=clock;dest.bursts.push({color:Math.log2(fresh&-fresh),at:clock});delivered++;}
+   for(const node of nodes)if(node.group===c.to&&c.mask)receive(node,c.mask);
+   c.from=c.to;
+   c.to=(c.from+1+Math.floor(rand(frame+c.from,delivered+4)*(groups.length-1)))%groups.length;
+   c.t=0;c.mask=dest.mask;
+  }
+ }
+ for(const node of nodes){if(node.mask){const group=groups[node.group];const fresh=node.mask&~group.mask;if(fresh){group.mask|=fresh;group.seen=clock;group.bursts.push({color:Math.log2(fresh&-fresh),at:clock});}}}
+ if(frame%75===0){
+  const all=(1<<signalCount)-1;
+  const complete=groups.filter(g=>g.mask===all).length;
+  const active=groups.filter(g=>g.mask!==0).length;
+  document.getElementById('mesh-status').textContent=signalCount+' mensajes de colores diferentes · '+active+' de '+groups.length+' comunidades alcanzadas · '+complete+' recibieron todos. Las señales pueden esperar y reanudarse.';
+ }
+}
+
+function render(){
+ ctx.clearRect(0,0,W,H);ctx.fillStyle='#101f28';ctx.fillRect(0,0,W,H);
+ const grd=ctx.createRadialGradient(500,200,12,500,200,570);grd.addColorStop(0,'#203b46');grd.addColorStop(1,'#101f28');ctx.fillStyle=grd;ctx.fillRect(0,0,W,H);
+ if(current===2){
+  const a=nodes[0],b=nodes[1],pulse=Math.sin(clock*.85)*14;
+  const x1=395-pulse,x2=605+pulse,y=200;
+  ctx.strokeStyle='#7edce622';ctx.lineWidth=1.5;ctx.setLineDash([6,8]);ctx.beginPath();ctx.arc(x1,y,115,0,TAU);ctx.arc(x2,y,115,0,TAU);ctx.stroke();ctx.setLineDash([]);
+  ctx.beginPath();ctx.moveTo(x1,y);ctx.lineTo(x2,y);ctx.strokeStyle='#7edce6aa';ctx.lineWidth=2;ctx.stroke();
+  for(let k=0;k<3;k++){const t=(clock*.23+k/3)%1;const x=x1+(x2-x1)*t;ctx.beginPath();ctx.arc(x,y,3+Math.sin(clock*4+k)*.5,0,TAU);ctx.fillStyle=SIGNALS[k];ctx.fill();}
+  for(const [idx,x] of [[0,x1],[1,x2]]){
+   ctx.beginPath();ctx.arc(x,y,13,0,TAU);ctx.fillStyle=idx?'#b6a0ff':'#d7fb7c';ctx.fill();
+   ctx.beginPath();ctx.arc(x,y,19+Math.sin(clock*3+idx)*3,0,TAU);ctx.strokeStyle=idx?'#b6a0ff77':'#d7fb7c77';ctx.lineWidth=2;ctx.stroke();
+   ctx.fillStyle='#e9f8f5';ctx.font='bold 18px sans-serif';ctx.textAlign='center';ctx.fillText(idx?'Amiga':'Tú',x,y+48);
+  }
+  ctx.fillStyle='#a9c8cb';ctx.font='15px sans-serif';ctx.textAlign='center';ctx.fillText('Enlace directo · distancia ilustrativa',500,75);
+  ctx.fillText('Alcance real variable: depende de los dispositivos y del entorno',500,350);
+  return;
+ }
+ const pos=(node)=>{const g=groups[node.group],w=reduce?0:Math.sin(clock*.65+node.phase)*1.5;return [g.x+node.dx+w,g.y+node.dy+w*.55]};
+ // The spiral remains a web of person-to-person links, not grouped boxes.
+ ctx.lineWidth=.78;
+ for(const [a,b] of edges){const pa=pos(nodes[a]),pb=pos(nodes[b]);
+  const common=nodes[a].mask&nodes[b].mask;
+  ctx.beginPath();ctx.moveTo(...pa);ctx.lineTo(...pb);
+  ctx.strokeStyle=common?'rgba(126,220,230,.39)':'rgba(126,220,230,.20)';ctx.stroke();
+ }
+ // Several differently colored packets pulse simultaneously across the mesh.
+ if(!reduce){
+  const counts=Array(signalCount).fill(0);
+  for(const [a,b] of edges){
+   const am=nodes[a].mask,bm=nodes[b].mask;
+   for(let k=0;k<signalCount;k++){
+    if(counts[k]>=24)continue;
+    const bit=1<<k,forward=!!(am&bit),backward=!!(bm&bit);
+    if(!forward&&!backward)continue;
+    if(forward===backward && (a*13+b*7+k)%19!==0)continue;
+    const pa=pos(nodes[a]),pb=pos(nodes[b]);
+    const from=forward?pa:pb,to=forward?pb:pa;
+    const t=(clock*(.34+.08*k)+rand(a+b,k))%1;
+    const x=from[0]+(to[0]-from[0])*t,y=from[1]+(to[1]-from[1])*t;
+    const glow=2.3+.75*Math.sin(clock*5+k);
+    ctx.beginPath();ctx.arc(x,y,glow+2,0,TAU);ctx.fillStyle=SIGNALS[k]+'22';ctx.fill();
+    ctx.beginPath();ctx.arc(x,y,glow*.58,0,TAU);ctx.fillStyle=SIGNALS[k];ctx.fill();
+    counts[k]++;
+   }
+  }
+ }
+ for(const node of nodes){const [x,y]=pos(node),radius=current<500?2.6:current<1000?2.25:1.65;
+  ctx.beginPath();ctx.arc(x,y,radius,0,TAU);
+  ctx.fillStyle=node.mask?SIGNALS[(node.seed+node.group)%signalCount]:colors[node.group%colors.length];
+  ctx.globalAlpha=node.mask?.98:.73;ctx.fill();ctx.globalAlpha=1;
+  // A newly received message produces its own colored expanding heartbeat.
+  for(const burst of node.bursts){const age=clock-burst.at;if(age<0||age>1.65)continue;
+   const alpha=Math.max(0,.72-age*.43);
+   ctx.beginPath();ctx.arc(x,y,radius+age*7.8,0,TAU);
+   ctx.strokeStyle=SIGNALS[burst.color]+Math.round(alpha*255).toString(16).padStart(2,'0');
+   ctx.lineWidth=1.1;ctx.stroke();
+  }
+ }
+ // Larger ripples indicate the arrival of new messages in a neighborhood.
+ for(const g of groups){for(const burst of g.bursts){const age=clock-burst.at;if(age<0||age>2.2)continue;
+  ctx.beginPath();ctx.arc(g.x,g.y,4+age*13,0,TAU);
+  ctx.strokeStyle=SIGNALS[burst.color]+Math.round(Math.max(0,.35-age*.15)*255).toString(16).padStart(2,'0');
+  ctx.lineWidth=1.15;ctx.stroke();
+ }}
+
+ for(const c of carriers){const a=groups[c.from],b=groups[c.to],t=c.t,x=a.x+(b.x-a.x)*t,y=a.y+(b.y-a.y)*t+Math.sin(t*Math.PI)*Math.sin(c.phase)*8;
+  ctx.beginPath();ctx.arc(x,y,3.5,0,TAU);ctx.fillStyle='#ffbb77';ctx.fill();
+  if(c.mask){for(let k=0;k<signalCount;k++)if(c.mask&(1<<k)){ctx.beginPath();ctx.arc(x,y,6.3+k*2.3+Math.sin(clock*3+c.phase+k)*.5,0,TAU);ctx.strokeStyle=SIGNALS[k];ctx.lineWidth=1.15;ctx.stroke();}}
+ }
+}
+function loop(ts){raf=requestAnimationFrame(loop);if(paused||!visible||reduce){last=ts;return;}const dt=Math.min(.05,(ts-(last||ts))/1000);last=ts;advance(dt);render();}
+buttons.forEach(b=>b.addEventListener('click',()=>init(+b.dataset.count)));
+toggle.addEventListener('click',()=>{paused=!paused;toggle.textContent=paused?'Reanudar movimiento':'Pausar movimiento';toggle.setAttribute('aria-pressed',String(!paused));last=0;});
+document.getElementById('mesh-restart').addEventListener('click',()=>init(current));
+const observer=new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;last=0;},{threshold:.01});observer.observe(canvas);
+init(2);if(reduce){paused=true;toggle.textContent='Iniciar movimiento';toggle.setAttribute('aria-pressed','false');}raf=requestAnimationFrame(loop);
+})();
+</script></body></html>
