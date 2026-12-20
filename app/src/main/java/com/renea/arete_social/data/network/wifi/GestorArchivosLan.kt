@@ -625,28 +625,30 @@ class GestorArchivosLan(
     private suspend fun enviarArchivoEnChunks(
         id: DescargaId, desde: Int, hashEsperado: String, conVentanas: Boolean
     ) {
-        val (miId, destinatarioId, comunidadId, archivoId) = id
-        val descriptor = if (id.foto) null else descriptorGuardado(comunidadId, archivoId)
-            ?.takeIf { it.comunidadId == comunidadId }
-        val publicacion = if (id.foto) {
+        val comunidadId = id.comunidad
+        val archivoId = id.archivo
+        if (id.foto) {
             GestorMuroComunidades.inicializar(context)
-            GestorMuroComunidades.obtenerPublicaciones(comunidadId).firstOrNull {
+            val publicacion = GestorMuroComunidades.obtenerPublicaciones(comunidadId).firstOrNull {
                 val foto = it.fotoLan
                 it.fotoLanLocal && foto != null && foto.esValida() && foto.sha256 == hashEsperado && idFoto(it) == archivoId
             } ?: return
-        } else null
-        val file = when {
-            publicacion != null -> publicacion.imagenUri?.let(AlmacenMediaPerfil::archivoImagenLocal)
-            verificarDescriptor == null -> archivoLocal(comunidadId, archivoId)?.takeIf { it.isFile }
-            else -> descriptor?.let(::archivoPublicado)
-        } ?: return
+            val foto = publicacion.fotoLan ?: return
+            val ruta = publicacion.imagenUri ?: return
+            val bytes = AlmacenMediaPerfil.leerImagenLocal(ruta, foto.tamanoBytes) ?: return
+            if (bytes.size != foto.tamanoBytes || AlmacenMediaPerfil.calcularHashSha256(bytes) != foto.sha256) return
+            enviarTramos(id, desde, hashEsperado, conVentanas, bytes.size.toLong(), foto.sha256) { posicion, cantidad ->
+                bytes.copyOfRange(posicion.toInt(), posicion.toInt() + cantidad)
+            }
+            return
+        }
+        val descriptor = descriptorGuardado(comunidadId, archivoId)?.takeIf { it.comunidadId == comunidadId }
+        val file = if (verificarDescriptor == null) archivoLocal(comunidadId, archivoId)?.takeIf { it.isFile }
+            else descriptor?.let(::archivoPublicado)
+        if (file == null) return
         abrirArchivo(file).use { entrada ->
             val tamano = entrada.size().takeIf { it in 0L..CHUNK_SIZE_BYTES.toLong() * MAX_TOTAL_CHUNKS } ?: return
-            val foto = publicacion?.fotoLan
-            val hash = if (foto != null) {
-                if (tamano != foto.tamanoBytes.toLong() || desde == 0 && hashArchivo(entrada) != foto.sha256) return
-                foto.sha256
-            } else if (verificarDescriptor != null) {
+            val hash = if (verificarDescriptor != null) {
                 if (descriptor == null || descriptor.tamanoBytes != tamano || !descriptorAutorizado(descriptor)) return
                 val firmado = descriptor.descriptor?.sha256 ?: return
                 // Las ventanas siguientes reutilizan el hash firmado; el receptor verifica la copia completa.
@@ -662,31 +664,43 @@ class GestorArchivosLan(
                 }
                 firmado
             } else hashArchivo(entrada)
-            val totalChunks = ((tamano + CHUNK_SIZE_BYTES - 1) / CHUNK_SIZE_BYTES).toInt().coerceAtLeast(1)
-            val inicio = desde.takeIf { hash == hashEsperado && it in 0 until totalChunks } ?: 0
-            val fin = if (conVentanas) minOf(totalChunks, (inicio / TRAMOS_POR_VENTANA + 1) * TRAMOS_POR_VENTANA)
-                else totalChunks
-            val tipo = if (conVentanas) "CHUNK_FILE_V2" else "CHUNK_FILE"
-            entrada.position(inicio.toLong() * CHUNK_SIZE_BYTES)
-            for (i in inicio until fin) {
-                if (miIdProveedor() != miId || !esAutorizado(comunidadId, miId) ||
-                    !esAutorizado(comunidadId, destinatarioId)
-                ) return
-                val chunk = ByteBuffer.allocate(minOf(CHUNK_SIZE_BYTES.toLong(), tamano - entrada.position()).toInt())
+            enviarTramos(id, desde, hashEsperado, conVentanas, tamano, hash) { posicion, cantidad ->
+                entrada.position(posicion)
+                val chunk = ByteBuffer.allocate(cantidad)
                 while (chunk.hasRemaining()) {
                     if (entrada.read(chunk) < 0) throw EOFException("Archivo LAN truncado.")
                 }
-                val base64 = Base64.encodeToString(chunk.array(), Base64.NO_WRAP)
-                val paquete = PaqueteMesh(
-                    id = UUID.randomUUID().toString(),
-                    chatId = id.canal(),
-                    remitenteId = miId,
-                    destinatarioId = destinatarioId,
-                    contenido = "$tipo:$comunidadId:$archivoId:$i:$totalChunks:$hash:$base64",
-                    ttl = if (id.foto) 1 else PaqueteMesh.TTL_POR_DEFECTO
-                )
-                if (!router.enviarPorTransporte(destinatarioId, paquete, SOLO_LAN)) return
+                chunk.array()
             }
+        }
+    }
+
+    private suspend fun enviarTramos(
+        id: DescargaId, desde: Int, hashEsperado: String, conVentanas: Boolean,
+        tamano: Long, hash: String, leer: (Long, Int) -> ByteArray
+    ) {
+        val (miId, destinatarioId, comunidadId, archivoId) = id
+        val totalChunks = ((tamano + CHUNK_SIZE_BYTES - 1) / CHUNK_SIZE_BYTES).toInt().coerceAtLeast(1)
+        val inicio = desde.takeIf { hash == hashEsperado && it in 0 until totalChunks } ?: 0
+        val fin = if (conVentanas) minOf(totalChunks, (inicio / TRAMOS_POR_VENTANA + 1) * TRAMOS_POR_VENTANA)
+            else totalChunks
+        val tipo = if (conVentanas) "CHUNK_FILE_V2" else "CHUNK_FILE"
+        for (i in inicio until fin) {
+            if (miIdProveedor() != miId || !esAutorizado(comunidadId, miId) ||
+                !esAutorizado(comunidadId, destinatarioId)
+            ) return
+            val posicion = i.toLong() * CHUNK_SIZE_BYTES
+            val chunk = leer(posicion, minOf(CHUNK_SIZE_BYTES.toLong(), tamano - posicion).toInt())
+            val base64 = Base64.encodeToString(chunk, Base64.NO_WRAP)
+            val paquete = PaqueteMesh(
+                id = UUID.randomUUID().toString(),
+                chatId = id.canal(),
+                remitenteId = miId,
+                destinatarioId = destinatarioId,
+                contenido = "$tipo:$comunidadId:$archivoId:$i:$totalChunks:$hash:$base64",
+                ttl = if (id.foto) 1 else PaqueteMesh.TTL_POR_DEFECTO
+            )
+            if (!router.enviarPorTransporte(destinatarioId, paquete, SOLO_LAN)) return
         }
     }
 

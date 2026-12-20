@@ -12,7 +12,7 @@ import coil.request.ErrorResult
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
-import com.renea.arete_social.gui.auth.perfil.CargadorFotosBitacora
+import com.renea.arete_social.gui.media.CargadorFotosProtegidas
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -74,8 +74,8 @@ class FotosBitacoraCifradasAndroidTest {
         val bytes = foto()
         val hash = almacen.calcularHashSha256(bytes)
         var cuenta = "a"
-        val cargador = CargadorFotosBitacora(almacen::esArchivoFotoBitacora) { archivo ->
-            almacen.leerFotoBitacoraParaMostrar(archivo, cuenta)
+        val cargador = CargadorFotosProtegidas(almacen::esArchivoFotoProtegida) { archivo ->
+            almacen.leerFotoProtegidaParaMostrar(archivo, cuenta)
         }
         val loader = ImageLoader.Builder(contexto).components {
             add(cargador as Fetcher.Factory<File>)
@@ -96,9 +96,9 @@ class FotosBitacoraCifradasAndroidTest {
             assertTrue(loader.execute(solicitudA) is ErrorResult)
             val archivoB = checkNotNull(almacen.guardarFotoBitacoraRecibida("b", hash, bytes))
             assertFalse(bytes.contentEquals(archivoB.readBytes()))
-            assertArrayEquals(bytes, almacen.leerFotoBitacoraParaMostrar(archivoB, "b"))
+            assertArrayEquals(bytes, almacen.leerFotoProtegidaParaMostrar(archivoB, "b"))
             archivoA.copyTo(archivoB, overwrite = true)
-            assertNull(almacen.leerFotoBitacoraParaMostrar(archivoB, "b"))
+            assertNull(almacen.leerFotoProtegidaParaMostrar(archivoB, "b"))
         } finally {
             loader.shutdown()
             almacen.inicializarConDirectorio(File(contexto.filesDir, "media/perfil"), contexto)
@@ -112,6 +112,35 @@ class FotosBitacoraCifradasAndroidTest {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
             bitmap.recycle()
             it.toByteArray()
+        }
+    }
+
+    @Test
+    fun protegeFotosDelMuralNuevasYLegadasSinCambiarLosBytesQueLeeLan() = runBlocking<Unit> {
+        val contexto = InstrumentationRegistry.getInstrumentation().targetContext
+        val almacen = AlmacenMediaPerfil
+        val carpeta = Files.createTempDirectory(contexto.cacheDir.toPath(), "fotos-mural-").toFile()
+        val bytes = foto()
+        try {
+            almacen.inicializarConDirectorio(carpeta)
+            val legada = File(almacen.guardarFotoMural(bytes))
+            assertArrayEquals(bytes, legada.readBytes())
+
+            almacen.inicializarConDirectorio(carpeta, contexto)
+            val nueva = File(almacen.guardarFotoMural(bytes))
+            assertFalse(bytes.contentEquals(nueva.readBytes()))
+            assertArrayEquals(bytes, almacen.leerImagenLocal(nueva.path, bytes.size))
+            val solicitud = ImageRequest.Builder(contexto).data(legada.path).build()
+            assertTrue(Coil.imageLoader(contexto).execute(solicitud) is SuccessResult)
+            assertFalse(bytes.contentEquals(legada.readBytes()))
+            assertArrayEquals(bytes, almacen.leerImagenLocal(legada.path, bytes.size))
+
+            almacen.borrarFotoMural(legada.path)
+            assertFalse(legada.exists())
+            assertTrue(nueva.exists())
+        } finally {
+            almacen.inicializarConDirectorio(File(contexto.filesDir, "media/perfil"), contexto)
+            carpeta.deleteRecursively()
         }
     }
 }

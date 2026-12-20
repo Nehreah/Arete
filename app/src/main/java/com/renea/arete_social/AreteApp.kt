@@ -5,7 +5,7 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.feature.auth.GestorSesionLocal
-import com.renea.arete_social.gui.auth.perfil.CargadorFotosBitacora
+import com.renea.arete_social.gui.media.CargadorFotosProtegidas
 import org.osmdroid.config.Configuration
 import java.io.File
 
@@ -25,8 +25,8 @@ class AreteApp : Application(), ImageLoaderFactory {
 
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         .components {
-            val cargador = CargadorFotosBitacora(AlmacenMediaPerfil::esArchivoFotoBitacora) { archivo ->
-                AlmacenMediaPerfil.leerFotoBitacoraParaMostrar(archivo, GestorSesionLocal.obtenerUltimoUsuario())
+            val cargador = CargadorFotosProtegidas(AlmacenMediaPerfil::esArchivoFotoProtegida) { archivo ->
+                AlmacenMediaPerfil.leerFotoProtegidaParaMostrar(archivo, GestorSesionLocal.obtenerUltimoUsuario())
             }
             add(cargador as coil.fetch.Fetcher.Factory<File>)
             add(cargador as coil.intercept.Interceptor)

@@ -1,4 +1,4 @@
-package com.renea.arete_social.gui.auth.perfil
+package com.renea.arete_social.gui.media
 
 import android.net.Uri
 import coil.ImageLoader
@@ -14,7 +14,7 @@ import okio.Buffer
 import java.io.File
 import java.io.IOException
 
-internal class CargadorFotosBitacora(
+internal class CargadorFotosProtegidas(
     private val esGestionada: (File) -> Boolean,
     private val leer: (File) -> ByteArray?
 ) : Fetcher.Factory<File>, Interceptor {
@@ -39,7 +39,7 @@ internal class CargadorFotosBitacora(
     override fun create(data: File, options: Options, imageLoader: ImageLoader): Fetcher? {
         if (!esGestionada(data)) return null
         return Fetcher {
-            val bytes = leer(data) ?: throw IOException("No se pudo abrir la foto de Bitácora.")
+            val bytes = leer(data) ?: throw IOException("No se pudo abrir la foto protegida.")
             SourceResult(ImageSource(Buffer().write(bytes), options.context), null, DataSource.MEMORY)
         }
     }
