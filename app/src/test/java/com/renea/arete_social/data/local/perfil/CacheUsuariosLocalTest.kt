@@ -5,6 +5,7 @@ import com.renea.arete_social.domain.model.Usuario
 import com.renea.arete_social.domain.model.Visibilidad
 import com.renea.arete_social.testutils.FakeSharedPreferences
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -37,6 +38,15 @@ class CacheUsuariosLocalTest {
         perfilPrivado = false,
         portada = "https://example.com/portada.jpg"
     )
+
+    @Test
+    fun `sin almacen protegido la cache no lee ni guarda usuarios`() {
+        val sinAlmacen = CacheUsuariosLocal(null)
+        sinAlmacen.guardar(crearUsuario("usr-1"))
+        assertFalse(sinAlmacen.disponible)
+        assertNull(sinAlmacen.obtener("usr-1"))
+        assertEquals(0, sinAlmacen.eliminarCoincidentes { true })
+    }
 
     @Test
     fun `guardar y obtener usuario persiste todos los campos del perfil`() {

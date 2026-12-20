@@ -11,7 +11,7 @@ import kotlinx.serialization.json.Json
  * Guarda perfiles localmente en SharedPreferences sin dependencia de backend externo.
  */
 class CacheUsuariosLocal(
-    private val prefs: SharedPreferences,
+    private val prefs: SharedPreferences?,
     private val reloj: () -> Long = System::currentTimeMillis,
     private val esUsuarioBloqueado: (String) -> Boolean = { false }
 ) : PerfilesLocales {
@@ -22,9 +22,11 @@ class CacheUsuariosLocal(
     }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    val disponible: Boolean get() = prefs != null
 
     @Synchronized
     override fun guardar(usuario: Usuario) {
+        val prefs = prefs ?: return
         if (usuario.id.isBlank() || esUsuarioBloqueado(usuario.id)) return
         val fotoLimpia = AlmacenMediaPerfil.migrarSiEsDataUrl(usuario.foto, esAvatar = true)
         val portadaLimpia = AlmacenMediaPerfil.migrarSiEsDataUrl(usuario.portada, esAvatar = false)
@@ -51,7 +53,7 @@ class CacheUsuariosLocal(
 
     override fun obtener(usuarioId: String): Usuario? {
         if (usuarioId.isBlank() || esUsuarioBloqueado(usuarioId)) return null
-        val texto = prefs.getString(PREFIJO_USUARIO + usuarioId, null) ?: return null
+        val texto = prefs?.getString(PREFIJO_USUARIO + usuarioId, null) ?: return null
         val usuario = runCatching {
             json.decodeFromString(Usuario.serializer(), texto)
         }.getOrNull() ?: return null
@@ -68,6 +70,7 @@ class CacheUsuariosLocal(
 
     @Synchronized
     fun eliminar(usuarioId: String) {
+        val prefs = prefs ?: return
         val clave = PREFIJO_USUARIO + usuarioId
         val orden = prefs.getString(CLAVE_ORDEN, "").orEmpty()
             .split(',')
@@ -81,6 +84,7 @@ class CacheUsuariosLocal(
     /** Borra de la caché todos los perfiles que coincidan con [esMismoUsuario]. */
     @Synchronized
     fun eliminarCoincidentes(esMismoUsuario: (String) -> Boolean): Int {
+        val prefs = prefs ?: return 0
         val claves = clavesCoincidentes(esMismoUsuario)
         if (claves.isEmpty()) return 0
         val idsBorrados = claves.mapTo(mutableSetOf()) { it.removePrefix(PREFIJO_USUARIO) }
@@ -99,7 +103,7 @@ class CacheUsuariosLocal(
             .mapTo(mutableSetOf()) { it.removePrefix(PREFIJO_USUARIO) }
 
     private fun clavesCoincidentes(esMismoUsuario: (String) -> Boolean): List<String> =
-        prefs.all.keys
+        prefs?.all?.keys.orEmpty()
             .filter { it.startsWith(PREFIJO_USUARIO) }
             .filter { clave ->
                 val id = clave.removePrefix(PREFIJO_USUARIO)
@@ -108,6 +112,6 @@ class CacheUsuariosLocal(
 
     @Synchronized
     fun limpiar() {
-        prefs.edit().clear().apply()
+        prefs?.edit()?.clear()?.apply()
     }
 }

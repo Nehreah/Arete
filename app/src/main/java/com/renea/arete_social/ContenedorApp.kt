@@ -111,8 +111,14 @@ class ContenedorApp(private val context: Context) {
         com.renea.arete_social.feature.auth.GestorSesionLocal.obtenerUltimoUsuario()
     }
 
+    private fun abrirCachePrivada(nombre: String) = runCatching {
+        com.renea.arete_social.data.local.prefs.MigracionPreferenciasPrivadas.abrir(context, nombre)
+    }.onFailure {
+        android.util.Log.w("ContenedorApp", "No se pudo abrir la caché cifrada $nombre")
+    }.getOrNull()
+
     val cacheUsuarios = com.renea.arete_social.data.local.perfil.CacheUsuariosLocal(
-        context.applicationContext.getSharedPreferences("antired_usuarios_cache_prefs", Context.MODE_PRIVATE),
+        abrirCachePrivada("antired_usuarios_cache_prefs"),
         esUsuarioBloqueado = ::esUsuarioBloqueadoActual
     )
 
@@ -282,6 +288,7 @@ class ContenedorApp(private val context: Context) {
             amigos = GestorAmistades.amigosIds
         )
     }
+    private val almacenArchivosComunidad = com.renea.arete_social.data.local.media.AlmacenArchivosComunidad(context)
     val repositorioComunidades by lazy {
         RepositorioComunidadesLocalFirst(
             localRepo = communityRepositoryLocal,
@@ -296,7 +303,8 @@ class ContenedorApp(private val context: Context) {
             gestorArchivosLanProveedor = { gestorArchivosLan },
             resolverIdentidad = resolverIdentidad,
             cambiosCuenta = com.renea.arete_social.feature.auth.GestorSesionLocal.usuarioActivo.map { Unit },
-            esUsuarioBloqueado = ::esUsuarioBloqueadoActual
+            esUsuarioBloqueado = ::esUsuarioBloqueadoActual,
+            almacenArchivos = almacenArchivosComunidad
         )
     }
 
@@ -401,7 +409,7 @@ class ContenedorApp(private val context: Context) {
 
     // ─── Perfil en texto por Bluetooth: público a cualquiera, privado solo a amistades (sin internet; sin fotos ni PDF) ───
     val cachePerfil = com.renea.arete_social.data.local.perfil.CachePerfilLocal(
-        context.applicationContext.getSharedPreferences("antired_perfil_ble_cache", Context.MODE_PRIVATE),
+        abrirCachePrivada("antired_perfil_ble_cache"),
         // Proveedor de intereses/gustos para la sección GUSTOS del manifiesto v2
         interesesProveedor = {
             com.renea.arete_social.data.local.perfil.GestorInteresesUsuario.intereses.value
@@ -428,7 +436,7 @@ class ContenedorApp(private val context: Context) {
                 descripcion = desc,
                 foto = foto,
                 portada = portada,
-                privado = u?.perfilPrivado ?: false
+                privado = u?.perfilPrivado ?: !cacheUsuarios.disponible
             )
         }
     }
@@ -603,7 +611,8 @@ class ContenedorApp(private val context: Context) {
         miIdProveedor = usuarioIdConFallback,
         esMiembroComunidad = communityMeshSyncManager::esMiembroConAcceso,
         verificarDescriptor = com.renea.arete_social.data.community.DescriptorArchivoComunitario(identityManager)::verificar,
-        paresLanProveedor = ::paresArchivosLan
+        paresLanProveedor = ::paresArchivosLan,
+        almacenArchivos = almacenArchivosComunidad
     ).also {
         com.renea.arete_social.feature.auth.GestorAmistades.configurarResolver(resolverIdentidad)
         it.iniciar()

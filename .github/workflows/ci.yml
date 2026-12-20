@@ -78,14 +78,14 @@ jobs:
           if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
             BASE_SHA=$(git merge-base HEAD "refs/remotes/origin/$DEFAULT_BRANCH" || true)
           fi
-          if [[ -f docs/arete.apk ]] && { ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git diff --quiet "$BASE_SHA" HEAD -- docs/arete.apk; }; then
+          if [[ -f docs/web/arete.apk ]] && { ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git diff --quiet "$BASE_SHA" HEAD -- docs/web/arete.apk; }; then
             SDK_TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
             version=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+)$/\1/p' app/build.gradle.kts)
             nombre=$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)"$/\1/p' app/build.gradle.kts)
-            bash scripts/verificar-apk-distribucion.sh "$SDK_TOOLS" docs/arete.apk "$version"
+            bash scripts/verificar-apk-distribucion.sh "$SDK_TOOLS" docs/web/arete.apk "$version"
             python3 scripts/miausnake/phase7_check.py .
-            if git cat-file -e "$BASE_SHA:docs/arete.apk" 2>/dev/null; then
-              git show "$BASE_SHA:docs/arete.apk" > "$RUNNER_TEMP/arete-anterior.apk"
+            if git cat-file -e "$BASE_SHA:docs/web/arete.apk" 2>/dev/null; then
+              git show "$BASE_SHA:docs/web/arete.apk" > "$RUNNER_TEMP/arete-anterior.apk"
               anterior=$("$SDK_TOOLS/aapt" dump badging "$RUNNER_TEMP/arete-anterior.apk" | sed -nE "s/^package:.*versionCode='([0-9]+)'.*/\1/p")
               anterior_nombre=$("$SDK_TOOLS/aapt" dump badging "$RUNNER_TEMP/arete-anterior.apk" | sed -nE "s/^package:.*versionName='([^']*)'.*/\1/p")
               # Se acepta mantener o subir versionCode o reiniciar explícitamente

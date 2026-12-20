@@ -51,7 +51,11 @@ class RepositorioUsuariosLocal(
             val portada = GestorSesionLocal.obtenerUltimaPortada() ?: enCache?.portada
             val visibilidad = GestorSesionLocal.obtenerUltimaVisibilidad()
 
-            val usuarioPropio = (enCache ?: Usuario(id = idLocal, nombre = nombre)).copy(
+            val usuarioPropio = (enCache ?: Usuario(
+                id = idLocal,
+                nombre = nombre,
+                perfilPrivado = !cacheUsuariosLocal.disponible
+            )).copy(
                 id = idLocal,
                 nombre = nombre,
                 foto = foto,

@@ -77,4 +77,4 @@ Este documento describe las defensas y los límites de Aréte. La red local no d
 - Caducidad automática de estados y bitácoras efímeras a los 7 días para minimizar la huella de datos persistida.
 - Sanitización de contenido multimedia (límites de tamaño en Base64 e imágenes escaladas para prevenir agotamiento de memoria).
 
-Para conocer el estado de validación y los riesgos todavía abiertos, ver el [índice de auditoría](../auditoria/README.md).
+Para conocer el estado de validación y los riesgos todavía abiertos, ver el [índice de auditoría](auditoria/README.md).

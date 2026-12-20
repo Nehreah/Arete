@@ -1,2 +1,0 @@
-# v223.8 — Biblioteca compartida
-Requiere v223.7. Las definiciones de fotogramas se centralizan en propLibrary de maps.json. Las instancias solo referencian id y coordenadas. El cargador reutiliza imágenes por id durante la carga del mapa. Cinco recursos tecnológicos recuperados de v215; son decorativos, sin nuevas acciones. Posiciones provisionales. No se ha compilado Android. No se añade iluminación localizada en este parche.

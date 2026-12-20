@@ -22,6 +22,11 @@ object AlmacenMediaPerfil : AlmacenFotosBitacora, MediosDelPerfil {
     private const val MAX_BYTES_IMAGEN_LEGADA = 8 * 1024 * 1024
 
     private var directorioBase: File? = null
+    private var cifradoFotosBitacora: CifradoFotosBitacora? = null
+    private val NOMBRE_FOTO_BITACORA =
+        Regex("(?:bitacora_[0-9a-f]{64}_[0-9a-f]{64}\\.[a-z0-9]{1,8}|thumb_bitacora_[0-9a-f]{64}_[0-9a-f]{64}_[0-9a-f]{12}\\.jpg)")
+    private val CARPETA_BITACORA_RECIBIDA = Regex("bitacora_[0-9a-f]{64}")
+    private val NOMBRE_FOTO_BITACORA_RECIBIDA = Regex("[0-9a-f]{64}\\.jpg")
 
     data class ResultadoMedia(
         val rutaArchivo: String,
@@ -31,17 +36,20 @@ object AlmacenMediaPerfil : AlmacenFotosBitacora, MediosDelPerfil {
         val miniaturaBytes: ByteArray
     )
 
+    @Synchronized
     fun inicializar(context: Context) {
         if (directorioBase != null) return
         val dir = File(context.applicationContext.filesDir, "media/perfil")
         if (!dir.exists()) {
             dir.mkdirs()
         }
+        cifradoFotosBitacora = CifradoFotosBitacora(context.applicationContext)
         directorioBase = dir
     }
 
     @androidx.annotation.VisibleForTesting
-    fun inicializarConDirectorio(directorioParaPruebas: File) {
+    fun inicializarConDirectorio(directorioParaPruebas: File, contextoParaCifrado: Context? = null) {
+        cifradoFotosBitacora = contextoParaCifrado?.let { CifradoFotosBitacora(it.applicationContext) }
         directorioBase = directorioParaPruebas
         if (!directorioParaPruebas.exists()) {
             directorioParaPruebas.mkdirs()
@@ -169,22 +177,27 @@ object AlmacenMediaPerfil : AlmacenFotosBitacora, MediosDelPerfil {
         if (archivo.parentFile == recibidos && archivo.name.startsWith(prefijoPortadaEvento(cuenta, evento))) archivo.delete()
     }
 
-    private fun carpetaBitacoraRecibida(cuenta: String): File? = directorioBase?.let {
-        File(it, "recibidos/bitacora_${calcularHashSha256(cuenta.toByteArray(Charsets.UTF_8))}")
-    }
+    private fun carpetaBitacoraRecibida(cuenta: String): File? = runCatching {
+        val base = directorioBase?.canonicalFile ?: return null
+        val carpeta = File(base, "recibidos/bitacora_${calcularHashSha256(cuenta.toByteArray(Charsets.UTF_8))}")
+        carpeta.takeIf { it.canonicalFile == it }
+    }.getOrNull()
 
     fun guardarFotoBitacoraRecibida(cuenta: String, hash: String, bytes: ByteArray): File? {
         if (!calcularHashSha256(bytes).equals(hash, ignoreCase = true)) return null
         val carpeta = carpetaBitacoraRecibida(cuenta) ?: return null
         val archivo = File(carpeta, "${hash.lowercase()}.jpg")
-        escribirAtomicamente(archivo, bytes)
-        return archivo
+        return runCatching {
+            if (archivo.canonicalFile != archivo) return null
+            escribirImagen(archivo, bytes)
+            archivo
+        }.getOrNull()
     }
 
     fun fotoBitacoraRecibida(cuenta: String, hash: String): File? {
         if (hash.length != 64 || !HASH_SAFE_REGEX.matches(hash)) return null
         val carpeta = carpetaBitacoraRecibida(cuenta) ?: return null
-        return File(carpeta, "${hash.lowercase()}.jpg").takeIf { it.isFile }
+        return File(carpeta, "${hash.lowercase()}.jpg").takeIf { archivoImagenLocal(it.path) == it }
     }
 
     fun limpiarBitacoraRecibida(cuenta: String, hashesVigentes: Set<String>) {
@@ -215,7 +228,10 @@ object AlmacenMediaPerfil : AlmacenFotosBitacora, MediosDelPerfil {
         ).flatMap { it.asList() }
         if (!completo) return candidatos.firstOrNull()
         return candidatos.firstOrNull { archivo ->
-            val bytes = runCatching { archivo.readBytes() }.getOrNull() ?: return@firstOrNull false
+            val bytes = if (NOMBRE_FOTO_BITACORA.matches(archivo.name)) {
+                leerImagenLocal(archivo.path, MAX_BYTES_IMAGEN_LEGADA)
+            } else runCatching { archivo.readBytes() }.getOrNull()
+            if (bytes == null) return@firstOrNull false
             calcularHashSha256(bytes).equals(hashSha256, ignoreCase = true)
         }
     }
@@ -248,17 +264,46 @@ object AlmacenMediaPerfil : AlmacenFotosBitacora, MediosDelPerfil {
     /** Abre exclusivamente imágenes de nuestro almacén, nunca ubicaciones indicadas por otro nodo. */
     fun leerImagenLocal(ruta: String, maxBytes: Int): ByteArray? = runCatching {
         val archivo = archivoImagenLocal(ruta) ?: return null
-        if (archivo.length() !in 1L..maxBytes.toLong()) return null
-        archivo.readBytes().takeIf { it.size <= maxBytes && esImagenValida(it) }
+        val alcance = alcanceFotoBitacora(archivo)
+        val maxEnDisco = maxBytes.toLong() + if (alcance != null) CifradoFotosBitacora.SOBRECARGA else 0
+        if (archivo.length() !in 1L..maxEnDisco) return null
+        val bytes = archivo.readBytes()
+        val imagen = if (alcance != null && CifradoFotosBitacora.esCifrado(bytes)) {
+            cifradoFotosBitacora?.leer(alcance, bytes) ?: return null
+        } else bytes
+        imagen.takeIf { it.size <= maxBytes && esImagenValida(it) }
     }.getOrNull()
+
+    fun esArchivoFotoBitacora(archivo: File): Boolean =
+        alcanceFotoBitacora(archivo) != null && archivoImagenLocal(archivo.absolutePath) == archivo
+
+    fun leerFotoBitacoraParaMostrar(archivo: File, cuentaActiva: String?): ByteArray? {
+        if (!esArchivoFotoBitacora(archivo)) return null
+        if (esNombreFotoRecibida(archivo)) {
+            if (archivo.parentFile != cuentaActiva?.let(::carpetaBitacoraRecibida)) return null
+            migrarFotoBitacoraLegada(archivo, archivo.nameWithoutExtension)
+        }
+        return leerImagenLocal(archivo.absolutePath, MAX_BYTES_IMAGEN_LEGADA)
+    }
 
     fun archivoImagenLocal(ruta: String): File? = runCatching {
         val base = directorioBase?.canonicalFile ?: return null
-        val recibidos = File(base, "recibidos").canonicalFile
+        val recibidos = File(base, "recibidos")
         File(ruta.removePrefix("file://")).canonicalFile.takeIf {
-            (it.parentFile == base || it.parentFile == recibidos) && it.isFile
+            val archivoRecibidoPorCuenta = it.parentFile?.parentFile == recibidos && esNombreFotoRecibida(it)
+            (it.parentFile == base || it.parentFile == recibidos || archivoRecibidoPorCuenta) && it.isFile
         }
     }.getOrNull()
+
+    private fun esNombreFotoRecibida(archivo: File): Boolean =
+        NOMBRE_FOTO_BITACORA_RECIBIDA.matches(archivo.name) &&
+            archivo.parentFile?.name?.let(CARPETA_BITACORA_RECIBIDA::matches) == true
+
+    private fun alcanceFotoBitacora(archivo: File): String? = when {
+        esNombreFotoRecibida(archivo) -> "${archivo.parentFile?.name}/${archivo.name}"
+        NOMBRE_FOTO_BITACORA.matches(archivo.name) -> archivo.name
+        else -> null
+    }
 
     fun esImagenValida(bytes: ByteArray): Boolean {
         val opciones = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -294,7 +339,7 @@ object AlmacenMediaPerfil : AlmacenFotosBitacora, MediosDelPerfil {
             val miniaturaBytes = generarMiniaturaBytes(bytesOriginal, maxAncho, maxAlto, calidad)
             val hashMiniatura = calcularHashSha256(miniaturaBytes)
             val archivoMiniatura = File(dir, "thumb_${prefijo}_${hashMiniatura.take(12)}.jpg")
-            escribirAtomicamente(archivoMiniatura, miniaturaBytes)
+            escribirImagen(archivoMiniatura, miniaturaBytes)
             hashMiniatura
         }.getOrNull()
     }
@@ -341,14 +386,17 @@ object AlmacenMediaPerfil : AlmacenFotosBitacora, MediosDelPerfil {
             decodificarDataUrl(fuente) ?: return null
         } else {
             val local = archivoImagenLocal(fuente)?.takeIf { it.parentFile == base } ?: return null
-            if (local.name.startsWith(prefijo)) return local.absolutePath
+            if (local.name.startsWith(prefijo)) {
+                migrarFotoBitacoraLegada(local)
+                return local.absolutePath
+            }
             // Una ruta gestionada por otra cuenta no es una fuente válida.
             if (local.name.startsWith("bitacora_") || local.name.startsWith("thumb_bitacora_")) return null
             val bytesLegados = leerImagenLocal(local.path, MAX_BYTES_IMAGEN_LEGADA) ?: return null
             bytesLegados to local.extension.takeIf { EXT_SAFE_REGEX.matches(it) }.orEmpty().ifEmpty { "jpg" }
         }
         val destino = File(base, "$prefijo${calcularHashSha256(bytes)}.$extension")
-        escribirAtomicamente(destino, bytes)
+        escribirImagen(destino, bytes)
         destino.absolutePath
     }.getOrNull()
 
@@ -393,6 +441,28 @@ object AlmacenMediaPerfil : AlmacenFotosBitacora, MediosDelPerfil {
             if (bytes == null || bytes.size !in 1..MAX_BYTES_IMAGEN_LEGADA || !esImagenValida(bytes)) return@runCatching null
             bytes to ext
         }.getOrNull()
+    }
+
+    private fun migrarFotoBitacoraLegada(archivo: File, hashEsperado: String? = null) {
+        val cifrado = cifradoFotosBitacora ?: return
+        val alcance = alcanceFotoBitacora(archivo) ?: return
+        if (archivo.length() !in 1L..MAX_BYTES_IMAGEN_LEGADA.toLong()) return
+        runCatching {
+            if (CifradoFotosBitacora.esArchivoCifrado(archivo)) return
+            val bytes = archivo.readBytes()
+            if (esImagenValida(bytes) && (hashEsperado == null || calcularHashSha256(bytes) == hashEsperado)) {
+                cifrado.guardar(archivo, alcance, bytes)
+            }
+        }
+    }
+
+    private fun escribirImagen(destino: File, bytes: ByteArray) {
+        val cifrado = cifradoFotosBitacora
+        val alcance = alcanceFotoBitacora(destino)
+        if (cifrado != null && alcance != null) {
+            destino.parentFile?.mkdirs()
+            cifrado.guardar(destino, alcance, bytes)
+        } else escribirAtomicamente(destino, bytes)
     }
 
     private fun escribirAtomicamente(destino: File, bytes: ByteArray) {

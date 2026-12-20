@@ -1,1 +1,0 @@
-Fase 12A: 3983 comprobaciones de simulaci?n, no persistencia y pol?tica de mensajes superadas.

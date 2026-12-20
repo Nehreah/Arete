@@ -11,12 +11,15 @@ import com.renea.arete_social.domain.model.EstadoPerfilSnapshot
 import com.renea.arete_social.domain.model.ManifiestoPerfil
 import com.renea.arete_social.domain.model.ObraPerfilSnapshot
 import com.renea.arete_social.domain.model.SnapshotPerfil
+import com.renea.arete_social.domain.model.VIGENCIA_BITACORA_MS
 import com.renea.arete_social.domain.repository.ResolverPerfiles
 import com.renea.arete_social.testutils.FakeSharedPreferences
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -28,6 +31,32 @@ import java.io.File
 import java.nio.file.Files
 
 class ResolverPerfilesTest {
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun alCargarCuentaRetiraNotasRoomCaducadasSoloDeEsaCuenta() = runTest {
+        val ahora = 1_000_000_000_000L
+        val limite = ahora - VIGENCIA_BITACORA_MS
+        val vencida = PeerBitacoraEntity("vencida", "vecino", "Vencida", fecha = limite, cuentaLocal = "a")
+        val vigente = vencida.copy(estadoId = "vigente", fecha = limite + 1)
+        val deOtraCuenta = vencida.copy(cuentaLocal = "b")
+        fakeSectionDao.insertOrUpdateBitacora(listOf(vencida, vigente, deOtraCuenta))
+
+        var cuenta = "a"
+        val cache = CachePerfilLocal(
+            FakeSharedPreferences(), reloj = { ahora }, peerSectionDao = fakeSectionDao,
+            scope = this, cuentaRecibidosProveedor = { cuenta }
+        )
+        runCurrent()
+        assertEquals(listOf(vigente), fakeSectionDao.getBitacora("vecino", "a"))
+        assertEquals(listOf(deOtraCuenta), fakeSectionDao.getBitacora("vecino", "b"))
+
+        cuenta = "b"
+        cache.actualizarCuentaRecibidos()
+        runCurrent()
+        assertTrue(fakeSectionDao.getBitacora("vecino", "b").isEmpty())
+        assertEquals(listOf(vigente), fakeSectionDao.getBitacora("vecino", "a"))
+    }
 
     private class FakePeerProfileDao : PeerProfileDao {
         val peers = mutableMapOf<String, PeerProfileEntity>()
@@ -99,6 +128,12 @@ class ResolverPerfilesTest {
 
         override suspend fun clearBitacoraCuenta(cuentaLocal: String) {
             bitacora.keys.removeAll { it.first == cuentaLocal }
+        }
+
+        override suspend fun retirarBitacoraCaducada(cuentaLocal: String, limite: Long) {
+            for ((clave, estados) in bitacora) {
+                if (clave.first == cuentaLocal) estados.removeAll { it.fecha <= limite }
+            }
         }
 
         override suspend fun getLibreria(usuarioId: String): List<PeerLibreriaEntity> = libreria[usuarioId].orEmpty()

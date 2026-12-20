@@ -1,7 +1,7 @@
 # Aréte
 
 <p align="center">
-  <img src="docs/assets/icono.png" width="130" alt="Aréte logo" style="border-radius: 28px;"/>
+  <img src="docs/web/assets/icono.png" width="130" alt="Aréte logo" style="border-radius: 28px;"/>
 </p>
 
 <p align="center">
@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://nehreah.github.io/Arete/"><img alt="Sitio Web" src="https://img.shields.io/badge/Sitio%20Web-GitHub%20Pages-941b2c?style=for-the-badge&logo=githubpages&logoColor=white"/></a>
-  <a href="docs/EULA.md"><img alt="Normas y EULA" src="https://img.shields.io/badge/Normas-Adultos%20(%2B18)-orange?style=for-the-badge"/></a>
+  <a href="docs/legal/EULA.md"><img alt="Normas y EULA" src="https://img.shields.io/badge/Normas-Adultos%20(%2B18)-orange?style=for-the-badge"/></a>
   <a href="LICENSE"><img alt="Licencia GPL-3.0" src="https://img.shields.io/badge/Licencia-GPL--3.0-blue?style=for-the-badge"/></a>
 </p>
 
@@ -19,7 +19,7 @@
 
 ## 📥 Descargar la Aplicación (Para tu Celular Android)
 
-La descarga directa está disponible en la [página del proyecto](docs/index.html#descarga) o desde el archivo [`docs/arete.apk`](docs/arete.apk) (compilación release firmada con el certificado de distribución, `versionCode 1`, `versionName Nika`). Si vienes de una compilación anterior de prueba o de una versión con otro `versionCode`, desinstálala antes de instalar esta versión. Desinstalar borra los datos locales y la frase de recuperación restaura la identidad, no el historial.
+La descarga directa está disponible en la [página del proyecto](docs/web/index.html#descarga) o desde el archivo [`docs/web/arete.apk`](docs/web/arete.apk) (compilación release firmada con el certificado de distribución, `versionCode 1`, `versionName Nika`). Si vienes de una compilación anterior de prueba o de una versión con otro `versionCode`, desinstálala antes de instalar esta versión. Desinstalar borra los datos locales y la frase de recuperación restaura la identidad, no el historial.
 
 > ⚠️ **Aviso de Estado del Proyecto**: Esta versión es **Alpha** y **no ha sido lanzada oficialmente**. Se encuentra en desarrollo activo y pruebas comunitarias experimentales.
 
@@ -88,7 +88,7 @@ Frente al desplazamiento infinito (*infinite scroll*) y los algoritmos diseñado
 - 🧑‍💻 **Autoría:** Este proyecto ha sido creado y desarrollado por un **único contribuyente**, **estudiante de Tecnología en Desarrollo de Software**, quien diseñó e implementó la plataforma en estrecha **colaboración con Inteligencia Artificial (IA)**.
 - 🕊️ **Hacia un Proyecto Colectivo y Emancipador:** Aunque comenzó como una iniciativa individual asistida por IA, el objetivo primordial es que Aréte se convierta en un **esfuerzo colectivo, comunitario y emancipador de Software Libre (*Free Software*)**.
 - 🛡️ **100% al Servicio de la Comunidad:** Una red social que existe únicamente para servir a las personas:
-  - **Sin publicidad ni telemetría comercial:** Aréte guarda el historial y las preferencias en el teléfono. Los contactos pueden conservar lo que compartes y los servicios opcionales de red pueden registrar datos de conexión, como explica la [política de privacidad](docs/POLITICA_PRIVACIDAD.md).
+  - **Sin publicidad ni telemetría comercial:** Aréte guarda el historial y las preferencias en el teléfono. Los contactos pueden conservar lo que compartes y los servicios opcionales de red pueden registrar datos de conexión, como explica la [política de privacidad](docs/legal/POLITICA_PRIVACIDAD.md).
   - **Sin la necesidad de un algoritmo:** No existen algoritmos de recomendación opacos diseñados para retenerte artificialmente, provocar polarización o vender publicidad. La comunicación es directa, natural y humana.
   - **Emancipación tecnológica:** Demostrar que una comunidad puede organizarse, expresarse y comunicarse libremente entre pares (*peer-to-peer*), incluso ante cortes de internet, apagones o bloqueos de red.
 
@@ -105,8 +105,8 @@ Para garantizar que Aréte sea un espacio seguro, sano y confiable:
 - 🚩 **Herramientas de reporte y bloqueo:** Si alguien te molesta, puedes bloquearlo con un toque (🚫); desaparecerá del radar y de tus espacios, y se borrarán de tu dispositivo sus datos locales. En comunidades y eventos, el botón de reporte (🚩) guarda el aviso localmente e intenta entregarlo por la red P2P a los administradores o moderadores del espacio correspondiente, que pueden retirar contenido o miembros; en perfiles, mensajes y murales el envío de reportes no está disponible. No existe un servicio central de reportes.
 
 📄 **Documentos completos:**
-- [**📜 Términos de Servicio, EULA y Normas Comunitarias**](docs/EULA.md) · [Versión Web](https://nehreah.github.io/Arete/eula.html)
-- [**🔒 Política de Privacidad Integral**](docs/POLITICA_PRIVACIDAD.md) · [Versión Web](https://nehreah.github.io/Arete/politica_privacidad.html)
+- [**📜 Términos de Servicio, EULA y Normas Comunitarias**](docs/legal/EULA.md) · [Versión Web](https://nehreah.github.io/Arete/eula.html)
+- [**🔒 Política de Privacidad Integral**](docs/legal/POLITICA_PRIVACIDAD.md) · [Versión Web](https://nehreah.github.io/Arete/politica_privacidad.html)
 
 ---
 
@@ -114,16 +114,16 @@ Para garantizar que Aréte sea un espacio seguro, sano y confiable:
 
 Para quienes deseen explorar en detalle el funcionamiento técnico y el diseño del sistema:
 
-- 🗺️ [**Índice General de Documentación**](docs/INDICE.md) — Directorio maestro de todos los documentos.
-- 🏛️ [**Arquitectura Técnica del Sistema**](docs/ARQUITECTURA.md) — Funcionamiento de los protocolos Bluetooth, Wi-Fi LAN y cifrado E2EE v4.
-- 📡 [**Guía Integral de Comunicaciones y Malla Híbrida**](docs/COMUNICACION_MESH.md) — Protocolos BLE GATT, Wi-Fi LAN, pasarelas de enlace y mulas de datos.
-- 🧭 [**Guía Funcional del Sistema**](docs/GUIA_FUNCIONAL.md) — Explicación detallada de salas, radar, cartas y Michi.
+- 🗺️ [**Índice General de Documentación**](docs/README.md) — Directorio maestro de todos los documentos.
+- 🏛️ [**Arquitectura Técnica del Sistema**](docs/arquitectura/ARQUITECTURA.md) — Funcionamiento de los protocolos Bluetooth, Wi-Fi LAN y cifrado E2EE v4.
+- 📡 [**Guía Integral de Comunicaciones y Malla Híbrida**](docs/arquitectura/COMUNICACION_MESH.md) — Protocolos BLE GATT, Wi-Fi LAN, pasarelas de enlace y mulas de datos.
+- 🧭 [**Guía Funcional del Sistema**](docs/guias/GUIA_FUNCIONAL.md) — Explicación detallada de salas, radar, cartas y Michi.
 - 🎨 [**Sistema de Diseño Visual**](docs/diseno/SISTEMA_DISENO.md) — Paleta de colores, tokens tácticos e interfaz visual.
 - 🐱 [**Michi y Pixel Art**](docs/diseno/SISTEMA_MICHI_PIXEL_ART.md) — Especificación de los sprites y animaciones de la mascota.
-- 🖼️ [**Licencia de Recursos Gráficos**](docs/LICENCIA_RECURSOS.md) — Atribución de imágenes, fondos e ilustraciones (CC-BY-4.0 / GPL-3.0).
-- 🤝 [**Guía para Contribuidores**](docs/CONTRIBUTING.md) — Cómo participar y enviar mejoras al proyecto colectivo.
-- 🧪 [**Pruebas y auditoría**](docs/PRUEBAS.md) — Cobertura automatizada y [resultados con dispositivos físicos](docs/auditoria/README.md).
-- 📝 [**Historial de Cambios (Changelog)**](docs/CHANGELOG.md) — Registro de versiones.
+- 🖼️ [**Licencia de Recursos Gráficos**](docs/legal/LICENCIA_RECURSOS.md) — Atribución de imágenes, fondos e ilustraciones (CC-BY-4.0 / GPL-3.0).
+- 🤝 [**Guía para Contribuidores**](docs/proyecto/CONTRIBUTING.md) — Cómo participar y enviar mejoras al proyecto colectivo.
+- 🧪 [**Pruebas y auditoría**](docs/seguridad/PRUEBAS.md) — Cobertura automatizada y [resultados con dispositivos físicos](docs/seguridad/auditoria/README.md).
+- 📝 [**Historial de Cambios (Changelog)**](docs/proyecto/CHANGELOG.md) — Registro de versiones.
 
 ---
 
@@ -147,7 +147,7 @@ Aréte/
 │   │   ├── domain/       # Modelos de datos puros y lógica de negocio
 │   │   ├── feature/      # ViewModels (Salas, Radar, Michi, Cartas, Perfil)
 │   │   └── gui/          # Interfaz de usuario reactiva en Jetpack Compose
-├── docs/                 # Documentación técnica, web de GitHub Pages y APK directo
+├── docs/                 # Documentación organizada por áreas y sitio web (docs/web/)
 ├── fastlane/             # Metadatos para tiendas libres (F-Droid)
 └── gradle/               # Wrapper y catálogo de dependencias
 ```

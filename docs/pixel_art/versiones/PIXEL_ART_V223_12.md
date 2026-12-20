@@ -1,1 +1,0 @@
-v223.12: dos puertas por mapa, retorno bidireccional, posición local recordada durante la sesión, caché LRU compartida de 8 MiB estimados RGBA. Validación Python de conectividad entre puertas en cinco mapas. Sin compilación Android. Animación de puertas y fundido pendientes. Requiere v223.11.

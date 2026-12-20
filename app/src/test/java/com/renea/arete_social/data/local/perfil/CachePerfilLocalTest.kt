@@ -35,6 +35,14 @@ class CachePerfilLocalTest {
         estados = listOf(EstadoPerfilSnapshot("e", "hola", ahora))
     )
 
+    @Test fun `sin preferencias protegidas no guarda ni sirve copias de perfil`() {
+        val cache = CachePerfilLocal(null, cuentaRecibidosProveedor = { "cuenta" })
+        assertFalse(cache.actualizarMiPerfil("cuenta", "Ana", "", privado = true))
+        assertFalse(cache.guardarRecibido(recibido("vecino"), "cuenta"))
+        assertNull(cache.miSnapshot("cuenta"))
+        assertNull(cache.recibido("vecino"))
+    }
+
     @Test fun `mi perfil nuevo es privado por defecto hasta conocer su privacidad`() {
         val c = cache()
         c.actualizarMisEstados("yo", emptyList())
@@ -223,6 +231,36 @@ class CachePerfilLocalTest {
         ahora += CachePerfilLocal.VIGENCIA_RECIBIDO_MS + 1
         assertNull(c.recibido("otra"))
         assertNull(cache().recibido("otra"))
+    }
+
+    @Test fun `al cargar una cuenta se retiran de preferencias solo sus copias caducadas`() {
+        var cuenta = "cuenta-a"
+        fun abrir() = CachePerfilLocal(prefs, reloj = { ahora }, cuentaRecibidosProveedor = { cuenta })
+        val cache = abrir()
+        assertTrue(cache.guardarRecibido(recibido("caducada-a"), cuenta))
+        val claveA = prefs.all.keys.single()
+
+        cuenta = "cuenta-b"
+        assertTrue(cache.guardarRecibido(recibido("caducada-b"), cuenta))
+        val claveB = (prefs.all.keys - claveA).single()
+
+        ahora += 10
+        cuenta = "cuenta-a"
+        assertTrue(cache.guardarRecibido(recibido("vigente"), cuenta))
+        val claveVigente = (prefs.all.keys - setOf(claveA, claveB)).single()
+        assertTrue(cache.actualizarMiPerfil(cuenta, "Ana", "", privado = true))
+        val clavesPropias = prefs.all.keys - setOf(claveA, claveB, claveVigente)
+
+        ahora += CachePerfilLocal.VIGENCIA_RECIBIDO_MS - 5
+        val reabierta = abrir()
+        assertNull(reabierta.recibido("caducada-a"))
+        assertEquals("vigente", reabierta.recibido("vigente")?.nombre)
+        assertEquals("Ana", reabierta.miSnapshot(cuenta)?.nombre)
+        assertEquals(clavesPropias + setOf(claveB, claveVigente), prefs.all.keys)
+
+        cuenta = "cuenta-b"
+        assertNull(reabierta.recibido("caducada-b"))
+        assertEquals(clavesPropias + claveVigente, prefs.all.keys)
     }
 
     @Test fun `se conservan como maximo los mas recientes`() {

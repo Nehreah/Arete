@@ -1,2 +1,0 @@
-# v223.14 — Consolidación
-Base v222 + v223 y v223.1–13, en orden. Puerta experimental: compresión horizontal de la textura compartida sobre umbral oscuro, 180 ms de apertura y cierre; fundido existente de 440 ms. No son fotogramas nuevos. Android no compilado. Pendientes: evoluciones no adultas, animaciones direccionales, validación visual y funcional, interacciones restantes. Los prototipos históricos independientes no se incorporan al motor.

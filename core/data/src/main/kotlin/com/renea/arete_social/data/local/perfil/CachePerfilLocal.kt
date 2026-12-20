@@ -3,6 +3,7 @@ package com.renea.arete_social.data.local.perfil
 import com.renea.arete_social.domain.repository.CopiaDelPerfilPropio
 
 import android.content.SharedPreferences
+import android.util.Log
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.domain.model.CartaResumenP2P
 import com.renea.arete_social.domain.model.ManifiestoPerfil
@@ -25,6 +26,7 @@ import com.renea.arete_social.data.local.room.dao.PeerSectionDao
 import com.renea.arete_social.data.local.room.entity.PeerBitacoraEntity
 import com.renea.arete_social.data.local.room.entity.PeerGustosEntity
 import com.renea.arete_social.data.local.room.entity.PeerLibreriaEntity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -55,7 +57,7 @@ import kotlinx.serialization.json.Json
  * @param publicacionesLegadas Fuente local para reconstruir la bitácora de copias propias anteriores.
  */
 class CachePerfilLocal(
-    private val prefs: SharedPreferences,
+    private val prefs: SharedPreferences?,
     private val reloj: () -> Long = System::currentTimeMillis,
     private val interesesProveedor: (() -> PerfilIntereses)? = null,
     private val cartasEnviadasProveedor: (() -> List<CartaResumenP2P>)? = null,
@@ -84,7 +86,7 @@ class CachePerfilLocal(
     private val escrituraBitacoraRoom = Mutex()
 
     init {
-        if (cuentaRecibidosProveedor != null) {
+        if (cuentaRecibidosProveedor != null && prefs != null) {
             prefs.edit().also { editor ->
                 prefs.all.keys.filter { it.startsWith(PREFIJO_RECIBIDO) }.forEach(editor::remove)
             }.apply()
@@ -101,15 +103,33 @@ class CachePerfilLocal(
     fun actualizarCuentaRecibidos() = synchronized(this) {
         val cuenta = cuentaRecibidosActual()
         if (recibidos.value.cuenta == cuenta) return@synchronized
-        val perfiles = if (cuenta == null) emptyMap() else prefs.all
-            .filterKeys { it.startsWith(prefijoRecibidos(cuenta)) }
-            .mapNotNull { (_, v) -> (v as? String)?.let(::decodificar) }
-            .filterNot(::vencido)
-            .associateBy { it.usuarioId }
+        val perfiles = if (cuenta == null) emptyMap() else cargarRecibidos(cuenta)
         recibidos.value = Recibidos(cuenta, perfiles)
+        if (!cuenta.isNullOrEmpty()) retirarBitacoraCaducadaRoom(cuenta)
+    }
+
+    private fun cargarRecibidos(cuenta: String): Map<String, SnapshotPerfil> {
+        val prefs = prefs ?: return emptyMap()
+        val prefijo = prefijoRecibidos(cuenta)
+        val perfiles = mutableMapOf<String, SnapshotPerfil>()
+        val caducados = mutableListOf<String>()
+        for ((clave, valor) in prefs.all) {
+            if (!clave.startsWith(prefijo)) continue
+            val snapshot = (valor as? String)?.let(::leerJson) ?: continue
+            if (vencido(snapshot)) {
+                caducados.add(clave)
+            } else {
+                perfiles[snapshot.usuarioId] = migrarRutas(snapshot)
+            }
+        }
+        if (caducados.isNotEmpty()) {
+            prefs.edit().also { editor -> caducados.forEach(editor::remove) }.apply()
+        }
+        return perfiles
     }
 
     private fun cuentaAceptada(esperada: String?): String? {
+        if (prefs == null) return null
         actualizarCuentaRecibidos()
         val cuenta = recibidos.value.cuenta ?: return null
         return cuenta.takeIf { cuentaRecibidosProveedor == null || esperada == cuenta }
@@ -117,16 +137,17 @@ class CachePerfilLocal(
 
     private fun vencido(s: SnapshotPerfil) = reloj() - s.actualizadoEn > VIGENCIA_RECIBIDO_MS
 
-    private fun decodificar(texto: String): SnapshotPerfil? =
-        runCatching { json.decodeFromString(SnapshotPerfil.serializer(), texto) }.getOrNull()?.let { s ->
-            val fotoMigrada = AlmacenMediaPerfil.migrarSiEsDataUrl(s.foto, esAvatar = true)
-            val portadaMigrada = AlmacenMediaPerfil.migrarSiEsDataUrl(s.portada, esAvatar = false)
-            s.copy(foto = fotoMigrada, portada = portadaMigrada)
-        }
+    private fun leerJson(texto: String): SnapshotPerfil? =
+        runCatching { json.decodeFromString(SnapshotPerfil.serializer(), texto) }.getOrNull()
 
-    private fun leer(clave: String): SnapshotPerfil? = prefs.getString(clave, null)?.let(::decodificar)
+    private fun migrarRutas(snapshot: SnapshotPerfil): SnapshotPerfil = snapshot.copy(
+        foto = AlmacenMediaPerfil.migrarSiEsDataUrl(snapshot.foto, esAvatar = true),
+        portada = AlmacenMediaPerfil.migrarSiEsDataUrl(snapshot.portada, esAvatar = false)
+    )
 
-    private fun escribir(clave: String, s: SnapshotPerfil) {
+    private fun decodificar(texto: String): SnapshotPerfil? = leerJson(texto)?.let(::migrarRutas)
+
+    private fun escribir(prefs: SharedPreferences, clave: String, s: SnapshotPerfil) {
         prefs.edit().putString(clave, json.encodeToString(SnapshotPerfil.serializer(), s)).apply()
     }
 
@@ -140,9 +161,10 @@ class CachePerfilLocal(
     }
 
     private fun leerSnapshotPropio(miId: String): SnapshotPropio? {
+        val prefs = prefs ?: return null
         val clave = PREFIJO_MIO + miId
         val marca = PREFIJO_BITACORA_VERIFICADA + miId
-        val snapshot = leer(clave) ?: return null
+        val snapshot = prefs.getString(clave, null)?.let(::decodificar) ?: return null
         val ahora = reloj()
         val verificado = prefs.getBoolean(marca, false)
         val vigentes = snapshot.estados.filter { it.ts > ahora - VIGENCIA_BITACORA_MS }
@@ -172,6 +194,7 @@ class CachePerfilLocal(
         reemplazarBitacora: Boolean = false,
         cambio: (SnapshotPerfil) -> SnapshotPerfil
     ): Boolean = synchronized(this) {
+        val prefs = prefs ?: return@synchronized false
         val existente = leerSnapshotPropio(miId)
         val bitacoraPendiente = existente?.bitacoraPendiente == true
         val actual = existente?.snapshot ?: SnapshotPerfil(usuarioId = miId, privado = true)
@@ -506,6 +529,22 @@ class CachePerfilLocal(
         }
     }
 
+    private fun retirarBitacoraCaducadaRoom(cuenta: String) {
+        val dao = peerSectionDao ?: return
+        scope.launch {
+            escrituraBitacoraRoom.withLock {
+                if (cuentaRecibidosActual() != cuenta) return@withLock
+                try {
+                    dao.retirarBitacoraCaducada(cuenta, reloj() - VIGENCIA_BITACORA_MS)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("CachePerfilLocal", "No se pudo retirar la bitácora caducada (${e.javaClass.simpleName})")
+                }
+            }
+        }
+    }
+
     private fun mismoContenidoSeccion(a: SeccionHeader, b: SeccionHeader): Boolean =
         a.tamanoBytes == b.tamanoBytes &&
             a.hashSha256.isNotBlank() &&
@@ -655,10 +694,11 @@ class CachePerfilLocal(
 
     /** Guarda el perfil recibido con la hora de recepción de ESTE dispositivo (no la del emisor). */
     fun guardarRecibido(snapshot: SnapshotPerfil, cuentaEsperada: String? = cuentaRecibidosActual()): Boolean = synchronized(this) {
+        val prefs = prefs ?: return@synchronized false
         val cuenta = cuentaAceptada(cuentaEsperada) ?: return@synchronized false
         val guardado = snapshot.copy(actualizadoEn = reloj())
         val anterior = recibidos.value.perfiles[guardado.usuarioId]
-        escribir(prefijoRecibidos(cuenta) + guardado.usuarioId, guardado)
+        escribir(prefs, prefijoRecibidos(cuenta) + guardado.usuarioId, guardado)
         recibidos.update { it.copy(perfiles = it.perfiles + (guardado.usuarioId to guardado)) }
         limpiarSeccionesRoomSiFaltan(
             usuarioId = guardado.usuarioId,
@@ -673,7 +713,7 @@ class CachePerfilLocal(
         ) {
             limpiarFotosBitacoraRecibidas(cuenta)
         }
-        podar(cuenta)
+        podar(prefs, cuenta)
         true
     }
 
@@ -683,6 +723,7 @@ class CachePerfilLocal(
         mantenerNombre: Boolean = true,
         cuentaEsperada: String? = cuentaRecibidosActual()
     ) = synchronized(this) {
+        val prefs = prefs ?: return@synchronized
         val cuenta = cuentaAceptada(cuentaEsperada) ?: return@synchronized
         val res = resolverIdentidad
         val claves = recibidos.value.perfiles.keys.filter { k ->
@@ -699,7 +740,7 @@ class CachePerfilLocal(
                     perfilVer = previo.perfilVer,
                     actualizadoEn = reloj()
                 )
-                escribir(prefijoRecibidos(cuenta) + clave, revocado)
+                escribir(prefs, prefijoRecibidos(cuenta) + clave, revocado)
                 recibidos.update { it.copy(perfiles = it.perfiles + (clave to revocado)) }
             } else {
                 prefs.edit().remove(prefijoRecibidos(cuenta) + clave).apply()
@@ -845,7 +886,7 @@ class CachePerfilLocal(
         val ids = linkedSetOf<String>()
         recibidos.value.perfiles.keys.filterTo(ids, esMismoUsuario)
         val cuenta = recibidos.value.cuenta ?: cuentaRecibidosActual()
-        if (cuenta != null) {
+        if (cuenta != null && prefs != null) {
             val prefijo = prefijoRecibidos(cuenta)
             prefs.all.keys.asSequence()
                 .filter { it.startsWith(PREFIJO_RECIBIDO) || it.startsWith(prefijo) }
@@ -858,6 +899,7 @@ class CachePerfilLocal(
 
     /** Elimina de la copia recibida todo snapshot que pertenezca a un usuario bloqueado. */
     fun purgarRecibidos(esMismoUsuario: (String) -> Boolean) = synchronized(this) {
+        val prefs = prefs ?: return@synchronized
         val cuenta = recibidos.value.cuenta ?: cuentaRecibidosActual() ?: return@synchronized
         val prefijo = prefijoRecibidos(cuenta)
         val claves = prefs.all.keys.filter { clave ->
@@ -916,7 +958,7 @@ class CachePerfilLocal(
         }
     }
 
-    private fun podar(cuenta: String) {
+    private fun podar(prefs: SharedPreferences, cuenta: String) {
         val vigentes = recibidos.value.perfiles.values.filterNot(::vencido).sortedByDescending { it.actualizadoEn }
         val conservar = vigentes.take(MAX_RECIBIDOS).map { it.usuarioId }.toSet()
         val sobrantes = recibidos.value.perfiles.keys - conservar
@@ -930,18 +972,20 @@ class CachePerfilLocal(
     /** Limpia solo snapshots de terceros al cerrar sesión (conserva el perfil propio por cuenta). */
     fun limpiarRecibidos(cuenta: String? = cuentaRecibidosActual()) = synchronized(this) {
         val prefijo = cuenta?.let(::prefijoRecibidos) ?: return@synchronized
-        val claves = prefs.all.keys.filter { it.startsWith(prefijo) }
-        if (claves.isNotEmpty()) {
-            val ed = prefs.edit()
-            claves.forEach { ed.remove(it) }
-            ed.apply()
+        if (prefs != null) {
+            val claves = prefs.all.keys.filter { it.startsWith(prefijo) }
+            if (claves.isNotEmpty()) {
+                val ed = prefs.edit()
+                claves.forEach { ed.remove(it) }
+                ed.apply()
+            }
         }
         if (recibidos.value.cuenta == cuenta) recibidos.value = Recibidos(cuenta, emptyMap())
         AlmacenMediaPerfil.limpiarBitacoraRecibida(cuenta, emptySet())
     }
 
     fun limpiarTodo() = synchronized(this) {
-        prefs.edit().clear().commit()
+        prefs?.edit()?.clear()?.commit()
         recibidos.value = Recibidos(cuentaRecibidosActual(), emptyMap())
     }
 }

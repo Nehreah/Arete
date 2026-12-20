@@ -1,6 +1,7 @@
 package com.renea.arete_social.data.local.room
 
 import android.content.Context
+import java.io.File
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -268,11 +269,13 @@ abstract class AppLocalDatabase : RoomDatabase() {
 
         fun getInstance(context: Context): AppLocalDatabase {
             return INSTANCE ?: synchronized(this) {
+                val app = context.applicationContext
                 INSTANCE ?: Room.databaseBuilder(
-                    context.applicationContext,
+                    app,
                     AppLocalDatabase::class.java,
-                    DB_NAME
+                    File(app.noBackupFilesDir, DB_NAME).absolutePath
                 )
+                    .openHelperFactory(FabricaRoomCifrado(app, DB_NAME))
                     .addMigrations(
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
                         MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,

@@ -1,1 +1,0 @@
-Fase 10: 4138 comprobaciones JVM del dominio superadas.

@@ -39,6 +39,9 @@ interface PeerSectionDao {
     @Query("DELETE FROM peer_bitacora WHERE cuenta_local = :cuentaLocal")
     suspend fun clearBitacoraCuenta(cuentaLocal: String)
 
+    @Query("DELETE FROM peer_bitacora WHERE cuenta_local = :cuentaLocal AND fecha <= :limite")
+    suspend fun retirarBitacoraCaducada(cuentaLocal: String, limite: Long)
+
     @Transaction
     suspend fun reemplazarBitacora(
         usuarioId: String,

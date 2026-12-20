@@ -1,6 +1,11 @@
 package com.renea.arete_social
 
 import android.app.Application
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
+import com.renea.arete_social.feature.auth.GestorSesionLocal
+import com.renea.arete_social.gui.auth.perfil.CargadorFotosBitacora
 import org.osmdroid.config.Configuration
 import java.io.File
 
@@ -11,12 +16,22 @@ import java.io.File
  * enrutamiento Mesh P2P y criptografía operan directamente en el dispositivo sin
  * depender de servidores centrales ni servicios propietarios.
  */
-class AreteApp : Application() {
+class AreteApp : Application(), ImageLoaderFactory {
     var contenedor: ContenedorApp? = null
         private set
 
     var errorConfiguracion: String? = null
         private set
+
+    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
+        .components {
+            val cargador = CargadorFotosBitacora(AlmacenMediaPerfil::esArchivoFotoBitacora) { archivo ->
+                AlmacenMediaPerfil.leerFotoBitacoraParaMostrar(archivo, GestorSesionLocal.obtenerUltimoUsuario())
+            }
+            add(cargador as coil.fetch.Fetcher.Factory<File>)
+            add(cargador as coil.intercept.Interceptor)
+        }
+        .build()
 
     override fun onCreate() {
         super.onCreate()

@@ -12,6 +12,7 @@ import com.renea.arete_social.domain.model.PublicacionMuro
 import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
 import com.renea.arete_social.data.local.mural.GestorMuroComunidades
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
+import com.renea.arete_social.data.local.media.AlmacenArchivosComunidad
 import com.renea.arete_social.data.mesh.ProteccionMesh
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +31,9 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.RandomAccessFile
+import java.io.EOFException
+import java.nio.ByteBuffer
+import java.nio.channels.SeekableByteChannel
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
@@ -52,7 +56,8 @@ class GestorArchivosLan(
     private val esMiembroComunidad: (suspend (comunidadId: String, usuarioId: String) -> Boolean)? = null,
     private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
     private val verificarDescriptor: ((ArchivoComunidad) -> Boolean)? = null,
-    private val paresLanProveedor: () -> List<String> = { emptyList() }
+    private val paresLanProveedor: () -> List<String> = { emptyList() },
+    private val almacenArchivos: AlmacenArchivosComunidad? = null
 ) {
     companion object {
         private const val TAG = "GestorArchivosLan"
@@ -518,7 +523,8 @@ class GestorArchivosLan(
         for (archivo in GestorMuroComunidades.obtenerArchivos(comunidadId)) {
             if (archivo.comunidadId != comunidadId || !esIdSeguro(archivo.id) || !descriptorAutorizado(archivo)) continue
             val local = archivoPublicado(archivo) ?: continue
-            if (local.length() != archivo.tamanoBytes) continue
+            val tamano = runCatching { abrirArchivo(local).use { it.size() } }.getOrNull()
+            if (tamano != archivo.tamanoBytes) continue
             val ficha = json.encodeToString(archivo.copy(url = ""))
             val bytes = ficha.toByteArray(Charsets.UTF_8).size
             if (baseBytes + bytes > ProteccionMesh.maxBytesContenidoClaro) continue
@@ -578,34 +584,40 @@ class GestorArchivosLan(
 
     private fun archivoPublicado(archivo: ArchivoComunidad): File? {
         val nombre = File(archivo.url).name
-        if (nombre != "${archivo.id}.dat" && nombre != archivo.nombreReplicaLan()) return null
+        if (!archivo.esNombreLocal(nombre)) return null
         return archivoLocal(archivo.comunidadId, archivo.id, nombre)
             ?.takeIf { archivo.url == it.absolutePath && it.isFile }
     }
 
     private fun retirarReplicasAnteriores(destino: File, archivoId: String) {
-        val patron = Regex("${Regex.escape(archivoId)}\\.[0-9a-f]{64}\\.replica\\.dat")
-        destino.parentFile?.listFiles().orEmpty().forEach { anterior ->
-            if (anterior != destino && patron.matches(anterior.name) && anterior.isFile && anterior.canonicalFile == anterior) {
-                anterior.delete()
+        runCatching {
+            val patron = Regex("${Regex.escape(archivoId)}\\.[0-9a-f]{64}\\.replica\\.dat(?:\\.cif)?")
+            destino.parentFile?.listFiles().orEmpty().forEach { anterior ->
+                if (anterior != destino && patron.matches(anterior.name) && anterior.isFile && anterior.canonicalFile == anterior) {
+                    anterior.delete()
+                }
             }
-        }
+        }.onFailure { Log.w(TAG, "No se pudieron retirar las réplicas anteriores (${it.javaClass.simpleName})") }
     }
 
-    private fun hashArchivo(file: File): String {
+    private fun abrirArchivo(file: File): SeekableByteChannel = almacenArchivos?.abrir(file) ?: file.inputStream().channel
+
+    private fun hashArchivo(file: File): String = file.inputStream().channel.use(::hashArchivo)
+
+    private fun hashArchivo(entrada: SeekableByteChannel): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(CHUNK_SIZE_BYTES)
-        file.inputStream().use { entrada ->
-            var total = 0L
-            while (true) {
-                val leidos = entrada.read(buffer)
-                if (leidos < 0) break
-                total += leidos
-                if (total > CHUNK_SIZE_BYTES.toLong() * MAX_TOTAL_CHUNKS) {
-                    throw java.io.IOException("Archivo LAN fuera del límite de tamaño.")
-                }
-                digest.update(buffer, 0, leidos)
+        val buffer = ByteBuffer.allocate(CHUNK_SIZE_BYTES)
+        entrada.position(0)
+        var total = 0L
+        while (true) {
+            val leidos = entrada.read(buffer)
+            if (leidos < 0) break
+            total += leidos
+            if (total > CHUNK_SIZE_BYTES.toLong() * MAX_TOTAL_CHUNKS) {
+                throw java.io.IOException("Archivo LAN fuera del límite de tamaño.")
             }
+            digest.update(buffer.array(), 0, leidos)
+            buffer.clear()
         }
         return digest.digest().toHex()
     }
@@ -628,33 +640,43 @@ class GestorArchivosLan(
             verificarDescriptor == null -> archivoLocal(comunidadId, archivoId)?.takeIf { it.isFile }
             else -> descriptor?.let(::archivoPublicado)
         } ?: return
-        val tamano = file.length().takeIf { it in 0L..CHUNK_SIZE_BYTES.toLong() * MAX_TOTAL_CHUNKS } ?: return
-        val foto = publicacion?.fotoLan
-        val hash = if (foto != null) {
-            if (tamano != foto.tamanoBytes.toLong() || desde == 0 && hashArchivo(file) != foto.sha256) return
-            foto.sha256
-        } else if (verificarDescriptor != null) {
-            if (descriptor == null || descriptor.tamanoBytes != tamano || !descriptorAutorizado(descriptor)) return
-            val firmado = descriptor.descriptor?.sha256 ?: return
-            // Validar al abrir el envío. Las ventanas siguientes reutilizan el hash firmado;
-            // el receptor comprueba de nuevo el archivo completo antes de publicarlo.
-            if ((desde == 0 || hashEsperado != firmado) && hashArchivo(file) != firmado) return
-            firmado
-        } else hashArchivo(file)
-        val totalChunks = ((tamano + CHUNK_SIZE_BYTES - 1) / CHUNK_SIZE_BYTES).toInt().coerceAtLeast(1)
-        val inicio = desde.takeIf { hash == hashEsperado && it in 0 until totalChunks } ?: 0
-        val fin = if (conVentanas) minOf(totalChunks, (inicio / TRAMOS_POR_VENTANA + 1) * TRAMOS_POR_VENTANA)
-            else totalChunks
-        val tipo = if (conVentanas) "CHUNK_FILE_V2" else "CHUNK_FILE"
-        RandomAccessFile(file, "r").use { entrada ->
-            entrada.seek(inicio.toLong() * CHUNK_SIZE_BYTES)
+        abrirArchivo(file).use { entrada ->
+            val tamano = entrada.size().takeIf { it in 0L..CHUNK_SIZE_BYTES.toLong() * MAX_TOTAL_CHUNKS } ?: return
+            val foto = publicacion?.fotoLan
+            val hash = if (foto != null) {
+                if (tamano != foto.tamanoBytes.toLong() || desde == 0 && hashArchivo(entrada) != foto.sha256) return
+                foto.sha256
+            } else if (verificarDescriptor != null) {
+                if (descriptor == null || descriptor.tamanoBytes != tamano || !descriptorAutorizado(descriptor)) return
+                val firmado = descriptor.descriptor?.sha256 ?: return
+                // Las ventanas siguientes reutilizan el hash firmado; el receptor verifica la copia completa.
+                if (desde == 0 || hashEsperado != firmado) {
+                    if (hashArchivo(entrada) != firmado) return
+                    if (file.name.removeSuffix(ArchivoComunidad.SUFIJO_CIFRADO_LOCAL) == descriptor.nombreReplicaLan()) {
+                        synchronized(GestorMuroComunidades) {
+                            if (descriptorGuardado(comunidadId, archivoId) == descriptor && archivoPublicado(descriptor) == file) {
+                                retirarReplicasAnteriores(file, archivoId)
+                            }
+                        }
+                    }
+                }
+                firmado
+            } else hashArchivo(entrada)
+            val totalChunks = ((tamano + CHUNK_SIZE_BYTES - 1) / CHUNK_SIZE_BYTES).toInt().coerceAtLeast(1)
+            val inicio = desde.takeIf { hash == hashEsperado && it in 0 until totalChunks } ?: 0
+            val fin = if (conVentanas) minOf(totalChunks, (inicio / TRAMOS_POR_VENTANA + 1) * TRAMOS_POR_VENTANA)
+                else totalChunks
+            val tipo = if (conVentanas) "CHUNK_FILE_V2" else "CHUNK_FILE"
+            entrada.position(inicio.toLong() * CHUNK_SIZE_BYTES)
             for (i in inicio until fin) {
                 if (miIdProveedor() != miId || !esAutorizado(comunidadId, miId) ||
                     !esAutorizado(comunidadId, destinatarioId)
                 ) return
-                val chunk = ByteArray(minOf(CHUNK_SIZE_BYTES.toLong(), tamano - entrada.filePointer).toInt())
-                entrada.readFully(chunk)
-                val base64 = Base64.encodeToString(chunk, Base64.NO_WRAP)
+                val chunk = ByteBuffer.allocate(minOf(CHUNK_SIZE_BYTES.toLong(), tamano - entrada.position()).toInt())
+                while (chunk.hasRemaining()) {
+                    if (entrada.read(chunk) < 0) throw EOFException("Archivo LAN truncado.")
+                }
+                val base64 = Base64.encodeToString(chunk.array(), Base64.NO_WRAP)
                 val paquete = PaqueteMesh(
                     id = UUID.randomUUID().toString(),
                     chatId = id.canal(),
@@ -765,28 +787,42 @@ class GestorArchivosLan(
                 return
             }
             val replica = esperado?.let { it.nombreReplicaLan() ?: return }
-            val destFile = archivoLocal(id.comunidad, id.archivo, replica ?: "${id.archivo}.dat") ?: return
-            // La cuota del inventario no puede retirar esta ruta entre su publicación y el guardado.
-            synchronized(GestorMuroComunidades) {
-                if (descriptorGuardado(id.comunidad, id.archivo) != vigente) {
+            val cifrar = replica != null && almacenArchivos != null
+            val nombre = (replica ?: "${id.archivo}.dat") + if (cifrar) ArchivoComunidad.SUFIJO_CIFRADO_LOCAL else ""
+            val destFile = archivoLocal(id.comunidad, id.archivo, nombre) ?: return
+            val preparado = if (cifrar) temporal.inputStream().use {
+                checkNotNull(almacenArchivos).preparar(destFile, it, tamano, hash)
+            } else temporal
+            try {
+                if (cifrar && (!esAutorizado(id.comunidad, id.cuenta) || !esAutorizado(id.comunidad, id.peer))) {
                     actualizarProgreso(id.archivoId(), ProgresoArchivoLan.Fallo)
                     return
                 }
-                Files.move(temporal.toPath(), destFile.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-                vigente?.let {
-                    try {
-                        GestorMuroComunidades.guardarArchivo(
-                            id.comunidad, it.copy(url = destFile.absolutePath, tamanoBytes = tamano), confirmarEscritura = true
-                        )
-                    } catch (e: java.io.IOException) {
-                        if (it.url.isBlank() || (replica != null && it.url != destFile.absolutePath)) destFile.delete()
-                        throw e
+                // La cuota del inventario no puede retirar esta ruta entre su publicación y el guardado.
+                synchronized(GestorMuroComunidades) {
+                    if (descriptorGuardado(id.comunidad, id.archivo) != vigente ||
+                        descargasSolicitadas[id] !== descarga || miIdProveedor() != id.cuenta
+                    ) {
+                        actualizarProgreso(id.archivoId(), ProgresoArchivoLan.Fallo)
+                        return
+                    }
+                    Files.move(preparado.toPath(), destFile.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                    vigente?.let {
+                        try {
+                            GestorMuroComunidades.guardarArchivo(
+                                id.comunidad, it.copy(url = destFile.absolutePath, tamanoBytes = tamano), confirmarEscritura = true
+                            )
+                        } catch (e: java.io.IOException) {
+                            if (it.url.isBlank() || (replica != null && it.url != destFile.absolutePath)) destFile.delete()
+                            throw e
+                        }
+                    }
+                    if (replica != null) {
+                        retirarReplicasAnteriores(destFile, id.archivo)
                     }
                 }
-                if (replica != null) {
-                    runCatching { retirarReplicasAnteriores(destFile, id.archivo) }
-                        .onFailure { Log.w(TAG, "No se pudieron retirar las réplicas anteriores (${it.javaClass.simpleName})") }
-                }
+            } finally {
+                if (preparado != temporal) preparado.delete()
             }
             actualizarProgreso(id.archivoId(), ProgresoArchivoLan.Completo)
         } catch (e: Exception) {

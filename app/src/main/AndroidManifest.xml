@@ -83,7 +83,7 @@
         </provider>
 
         <provider
-            android:name=".gui.comunidad.ArchivosComunidadFileProvider"
+            android:name=".data.network.wifi.ArchivosComunidadFileProvider"
             android:authorities="${applicationId}.comunidad.archivos"
             android:exported="false"
             android:grantUriPermissions="true">

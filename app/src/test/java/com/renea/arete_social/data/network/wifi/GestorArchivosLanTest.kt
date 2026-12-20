@@ -369,6 +369,21 @@ class GestorArchivosLanTest {
             assertTrue(otraReplica.isFile)
             assertFalse(replicaAnterior.exists())
             assertEquals(ProgresoArchivoLan.Completo, gestor.observarProgreso(archivo.comunidadId).first()[archivo.id])
+
+            // Simula una versión anterior que quedó en disco después de confirmar el inventario.
+            replicaAnterior.writeText("réplica de una revisión anterior")
+            destino.writeBytes(ByteArray(datos.size))
+            val pedirReplica = "REQ_FILE_V2:comunidad-firmada:informe:0:${descriptor.sha256}"
+            recibir("vecino", pedirReplica)
+            assertTrue(replicaAnterior.isFile)
+            assertFalse(solicitudes.any { it.second.startsWith("CHUNK_FILE_V2:") })
+
+            destino.writeBytes(datos)
+            recibir("vecino", pedirReplica)
+            assertEquals(2, solicitudes.count { it.second.startsWith("CHUNK_FILE_V2:") })
+            assertFalse(replicaAnterior.exists())
+            assertTrue(otraReplica.isFile)
+            assertEquals("original o legado", legado.readText())
         } finally {
             gestor.detener()
         }

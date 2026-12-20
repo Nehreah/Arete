@@ -32,8 +32,14 @@ data class ArchivoComunidad(
     fun nombreReplicaLan(): String? =
         descriptor?.sha256?.takeIf(HASH_REPLICA::matches)?.let { "$id.$it.replica.dat" }
 
+    fun esNombreLocal(nombre: String): Boolean {
+        val base = nombre.removeSuffix(SUFIJO_CIFRADO_LOCAL)
+        return base == "$id.dat" || base == nombreReplicaLan()
+    }
+
     companion object {
         const val MAX_BYTES = 54_000_000
+        const val SUFIJO_CIFRADO_LOCAL = ".cif"
         private val HASH_REPLICA = Regex("[0-9a-f]{64}")
     }
 }

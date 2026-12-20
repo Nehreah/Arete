@@ -354,8 +354,7 @@ class GestorPerfilMediaBle(
         if (!puedeServirMedio(hashSha256, remitente)) return null
         // Solo responder con medios PROPIOS (nunca caché recibida de terceros) y <= 50 KB
         val archivo = AlmacenMediaPerfil.obtenerMediaPropiaSeguraBle(hashSha256) ?: return null
-        val bytes = runCatching { archivo.readBytes() }.getOrNull() ?: return null
-        return bytes.takeIf { it.isNotEmpty() }
+        return AlmacenMediaPerfil.leerImagenLocal(archivo.path, 50 * 1024)
     }
 
     private suspend fun enviarTrozos(

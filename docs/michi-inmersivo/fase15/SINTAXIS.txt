@@ -1,9 +1,0 @@
-Sintaxis OK: app/src/main/java/com/renea/arete_social/feature/tamagotchi/brain/MichiStoragePolicy.kt
-Sintaxis OK: app/src/main/java/com/renea/arete_social/feature/tamagotchi/data/PetRepositoryLocal.kt
-Sintaxis OK: app/src/main/java/com/renea/arete_social/feature/tamagotchi/viewmodel/PetViewModel.kt
-Sintaxis OK: app/src/main/java/com/renea/arete_social/gui/tamagotchi/MichiPersonalityStore.kt
-Sintaxis OK: app/src/main/java/com/renea/arete_social/gui/tamagotchi/MichiRoutineStore.kt
-Sintaxis OK: app/src/main/java/com/renea/arete_social/gui/tamagotchi/MichiChatDialog.kt
-Sintaxis OK: app/src/main/java/com/renea/arete_social/gui/tamagotchi/MichiMemoryDialog.kt
-Sintaxis OK: app/src/main/java/com/renea/arete_social/gui/tamagotchi/PixelHabitatBackground.kt
-Sintaxis OK: tools/michi-inmersivo/Check15.kt

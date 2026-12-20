@@ -1,2 +1,0 @@
-# v223.6
-Aplicar sobre v223.5. Cama, rascador y terminal llaman a las acciones existentes tras llegar a una casilla adyacente. Se conservan condiciones del dock y permisos del propietario. Huella de dos casillas horizontales alineada al dibujo. Objetos decorativos permiten acercamiento sin acción. No incluye comedero ni fuente. Sin compilación Android; probar cancelación, llegada y permisos en dispositivo.

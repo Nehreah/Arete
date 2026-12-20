@@ -6,8 +6,6 @@ import androidx.core.content.FileProvider
 import com.renea.arete_social.domain.model.ArchivoComunidad
 import java.io.File
 
-class ArchivosComunidadFileProvider : FileProvider()
-
 private val ID_ARCHIVO = Regex("[a-zA-Z0-9_-]{1,64}")
 
 internal fun archivoComunitarioLocal(context: Context, comunidadId: String, archivo: ArchivoComunidad): File? {
@@ -22,7 +20,7 @@ internal fun archivoComunitarioLocal(context: Context, comunidadId: String, arch
         val canonico = local.canonicalFile
         canonico.takeIf {
             it.parentFile == directorio && it.isFile &&
-                (it.name == "${archivo.id}.dat" || it.name == archivo.nombreReplicaLan())
+                archivo.esNombreLocal(it.name)
         }
     }.getOrNull()
 }

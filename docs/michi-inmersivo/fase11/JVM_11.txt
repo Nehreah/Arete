@@ -1,1 +1,0 @@
-Fase 11: 7703 comprobaciones JVM de filtrado, vigencia, selecci?n y no persistencia superadas.

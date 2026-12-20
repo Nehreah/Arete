@@ -31,6 +31,8 @@ dependencies {
     api(libs.androidx.room.runtime)
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.security.crypto)
+    implementation(libs.sqlcipher.android)
+    implementation(libs.tink.android)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.process)
     testImplementation(libs.junit)

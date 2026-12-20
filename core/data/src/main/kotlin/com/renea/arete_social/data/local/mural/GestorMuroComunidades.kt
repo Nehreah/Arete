@@ -403,7 +403,9 @@ object GestorMuroComunidades {
         if (archivo.comunidadId != comunidadId || !ID_ARCHIVO_LAN.matches(comunidadId) ||
             !ID_ARCHIVO_LAN.matches(archivo.id)
         ) return null
-        val nombre = archivo.nombreReplicaLan() ?: return null
+        val replica = archivo.nombreReplicaLan() ?: return null
+        val nombre = File(archivo.url).name
+        if (nombre != replica && nombre != replica + ArchivoComunidad.SUFIJO_CIFRADO_LOCAL) return null
         val contexto = contextoArchivos ?: return null
         return runCatching {
             val base = File(contexto.filesDir.canonicalFile, "media/comunidades")

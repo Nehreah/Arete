@@ -52,7 +52,8 @@ class RepositorioComunidadesLocalFirst(
     private val gestorArchivosLanProveedor: (() -> com.renea.arete_social.data.network.wifi.GestorArchivosLan?)? = null,
     private val resolverIdentidad: com.renea.arete_social.domain.repository.ResolverIdentidad? = null,
     private val cambiosCuenta: Flow<Unit> = flowOf(Unit),
-    private val esUsuarioBloqueado: (String) -> Boolean = { false }
+    private val esUsuarioBloqueado: (String) -> Boolean = { false },
+    private val almacenArchivos: com.renea.arete_social.data.local.media.AlmacenArchivosComunidad? = null
 ) : RepositorioComunidades {
 
 
@@ -997,7 +998,8 @@ class RepositorioComunidadesLocalFirst(
         check(dir.canonicalFile == dir.absoluteFile && (dir.isDirectory || dir.mkdirs() || dir.isDirectory)) {
             "No se pudo crear el directorio de archivos."
         }
-        val destino = java.io.File(dir, "$fileId.dat")
+        val sufijo = if (almacenArchivos != null) ArchivoComunidad.SUFIJO_CIFRADO_LOCAL else ""
+        val destino = java.io.File(dir, "$fileId.dat$sufijo")
         val archivo = DescriptorArchivoComunitario(identityManager).firmar(ArchivoComunidad(
             id = fileId,
             comunidadId = comunidadId,
@@ -1008,11 +1010,14 @@ class RepositorioComunidadesLocalFirst(
             tamanoBytes = bytes.size.toLong(),
             autorNombre = autorNombre.filterNot(Char::isISOControl).take(120)
         ), bytes)
-        val temporal = java.io.File.createTempFile("carga-", ".tmp", dir)
+        val temporal = almacenArchivos?.preparar(destino, bytes.inputStream(), archivo.tamanoBytes, checkNotNull(archivo.descriptor).sha256)
+            ?: java.io.File.createTempFile("carga-", ".tmp", dir)
         try {
-            java.io.FileOutputStream(temporal).use { salida ->
-                salida.write(bytes)
-                salida.fd.sync()
+            if (almacenArchivos == null) {
+                java.io.FileOutputStream(temporal).use { salida ->
+                    salida.write(bytes)
+                    salida.fd.sync()
+                }
             }
             java.nio.file.Files.move(temporal.toPath(), destino.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
             try {
