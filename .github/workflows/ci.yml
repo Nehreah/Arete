@@ -116,7 +116,7 @@ jobs:
 
       - name: Publicar resultados de pruebas unitarias si fallan
         if: failure() && steps.pruebas-unitarias.outcome == 'failure'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: resultados-pruebas-unitarias
           path: '**/build/test-results/**/TEST-*.xml'
@@ -126,7 +126,7 @@ jobs:
 
       - name: Publicar reporte de Lint
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lint-report
           path: app/build/reports/lint-results-debug.html
