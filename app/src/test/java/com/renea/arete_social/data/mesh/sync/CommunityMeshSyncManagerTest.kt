@@ -6,14 +6,18 @@ import com.renea.arete_social.data.local.room.AppLocalDatabase
 import com.renea.arete_social.data.local.room.dao.CommunityDao
 import com.renea.arete_social.data.local.room.dao.LedgerDao
 import com.renea.arete_social.data.local.room.entity.LedgerOperationEntity
+import com.renea.arete_social.data.local.room.entity.CommunityEntity
+import com.renea.arete_social.data.identity.IdentityManager
 import com.renea.arete_social.data.protocol.OperationEnvelope
 import com.renea.arete_social.domain.mesh.MessageRouter
 import com.renea.arete_social.domain.mesh.PaqueteMesh
+import com.renea.arete_social.domain.repository.ResolverIdentidad
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
+import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -104,6 +108,50 @@ class CommunityMeshSyncManagerTest {
                 paquete.contenido.startsWith(CommunityMeshSyncManager.PREFIX_SUMMARY)
             })
         }
+    }
+
+    @Test
+    fun altaPublicaVinculaLaCuentaDeRedConLaIdentidadDeMiembro() = runTest(testDispatcher) {
+        val ik = "04" + "ab".repeat(64)
+        val cuenta = "usuario-local-miembro"
+        val firma = "cd".repeat(64)
+        val identidad = mockk<IdentityManager>()
+        every { identidad.verifyWithPublicKey(any(), any(), any()) } returns false
+        every {
+            identidad.verifyWithPublicKey(
+                any(),
+                match { it.decodeToString() == "ARETE-COMUNIDAD-MEMBRESIA|alta|$communityIdHex|$cuenta|$ik" },
+                any()
+            )
+        } returns true
+        val resolver = mockk<ResolverIdentidad>(relaxed = true)
+        coEvery { communityDao.getCommunity(communityIdHex) } returns
+            CommunityEntity(communityIdHex, "Comunidad", "", "dueño", tipo = "ABIERTA")
+        coEvery { communityDao.getMember(communityIdHex, any()) } returns null
+        val gestor = CommunityMeshSyncManager(
+            database = database,
+            messageRouter = messageRouter,
+            miUsuarioIdProveedor = { "local-user-123" },
+            ioDispatcher = testDispatcher,
+            resolverIdentidad = resolver,
+            identidadMuro = identidad
+        )
+        val anuncio = PaqueteMesh(
+            id = "alta",
+            chatId = "${CommunityMeshSyncManager.CHAT_PREFIX}$communityIdHex",
+            remitenteId = cuenta,
+            contenido = "${CommunityMeshSyncManager.PREFIX_MEMBER_JOIN}$communityIdHex|$ik|MEMBER|ACTIVE||$firma"
+        )
+
+        gestor.procesarPaqueteMesh(anuncio.copy(remitenteId = "otra-cuenta"))
+        coVerify(exactly = 0) { communityDao.upsertMember(any()) }
+
+        gestor.procesarPaqueteMesh(anuncio)
+        verify { resolver.registrarVinculo(cuenta, ik) }
+        coVerify(exactly = 1) {
+            communityDao.upsertMember(match { it.authorIkHex == ik && it.status == "ACTIVE" && it.role == "MEMBER" })
+        }
+        assertEquals(CommunityMeshSyncManager.SyncEvent.MiembrosActualizados(communityIdHex), gestor.eventosSincronizacion.first())
     }
 
     @Test

@@ -21,7 +21,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class CicloSincronizacionComunidadesTest {
     @Test
-    fun consumeSoloElCanalComunitarioYAnunciaInventarioYMiembrosAlConectar() = runTest {
+    fun consumeSoloElCanalComunitarioYReconciliaInventarioMiembrosYPublicacionesAlConectar() = runTest {
         val fixture = Fixture(backgroundScope)
         val id = "ab".repeat(32)
         val paquetes = fixture.paquetes
@@ -43,7 +43,9 @@ class CicloSincronizacionComunidadesTest {
             fixture.sync.reintentarEntregasPrivadas()
             fixture.repositorio.getAllCommunities()
             fixture.sync.emitirResumenInventario(match { it.contentEquals(ByteArray(32) { 0xab.toByte() }) })
+            fixture.sync.reanunciarMembresiaPropia(match { it.communityIdHex == id })
             fixture.sync.emitirTodosLosMiembros(id)
+            fixture.sync.emitirTodasLasPublicaciones(id)
         }
     }
 

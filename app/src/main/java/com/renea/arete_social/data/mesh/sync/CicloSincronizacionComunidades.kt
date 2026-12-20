@@ -38,7 +38,9 @@ internal class CicloSincronizacionComunidades(
                         for (comunidad in repositorio.getAllCommunities()) {
                             val id = comunidad.communityIdHex
                             sync.emitirResumenInventario(id.hexToByteArray())
+                            sync.reanunciarMembresiaPropia(comunidad)
                             sync.emitirTodosLosMiembros(id)
+                            sync.emitirTodasLasPublicaciones(id)
                         }
                     }
                 }

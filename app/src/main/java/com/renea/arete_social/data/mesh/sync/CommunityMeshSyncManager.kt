@@ -97,7 +97,10 @@ class CommunityMeshSyncManager(
     val eventosSincronizacion: SharedFlow<SyncEvent> = _eventosSincronizacion.asSharedFlow()
 
     override val cambiosDelListado = eventosSincronizacion.mapNotNull { evento ->
-        Unit.takeIf { evento is SyncEvent.OperacionesRecibidas || evento is SyncEvent.AvatarActualizado }
+        Unit.takeIf {
+            evento is SyncEvent.OperacionesRecibidas || evento is SyncEvent.AvatarActualizado ||
+                evento is SyncEvent.MiembrosActualizados
+        }
     }
 
     override fun cambiosDelDetalle(comunidadId: String) = eventosSincronizacion.mapNotNull { evento ->
@@ -115,6 +118,13 @@ class CommunityMeshSyncManager(
     override fun anunciarMiembrosYPublicaciones(comunidadId: String) {
         emitirTodosLosMiembros(comunidadId)
         emitirTodasLasPublicaciones(comunidadId)
+        val local = miUsuarioIdProveedor() ?: return
+        scope.launch {
+            val comunidad = database.communityDao().getCommunity(comunidadId) ?: return@launch
+            reanunciarMembresiaPropia(comunidad)
+            val origen = usuarioConocidoDeIk(comunidad.ownerIkHex) ?: return@launch
+            if (origen != local) solicitarAvatarPendiente(comunidadId, local, origen)
+        }
     }
 
     // G-01: Cola de operaciones pendientes cuando se detecta un salto de secuencia (Gap Repair)
@@ -586,11 +596,43 @@ class CommunityMeshSyncManager(
                 for (c in comunidades) {
                     if (clavesEpoca != null && !esPublica(c)) continue
                     emitirResumenInventario(c.communityIdHex.hexToByteArray())
+                    reanunciarMembresiaPropia(c)
                     emitirTodosLosMiembros(c.communityIdHex)
                     emitirTodasLasPublicaciones(c.communityIdHex)
                 }
             }
         }
+    }
+
+    internal suspend fun reanunciarMembresiaPropia(comunidad: CommunityEntity) {
+        if (!esPublica(comunidad) || comunidad.isDissolved) return
+        val cuenta = miUsuarioIdProveedor() ?: return
+        val ik = miIkHexSeguro().ifBlank { cuenta }
+        val dao = database.communityDao()
+        val miembro = dao.getMember(comunidad.communityIdHex, ik)
+            ?: dao.getMember(comunidad.communityIdHex, cuenta)
+            ?: return
+        when (miembro.status) {
+            "ACTIVE" -> emitirUnionMiembro(comunidad.communityIdHex, miembro.authorIkHex, miembro.role)
+            "INACTIVE" -> emitirSalidaMiembro(comunidad.communityIdHex, miembro.authorIkHex)
+        }
+    }
+
+    private fun pruebaMembresia(dominio: String, comunidad: String, usuario: String, ik: String): ByteArray =
+        "ARETE-COMUNIDAD-MEMBRESIA|$dominio|$comunidad|$usuario|$ik".toByteArray(Charsets.UTF_8)
+
+    private fun firmarMembresia(dominio: String, comunidad: String, usuario: String, ik: String): String? {
+        val identidad = identidadMuro ?: return null
+        if (!ik.equals(miIkHexSeguro(), ignoreCase = true)) return null
+        return identidad.signWithIk(pruebaMembresia(dominio, comunidad, usuario, ik)).toHex()
+    }
+
+    private fun verificarMembresia(dominio: String, comunidad: String, usuario: String, ik: String, firma: String?): Boolean {
+        val identidad = identidadMuro ?: return false
+        if (firma == null || firma.length !in 16..160 || ik.length != 130) return false
+        return runCatching {
+            identidad.verifyWithPublicKey(ik.hexToByteArray(), pruebaMembresia(dominio, comunidad, usuario, ik), firma.hexToByteArray())
+        }.getOrDefault(false)
     }
 
     /**
@@ -606,12 +648,14 @@ class CommunityMeshSyncManager(
         val remitenteId = miUsuarioIdProveedor() ?: return
         scope.launch {
             runCatching {
-                val nombreLimpio = nombre?.replace("|", " ")?.replace(";", " ") ?: ""
+                val nombreLimpio = nombre?.replace("|", " ")?.replace(";", " ")?.take(64).orEmpty()
+                val prueba = firmarMembresia("alta", communityIdHex, remitenteId, authorIkHex)
                 val paquete = PaqueteMesh(
                     id = UUID.randomUUID().toString(),
                     chatId = "$CHAT_PREFIX$communityIdHex",
                     remitenteId = remitenteId,
-                    contenido = "$PREFIX_MEMBER_JOIN$communityIdHex|$authorIkHex|$role|$status|$nombreLimpio"
+                    contenido = "$PREFIX_MEMBER_JOIN$communityIdHex|$authorIkHex|$role|$status|$nombreLimpio" +
+                        (prueba?.let { "|$it" } ?: "")
                 )
                 enviarComunidad(paquete)
             }
@@ -625,11 +669,12 @@ class CommunityMeshSyncManager(
         val remitenteId = miUsuarioIdProveedor() ?: return
         scope.launch {
             runCatching {
+                val prueba = firmarMembresia("baja", communityIdHex, remitenteId, authorIkHex)
                 val paquete = PaqueteMesh(
                     id = UUID.randomUUID().toString(),
                     chatId = "$CHAT_PREFIX$communityIdHex",
                     remitenteId = remitenteId,
-                    contenido = "$PREFIX_MEMBER_LEAVE$communityIdHex|$authorIkHex"
+                    contenido = "$PREFIX_MEMBER_LEAVE$communityIdHex|$authorIkHex" + (prueba?.let { "|$it" } ?: "")
                 )
                 enviarComunidad(paquete)
             }
@@ -1010,7 +1055,7 @@ class CommunityMeshSyncManager(
     /**
      * Solicita a los pares mesh cercanos que anuncien sus comunidades locales.
      */
-    fun solicitarDescubrimientoComunidades() {
+    override fun solicitarDescubrimientoComunidades() {
         val remitenteId = miUsuarioIdProveedor() ?: return
         scope.launch {
             runCatching {
@@ -1128,6 +1173,9 @@ class CommunityMeshSyncManager(
                         val base64 = paquete.contenido.removePrefix(PREFIX_SUMMARY)
                         val summaryBytes = Base64.decode(base64, Base64.NO_WRAP)
                         val remoteSummary = CommunitySyncProtocol.deserializeSummary(summaryBytes)
+                        if (!remoteSummary.communityIdHex.equals(communityIdHex, ignoreCase = true)) {
+                            return@withContext false
+                        }
 
                         val localHead = database.ledgerDao().getOwnerHead(communityIdHex)
                         val existeLocalmente = localHead != null
@@ -1230,9 +1278,9 @@ class CommunityMeshSyncManager(
                             else -> ResultadoComunidadRelay.RESUELTO
                         })
 
-                        _eventosSincronizacion.emit(
-                            SyncEvent.OperacionesRecibidas(communityIdHex, opsInsertadas)
-                        )
+                        if (opsInsertadas > 0) {
+                            _eventosSincronizacion.emit(SyncEvent.OperacionesRecibidas(communityIdHex, opsInsertadas))
+                        }
                         val comunidad = database.communityDao().getCommunity(communityIdHex)
                         if (opsInsertadas > 0 && comunidad != null && !comunidad.isDissolved &&
                             (esPublica(comunidad) || esMiembroAutorizado(communityIdHex, remitenteId, comunidad, soloAdmin = false))
@@ -1267,7 +1315,10 @@ class CommunityMeshSyncManager(
                                 val comunidad = database.communityDao().getCommunity(cIdHex)
                                 if (comunidad != null) {
                                     if (!esPublica(comunidad) && clavesEpoca != null) return@withContext true
-                                    val esAutoAnuncio = paquete.remitenteId.equals(memberIk, ignoreCase = true) ||
+                                    val vinculoConfirmado = esPublica(comunidad) && verificarMembresia(
+                                        "alta", cIdHex, paquete.remitenteId, memberIk, parts.getOrNull(5)
+                                    )
+                                    val esAutoAnuncio = vinculoConfirmado || paquete.remitenteId.equals(memberIk, ignoreCase = true) ||
                                         resolverIdentidad?.mismoUsuario(paquete.remitenteId, memberIk) == true
                                     val esAdminRemitente = esMiembroAutorizado(cIdHex, paquete.remitenteId, comunidad, soloAdmin = true)
                                     if (!esAutoAnuncio && !esAdminRemitente) {
@@ -1283,7 +1334,7 @@ class CommunityMeshSyncManager(
                                     }
                                     val safeRole = if (comunidad.ownerIkHex.equals(memberIk, ignoreCase = true)) {
                                         "OWNER"
-                                    } else if (miembroActual != null && miembroActual.role in listOf("OWNER", "ADMIN")) {
+                                    } else if (miembroActual != null && miembroActual.role in listOf("OWNER", "LEADER", "ADMIN")) {
                                         miembroActual.role
                                     } else {
                                         if (esAdminRemitente && proposedRole in setOf("MODERATOR", "MEMBER")) proposedRole else "MEMBER"
@@ -1297,15 +1348,28 @@ class CommunityMeshSyncManager(
                                         "ACTIVE"
                                     }
 
-                                    database.communityDao().upsertMember(
-                                        CommunityMemberEntity(
-                                            communityIdHex = cIdHex,
-                                            authorIkHex = memberIk,
-                                            role = safeRole,
-                                            status = safeStatus,
-                                            joinedAtOwnerSeq = miembroActual?.joinedAtOwnerSeq ?: 0L
+                                    if (vinculoConfirmado) registrarUsuarioParaIk(memberIk, paquete.remitenteId)
+                                    if (miembroActual == null || miembroActual.role != safeRole || miembroActual.status != safeStatus) {
+                                        database.communityDao().upsertMember(
+                                            CommunityMemberEntity(
+                                                communityIdHex = cIdHex,
+                                                authorIkHex = memberIk,
+                                                role = safeRole,
+                                                status = safeStatus,
+                                                joinedAtOwnerSeq = miembroActual?.joinedAtOwnerSeq ?: 0L
+                                            )
                                         )
-                                    )
+                                        _eventosSincronizacion.emit(SyncEvent.MiembrosActualizados(cIdHex))
+                                        if (safeStatus == "ACTIVE" && esPublica(comunidad)) {
+                                            enviarPorMalla(PaqueteMesh(
+                                                id = UUID.randomUUID().toString(),
+                                                chatId = paquete.chatId,
+                                                remitenteId = remitenteId,
+                                                destinatarioId = paquete.remitenteId,
+                                                contenido = PREFIX_POSTS_REQ
+                                            ))
+                                        }
+                                    }
                                     if (rawNombre != null) {
                                         val cleanNombre = rawNombre.take(64)
                                         runCatching {
@@ -1321,10 +1385,9 @@ class CommunityMeshSyncManager(
                                             )
                                         }
                                     }
-                                    _eventosSincronizacion.emit(SyncEvent.MiembrosActualizados(cIdHex))
-
-                                    // Responder con la lista completa de miembros conocidos para sincronizar bidireccionalmente
-                                    emitirTodosLosMiembros(cIdHex, destinatarioId = paquete.remitenteId)
+                                    if (comunidad.ownerIkHex.equals(memberIk, ignoreCase = true)) {
+                                        solicitarAvatarPendiente(cIdHex, remitenteId, paquete.remitenteId)
+                                    }
                                 }
                             }
                         }
@@ -1341,10 +1404,15 @@ class CommunityMeshSyncManager(
                                 val comunidad = database.communityDao().getCommunity(cIdHex)
                                 if (comunidad != null && !esPublica(comunidad) && clavesEpoca != null) return@withContext true
                                 val remitente = paquete.remitenteId
-                                val esAutoBaja = remitente.equals(memberIk, ignoreCase = true) ||
+                                val vinculoConfirmado = comunidad?.let(::esPublica) == true &&
+                                    verificarMembresia("baja", cIdHex, remitente, memberIk, parts.getOrNull(2))
+                                val esAutoBaja = vinculoConfirmado || remitente.equals(memberIk, ignoreCase = true) ||
                                     resolverIdentidad?.mismoUsuario(remitente, memberIk) == true
                                 val esAdmin = comunidad != null && esMiembroAutorizado(cIdHex, remitente, comunidad, soloAdmin = true)
                                 if (esAutoBaja || esAdmin) {
+                                    if (database.communityDao().getMember(cIdHex, memberIk)?.status != "ACTIVE") {
+                                        return@withContext true
+                                    }
                                     database.communityDao().updateMemberStatus(cIdHex, memberIk, "INACTIVE")
                                     _eventosSincronizacion.emit(SyncEvent.MiembrosActualizados(cIdHex))
                                 } else {
@@ -1952,6 +2020,7 @@ class CommunityMeshSyncManager(
 
         _eventosSincronizacion.emit(SyncEvent.OperacionesRecibidas(communityIdHex, ops.size))
         _eventosSincronizacion.emit(SyncEvent.MiembrosActualizados(communityIdHex))
+        solicitarAvatarPendiente(communityIdHex, miUsuarioId, paquete.remitenteId)
 
         val localHead = database.ledgerDao().getOwnerHead(communityIdHex)
         val req = CommunitySyncProtocol.InventoryRequest(

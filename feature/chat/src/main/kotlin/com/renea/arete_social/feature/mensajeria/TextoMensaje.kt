@@ -78,25 +78,37 @@ object TextoMensaje {
     fun vistaPrevia(contenido: String, esPropio: Boolean = false, descifrado: String? = null): String {
         val base = descifrado ?: contenido
         traducirProtocolo(base, esPropio)?.let { return it }
-        return when {
-            base.startsWith("[VOZ_PTT:") -> "🎙️ Mensaje de voz"
-            base.startsWith("[SENAL_") -> "📹 Videollamada"
-            base.startsWith("[NOTIF_") -> "Notificación"
-            descifrado == null && parecePayloadCifrado(base) -> CIFRADO_NO_DISPONIBLE
-            else -> base.replace("\n", " ").trim().take(60)
+        if (descifrado == null && parecePayloadCifrado(base)) return CIFRADO_NO_DISPONIBLE
+        return when (val decodificado = CodecContenidoChat.decodificar(base)) {
+            is ContenidoChat.ReferenciaEvento -> "📅 Evento: ${decodificado.titulo}"
+            is ContenidoChat.ReferenciaComunidad -> "🏛️ Comunidad: ${decodificado.nombre}"
+            is ContenidoChat.ReferenciaMultimedia -> if (decodificado.esVideo) "🎬 Vídeo" else "📷 Foto"
+            is ContenidoChat.VozPtt -> "🎙️ Mensaje de voz"
+            is ContenidoChat.Desconocido -> "🧩 Contenido compartido"
+            is ContenidoChat.Texto -> when {
+                base.startsWith("[SENAL_") -> "📹 Videollamada"
+                base.startsWith("[NOTIF_") -> "Notificación"
+                else -> CodecContenidoChat.truncarGrafemas(base.replace("\n", " ").trim(), 60)
+            }
         }
     }
 
     /** Texto para la burbuja del chat. Mismo criterio que la vista previa, sin recortar. */
     fun textoBurbuja(visible: String, esPropio: Boolean): String {
         traducirProtocolo(visible, esPropio)?.let { return it }
-        return when {
-            visible.startsWith("[VOZ_PTT:") -> "🎙️ Transmisión de voz (Walkie-Talkie)"
-            visible.startsWith("[SENAL_LLAMADA_INICIAR:") -> "📹 Videollamada 1-a-1 iniciada"
-            visible.startsWith("[SENAL_LLAMADA_ACEPTADA:") -> "📹 Videollamada conectada"
-            visible.startsWith("[SENAL_LLAMADA_COLGADA:") -> "📵 Videollamada finalizada"
-            parecePayloadCifrado(visible) -> CIFRADO_NO_DISPONIBLE
-            else -> visible
+        if (parecePayloadCifrado(visible)) return CIFRADO_NO_DISPONIBLE
+        return when (val decodificado = CodecContenidoChat.decodificar(visible)) {
+            is ContenidoChat.ReferenciaEvento -> "📅 Evento: ${decodificado.titulo}"
+            is ContenidoChat.ReferenciaComunidad -> "🏛️ Comunidad: ${decodificado.nombre}"
+            is ContenidoChat.ReferenciaMultimedia -> if (decodificado.esVideo) "🎬 Vídeo compartido" else "📷 Foto compartida"
+            is ContenidoChat.VozPtt -> "🎙️ Transmisión de voz (Walkie-Talkie)"
+            is ContenidoChat.Desconocido -> "🧩 Contenido compatible con una versión más reciente"
+            is ContenidoChat.Texto -> when {
+                visible.startsWith("[SENAL_LLAMADA_INICIAR:") -> "📹 Videollamada 1-a-1 iniciada"
+                visible.startsWith("[SENAL_LLAMADA_ACEPTADA:") -> "📹 Videollamada conectada"
+                visible.startsWith("[SENAL_LLAMADA_COLGADA:") -> "📵 Videollamada finalizada"
+                else -> visible
+            }
         }
     }
 }

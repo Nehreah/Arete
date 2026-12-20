@@ -73,14 +73,14 @@ fun AreteBottomBar(
     val scheme = MaterialTheme.colorScheme
     val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
     val esOscuro = neon.isDark
-    val formaBarra = RoundedCornerShape(22.dp)
-    val fondoBarra = if (esOscuro) neon.surfaceDeep.copy(alpha = 0.96f) else scheme.surface
+    val formaBarra = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    val fondoBarra = if (esOscuro) neon.surfaceDeep.copy(alpha = 0.98f) else scheme.surface
     val bordeBarra = if (esOscuro) {
-        androidx.compose.ui.graphics.Brush.linearGradient(
+        androidx.compose.ui.graphics.Brush.horizontalGradient(
             listOf(neon.neonRed.copy(alpha = 0.45f), neon.borderSubtle, neon.accent.copy(alpha = 0.45f))
         )
     } else {
-        androidx.compose.ui.graphics.Brush.linearGradient(
+        androidx.compose.ui.graphics.Brush.horizontalGradient(
             listOf(scheme.outline.copy(alpha = 0.22f), scheme.outline.copy(alpha = 0.22f))
         )
     }
@@ -88,26 +88,21 @@ fun AreteBottomBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .shadow(elevation = 8.dp, shape = formaBarra)
+            .clip(formaBarra)
+            .background(fondoBarra)
+            .border(1.dp, bordeBarra, formaBarra)
             .navigationBarsPadding()
-            .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .shadow(elevation = 8.dp, shape = formaBarra)
-                .clip(formaBarra)
-                .background(fondoBarra)
-                .border(1.dp, bordeBarra, formaBarra)
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
-                    .selectableGroup(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
                 TabsPrincipales.forEach { tab ->
                     val seleccionado = tab == tabActual
                     val colorIcono by animateColorAsState(
@@ -160,7 +155,6 @@ fun AreteBottomBar(
                     }
                 }
             }
-        }
     }
 }
 

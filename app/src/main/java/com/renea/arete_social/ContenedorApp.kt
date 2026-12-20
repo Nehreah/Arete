@@ -40,6 +40,7 @@ import com.renea.arete_social.data.local.moderacion.RepositorioModeracionLocal
 import com.renea.arete_social.data.local.mural.GestorMuroComunidades
 import com.renea.arete_social.domain.crypto.CifradorE2ee
 import com.renea.arete_social.domain.mesh.MessageRouter
+import com.renea.arete_social.domain.model.FeatureFlags
 import com.renea.arete_social.domain.repository.RepositorioMensajes
 import com.renea.arete_social.data.identity.GestorResolverIdentidad
 import com.renea.arete_social.domain.util.hexToByteArray
@@ -596,7 +597,8 @@ class ContenedorApp(private val context: Context) {
         verificarEventoCompleto = { ik, datos, firma ->
             runCatching { identityManager.verifyWithPublicKey(ik.hexToByteArray(), datos, firma.hexToByteArray()) }.getOrDefault(false)
         },
-        reportes = reportesComunidad
+        reportes = reportesComunidad,
+        usuariosLocales = routerMesh::usuariosConectadosLocalmente
     ).also { gestor ->
         gestor.iniciar()
         // Conectar la señal mesh → señal reactiva del repositorio → refresco de UI.
@@ -615,6 +617,33 @@ class ContenedorApp(private val context: Context) {
         almacenArchivos = almacenArchivosComunidad
     ).also {
         com.renea.arete_social.feature.auth.GestorAmistades.configurarResolver(resolverIdentidad)
+        it.iniciar()
+    }
+
+    val gestorMediaChatLan: ChatMediaLan? = if (FeatureFlags.CHAT_FOTOS || FeatureFlags.CHAT_VIDEO_LAN) {
+        crearGestorMediaChatLan()
+    } else {
+        null
+    }
+
+    private fun crearGestorMediaChatLan() = com.renea.arete_social.data.network.wifi.GestorMediaChatLan(
+        context = context.applicationContext,
+        router = messageRouter,
+        miIdProveedor = usuarioIdConFallback,
+        mismoUsuario = { a, b -> resolverIdentidad.mismoUsuario(a, b) },
+        estaBloqueado = ::esUsuarioBloqueadoActual,
+        esParticipanteChat = { chatId, uid ->
+            val miId = usuarioIdConFallback() ?: return@GestorMediaChatLan false
+            val dmDest = runCatching { mensajes.obtenerDestinatarioChatDirecto(chatId, miId) }.getOrNull()
+            if (dmDest != null) {
+                resolverIdentidad.mismoUsuario(uid, dmDest)
+            } else {
+                val com = runCatching { repositorioComunidades.listarComunidades().firstOrNull { it.chatId == chatId } }.getOrNull()
+                com != null && communityMeshSyncManager.esMiembroConAcceso(com.id, uid)
+            }
+        },
+        paresLanProveedor = ::paresArchivosLan
+    ).also {
         it.iniciar()
     }
 

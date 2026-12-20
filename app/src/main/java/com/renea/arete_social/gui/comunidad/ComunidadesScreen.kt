@@ -51,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -262,15 +263,25 @@ private fun ComunidadesContenido(
         salas.filter { it.tipo != TipoSala.EVENTO && it.chatId in visibilidadPorChat }
     }
 
-    // Cargar eventos del usuario para la pestaña 1 (Eventos)
-    var misEventos by remember { mutableStateOf<List<Evento>>(emptyList()) }
-    var cargandoEventos by remember { mutableStateOf(false) }
+    // Cargar eventos del usuario y guardados/compartidos para la pestaña 1 (Eventos)
+    var misEventos by remember(usuarioId) { mutableStateOf<List<Evento>>(emptyList()) }
+    var eventosGuardados by remember(usuarioId) { mutableStateOf<List<Evento>>(emptyList()) }
+    var cargandoEventos by remember(usuarioId) { mutableStateOf(false) }
+    val scopeEventos = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(pestanaActiva, usuarioId) {
-        if (pestanaActiva == 1 && usuarioId.isNotBlank() && contenedor != null) {
-            cargandoEventos = true
+        if (usuarioId.isNotBlank() && contenedor != null) {
+            cargandoEventos = pestanaActiva == 1
             runCatching {
                 contenedor.repositorioEventos.listarMisEventos(usuarioId)
             }.onSuccess { misEventos = it }
+            if (pestanaActiva == 1) {
+                runCatching {
+                    contenedor.repositorioEventos.listarEventosGuardados(usuarioId)
+                }.onSuccess { guardados ->
+                    val idsPropios = misEventos.map { it.id }.toSet()
+                    eventosGuardados = guardados.filterNot { it.id in idsPropios }
+                }
+            }
             cargandoEventos = false
         }
     }
@@ -410,9 +421,11 @@ private fun ComunidadesContenido(
                             onVerComunidad = onComunidadSeleccionada,
                             onVerEvento = onVerEvento,
                             listaComunidades = comunidades,
+                            listaEventos = misEventos,
                             salas = salas,
                             regionDestacadaChatId = regionDestacadaChatId,
                             visibilidadPorChat = visibilidadPorChat,
+                            gestorMediaChat = contenedor.gestorMediaChatLan,
                             onVolverAlMapa = {
                                 chatActivoId = null
                                 chatActivoTitulo = null
@@ -432,12 +445,12 @@ private fun ComunidadesContenido(
                                 modifier = Modifier.size(32.dp)
                             )
                         }
-                    } else if (misEventos.isEmpty()) {
+                    } else if (misEventos.isEmpty() && eventosGuardados.isEmpty()) {
                         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             item { ParcheInfoCard(R.drawable.ui_parche_event, "Tus eventos de parche",
                                 "Explora eventos, únete a planes y coordina desde el chat grupal.") }
                             item { AreteIllustratedEmptyState(R.drawable.ui_parche_calendar, "Aún no tienes eventos activos",
-                                "Explora los eventos en el radar o únete a uno para participar en su chat grupal.") }
+                                "Explora los eventos en el radar o abre un evento compartido para guardarlo aquí.") }
                         }
                     } else {
                         LazyColumn(
@@ -446,31 +459,72 @@ private fun ComunidadesContenido(
                         ) {
                             item { ParcheInfoCard(R.drawable.ui_parche_event, "Tus eventos de parche",
                                 "Coordina con otras personas desde el chat grupal.") }
-                            item {
-                                Text(
-                                    text = "CHATS DE TUS EVENTOS",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.sp,
-                                    modifier = Modifier.padding(bottom = 2.dp)
-                                )
-                            }
-                            items(misEventos, key = { it.id }) { evento ->
-                                ItemEventoParche(
-                                    evento = evento,
-                                    onEntrarChat = {
-                                        if (contenedor != null) {
-                                            chatActivoId = evento.chatId
-                                            chatActivoTitulo = "Chat: ${evento.nombre}"
-                                        } else {
-                                            onSeleccionarChat(evento.chatId, "Chat: ${evento.nombre}")
+                            if (misEventos.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        text = "CHATS DE TUS EVENTOS",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.sp,
+                                        modifier = Modifier.padding(bottom = 2.dp)
+                                    )
+                                }
+                                items(misEventos, key = { it.id }) { evento ->
+                                    ItemEventoParche(
+                                        evento = evento,
+                                        onEntrarChat = {
+                                            if (contenedor != null) {
+                                                chatActivoId = evento.chatId
+                                                chatActivoTitulo = "Chat: ${evento.nombre}"
+                                            } else {
+                                                onSeleccionarChat(evento.chatId, "Chat: ${evento.nombre}")
+                                            }
+                                        },
+                                        onVerDetalle = {
+                                            onVerEvento?.invoke(evento.id)
                                         }
-                                    },
-                                    onVerDetalle = {
-                                        onVerEvento?.invoke(evento.id)
+                                    )
+                                }
+                            }
+                            if (eventosGuardados.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        text = "GUARDADOS / COMPARTIDOS",
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 1.sp,
+                                        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
+                                    )
+                                }
+                                items(eventosGuardados, key = { "saved:${it.id}" }) { evento ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        ItemEventoParche(
+                                            evento = evento,
+                                            onEntrarChat = {
+                                                onVerEvento?.invoke(evento.id)
+                                            },
+                                            onVerDetalle = {
+                                                onVerEvento?.invoke(evento.id)
+                                            }
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                val repo = contenedor?.repositorioEventos ?: return@TextButton
+                                                scopeEventos.launch {
+                                                    runCatching { repo.quitarEventoGuardado(usuarioId, evento.id) }
+                                                        .onSuccess {
+                                                            eventosGuardados = eventosGuardados.filterNot { it.id == evento.id }
+                                                        }
+                                                }
+                                            },
+                                            modifier = Modifier.align(Alignment.End)
+                                        ) {
+                                            Text("Quitar de guardados", fontSize = 11.sp)
+                                        }
                                     }
-                                )
+                                }
                             }
                         }
                     }
@@ -500,9 +554,11 @@ private fun ComunidadesContenido(
                             onVerComunidad = onComunidadSeleccionada,
                             onVerEvento = onVerEvento,
                             listaComunidades = comunidades,
+                            listaEventos = misEventos,
                             salas = salas,
                             regionDestacadaChatId = regionDestacadaChatId,
                             visibilidadPorChat = visibilidadPorChat,
+                            gestorMediaChat = contenedor.gestorMediaChatLan,
                             onVolverAlMapa = {
                                 chatActivoId = null
                                 chatActivoTitulo = null

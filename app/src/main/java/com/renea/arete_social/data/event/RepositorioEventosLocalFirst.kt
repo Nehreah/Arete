@@ -6,6 +6,7 @@ import com.renea.arete_social.data.local.room.AppLocalDatabase
 import com.renea.arete_social.data.local.room.entity.EventEntity
 import com.renea.arete_social.data.local.room.entity.EventParticipantEntity
 import com.renea.arete_social.data.local.room.entity.EventRsvpEntity
+import com.renea.arete_social.data.local.room.entity.SavedEventEntity
 import com.renea.arete_social.domain.model.EstadoSolicitudAsistencia
 import com.renea.arete_social.domain.model.Evento
 import com.renea.arete_social.domain.model.ParticipanteEvento
@@ -68,6 +69,7 @@ class RepositorioEventosLocalFirst(
     private val eventDao = database.eventDao()
     private val participantDao = database.eventParticipantDao()
     private val rsvpDao get() = database.eventRsvpDao()
+    private val savedEventDao get() = database.savedEventDao()
 
     // Señal reactiva: se emite cada vez que un evento cambia localmente (crea/actualiza/elimina),
     // incluidos los que llegan vía mesh P2P. MapaViewModel y ComunidadDetalleViewModel se suscriben
@@ -456,6 +458,30 @@ class RepositorioEventosLocalFirst(
         } ?: emptyList()
 
         return (locales + remotos.filterNot { bloqueado(it.creadorId) }).distinctBy { it.id }
+    }
+
+    override suspend fun guardarEventoCompartido(usuarioId: String, eventoId: String, origenChatId: String?) {
+        if (usuarioId.isBlank() || eventoId.isBlank() || bloqueado(usuarioId)) return
+        val visible = obtenerPorId(eventoId) ?: return
+        val cuenta = cuentaRsvp(usuarioId)
+        savedEventDao.upsertSavedEvent(
+            SavedEventEntity(
+                usuarioId = cuenta,
+                eventoId = visible.id,
+                origenChatId = origenChatId
+            )
+        )
+    }
+
+    override suspend fun quitarEventoGuardado(usuarioId: String, eventoId: String) {
+        if (usuarioId.isBlank() || eventoId.isBlank()) return
+        savedEventDao.deleteSavedEvent(cuentaRsvp(usuarioId), eventoId)
+    }
+
+    override suspend fun listarEventosGuardados(usuarioId: String): List<Evento> {
+        if (usuarioId.isBlank() || bloqueado(usuarioId)) return emptyList()
+        val ids = savedEventDao.getSavedEventIds(cuentaRsvp(usuarioId))
+        return ids.mapNotNull { id -> obtenerPorId(id) }.distinctBy { it.id }
     }
 
     override suspend fun eventosPublicosEnZona(zona: ZonaRegional, desdeMillis: Long, limite: Int): List<Evento> {

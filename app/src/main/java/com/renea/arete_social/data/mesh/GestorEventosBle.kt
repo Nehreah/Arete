@@ -52,11 +52,13 @@ class GestorEventosBle(
     private val esMiembroComunidad: suspend (String, String) -> Boolean = { _, _ -> false },
     private val firmarEventoCompleto: ((ByteArray) -> String)? = null,
     private val verificarEventoCompleto: ((String, ByteArray, String) -> Boolean)? = null,
-    private val reportes: RepositorioReportesComunidadLocal? = null
+    private val reportes: RepositorioReportesComunidadLocal? = null,
+    private val usuariosLocales: () -> List<String> = { emptyList() }
 ) {
     private val TAG = "GestorEventosBle"
     private var job: Job? = null
     private var jobRsvp: Job? = null
+    private var jobParesLocales: Job? = null
     private val avisoRsvp = Channel<Unit>(Channel.CONFLATED)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val ultimaRespuestaPorPeer = ConcurrentHashMap<String, Long>()
@@ -91,7 +93,9 @@ class GestorEventosBle(
         val isCancelled: Boolean = false,
         /** Timestamp del momento de emisión (no del evento). Siempre avanza con cada `emitirResumenEventos()`.
          *  Permite al receptor detectar actualizaciones aunque `version` y `updatedAtMs` no cambien. */
-        val emittedAtMs: Long = 0L
+        val emittedAtMs: Long = 0L,
+        val organizerIkHex: String? = null,
+        val pruebaRutaOrganizador: String? = null
     )
 
     @Serializable
@@ -172,6 +176,9 @@ class GestorEventosBle(
                 withTimeoutOrNull(REINTENTO_RSVP_MS) { avisoRsvp.receive() }
             }
         }
+        jobParesLocales = scope.launch {
+            router.peersLocalesConectados.filter { it > 0 }.collect { emitirResumenEventos() }
+        }
     }
 
     fun detener() {
@@ -179,6 +186,8 @@ class GestorEventosBle(
         job = null
         jobRsvp?.cancel()
         jobRsvp = null
+        jobParesLocales?.cancel()
+        jobParesLocales = null
         portadas.clear()
     }
 
@@ -186,6 +195,15 @@ class GestorEventosBle(
      * Emite el inventario de eventos locales disponibles para sincronizar con pares cercanos.
      */
     fun emitirResumenEventos(destinatarioDirecto: String? = null) {
+        emitirResumen(destinatarioDirecto, soloRestringidos = false)
+        if (destinatarioDirecto == null) {
+            usuariosLocales().forEach { usuario ->
+                emitirResumen(usuario, soloRestringidos = true)
+            }
+        }
+    }
+
+    private fun emitirResumen(destinatarioDirecto: String?, soloRestringidos: Boolean) {
         val miId = miIdProveedor() ?: return
         if (destinatarioDirecto != null) reintentarRsvp()
         scope.launch {
@@ -200,12 +218,18 @@ class GestorEventosBle(
                 }
                 val eventos = disponibles.filter { evento ->
                     if (destinatarioDirecto == null) evento.privacy.esVisibilidadEventoPublica()
-                    else puedeAcceder(evento, destinatarioDirecto)
+                    else (!soloRestringidos || !evento.privacy.esVisibilidadEventoPublica()) &&
+                        puedeAcceder(evento, destinatarioDirecto)
                 }
                 if (eventos.isEmpty()) return@launch
 
                 val ahoraMs = System.currentTimeMillis()
+                val pruebas = mutableMapOf<String, String?>()
                 val summaries = eventos.map { e ->
+                    val ik = e.organizerIkHex.takeIf { firmarEventoCompleto != null && esOrganizadorLocal(e) }
+                    val prueba = ik?.let {
+                        pruebas.getOrPut(it) { firmarEventoCompleto?.invoke(datosRutaOrganizador(it, miId)) }
+                    }
                     EventoSummary(
                         id = e.id,
                         version = e.version,
@@ -213,27 +237,28 @@ class GestorEventosBle(
                         privacy = e.privacy,
                         communityIdHex = e.communityIdHex,
                         isCancelled = e.isCancelled,
-                        emittedAtMs = ahoraMs
+                        emittedAtMs = ahoraMs,
+                        organizerIkHex = ik,
+                        pruebaRutaOrganizador = prueba
                     )
                 }
 
-                val payload = json.encodeToString(kotlinx.serialization.builtins.ListSerializer(EventoSummary.serializer()), summaries)
-                val base64 = Base64.encodeToString(payload.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-
-                val paquete = PaqueteMesh(
-                    id = "evt-sum-${UUID.randomUUID()}",
-                    chatId = ProtocoloCanalesMesh.CANAL_EVENT_SYNC,
-                    remitenteId = miId,
-                    destinatarioId = destinatarioDirecto,
-                    contenido = "$PREFIX_SUMMARY$base64",
-                    ttl = 1
-                )
-
-                if (destinatarioDirecto != null) {
-                    val directo = router.enviarADestino(destinatarioDirecto, paquete)
-                    if (!directo) router.reenviar(paquete)
-                } else {
-                    router.reenviar(paquete)
+                val serializer = kotlinx.serialization.builtins.ListSerializer(EventoSummary.serializer())
+                for (lote in summaries.chunked(12)) {
+                    val payload = json.encodeToString(serializer, lote)
+                    val base64 = Base64.encodeToString(payload.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                    val paquete = PaqueteMesh(
+                        id = "evt-sum-${UUID.randomUUID()}",
+                        chatId = ProtocoloCanalesMesh.CANAL_EVENT_SYNC,
+                        remitenteId = miId,
+                        destinatarioId = destinatarioDirecto,
+                        contenido = "$PREFIX_SUMMARY$base64",
+                        ttl = 1
+                    )
+                    if (miIdProveedor() != miId) return@launch
+                    if (destinatarioDirecto == null || !router.enviarADestino(destinatarioDirecto, paquete)) {
+                        router.reenviar(paquete)
+                    }
                 }
                 SyncLogger.metrica("ENVIAR_RESUMEN", destinatarioDirecto ?: "ALL", ProtocoloCanalesMesh.CANAL_EVENT_SYNC, "${summaries.size} eventos")
             }
@@ -513,14 +538,21 @@ class GestorEventosBle(
             json.decodeFromString(kotlinx.serialization.builtins.ListSerializer(EventoSummary.serializer()), jsonStr)
         }.getOrNull() ?: return
 
-        // emittedAtMs del batch: si es mayor que el último que procesamos de este peer,
-        // el remitente tiene datos frescos que debemos revisar aunque ya tengamos el evento.
         val emittedAtMsBatch = summaries.firstOrNull()?.emittedAtMs ?: 0L
         val ultimoProcesado = ultimoEmittedAtMsPorPeer[paquete.remitenteId] ?: 0L
-        val esBatchFresco = emittedAtMsBatch > ultimoProcesado
 
+        var rutaAprendida = false
         for (summary in summaries) {
             if (paquete.destinatarioId == null && !summary.privacy.esVisibilidadEventoPublica()) continue
+            val ik = summary.organizerIkHex
+            val prueba = summary.pruebaRutaOrganizador
+            if (resolverIdentidad != null && ik != null && ik.length == 130 && prueba != null &&
+                prueba.length in 16..160 && !esMismoUsuario(ik, paquete.remitenteId) &&
+                verificarEventoCompleto?.invoke(ik, datosRutaOrganizador(ik, paquete.remitenteId), prueba) == true
+            ) {
+                resolverIdentidad.registrarVinculo(paquete.remitenteId, ik)
+                rutaAprendida = true
+            }
             val local = database.eventDao().getEvent(summary.id)
             val necesitaSolicitar = local == null || summary.version > local.version
             if (necesitaSolicitar) {
@@ -529,12 +561,16 @@ class GestorEventosBle(
                 prepararDescargaPortada(local, paquete.remitenteId)
             }
         }
+        if (rutaAprendida) reintentarRsvp()
 
         // Registrar el emittedAtMs de este batch para no volver a pedirlo en el próximo escaneo
         if (emittedAtMsBatch > ultimoProcesado) {
             ultimoEmittedAtMsPorPeer[paquete.remitenteId] = emittedAtMsBatch
         }
     }
+
+    private fun datosRutaOrganizador(ik: String, cuenta: String): ByteArray =
+        "ARETE-EVENTOS-RUTA|$ik|$cuenta".toByteArray(Charsets.UTF_8)
 
     private suspend fun solicitarEvento(eventoId: String, remitentePeer: String, miId: String? = miIdProveedor()) {
         if (miId == null || miIdProveedor() != miId) return
