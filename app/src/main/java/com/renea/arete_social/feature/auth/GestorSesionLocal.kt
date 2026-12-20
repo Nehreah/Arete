@@ -19,7 +19,7 @@ object GestorSesionLocal {
     private const val KEY_MODO_TEMA = "modo_tema_comunidad"
     private const val KEY_ONBOARDING_COMPLETADO = "onboarding_completado_v1"
     private const val KEY_NOMBRE_MICHI = "nombre_michi_mascota"
-    private const val KEY_BATERIA_SOLICITADA = "optimizacion_bateria_solicitada_v1"
+    private const val KEY_BATERIA_SOLICITADA = "optimizacion_bateria_solicitada_v1" // gitleaks:allow (nombre de preferencia, no un secreto)
     private const val KEY_ULTIMA_LAT = "ultima_ubicacion_lat"
     private const val KEY_ULTIMA_LON = "ultima_ubicacion_lon"
     private const val KEY_ULTIMA_UBI_TS = "ultima_ubicacion_ts"
