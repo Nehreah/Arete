@@ -111,7 +111,15 @@ jobs:
         run: ./gradlew :app:compileDebugKotlin
 
       - name: Pruebas Unitarias
+        id: pruebas-unitarias
         run: ./gradlew :core:domain:test :feature:juegos:test :feature:ahorcado:test :feature:miausnake:test testDebugUnitTest
+
+      - name: Publicar resultados de pruebas unitarias si fallan
+        if: failure() && steps.pruebas-unitarias.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultados-pruebas-unitarias
+          path: '**/build/test-results/**/TEST-*.xml'
 
       - name: Análisis estático (Lint)
         run: ./gradlew lintDebug

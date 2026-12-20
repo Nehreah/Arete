@@ -1,6 +1,9 @@
 package com.renea.arete_social.domain.model
 
+import kotlinx.serialization.Serializable
+
 /** Carta escrita por una persona a una de sus amistades. Es inmutable salvo por [leida]. */
+@Serializable
 data class Carta(
     val id: String,
     val remitenteId: String,
