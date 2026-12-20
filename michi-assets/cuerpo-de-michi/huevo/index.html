@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cuerpo de Michi — Huevo — Michi Assets</title>
+  <style>
+:root {
+  --bg: #0f111a;
+  --surface: #181b28;
+  --surface-2: #222638;
+  --border: #2e344d;
+  --text: #e6e9f5;
+  --muted: #98a1c0;
+  --accent: #7c5cff;
+  --accent-2: #38bdf8;
+  --ok: #34d399;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.5;
+}
+a { color: var(--accent-2); text-decoration: none; }
+a:hover { text-decoration: underline; }
+header {
+  background: linear-gradient(135deg, #171a2b 0%, #1e1938 100%);
+  border-bottom: 1px solid var(--border);
+  padding: 1.25rem 1.5rem;
+}
+.wrap { max-width: 1280px; margin: 0 auto; padding: 1.25rem 1.5rem 3rem; }
+.breadcrumbs { font-size: 0.88rem; color: var(--muted); margin-bottom: 0.5rem; }
+.breadcrumbs a { color: var(--accent-2); }
+h1 { margin: 0 0 0.35rem; font-size: 1.65rem; }
+.subtitle { margin: 0; color: var(--muted); font-size: 0.95rem; }
+.nav-pills {
+  display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem;
+}
+.pill {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  padding: 0.4rem 0.8rem; border-radius: 999px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  color: var(--text); font-size: 0.85rem; font-weight: 500;
+}
+.pill.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.toolbar {
+  display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; padding: 0.85rem 1rem; margin-bottom: 1.25rem;
+}
+.toolbar input, .toolbar select, .toolbar button {
+  background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 0.45rem 0.75rem; font-size: 0.88rem;
+}
+.toolbar button { cursor: pointer; }
+.toolbar button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.stats { margin-left: auto; color: var(--muted); font-size: 0.85rem; }
+.cards-nav {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 1rem; margin-bottom: 1.75rem;
+}
+.nav-card {
+  display: block; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 14px; padding: 1.1rem; transition: transform .15s, border-color .15s;
+}
+.nav-card:hover { transform: translateY(-2px); border-color: var(--accent); text-decoration: none; }
+.nav-card h3 { margin: 0 0 0.35rem; color: var(--text); font-size: 1.1rem; }
+.nav-card p { margin: 0 0 0.6rem; color: var(--muted); font-size: 0.88rem; }
+.badge {
+  display: inline-block; font-size: 0.75rem; padding: 0.15rem 0.55rem;
+  border-radius: 999px; background: rgba(124,92,255,0.18); color: #c4b5fd;
+  border: 1px solid rgba(124,92,255,0.35);
+}
+.section-title {
+  font-size: 1.15rem; margin: 1.5rem 0 0.75rem;
+  border-bottom: 1px solid var(--border); padding-bottom: 0.4rem;
+}
+.grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 0.9rem;
+}
+.asset-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; overflow: hidden; display: flex; flex-direction: column;
+}
+.preview {
+  height: 140px; display: flex; align-items: center; justify-content: center;
+  padding: 0.75rem; border-bottom: 1px solid var(--border); position: relative;
+}
+.preview.bg-dark { background: #10131d; }
+.preview.bg-grid {
+  background-color: #1a1e2e;
+  background-image: linear-gradient(45deg, #23283d 25%, transparent 25%),
+    linear-gradient(-45deg, #23283d 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #23283d 75%),
+    linear-gradient(-45deg, transparent 75%, #23283d 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+.preview.bg-light { background: #e8ecf5; }
+.preview img {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  max-width: 100%; max-height: 100%;
+  transform: scale(var(--zoom, 1));
+  transition: transform .15s;
+}
+.meta { padding: 0.75rem; font-size: 0.82rem; flex: 1; display: flex; flex-direction: column; gap: 0.3rem; }
+.meta .name { font-weight: 600; color: var(--text); word-break: break-word; }
+.meta .orig {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem; color: var(--muted); word-break: break-all;
+}
+.meta .tags { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: auto; padding-top: 0.35rem; }
+.tag {
+  font-size: 0.7rem; padding: 0.1rem 0.45rem; border-radius: 6px;
+  background: var(--surface-2); color: var(--muted); border: 1px solid var(--border);
+}
+.anim-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.9rem; margin-bottom: 1.5rem;
+}
+.anim-card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; padding: 0.85rem; text-align: center;
+}
+.anim-card img {
+  image-rendering: pixelated; image-rendering: crisp-edges;
+  width: 96px; height: 96px; object-fit: contain;
+}
+.anim-card .title { font-weight: 600; font-size: 0.88rem; margin-top: 0.4rem; }
+.anim-card .info { font-size: 0.76rem; color: var(--muted); }
+.map-canvas-wrap {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; padding: 1rem; margin-bottom: 1.25rem; overflow-x: auto;
+}
+canvas.pixel-map {
+  image-rendering: pixelated; image-rendering: crisp-edges;
+  border: 1px solid var(--border); background: #090b12;
+}
+</style>
+</head>
+<body>
+  <header>
+    <div class="wrap" style="padding:0;">
+      <div class="breadcrumbs"><a href="../../index.html">Inicio</a> / <a href="../index.html">Cuerpo de Michi</a> / <span>Huevo</span></div>
+      <h1>Cuerpo de Michi — Huevo</h1>
+      <p class="subtitle">Sprites y animaciones de la etapa Huevo.</p>
+      <div class="nav-pills"><a class="pill " href="../../index.html">Inicio</a><a class="pill active" href="../../cuerpo-de-michi/index.html">Cuerpo de Michi</a><a class="pill " href="../../emociones/index.html">Emociones</a><a class="pill " href="../../partes-del-mapa/index.html">Partes del Mapa</a></div>
+    </div>
+  </header>
+  <main class="wrap">
+    
+    
+    <h2 class="section-title">Vista previa animada de secuencias</h2><div class="anim-grid"><div class="anim-card"><img class="anim-player" src="eclosion_00.png" data-frames='["eclosion_00.png", "eclosion_01.png", "eclosion_02.png", "eclosion_03.png", "eclosion_04.png", "eclosion_05.png", "eclosion_06.png"]' alt="eclosion"><div class="title">eclosion</div><div class="info">7 fotogramas</div></div><div class="anim-card"><img class="anim-player" src="reposo_00.png" data-frames='["reposo_00.png", "reposo_01.png", "reposo_02.png", "reposo_03.png"]' alt="reposo"><div class="title">reposo</div><div class="info">4 fotogramas</div></div></div>
+    <h2 class="section-title">Assets (11)</h2>
+        <div class="toolbar">
+          <input id="search" type="search" placeholder="Buscar por nombre o recurso Android...">
+          <select id="filter-sub"><option value="">Todas las categorías</option><option value="eclosion">eclosion</option><option value="reposo">reposo</option></select>
+          
+          <button type="button" data-zoom="1" class="active">1x</button>
+          <button type="button" data-zoom="1.8">1.8x</button>
+          <button type="button" data-zoom="2.6">2.6x</button>
+          <button type="button" data-bg="bg-grid" class="active">Cuadrícula</button>
+          <button type="button" data-bg="bg-dark">Oscuro</button>
+          <button type="button" data-bg="bg-light">Claro</button>
+          <span id="count" class="stats"></span>
+        </div>
+        <div class="grid"><div class="asset-card" data-name="eclosion_00.png" data-orig="app/src/main/res/drawable-nodpi/michi_huevo_hatch_00.png" data-sub="eclosion" data-dir=""><div class="preview bg-grid"><img loading="lazy" src="eclosion_00.png" alt="eclosion_00.png"></div><div class="meta"><div class="name">eclosion_00.png</div><div class="orig" title="Ruta original en el proyecto">app/src/main/res/drawable-nodpi/michi_huevo_hatch_00.png</div><div class="tags"><span class="tag">Huevo</span><span class="tag">eclosion</span></div></div></div><div class="asset-card" data-name="eclosion_01.png" data-orig="app/src/main/res/drawable-nodpi/michi_huevo_hatch_01.png" data-sub="eclosion" data-dir=""><div class="preview bg-grid"><img loading="lazy" src="eclosion_01.png" alt="eclosion_01.png"></div><div class="meta"><div class="name">eclosion_01.png</div><div class="orig" title="Ruta original en el proyecto">app/src/main/res/drawable-nodpi/michi_huevo_hatch_01.png</div><div class="tags"><span class="tag">Huevo</span><span class="tag">eclosion</span></div></div></div><div class="asset-card" data-name="eclosion_02.png" data-orig="app/src/main/res/drawable-nodpi/michi_huevo_hatch_02.png" data-sub="eclosion" data-dir=""><div class="preview bg-grid"><img loading="lazy" src="eclosion_02.png" alt="eclosion_02.png"></div><div class="meta"><div class="name">eclosion_02.png</div><div class="orig" title="Ruta original en el proyecto">app/src/main/res/drawable-nodpi/michi_huevo_hatch_02.png</div><div class="tags"><span class="tag">Huevo</span><span class="tag">eclosion</span></div></div></div><div class="asset-card" data-name="eclosion_03.png" data-orig="app/src/main/res/drawable-nodpi/michi_huevo_hatch_03.png" data-sub="eclosion" data-dir=""><div class="preview bg-grid"><img loading="lazy" src="eclosion_03.png" alt="eclosion_03.png"></div><div class="meta"><div class="name">eclosion_03.png</div><div class="orig" title="Ruta original en el proyecto">app/src/main/res/drawable-nodpi/michi_huevo_hatch_03.png</div><div class="tags"><span class="tag">Huevo</span><span class="tag">eclosion</span></div></div></div><div class="asset-card" data-name="eclosion_04.png" data-orig="app/src/main/res/drawable-nodpi/michi_huevo_hatch_04.png" data-sub="eclosion" data-dir=""><div class="preview bg-grid"><img loading="lazy" src="eclosion_04.png" alt="eclosion_04.png"></div><div class="meta"><div class="name">eclosion_04.png</div><div class="orig" title="Ruta original en el proyecto">app/src/main/res/drawable-nodpi/michi_huevo_hatch_04.png</div><div class="tags"><span class="tag">Huevo</span><span class="tag">eclosion</span></div></div></div><div class="asset-card" data-name="eclosion_05.png" data-orig="app/src/main/res/drawable-nodpi/michi_huevo_hatch_05.png" data-sub="eclosion" data-dir=""><div class="preview bg-grid"><img loading="lazy" src="eclosion_05.png" alt="eclosion_05.png"></div><div class="meta"><div class="name">eclosion_05.png</div><div class="orig" title="Ruta original en el proyecto">app/src/main/res/drawable-nodpi/michi_huevo_hatch_05.png</div><div class="tags"><span class="tag">Huevo</span><span class="tag">eclosion</span></div></div></div><div class="asset-card" data-name="eclosion_06.png" data-orig="app/src/main/res/drawable-nodpi/michi_huevo_hatch_06.png" data-sub="eclosion" data-dir=""><div class="preview bg-grid"><img loading="lazy" src="eclosion_06.png" alt="eclosion_06.png"></div><div class="meta"><div class="name">eclosion_06.png</div><div class="orig" title="Ruta original en el proyecto">app/src/main/res/drawable-nodpi/michi_huevo_hatch_06.png</div><div class="tags"><span class="tag">Huevo</span><span class="tag">eclosion</span></div></div></div><div class="asset-card" data-name="reposo_00.png" data-orig="app/src/main/res/drawable-nodpi/michi_huevo_idle_00.png" data-sub="reposo" data-dir=""><div class="preview bg-grid"><img loading="lazy" src="reposo_00.png" alt="reposo_00.png"></div><div class="meta"><div class="name">reposo_00.png</div><div class="orig" title="Ruta original en el proyecto">app/src/main/res/drawable-nodpi/michi_huevo_idle_00.png</div><div class="tags"><span class="tag">Huevo</span><span class="tag">reposo</span></div></div></div><div class="asset-card" data-name="reposo_01.png" data-orig="app/src/main/res/drawable-nodpi/michi_huevo_idle_01.png" data-sub="reposo" data-dir=""><div class="preview bg-grid"><img loading="lazy" src="reposo_01.png" alt="reposo_01.png"></div><div class="meta"><div class="name">reposo_01.png</div><div class="orig" title="Ruta original en el proyecto">app/src/main/res/drawable-nodpi/michi_huevo_idle_01.png</div><div class="tags"><span class="tag">Huevo</span><span class="tag">reposo</span></div></div></div><div class="asset-card" data-name="reposo_02.png" data-orig="app/src/main/res/drawable-nodpi/michi_huevo_idle_02.png" data-sub="reposo" data-dir=""><div class="preview bg-grid"><img loading="lazy" src="reposo_02.png" alt="reposo_02.png"></div><div class="meta"><div class="name">reposo_02.png</div><div class="orig" title="Ruta original en el proyecto">app/src/main/res/drawable-nodpi/michi_huevo_idle_02.png</div><div class="tags"><span class="tag">Huevo</span><span class="tag">reposo</span></div></div></div><div class="asset-card" data-name="reposo_03.png" data-orig="app/src/main/res/drawable-nodpi/michi_huevo_idle_03.png" data-sub="reposo" data-dir=""><div class="preview bg-grid"><img loading="lazy" src="reposo_03.png" alt="reposo_03.png"></div><div class="meta"><div class="name">reposo_03.png</div><div class="orig" title="Ruta original en el proyecto">app/src/main/res/drawable-nodpi/michi_huevo_idle_03.png</div><div class="tags"><span class="tag">Huevo</span><span class="tag">reposo</span></div></div></div></div>
+  </main>
+  <script>
+const searchInput = document.getElementById('search');
+const filterSub = document.getElementById('filter-sub');
+const filterDir = document.getElementById('filter-dir');
+const countEl = document.getElementById('count');
+const cards = Array.from(document.querySelectorAll('.asset-card'));
+
+function applyFilters() {
+  const q = (searchInput?.value || '').trim().toLowerCase();
+  const sub = filterSub?.value || '';
+  const dir = filterDir?.value || '';
+  let visible = 0;
+  for (const c of cards) {
+    const matchQ = !q || c.dataset.name.includes(q) || c.dataset.orig.includes(q);
+    const matchSub = !sub || c.dataset.sub === sub;
+    const matchDir = !dir || c.dataset.dir === dir;
+    const show = matchQ && matchSub && matchDir;
+    c.style.display = show ? '' : 'none';
+    if (show) visible++;
+  }
+  if (countEl) countEl.textContent = `${visible} / ${cards.length} assets`;
+}
+
+searchInput?.addEventListener('input', applyFilters);
+filterSub?.addEventListener('change', applyFilters);
+filterDir?.addEventListener('change', applyFilters);
+
+document.querySelectorAll('[data-zoom]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-zoom]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.documentElement.style.setProperty('--zoom', btn.dataset.zoom);
+  });
+});
+
+document.querySelectorAll('[data-bg]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-bg]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('.preview').forEach(p => {
+      p.classList.remove('bg-dark', 'bg-grid', 'bg-light');
+      p.classList.add(btn.dataset.bg);
+    });
+  });
+});
+
+// Animaciones por secuencia de frames
+document.querySelectorAll('.anim-player').forEach(img => {
+  const frames = JSON.parse(img.dataset.frames || '[]');
+  if (frames.length <= 1) return;
+  let i = 0;
+  setInterval(() => {
+    i = (i + 1) % frames.length;
+    img.src = frames[i];
+  }, 240);
+});
+
+applyFilters();
+</script>
+</body>
+</html>

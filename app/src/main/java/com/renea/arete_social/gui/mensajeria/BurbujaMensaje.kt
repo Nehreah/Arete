@@ -45,9 +45,23 @@ internal fun BurbujaMensaje(
 ) {
     val texto = mensaje.contenido
     val scheme = MaterialTheme.colorScheme
-    val bubbleColor = if (mensaje.esPropio) scheme.primary else scheme.surface
-    val bubbleText = if (mensaje.esPropio) scheme.onPrimary else scheme.onSurface
-    val metadataColor = if (mensaje.esPropio) scheme.onPrimary else scheme.onSurfaceVariant
+    val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
+    val bubbleColor = when {
+        mensaje.esPropio && neon.isDark -> neon.accentSoft
+        mensaje.esPropio -> scheme.primary
+        neon.isDark -> neon.surfaceDeep
+        else -> scheme.surface
+    }
+    val bubbleText = when {
+        mensaje.esPropio && neon.isDark -> neon.textPrimary
+        mensaje.esPropio -> scheme.onPrimary
+        else -> neon.textPrimary
+    }
+    val metadataColor = when {
+        mensaje.esPropio && neon.isDark -> neon.textSecondary
+        mensaje.esPropio -> scheme.onPrimary
+        else -> neon.textSecondary
+    }
 
     Row(
         modifier = Modifier.fillMaxWidth(),

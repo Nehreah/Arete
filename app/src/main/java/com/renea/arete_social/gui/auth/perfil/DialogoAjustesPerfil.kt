@@ -240,6 +240,11 @@ internal fun DialogoAjustesPerfil(
                                         PreferenciaTemaApp.establecer(if (activarOscuro) ModoTema.OSCURO else ModoTema.CLARO)
                                     }
                                 )
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant
+                                )
+                                com.renea.arete_social.gui.theme.AreteAccentPicker()
                             }
                         }
 

@@ -200,7 +200,10 @@ fun MiauSnakeEnMichi(
         }
     }
 
-    val palette = if (ajustes.highContrast) GamePalette.HighContrast else GamePalette.Olive
+    val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
+    val palette = remember(neon, ajustes.highContrast) {
+        GamePalette.fromNeon(neon, ajustes.highContrast)
+    }
     val tema = remember(contexto, ajustes.highContrast) {
         if (ajustes.highContrast) ProgrammaticTheme(palette) else PixelArtTheme(contexto, palette)
     }

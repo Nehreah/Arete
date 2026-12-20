@@ -28,28 +28,32 @@ import com.renea.arete_social.gui.theme.PixelUiArt
 @Composable
 internal fun AccesoMichiMapa(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
+    val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
     val shape = RoundedCornerShape(20.dp)
+    val borderBrush = androidx.compose.ui.graphics.Brush.linearGradient(
+        listOf(neon.neonRed, neon.accent)
+    )
     Surface(
         modifier = modifier.clip(shape).clickable(role = Role.Button, onClickLabel = "Abrir Michi", onClick = onClick),
         shape = shape,
-        color = scheme.surface,
-        shadowElevation = 6.dp,
-        border = androidx.compose.foundation.BorderStroke(1.dp, scheme.outline.copy(alpha = 0.25f))
+        color = if (neon.isDark) neon.surfaceDeep.copy(alpha = 0.95f) else scheme.surface,
+        shadowElevation = 8.dp,
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, borderBrush)
     ) {
         Column(
-            modifier = Modifier.widthIn(min = 64.dp).padding(horizontal = 5.dp, vertical = 5.dp),
+            modifier = Modifier.widthIn(min = 64.dp).padding(horizontal = 6.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             PixelArtImage(
                 resource = PixelUiArt.michiRostroMarca,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.size(44.dp).clip(CircleShape)
-                    .background(scheme.primaryContainer)
-                    .border(1.dp, scheme.outline.copy(alpha = 0.35f), CircleShape)
+                    .background(if (neon.isDark) neon.background else scheme.primaryContainer)
+                    .border(1.5.dp, neon.neonRed.copy(alpha = 0.75f), CircleShape)
                     .padding(2.dp)
             )
-            Text("Aréte", color = scheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text("ALPHA", color = scheme.primary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Text("Aréte", color = neon.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("ALPHA", color = neon.neonRed, fontSize = 9.sp, fontWeight = FontWeight.Bold)
         }
     }
 }

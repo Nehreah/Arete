@@ -88,5 +88,65 @@ class GamePalette(
             danger = Color(0xFFFF5252),
             success = Color(0xFF00E676)
         )
+
+        /** Paleta conectada al tema universal Aréte Nocturno (normal y alto contraste). */
+        fun fromNeon(
+            neon: com.renea.arete_social.gui.theme.AreteNeonColors,
+            highContrast: Boolean = false
+        ): GamePalette = if (highContrast) {
+            GamePalette(
+                background = Color(0xFF000000),
+                floorA = Color(0xFF050508),
+                floorB = Color(0xFF121218),
+                wall = Color(0xFF343440),
+                wallEdge = Color(0xFFFFFFFF),
+                body = neon.accentBright,
+                bodyShade = neon.accent,
+                head = Color(0xFFFFFFFF),
+                eye = Color(0xFF000000),
+                food = neon.neonRed,
+                foodHighlight = Color(0xFFFFFFFF),
+                frameSolid = Color(0xFFFFFFFF),
+                frameWrap = neon.accentBright,
+                tunnel = neon.neonRed,
+                panel = Color(0xFF0E0E14),
+                text = Color(0xFFFFFFFF),
+                textDim = Color(0xFFE4E0EE),
+                ghost = neon.accentBright,
+                surfaceSubtle = Color(0xFF1A1A24),
+                borderSubtle = Color(0xFFFFFFFF),
+                accentSoft = neon.neonRedFill.copy(alpha = 0.28f),
+                onAccent = Color(0xFFFFFFFF),
+                danger = Color(0xFFFF5252),
+                success = neon.success
+            )
+        } else {
+            GamePalette(
+                background = neon.background,
+                floorA = neon.surfaceDeep,
+                floorB = neon.surfaceElevated,
+                wall = neon.accentSoft,
+                wallEdge = neon.accentBright,
+                body = neon.accent,
+                bodyShade = neon.borderSubtle,
+                head = neon.neonRed,
+                eye = neon.textOnRed,
+                food = neon.neonRedFill,
+                foodHighlight = neon.textPrimary,
+                frameSolid = neon.neonRed,
+                frameWrap = neon.accent,
+                tunnel = neon.accentBright,
+                panel = neon.surfaceDeep,
+                text = neon.textPrimary,
+                textDim = neon.textSecondary,
+                ghost = neon.info,
+                surfaceSubtle = neon.surfaceElevated,
+                borderSubtle = neon.borderSubtle,
+                accentSoft = neon.accentSoft,
+                onAccent = neon.textOnRed,
+                danger = neon.danger,
+                success = neon.success
+            )
+        }
     }
 }

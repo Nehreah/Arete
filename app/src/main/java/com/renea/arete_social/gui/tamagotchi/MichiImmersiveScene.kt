@@ -50,6 +50,7 @@ internal fun MichiImmersiveScene(
 ) {
     var menu by remember { mutableStateOf(false) }
     var games by remember { mutableStateOf(false) }
+    var fullRoomView by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var habitatBusy by remember { mutableStateOf(false) }
     var exploring by remember { mutableStateOf(false) }
     var petGesture by remember { mutableStateOf(0) }
@@ -242,17 +243,20 @@ internal fun MichiImmersiveScene(
             onSuggestionIdle = { idle -> suggestionIdle = idle; if (!idle && proposal != null) proposal = null },
             brainNeeds = MichiNeeds(pet.hunger, pet.hydration, pet.energy, pet.happiness, pet.hygiene, pet.health, pet.isSick),
             canInteract = { id -> when (id) {
-                "bowl", "snake_tunnel" -> feed && !snakeOpen
+                "bowl" -> feed && !snakeOpen
+                "snake_tunnel" -> !snakeOpen
                 "sun_food" -> feed && pet.chispas > 0
                 "bed" -> sleep && !pet.isSleeping
                 "scratch" -> play
                 "fountain" -> drink
-                "terminal" -> analyze
+                "terminal" -> !hangmanOpen
                 "medical_station" -> heal
                 else -> false
             } },
             onInteractionBusy = { habitatBusy = it },
             specialFoodAvailable = pet.chispas > 0,
+            fullRoomView = fullRoomView,
+            terminalCleanAvailable = analyze,
             onPropAction = {}
         ) { facing, walk, action, frame ->
             PetView(pet = pet, mood = ui.mood, activeAnimation = ui.activeAnimation,
@@ -273,53 +277,6 @@ internal fun MichiImmersiveScene(
                 habitatFacing = facing, habitatWalkFrame = walk,
                 habitatAction = action, habitatActionFrame = frame)
         }
-        Row(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
-                .padding(8.dp).background(panel, shape)
-                .pixelCorners(Color(0xFFB58AE7).copy(alpha = 0.25f)).padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            IconButton(onClick = onExit, modifier = Modifier.semantics { contentDescription = "Volver a Areté" }) {
-                PetIcons.Back(Modifier.size(22.dp), Color.White)
-            }
-            Column(Modifier.weight(1f)) {
-                Text(pet.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("Nv. ${pet.nivel} · ${pet.stage.displayName}", color = Color(0xFFD5C3ED), fontSize = 10.sp, maxLines = 1)
-                PetThinBar(pet.experiencia / xpParaSubir(pet.nivel).toFloat(), Color(0xFFB58AE7))
-                Text("${pet.experiencia} / ${xpParaSubir(pet.nivel)} XP", color = Color(0xFFD5C3ED), fontSize = 9.sp, maxLines = 1)
-            }
-            Row(Modifier.weight(2f), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                HudStat("Comida", pet.hunger, PetPalette.Hunger) { PetIcons.Feed(Modifier.size(15.dp), it) }
-                HudStat("Energía", pet.energy, PetPalette.Energy) { PetIcons.Battery(Modifier.size(15.dp), it) }
-                HudStat("Ánimo", pet.happiness, PetPalette.Mood) { PetIcons.Heart(Modifier.size(15.dp), it) }
-                HudStat("Agua", pet.hydration, Color(0xFF70D7FF)) { PetIcons.Clean(Modifier.size(15.dp), it) }
-                HudStat("Limpieza", pet.hygiene, PetPalette.Hygiene) { PetIcons.Spark(Modifier.size(15.dp), it) }
-                HudStat("Salud", pet.health, PetPalette.Health) { PetIcons.Heal(Modifier.size(15.dp), it) }
-            }
-            Box {
-                IconButton(onClick = { menu = true }, enabled = free, modifier = Modifier.semantics { contentDescription = "Menú de Michi" }) {
-                    Text("☰", color = Color.White, fontSize = 24.sp)
-                }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.heightIn(max = 260.dp)) {
-                    MichiMenuItem(onDismiss = { menu = false }, label = "Espacios", action = onSpaces)
-                    MichiMenuItem(onDismiss = { menu = false }, label = "Progreso · ${pet.experiencia} / ${xpParaSubir(pet.nivel)} XP", action = onProgress)
-                    MichiMenuItem(onDismiss = { menu = false }, label = "Renombrar", action = onRename)
-                    MichiMenuItem(onDismiss = { menu = false }, label = "Estado público", action = onPublicStatus)
-                    MichiMenuItem(onDismiss = { menu = false }, label = "Conversar con Michi", action = { chatDialog = true })
-                    MichiMenuItem(onDismiss = { menu = false }, label = "Notas de Michi", action = onMessages)
-                    MichiMenuItem(onDismiss = { menu = false }, label = "Personalidad y autonomía", action = { personalityDialog = true })
-                    MichiMenuItem(onDismiss = { menu = false }, label = "Rutinas y hábitos", action = { routineDialog = true })
-                    MichiMenuItem(onDismiss = { menu = false }, label = "Recuerdos", action = { memoryDialog = true })
-                    MichiMenuItem(onDismiss = { menu = false }, label = "Ambiente, movimiento y sonido", action = { ambientDialog = true })
-                    MichiMenuItem(onDismiss = { menu = false }, label = if (parcheActivo) "Desactivar Parche" else "Activar Parche", action = onParche)
-                    MichiMenuItem(onDismiss = { menu = false }, label = "Recargar", action = vm::recargar)
-                    MichiMenuItem(onDismiss = { menu = false }, label = "Volver a Areté", action = onExit)
-                }
-            }
-        }
         val status = when {
             pet.isCorrupted -> "Fuera de línea"
             pet.isSleeping -> "Durmiendo"
@@ -334,55 +291,54 @@ internal fun MichiImmersiveScene(
                 else -> ui.mood.label
             }
         }
-        Surface(
-            modifier = Modifier.align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            shape = RoundedCornerShape(18.dp),
-            color = panel,
-            contentColor = Color.White,
-            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF9170C2))
-        ) {
-            Row(
-                Modifier.pixelCorners(Color(0xFFB58AE7).copy(alpha = 0.30f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Cuidados de Michi", color = Color(0xFFD5C3ED), fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold)
-                    Text(status, color = Color.White, fontSize = 12.sp, maxLines = 2,
-                        overflow = TextOverflow.Ellipsis)
-                }
-                Box {
-                    if (pet.isCorrupted) {
-                        Button(onClick = vm::reboot) { Text("Reiniciar") }
-                    } else {
-                        FilledTonalButton(onClick = { games = true }, enabled = free && awake) {
-                            PetIcons.Play(Modifier.size(18.dp), LocalContentColor.current)
-                            Spacer(Modifier.width(8.dp)); Text("Minijuegos")
-                        }
-                        DropdownMenu(expanded = games, onDismissRequest = { games = false }) {
-                            DropdownMenuItem(text = { Text("Snake · Alimentación activa") }, enabled = free && feed, onClick = { games = false; onSnake() })
-                            DropdownMenuItem(text = { Text("Hangman · Desfragmentación") }, enabled = free && analyze, onClick = { games = false; onHangman() })
-                        }
-                    }
-                }
-            }
-        }
+        MichiHudOverlay(
+            pet = pet,
+            status = status,
+            free = free,
+            awake = awake,
+            feed = feed,
+            analyze = analyze,
+            snakeOpen = snakeOpen,
+            hangmanOpen = hangmanOpen,
+            fullRoomView = fullRoomView,
+            onToggleRoomView = { fullRoomView = !fullRoomView },
+            menuExpanded = menu,
+            onMenuExpandedChange = { menu = it },
+            gamesExpanded = games,
+            onGamesExpandedChange = { games = it },
+            parcheActivo = parcheActivo,
+            onExit = onExit,
+            onSpaces = onSpaces,
+            onProgress = onProgress,
+            onRename = onRename,
+            onPublicStatus = onPublicStatus,
+            onOpenChat = { chatDialog = true },
+            onMessages = onMessages,
+            onOpenPersonality = { personalityDialog = true },
+            onOpenRoutine = { routineDialog = true },
+            onOpenMemory = { memoryDialog = true },
+            onOpenAmbient = { ambientDialog = true },
+            onParche = onParche,
+            onReload = vm::recargar,
+            onReboot = vm::reboot,
+            onSnake = onSnake,
+            onHangman = onHangman
+        )
         if (visibleProposal != null) {
+            val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
             Surface(
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-                    .padding(bottom = 90.dp, start = 12.dp, end = 12.dp).widthIn(max = 280.dp),
-                shape = shape, color = panel, contentColor = Color.White
+                    .padding(bottom = 78.dp, start = 12.dp, end = 12.dp).widthIn(max = 280.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = neon.hudPanel,
+                contentColor = neon.textPrimary,
+                border = androidx.compose.foundation.BorderStroke(1.dp, neon.neonRed.copy(alpha = 0.6f))
             ) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Actividad opcional: ${visibleProposal.game.label}", fontWeight = FontWeight.Medium, fontSize = 13.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { proposal = null }) { Text("Ahora no", color = Color(0xFFD5C3ED)) }
+                        TextButton(onClick = { proposal = null }) { Text("Ahora no", color = neon.textSecondary) }
                         TextButton(onClick = {
                             val selected = proposal
                             proposal = null // consume before navigation; repeated taps cannot launch twice
@@ -391,7 +347,7 @@ internal fun MichiImmersiveScene(
                                     latestFeed, latestAnalyze) && vm.canUseMichiSuggestion(pet, visibleProposal.game)) {
                                 if (visibleProposal.game == MichiSuggestedGame.SNAKE) onSnake() else onHangman()
                             }
-                        }) { Text("Abrir", color = Color(0xFFE4D6FF)) }
+                        }) { Text("Abrir", color = neon.accentBright) }
                     }
                 }
             }

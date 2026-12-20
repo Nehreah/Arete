@@ -66,19 +66,17 @@ fun RadarScaffold(
     modifier: Modifier = Modifier,
     contenido: @Composable () -> Unit
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
-        RadarTopBar(
-            titulo = titulo,
-            onAtras = onAtras,
-            acciones = acciones
-        )
+    AreteNightBackground(modifier = modifier) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            RadarTopBar(
+                titulo = titulo,
+                onAtras = onAtras,
+                acciones = acciones
+            )
 
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            contenido()
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                contenido()
+            }
         }
     }
 }
@@ -215,23 +213,34 @@ fun RadarButton(
     habilitado: Boolean = true
 ) {
     val esNuevo = DisenoConfig.NUEVO_DISENO
-    Button(
-        onClick = onClick,
-        enabled = habilitado,
-        shape = MaterialTheme.shapes.large,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-        ),
-        modifier = modifier.heightIn(min = AreteDimens.touchMinimum)
-    ) {
-        Text(
+    val neon = LocalAreteNeonColors.current
+    if (neon.isDark) {
+        NeonPrimaryButton(
             text = if (esNuevo) texto else texto.uppercase(),
-            fontWeight = if (esNuevo) FontWeight.SemiBold else FontWeight.Black,
-            letterSpacing = if (esNuevo) 0.sp else 1.sp
+            onClick = onClick,
+            modifier = modifier,
+            enabled = habilitado,
+            shape = MaterialTheme.shapes.large
         )
+    } else {
+        Button(
+            onClick = onClick,
+            enabled = habilitado,
+            shape = MaterialTheme.shapes.large,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            ),
+            modifier = modifier.heightIn(min = AreteDimens.touchMinimum)
+        ) {
+            Text(
+                text = if (esNuevo) texto else texto.uppercase(),
+                fontWeight = if (esNuevo) FontWeight.SemiBold else FontWeight.Black,
+                letterSpacing = if (esNuevo) 0.sp else 1.sp
+            )
+        }
     }
 }
 
@@ -244,17 +253,23 @@ fun RadarOutlinedButton(
     habilitado: Boolean = true
 ) {
     val esNuevo = DisenoConfig.NUEVO_DISENO
+    val neon = LocalAreteNeonColors.current
     OutlinedButton(
         onClick = onClick,
         enabled = habilitado,
         shape = MaterialTheme.shapes.large,
         border = androidx.compose.foundation.BorderStroke(
-            if (esNuevo) 1.dp else 1.dp,
-            MaterialTheme.colorScheme.primary.copy(alpha = if (habilitado) 0.55f else 0.2f)
+            1.dp,
+            if (neon.isDark) {
+                if (habilitado) neon.borderSubtle else neon.borderSubtle.copy(alpha = 0.35f)
+            } else {
+                MaterialTheme.colorScheme.primary.copy(alpha = if (habilitado) 0.55f else 0.2f)
+            }
         ),
         colors = ButtonDefaults.outlinedButtonColors(
-            contentColor = MaterialTheme.colorScheme.primary,
-            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            containerColor = if (neon.isDark) neon.surfaceDeep else androidx.compose.ui.graphics.Color.Transparent,
+            contentColor = if (neon.isDark) neon.textPrimary else MaterialTheme.colorScheme.primary,
+            disabledContentColor = neon.textSecondary.copy(alpha = 0.5f)
         ),
         modifier = modifier.heightIn(min = AreteDimens.touchMinimum)
     ) {
@@ -279,6 +294,7 @@ fun RadarTextField(
     estiloTexto: androidx.compose.ui.text.TextStyle? = null,
     tamanoEtiqueta: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified
 ) {
+    val neon = LocalAreteNeonColors.current
     OutlinedTextField(
         value = valor,
         onValueChange = onValorCambia,
@@ -290,15 +306,15 @@ fun RadarTextField(
         visualTransformation = transformacionVisual,
         shape = MaterialTheme.shapes.medium,
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-            focusedLabelColor = MaterialTheme.colorScheme.primary,
-            unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            cursorColor = MaterialTheme.colorScheme.primary,
-            focusedTextColor = MaterialTheme.colorScheme.onBackground,
-            unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
-            focusedContainerColor = MaterialTheme.colorScheme.surface,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surface
+            focusedBorderColor = if (neon.isDark) neon.neonRed else MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = if (neon.isDark) neon.borderSubtle else MaterialTheme.colorScheme.outline,
+            focusedLabelColor = if (neon.isDark) neon.accentBright else MaterialTheme.colorScheme.primary,
+            unfocusedLabelColor = neon.textSecondary,
+            cursorColor = if (neon.isDark) neon.neonRed else MaterialTheme.colorScheme.primary,
+            focusedTextColor = neon.textPrimary,
+            unfocusedTextColor = neon.textPrimary,
+            focusedContainerColor = if (neon.isDark) neon.surfaceElevated else MaterialTheme.colorScheme.surface,
+            unfocusedContainerColor = if (neon.isDark) neon.surfaceDeep else MaterialTheme.colorScheme.surface
         ),
         modifier = modifier.fillMaxWidth()
     )
@@ -311,14 +327,15 @@ fun RadarCard(
     padding: PaddingValues = PaddingValues(16.dp),
     contenido: @Composable ColumnScope.() -> Unit
 ) {
+    val neon = LocalAreteNeonColors.current
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.surface)
+            .background(if (neon.isDark) neon.surfaceDeep else MaterialTheme.colorScheme.surface)
             .border(
                 width = AreteDimens.borderDefault,
-                color = MaterialTheme.colorScheme.outlineVariant,
+                color = if (neon.isDark) neon.borderSubtle else MaterialTheme.colorScheme.outlineVariant,
                 shape = MaterialTheme.shapes.large
             )
             .padding(padding),

@@ -192,6 +192,8 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
     smoothAmbientLight: Boolean = true, ambientParticles: Boolean = false,
     onSuggestionIdle: (Boolean) -> Unit = {},
     audioSettings: MichiAudioSettings = MichiAudioSettings(), audioVisible: Boolean = false, audioPetting: Boolean = false,
+    fullRoomView: Boolean = false,
+    terminalCleanAvailable: Boolean = true,
     content: @Composable (HabitatFacing, Int?, String?, Int) -> Unit) {
     val context = LocalContext.current.applicationContext
     val images = remember(context) { HabitatImages() }
@@ -515,19 +517,22 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
             title = { Text("Computador de Michi") },
             text = { Text("Desinfectar automáticamente o desfragmentar jugando Hangman.") },
             confirmButton = {
-                TextButton(onClick = {
-                    terminalChoice = null
-                    if (movementAllowed && allowed("terminal")) {
-                        val ticket = ticketFactory(HabitatCareKind.CLEAN, activeHabitat)
-                        if (ticket != null) {
-                            careTicket = ticket
-                            contextFrame = 0
-                            terminalProgress = 0f
-                            contextProp = terminal
-                            contextAction = "terminal"
+                TextButton(
+                    enabled = terminalCleanAvailable,
+                    onClick = {
+                        terminalChoice = null
+                        if (movementAllowed && allowed("terminal")) {
+                            val ticket = ticketFactory(HabitatCareKind.CLEAN, activeHabitat)
+                            if (ticket != null) {
+                                careTicket = ticket
+                                contextFrame = 0
+                                terminalProgress = 0f
+                                contextProp = terminal
+                                contextAction = "terminal"
+                            }
                         }
                     }
-                }) { Text("Desinfectar") }
+                ) { Text(if (terminalCleanAvailable) "Desinfectar" else "Limpia") }
             },
             dismissButton = {
                 Row {
@@ -535,7 +540,7 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
                     TextButton(onClick = {
                         terminalChoice = null
                         if (movementAllowed && allowed("terminal")) openTerminalGame()
-                    }) { Text("Hangman") }
+                    }) { Text(if (terminalCleanAvailable) "Hangman" else "Hangman (práctica)") }
                 }
             }
         )
@@ -894,10 +899,13 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
         val px = world.x - .5f
         val py = world.y - .5f
         val cameraCenter = if (timedInteractions) cameraAnchor else world
-        val camera = if (timedInteractions && maxWidth.value > maxHeight.value && maxHeight.value > 0f)
-            HabitatCamera.immersive(cameraCenter.x, cameraCenter.y, m.width, m.height, maxWidth.value, maxHeight.value)
-        else HabitatCamera((cameraCenter.x-viewW/2).coerceIn(0f,m.width-viewW),
-            (cameraCenter.y-viewH/2).coerceIn(0f,m.height-viewH), viewW, viewH)
+        val camera = when {
+            fullRoomView -> HabitatCamera.fitRoom(m.width, m.height)
+            timedInteractions && maxWidth.value > maxHeight.value && maxHeight.value > 0f ->
+                HabitatCamera.immersive(cameraCenter.x, cameraCenter.y, m.width, m.height, maxWidth.value, maxHeight.value)
+            else -> HabitatCamera((cameraCenter.x-viewW/2).coerceIn(0f,m.width-viewW),
+                (cameraCenter.y-viewH/2).coerceIn(0f,m.height-viewH), viewW, viewH)
+        }
         val scale = minOf(maxWidth.value / camera.width, maxHeight.value / camera.height)
         val ox = (maxWidth.value-camera.width*scale)/2f-camera.x*scale
         val oy = (maxHeight.value-camera.height*scale)/2f-camera.y*scale
@@ -1026,45 +1034,65 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
                 }
             }
         }
+        val latestPosition by rememberUpdatedState(position)
+        val latestNext by rememberUpdatedState(next)
+        val latestMovementRunning by rememberUpdatedState(movementRunning)
+        val latestFloorAvailable by rememberUpdatedState(::floorAvailable)
+        val latestWakeActive by rememberUpdatedState(::wakeActive)
+        val latestWakeInputAvailable by rememberUpdatedState(::wakeInputAvailable)
+        val latestAllowed by rememberUpdatedState(allowed)
         for (prop in m.props) {
             val width = scale * prop.footprintWidth
             val height = width * prop.image.height / prop.image.width
-            Canvas(Modifier.offset(x = (ox+(prop.x+prop.footprintWidth/2f)*scale-width/2).dp,
-                y = (oy+(prop.y+1f)*scale-height).dp).size(width.dp, height.dp)
-                .zIndex(prop.y+1f).pointerInput(m, prop, if (timedInteractions) true else movable, timedInteractions) {
-                    var startedDuringWake = false
-                    fun tapProp() {
-                        if (startedDuringWake || wakeActive()) {
-                            wakeFrom()
-                        } else if (floorAvailable()) {
-                            if ((timedInteractions || prop.id != "snake_tunnel") && (!timedInteractions || allowed(prop.id))) {
-                                val origin = if (movementRunning) next else position
-                                val route = if (timedInteractions && prop.id in setOf("terminal", "bed", "medical_station"))
-                                    nav.approachTerminal(origin, prop.x, prop.y, prop.footprintWidth)
-                                else nav.approach(origin, prop.x, prop.y, prop.footprintWidth,
-                                    prop.preferVertical && !(timedInteractions && prop.id == "scratch"))
-                                if (route != null) {
-                                    interruptApproach()
-                                    pending = prop
-                                    requestMovement(route.last())
+            val hitWidth = maxOf(width, 48f)
+            val hitHeight = maxOf(height, 48f)
+            val propLeft = ox + (prop.x + prop.footprintWidth / 2f) * scale - width / 2f
+            val propTop = oy + (prop.y + 1f) * scale - height
+            val hitLeft = propLeft - (hitWidth - width) / 2f
+            val hitTop = propTop - (hitHeight - height) / 2f
+            Box(
+                modifier = Modifier
+                    .offset(x = hitLeft.dp, y = hitTop.dp)
+                    .size(hitWidth.dp, hitHeight.dp)
+                    .zIndex(prop.y + 1f)
+                    .pointerInput(m, prop, if (timedInteractions) true else movable, timedInteractions, density) {
+                        var startedDuringWake = false
+                        fun tapProp() {
+                            if (startedDuringWake || latestWakeActive()) {
+                                wakeFrom()
+                            } else if (latestFloorAvailable()) {
+                                if ((timedInteractions || prop.id != "snake_tunnel") && (!timedInteractions || latestAllowed(prop.id))) {
+                                    val origin = if (latestMovementRunning) latestNext else latestPosition
+                                    val route = if (timedInteractions && prop.id in setOf("terminal", "bed", "medical_station"))
+                                        nav.approachTerminal(origin, prop.x, prop.y, prop.footprintWidth)
+                                    else nav.approach(origin, prop.x, prop.y, prop.footprintWidth,
+                                        prop.preferVertical && !(timedInteractions && prop.id == "scratch"))
+                                    if (route != null) {
+                                        interruptApproach()
+                                        pending = prop
+                                        requestMovement(route.last())
+                                    }
                                 }
                             }
                         }
-                    }
-                    if (timedInteractions) detectHabitatGesture(
-                        cancelled = { multiTouch },
-                        onStart = {
-                            startedDuringWake = wakeActive()
-                            if (!floorAvailable() && !wakeInputAvailable()) false else {
-                                manualGesture = true
-                                if (!startedDuringWake) stopExploration()
-                                true
-                            }
-                        },
-                        onTap = { tapProp() },
-                        onEnd = { manualGesture = false }
-                    ) else detectTapGestures { tapProp() }
-                }) {
+                        if (timedInteractions) detectHabitatGesture(
+                            cancelled = { multiTouch },
+                            onStart = {
+                                startedDuringWake = latestWakeActive()
+                                if (!latestFloorAvailable() && !latestWakeInputAvailable()) false else {
+                                    manualGesture = true
+                                    if (!startedDuringWake) stopExploration()
+                                    true
+                                }
+                            },
+                            onTap = { tapProp() },
+                            onEnd = { manualGesture = false },
+                            dragSlopPx = 24f * density
+                        ) else detectTapGestures { tapProp() }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(Modifier.size(width.dp, height.dp)) {
                 val food = prop.id == "bowl" || prop.id == "sun_food"
                 val index = if (timedInteractions && food) {
                     when {
@@ -1124,6 +1152,7 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
                     }
                 }
             }
+        }
         }
         // Contact profile follows the selected prop, not just its action name.
         // Coordinates remain visual; collision and depth use the original cell.

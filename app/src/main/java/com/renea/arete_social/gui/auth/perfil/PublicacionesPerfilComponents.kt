@@ -397,13 +397,17 @@ internal fun CajaEscribirNotaRetro(
     var idBorrador by rememberSaveable { mutableStateOf<String?>(null) }
     var guardando by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
     Surface(
-        modifier = Modifier.fillMaxWidth().pixelCorners(MaterialTheme.colorScheme.primary.copy(alpha = .32f)),
+        modifier = Modifier.fillMaxWidth().pixelCorners(neon.accent.copy(alpha = .32f)),
         shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = if (neon.isDark) neon.surfaceDeep else MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
         shadowElevation = 2.dp,
-        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
+        border = BorderStroke(
+            width = if (neon.isDark) 1.2.dp else 0.8.dp,
+            brush = Brush.linearGradient(listOf(neon.neonRed.copy(alpha = 0.75f), neon.accent.copy(alpha = 0.75f)))
+        )
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             RadarTextField(

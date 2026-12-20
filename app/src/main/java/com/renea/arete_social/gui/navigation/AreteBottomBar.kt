@@ -71,60 +71,92 @@ fun AreteBottomBar(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    val esOscuro = scheme.background.luminance() < 0.5f
-    val colorBorde = scheme.outline.copy(alpha = if (esOscuro) 0.28f else 0.20f)
-    val formaBarra = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+    val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
+    val esOscuro = neon.isDark
+    val formaBarra = RoundedCornerShape(22.dp)
+    val fondoBarra = if (esOscuro) neon.surfaceDeep.copy(alpha = 0.96f) else scheme.surface
+    val bordeBarra = if (esOscuro) {
+        androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(neon.neonRed.copy(alpha = 0.45f), neon.borderSubtle, neon.accent.copy(alpha = 0.45f))
+        )
+    } else {
+        androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(scheme.outline.copy(alpha = 0.22f), scheme.outline.copy(alpha = 0.22f))
+        )
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(elevation = 6.dp, shape = formaBarra)
-            .clip(formaBarra)
-            .background(scheme.surface)
-            .border(1.dp, colorBorde, formaBarra)
             .navigationBarsPadding()
+            .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 68.dp)
-                .padding(horizontal = 8.dp, vertical = 6.dp)
-                .selectableGroup(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                .shadow(elevation = 8.dp, shape = formaBarra)
+                .clip(formaBarra)
+                .background(fondoBarra)
+                .border(1.dp, bordeBarra, formaBarra)
         ) {
-            TabsPrincipales.forEach { tab ->
-                val seleccionado = tab == tabActual
-                val colorIcono by animateColorAsState(
-                    targetValue = if (seleccionado) scheme.onPrimaryContainer else scheme.onSurface,
-                    animationSpec = tween(180),
-                    label = "tab_color"
-                )
-                val fondo by animateColorAsState(
-                    targetValue = if (seleccionado) scheme.primaryContainer else scheme.surface,
-                    animationSpec = tween(180),
-                    label = "tab_background"
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 56.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(fondo)
-                        .selectable(selected = seleccionado, role = Role.Tab, onClick = { onTabSeleccionado(tab) })
-                        .padding(horizontal = 2.dp, vertical = 5.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        BottomBarIcon(tab = tab, color = colorIcono, modifier = Modifier.size(24.dp))
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = tab.etiqueta.lowercase().replaceFirstChar { it.titlecase() },
-                            color = colorIcono,
-                            fontSize = 12.sp,
-                            fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Medium,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    .selectableGroup(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                TabsPrincipales.forEach { tab ->
+                    val seleccionado = tab == tabActual
+                    val colorIcono by animateColorAsState(
+                        targetValue = when {
+                            seleccionado && esOscuro -> neon.textOnRed
+                            seleccionado -> scheme.onPrimaryContainer
+                            esOscuro -> neon.textSecondary
+                            else -> scheme.onSurface
+                        },
+                        animationSpec = tween(180),
+                        label = "tab_color"
+                    )
+                    val formaTab = RoundedCornerShape(16.dp)
+                    val tabModifier = if (seleccionado && esOscuro) {
+                        Modifier
+                            .background(
+                                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                    listOf(neon.neonRedFill.copy(alpha = 0.90f), neon.accent.copy(alpha = 0.90f))
+                                )
+                            )
+                            .border(1.dp, neon.neonRed.copy(alpha = 0.75f), formaTab)
+                    } else if (seleccionado) {
+                        Modifier.background(scheme.primaryContainer)
+                    } else {
+                        Modifier
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(formaTab)
+                            .then(tabModifier)
+                            .selectable(selected = seleccionado, role = Role.Tab, onClick = { onTabSeleccionado(tab) })
+                            .padding(horizontal = 2.dp, vertical = 3.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            BottomBarIcon(tab = tab, color = colorIcono, modifier = Modifier.size(19.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = tab.etiqueta.lowercase().replaceFirstChar { it.titlecase() },
+                                color = colorIcono,
+                                fontSize = 11.sp,
+                                fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
                     }
                 }
             }

@@ -55,13 +55,14 @@ internal fun BarraEntradaMensaje(
     onEnviarClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
     Row(
         modifier = modifier
             .fillMaxWidth()
             .imePadding()
             .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+            .background(if (neon.isDark) neon.surfaceDeep else MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, neon.borderSubtle, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -71,12 +72,12 @@ internal fun BarraEntradaMensaje(
             modifier = Modifier
                 .size(48.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), CircleShape)
+                .background(if (neon.isDark) neon.surfaceElevated else MaterialTheme.colorScheme.surface)
+                .border(1.dp, neon.borderSubtle, CircleShape)
                 .clickable { onAdjuntarClick() },
             contentAlignment = Alignment.Center
         ) {
-            ChatIcon(R.drawable.ic_arete_chat_attach, "Adjuntar")
+            ChatIcon(R.drawable.ic_arete_chat_attach, "Adjuntar", tint = neon.textPrimary)
         }
 
         // Campo de Texto estilo píldora
@@ -85,8 +86,8 @@ internal fun BarraEntradaMensaje(
                 .weight(1f)
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(24.dp))
+                .background(if (neon.isDark) neon.surfaceElevated else MaterialTheme.colorScheme.surface)
+                .border(1.dp, neon.borderSubtle, RoundedCornerShape(24.dp))
                 .padding(horizontal = 16.dp),
             contentAlignment = Alignment.CenterStart
         ) {
@@ -95,10 +96,10 @@ internal fun BarraEntradaMensaje(
                 onValueChange = onTextoCambia,
                 singleLine = true,
                 textStyle = TextStyle(
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = neon.textPrimary,
                     fontSize = 14.sp
                 ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                cursorBrush = SolidColor(neon.neonRed),
                 modifier = Modifier.fillMaxWidth(),
                 decorationBox = { innerTextField ->
                     if (texto.isEmpty()) {
@@ -113,16 +114,21 @@ internal fun BarraEntradaMensaje(
             )
         }
 
-        // Botón Enviar Circular Verde Neón
+        // Botón Enviar Circular Neón
         Box(
             modifier = Modifier
                 .size(48.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary)
+                .background(
+                    androidx.compose.ui.graphics.Brush.linearGradient(
+                        if (neon.isDark) listOf(neon.neonRedFill, neon.accent) else listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary)
+                    )
+                )
+                .border(1.dp, neon.neonRed.copy(alpha = 0.65f), CircleShape)
                 .clickable { onEnviarClick() },
             contentAlignment = Alignment.Center
         ) {
-            ChatIcon(R.drawable.ic_arete_chat_send, "Enviar", tint = MaterialTheme.colorScheme.onPrimary)
+            ChatIcon(R.drawable.ic_arete_chat_send, "Enviar", tint = neon.textOnRed)
         }
     }
 }
