@@ -36,15 +36,15 @@ document.querySelectorAll('img[src$="assets/icono.png"],img[src$="assets/icono-1
 var nav=$('#sn');if(nav){var m='',lg='';P.forEach(function(p){if(p.g!==lg){lg=p.g;if(p.g!=='arete')m+='<span class="sn-gh" data-g="'+p.g+'">'+G[p.g]+'</span>'}m+='<a href="'+p.u+'" data-g="'+p.g+'" title="'+p.d+'"'+(p.id===pid?' aria-current="page"':'')+'>'+NL[p.id]+'</a>'});
 var lcur=L.some(function(x){return x.id===pid});
 m+='<span class="sn-gh" data-g="legal"></span><div class="sn-g'+(lcur?' cur':'')+'" data-g="legal"><button class="sn-gb" type="button" aria-haspopup="true" aria-expanded="false">Legal</button><div class="sn-d">'+L.map(function(x){return'<a href="'+x.u+'"'+(x.id===pid?' aria-current="page"':'')+'>'+x.t+'<small>'+x.d+'</small></a>'}).join('')+'</div></div>';
-m+='<a class="sn-cta" href="index.html#descarga">Descargar</a>';
-nav.innerHTML='<div class="sn-bar"><a class="sn-brand" href="index.html"><img src="assets/icono-192.png" alt="" width="36" height="36" onerror="window.__areteIcoFail(this)">aréte<span>.</span></a><div class="sn-menu" id="links">'+m+'</div><button id="theme" aria-label="Cambiar tema" type="button">◐</button><button id="menu" aria-controls="links" aria-expanded="false" aria-label="Abrir navegación" type="button">☰</button></div><div class="sn-progress" aria-hidden="true"><i></i></div>';
+var cta='<a class="sn-cta" href="index.html#descarga">Descargar</a>';
+nav.innerHTML='<div class="sn-bar"><a class="sn-brand" href="index.html"><img src="assets/icono-192.png" alt="" width="36" height="36" onerror="window.__areteIcoFail(this)">aréte<span>.</span></a><div class="sn-menu" id="links">'+m+'</div>'+cta+'<div class="sn-actions"><button id="theme" aria-label="Cambiar tema" type="button">◐</button><button id="menu" aria-controls="links" aria-expanded="false" aria-label="Abrir navegación" type="button">☰</button></div></div><div class="sn-progress" aria-hidden="true"><i></i></div>';
 var mn=$('#links'),mb=$('#menu'),tb=$('#theme'),gg=$('.sn-g',nav);function ti(){tb.textContent=root.dataset.theme==='dark'?'☀':'☾'}ti();
 function cg(){if(gg){gg.classList.remove('open');$('.sn-gb',gg).setAttribute('aria-expanded','false')}}
 nav.addEventListener('click',function(e){
 if(e.target.closest('#menu')){var op=mn.classList.toggle('open');mb.setAttribute('aria-expanded',op)}
 if(e.target.closest('#theme')){root.dataset.theme=root.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('arete-theme',root.dataset.theme)}catch(x){}ti()}
 if(e.target.closest('.sn-gb')){var o=gg.classList.toggle('open');$('.sn-gb',gg).setAttribute('aria-expanded',o)}
-if(e.target.closest('.sn-menu a')){mn.classList.remove('open');mb.setAttribute('aria-expanded','false');cg()}});
+if(e.target.closest('.sn-menu a,.sn-cta')){mn.classList.remove('open');mb.setAttribute('aria-expanded','false');cg()}});
 if(gg&&window.matchMedia&&matchMedia('(hover:hover)').matches){gg.addEventListener('mouseenter',function(){gg.classList.add('open');$('.sn-gb',gg).setAttribute('aria-expanded','true')});gg.addEventListener('mouseleave',cg)}
 document.addEventListener('click',function(e){if(gg&&!e.target.closest('.sn-g'))cg()});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'){mn.classList.remove('open');mb.setAttribute('aria-expanded','false');cg()}});
