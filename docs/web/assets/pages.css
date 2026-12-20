@@ -4,47 +4,47 @@
    Los módulos compartidos (nav, toc, pie, mapa, recorrido) viven en arete.css. */
 
 :root{
-  --bg:#0b171d;
-  --panel:#142830;
-  --panel2:#1b343b;
-  --ink:#eef7ee;
-  --muted:#b6c9c5;
-  --line:#335057;
-  --mint:#b6f6c8;
-  --lime:#d7fb7c;
-  --violet:#b6a0ff;
-  --cyan:#7edce6;
-  --orange:#ffbb77;
+  --bg:#07080c;
+  --panel:#10131c;
+  --panel2:#171c28;
+  --ink:#f1f5f7;
+  --muted:#9fb0ba;
+  --line:#232b3b;
+  --mint:#2af598;
+  --lime:#2af598;
+  --violet:#ff4d64;
+  --cyan:#22e3d0;
+  --orange:#ffb84d;
   --text:var(--ink);
   color-scheme:dark;
 }
 html[data-theme="light"]{
-  --bg:#f0f6ed;
-  --panel:#fff;
-  --panel2:#e4f0e9;
-  --ink:#18342f;
-  --muted:#49655f;
-  --line:#bed3cb;
-  --mint:#1a775b;
-  --lime:#376a12;
-  --violet:#7052a8;
-  --cyan:#146b7c;
-  --orange:#925000;
+  --bg:#eef6f4;
+  --panel:#ffffff;
+  --panel2:#e0efe9;
+  --ink:#10171b;
+  --muted:#465c62;
+  --line:#bfd6d0;
+  --mint:#0d7a4a;
+  --lime:#0d7a4a;
+  --violet:#b81126;
+  --cyan:#0b8a7d;
+  --orange:#b86b00;
   --text:var(--ink);
   color-scheme:light;
 }
 html:not([data-theme]){
-  --bg:#0b171d;
-  --panel:#142830;
-  --panel2:#1b343b;
-  --ink:#eef7ee;
-  --muted:#b6c9c5;
-  --line:#335057;
-  --mint:#b6f6c8;
-  --lime:#d7fb7c;
-  --violet:#b6a0ff;
-  --cyan:#7edce6;
-  --orange:#ffbb77;
+  --bg:#07080c;
+  --panel:#10131c;
+  --panel2:#171c28;
+  --ink:#f1f5f7;
+  --muted:#9fb0ba;
+  --line:#232b3b;
+  --mint:#2af598;
+  --lime:#2af598;
+  --violet:#ff4d64;
+  --cyan:#22e3d0;
+  --orange:#ffb84d;
   --text:var(--ink);
   color-scheme:dark;
 }

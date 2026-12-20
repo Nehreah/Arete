@@ -276,17 +276,18 @@ object AlmacenMediaPerfil : AlmacenFotosBitacora, MediosDelPerfil {
     }.getOrNull()
 
     fun esArchivoFotoProtegida(archivo: File): Boolean =
-        alcanceFotoProtegida(archivo) != null && archivoImagenLocal(archivo.absolutePath) == archivo
+        archivoImagenLocal(archivo.absolutePath)?.let(::alcanceFotoProtegida) != null
 
     fun leerFotoProtegidaParaMostrar(archivo: File, cuentaActiva: String?): ByteArray? {
-        if (!esArchivoFotoProtegida(archivo)) return null
-        if (esNombreFotoRecibida(archivo)) {
-            if (archivo.parentFile != cuentaActiva?.let(::carpetaBitacoraRecibida)) return null
-            migrarFotoLegada(archivo, archivo.nameWithoutExtension)
-        } else if (FOTO_MURAL.matches(archivo.name)) {
-            migrarFotoLegada(archivo)
+        val local = archivoImagenLocal(archivo.absolutePath) ?: return null
+        if (alcanceFotoProtegida(local) == null) return null
+        if (esNombreFotoRecibida(local)) {
+            if (local.parentFile != cuentaActiva?.let(::carpetaBitacoraRecibida)) return null
+            migrarFotoLegada(local, local.nameWithoutExtension)
+        } else if (FOTO_MURAL.matches(local.name)) {
+            migrarFotoLegada(local)
         }
-        return leerImagenLocal(archivo.absolutePath, MAX_BYTES_IMAGEN_LEGADA)
+        return leerImagenLocal(local.absolutePath, MAX_BYTES_IMAGEN_LEGADA)
     }
 
     fun archivoImagenLocal(ruta: String): File? = runCatching {

@@ -13,6 +13,7 @@ import com.renea.arete_social.domain.model.ProtocoloCanalesMesh
 import com.renea.arete_social.data.local.mural.GestorMuroComunidades
 import com.renea.arete_social.data.local.media.AlmacenMediaPerfil
 import com.renea.arete_social.data.local.media.AlmacenArchivosComunidad
+import com.renea.arete_social.data.local.media.ParcialLanCifrado
 import com.renea.arete_social.data.mesh.ProteccionMesh
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -32,7 +33,10 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.RandomAccessFile
 import java.io.EOFException
+import java.io.InputStream
 import java.nio.ByteBuffer
+import java.nio.channels.Channels
+import java.nio.channels.ReadableByteChannel
 import java.nio.channels.SeekableByteChannel
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -73,11 +77,12 @@ class GestorArchivosLan(
         private const val ESPERA_INVENTARIO_MS = 6_000L
         private val SAFE_ID_REGEX = Regex("^[a-zA-Z0-9_-]{1,64}$")
         private val SHA256_REGEX = Regex("^[a-f0-9]{64}$")
-        private val ARCHIVO_TEMPORAL_LAN = Regex("(arete-[0-9a-f]{64}\\.part)(?:\\.meta(?:\\.(?:new|bak))?)?")
+        private val ARCHIVO_TEMPORAL_LAN = Regex("arete-[0-9a-f]{64}\\.part(?:\\.cif)?(?:\\.meta(?:\\.(?:new|bak))?)?")
         private val SOLO_LAN = setOf("wifi")
     }
 
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    private val parcialesCifrados = almacenArchivos?.let { ParcialLanCifrado(context, CHUNK_SIZE_BYTES) }
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     private data class DescargaId(
@@ -88,7 +93,8 @@ class GestorArchivosLan(
     private data class Copia(val descriptor: FirmaArchivoComunidad, val momento: Long)
     private data class Progreso(val hash: String, val totalChunks: Int, val siguiente: Int)
     private class Descarga(
-        val archivo: File, val descriptor: ArchivoComunidad? = null, val foto: PublicacionMuro? = null
+        val archivo: File, val descriptor: ArchivoComunidad? = null, val foto: PublicacionMuro? = null,
+        val cifrado: ParcialLanCifrado? = null
     ) {
         val hashEsperado = foto?.fotoLan?.sha256 ?: descriptor?.descriptor?.sha256
         val tamanoEsperado = foto?.fotoLan?.tamanoBytes?.toLong() ?: descriptor?.tamanoBytes
@@ -404,8 +410,10 @@ class GestorArchivosLan(
                     val identidadParcial = archivo?.descriptor?.let { "$base:${it.sha256}" } ?: base
                     val alcance = if (id.foto) "foto:$identidadParcial" else identidadParcial
                     val nombre = MessageDigest.getInstance("SHA-256").digest(alcance.toByteArray()).toHex()
-                    val temporal = File(destino.parentFile, "arete-$nombre.part")
-                    Descarga(temporal, archivo, foto).also {
+                    val cifrado = parcialesCifrados?.takeIf { foto != null || archivo?.descriptor != null }
+                    val sufijo = if (cifrado == null) ".part" else ".part.cif"
+                    val temporal = File(destino.parentFile, "arete-$nombre$sufijo")
+                    Descarga(temporal, archivo, foto, cifrado).also {
                         it.progreso = recuperarParcial(it)
                         descargasSolicitadas[id] = it
                     }
@@ -444,9 +452,10 @@ class GestorArchivosLan(
         val hash = partes.getOrNull(0).orEmpty()
         val total = partes.getOrNull(1)?.toIntOrNull() ?: 0
         val siguiente = partes.getOrNull(2)?.toIntOrNull() ?: 0
+        val longitudConfirmada = descarga.cifrado?.posicion(siguiente) ?: siguiente.toLong() * CHUNK_SIZE_BYTES
         if (!SHA256_REGEX.matches(hash) || (descarga.hashEsperado?.let { it != hash } == true) ||
             total !in 1..MAX_TOTAL_CHUNKS ||
-            siguiente !in 1 until total || archivo.length() < siguiente.toLong() * CHUNK_SIZE_BYTES
+            siguiente !in 1 until total || archivo.length() < longitudConfirmada
         ) {
             borrarParcial(descarga)
             return null
@@ -464,7 +473,7 @@ class GestorArchivosLan(
         return base.listFiles().orEmpty().asSequence().filter { it.isDirectory && it.canonicalFile.parentFile == base }
             .flatMap { dir -> dir.listFiles().orEmpty().asSequence() }
             .filter {
-                (incluirMarcas || it.name.endsWith(".part")) &&
+                (incluirMarcas || !it.name.contains(".meta")) &&
                     ARCHIVO_TEMPORAL_LAN.matches(it.name) && it.isFile && it.canonicalFile == it
             }
     }
@@ -602,12 +611,14 @@ class GestorArchivosLan(
 
     private fun abrirArchivo(file: File): SeekableByteChannel = almacenArchivos?.abrir(file) ?: file.inputStream().channel
 
-    private fun hashArchivo(file: File): String = file.inputStream().channel.use(::hashArchivo)
-
     private fun hashArchivo(entrada: SeekableByteChannel): String {
+        entrada.position(0)
+        return hashCanal(entrada)
+    }
+
+    private fun hashCanal(entrada: ReadableByteChannel): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteBuffer.allocate(CHUNK_SIZE_BYTES)
-        entrada.position(0)
         var total = 0L
         while (true) {
             val leidos = entrada.read(buffer)
@@ -620,6 +631,11 @@ class GestorArchivosLan(
             buffer.clear()
         }
         return digest.digest().toHex()
+    }
+
+    private fun <T> leerParcial(descarga: Descarga, tramos: Int, tamano: Long, leer: (InputStream) -> T): T {
+        val cifrado = descarga.cifrado ?: return descarga.archivo.inputStream().use(leer)
+        return cifrado.leerCompleto(descarga.archivo, tramos, tamano, leer)
     }
 
     private suspend fun enviarArchivoEnChunks(
@@ -732,20 +748,27 @@ class GestorArchivosLan(
         if (descarga.usaVentanas == true && !conVentanas) return
         val temporal = descarga.archivo
         // Solo el receptor modifica el contenido de los parciales; contar en disco en lugar de reservar RAM.
-        if (archivosTemporalesLan().sumOf { it.length() } + bytes.size > MAX_TEMP_BYTES) return
+        val cifrado = descarga.cifrado
+        val tamanoTramoEnDisco = bytes.size + (cifrado?.sobrecargaPorTramo ?: 0)
+        if (archivosTemporalesLan().sumOf { it.length() } + tamanoTramoEnDisco > MAX_TEMP_BYTES) return
         temporal.parentFile?.mkdirs()
-        RandomAccessFile(temporal, "rw").use { salida ->
-            val posicion = chunkIndex.toLong() * CHUNK_SIZE_BYTES
-            salida.setLength(posicion)
-            salida.seek(posicion)
-            salida.write(bytes)
-            salida.fd.sync()
+        if (cifrado != null) {
+            cifrado.guardar(temporal, chunkIndex, bytes)
+        } else {
+            RandomAccessFile(temporal, "rw").use { salida ->
+                val posicion = chunkIndex.toLong() * CHUNK_SIZE_BYTES
+                salida.setLength(posicion)
+                salida.seek(posicion)
+                salida.write(bytes)
+                salida.fd.sync()
+            }
         }
         val siguiente = chunkIndex + 1
         descarga.usaVentanas = conVentanas
         descarga.ultimaActividad = System.currentTimeMillis()
         descarga.primerTramo?.complete(true)
-        actualizarProgreso(id.archivoId(), ProgresoArchivoLan.Descargando(temporal.length(), tamanoEsperado ?: 0L))
+        val tamano = chunkIndex.toLong() * CHUNK_SIZE_BYTES + bytes.size
+        actualizarProgreso(id.archivoId(), ProgresoArchivoLan.Descargando(tamano, tamanoEsperado ?: 0L))
         if (siguiente < totalChunks) {
             val marca = android.util.AtomicFile(descarga.marca)
             val salida = marca.startWrite()
@@ -764,19 +787,19 @@ class GestorArchivosLan(
         }
 
         try {
-            if (hashArchivo(temporal) != hash || descargasSolicitadas[id] !== descarga || miIdProveedor() != id.cuenta ||
+            if (leerParcial(descarga, totalChunks, tamano) { hashCanal(Channels.newChannel(it)) } != hash ||
+                descargasSolicitadas[id] !== descarga || miIdProveedor() != id.cuenta ||
                 !esAutorizado(id.comunidad, id.cuenta) || !esAutorizado(id.comunidad, id.peer)
             ) {
                 actualizarProgreso(id.archivoId(), ProgresoArchivoLan.Fallo)
                 return
             }
-            val tamano = temporal.length()
             val foto = descarga.foto
             if (foto != null) {
                 val esperadoFoto = foto.fotoLan ?: return
                 if (tamano != esperadoFoto.tamanoBytes.toLong()) return
                 val bytes = ByteArray(esperadoFoto.tamanoBytes)
-                java.io.DataInputStream(temporal.inputStream()).use { it.readFully(bytes) }
+                leerParcial(descarga, totalChunks, tamano) { java.io.DataInputStream(it).readFully(bytes) }
                 if (!AlmacenMediaPerfil.esImagenValida(bytes)) return
                 val ruta = AlmacenMediaPerfil.guardarFotoMural(bytes)
                 var guardada = false
@@ -804,7 +827,7 @@ class GestorArchivosLan(
             val cifrar = replica != null && almacenArchivos != null
             val nombre = (replica ?: "${id.archivo}.dat") + if (cifrar) ArchivoComunidad.SUFIJO_CIFRADO_LOCAL else ""
             val destFile = archivoLocal(id.comunidad, id.archivo, nombre) ?: return
-            val preparado = if (cifrar) temporal.inputStream().use {
+            val preparado = if (cifrar) leerParcial(descarga, totalChunks, tamano) {
                 checkNotNull(almacenArchivos).preparar(destFile, it, tamano, hash)
             } else temporal
             try {

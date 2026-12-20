@@ -23,12 +23,7 @@ internal class CifradoFotosBitacora(private val contexto: Context) {
     }
 
     fun guardar(destino: File, alcance: String, bytes: ByteArray) {
-        val cifrador = Cipher.getInstance(ALGORITMO)
-        cifrador.init(Cipher.ENCRYPT_MODE, clave)
-        cifrador.updateAAD(alcance.toByteArray(Charsets.UTF_8))
-        val iv = cifrador.iv
-        check(iv.size == IV_BYTES)
-        val protegido = CABECERA + iv + cifrador.doFinal(bytes)
+        val protegido = sellar(alcance, bytes)
         val temporal = File.createTempFile("foto-bitacora-", ".tmp", destino.parentFile)
         try {
             FileOutputStream(temporal).use {
@@ -42,6 +37,15 @@ internal class CifradoFotosBitacora(private val contexto: Context) {
         } finally {
             temporal.delete()
         }
+    }
+
+    fun sellar(alcance: String, bytes: ByteArray): ByteArray {
+        val cifrador = Cipher.getInstance(ALGORITMO)
+        cifrador.init(Cipher.ENCRYPT_MODE, clave)
+        cifrador.updateAAD(alcance.toByteArray(Charsets.UTF_8))
+        val iv = cifrador.iv
+        check(iv.size == IV_BYTES)
+        return CABECERA + iv + cifrador.doFinal(bytes)
     }
 
     fun leer(alcance: String, bytes: ByteArray): ByteArray {
