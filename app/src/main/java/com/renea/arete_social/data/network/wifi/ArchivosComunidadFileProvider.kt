@@ -29,6 +29,7 @@ class ArchivosComunidadFileProvider : FileProvider() {
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (mode != "r") throw FileNotFoundException("El archivo compartido es de solo lectura.")
         val archivo = archivoCifrado(uri) ?: return super.openFile(uri, mode)
+            ?: throw FileNotFoundException("Archivo comunitario no disponible.")
         val canal = abrirCifrado(archivo)
         try {
             val tamano = canal.size()
