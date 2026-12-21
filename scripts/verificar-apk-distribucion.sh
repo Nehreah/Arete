@@ -17,9 +17,15 @@ if ! grep -Fq "package: name='com.renea.arete_social' versionCode='$version'" <<
 fi
 
 firmas=$("$tools/apksigner" verify --print-certs "$apk")
-huellas=$(sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-fA-F]+)$/\1/p' <<< "$firmas")
-if [[ "${huellas,,}" != "${certificado,,}" ]] || grep -iq 'certificate DN:.*Android Debug' <<< "$firmas"; then
-  echo "La firma del APK no corresponde al certificado de distribución." >&2
+huellas=$(sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-fA-F]+)[[:space:]]*$/\1/p' <<< "$firmas")
+if [[ -z "$huellas" ]] || grep -iq 'certificate DN:.*Android Debug' <<< "$firmas"; then
+  echo "No se pudo leer el certificado de distribución del APK." >&2
   exit 1
 fi
+while IFS= read -r huella; do
+  if [[ "${huella,,}" != "${certificado,,}" ]]; then
+    echo "La firma del APK no corresponde al certificado de distribución (obtenido: ${huella,,})." >&2
+    exit 1
+  fi
+done <<< "$huellas"
 sha256sum "$apk"
