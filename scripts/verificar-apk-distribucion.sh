@@ -21,7 +21,7 @@ if grep -iq 'certificate DN:.*Android Debug' <<< "$firmas"; then
   echo "El APK está firmado con el certificado Android Debug." >&2
   exit 1
 fi
-huellas=$(sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-fA-F]+)[[:space:]]*$/\1/p' <<< "$firmas")
+huellas=$(sed -nE 's/^(Signer #[0-9]+|V[0-9]+ Signer):? certificate SHA-256 digest: ([0-9a-fA-F]+)[[:space:]]*$/\2/p' <<< "$firmas")
 if [[ -z "$huellas" ]]; then
   echo "No se pudo leer el certificado de distribución del APK." >&2
   echo "Build-tools: $tools" >&2
