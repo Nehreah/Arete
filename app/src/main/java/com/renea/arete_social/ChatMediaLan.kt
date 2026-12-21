@@ -29,6 +29,11 @@ data class AdjuntoPreparado(
 )
 
 interface ChatMediaLan {
+    companion object {
+        const val MAX_VIDEO_BYTES = 25 * 1024 * 1024L
+        const val MAX_VIDEO_DURACION_MS = 30_000L
+    }
+
     val estados: StateFlow<Map<String, EstadoMediaChat>>
     fun miUsuarioIdActual(): String?
     fun tieneFotoLocal(attachmentId: String): Boolean

@@ -126,6 +126,8 @@ fun ChatScreen(
     var fotoVisor by remember { mutableStateOf<com.renea.arete_social.feature.mensajeria.ContenidoChat.ReferenciaMultimedia?>(null) }
     var videoVisor by remember { mutableStateOf<Pair<com.renea.arete_social.feature.mensajeria.ContenidoChat.ReferenciaMultimedia, String>?>(null) }
     var confirmarExportarFoto by remember { mutableStateOf<com.renea.arete_social.feature.mensajeria.ContenidoChat.ReferenciaMultimedia?>(null) }
+    var videoPendienteComprimir by remember { mutableStateOf<android.net.Uri?>(null) }
+    var comprimiendoVideo by remember { mutableStateOf(false) }
     val estadosMedia by (gestorMediaChat?.estados?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(emptyMap()) })
     val contextoChat = androidx.compose.ui.platform.LocalContext.current
@@ -182,47 +184,75 @@ fun ChatScreen(
             }
         }
     }
+    fun enviarVideoDesdeUri(uri: android.net.Uri, archivoTemporal: java.io.File? = null) {
+        val gestor = gestorMediaChat ?: return
+        scopeMedia.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                runCatching {
+                    val actualEstado = estado as? ChatUiState.Listo
+                    val destId = actualEstado?.interlocutor?.id
+                    val remitente = actualEstado?.mensajes?.lastOrNull { it.esPropio }?.remitenteId
+                        ?: gestor.miUsuarioIdActual()
+                        ?: ""
+                    val preparado = gestor.prepararVideoParaEnvio(
+                        uri = uri,
+                        chatId = chatId,
+                        remitenteId = remitente,
+                        destinatarioId = destId
+                    )
+                    val tarjeta = com.renea.arete_social.feature.mensajeria.CodecContenidoChat.codificarMedia(
+                        attachmentId = preparado.attachmentId,
+                        mime = preparado.mime,
+                        bytes = preparado.bytesPlain,
+                        sha256Plain = preparado.sha256Plain,
+                        sha256Cipher = preparado.sha256Cipher,
+                        width = preparado.width,
+                        height = preparado.height,
+                        duracionMs = preparado.duracionMs,
+                        cekBase64 = preparado.cekBase64,
+                        esVideo = true
+                    )
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        viewModel.enviar(tarjeta)
+                    }
+                }.onFailure { err ->
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        android.widget.Toast.makeText(
+                            contextoChat,
+                            err.message ?: "No se pudo preparar el vídeo.",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            } finally {
+                archivoTemporal?.delete()
+            }
+        }
+    }
+
     val selectorVideoChat = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        val gestor = gestorMediaChat ?: return@rememberLauncherForActivityResult
-        if (uri == null) return@rememberLauncherForActivityResult
+        if (uri == null || gestorMediaChat == null) return@rememberLauncherForActivityResult
         scopeMedia.launch(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching {
-                val actualEstado = estado as? ChatUiState.Listo
-                val destId = actualEstado?.interlocutor?.id
-                val remitente = actualEstado?.mensajes?.lastOrNull { it.esPropio }?.remitenteId
-                    ?: gestor.miUsuarioIdActual()
-                    ?: ""
-                val preparado = gestor.prepararVideoParaEnvio(
-                    uri = uri,
-                    chatId = chatId,
-                    remitenteId = remitente,
-                    destinatarioId = destId
-                )
-                val tarjeta = com.renea.arete_social.feature.mensajeria.CodecContenidoChat.codificarMedia(
-                    attachmentId = preparado.attachmentId,
-                    mime = preparado.mime,
-                    bytes = preparado.bytesPlain,
-                    sha256Plain = preparado.sha256Plain,
-                    sha256Cipher = preparado.sha256Cipher,
-                    width = preparado.width,
-                    height = preparado.height,
-                    duracionMs = preparado.duracionMs,
-                    cekBase64 = preparado.cekBase64,
-                    esVideo = true
-                )
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    viewModel.enviar(tarjeta)
-                }
-            }.onFailure { err ->
+            val duracionMs = com.renea.arete_social.gui.media.ComprimirVideo.obtenerDuracionMs(contextoChat, uri)
+            if (duracionMs !in 1L..ChatMediaLan.MAX_VIDEO_DURACION_MS) {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                     android.widget.Toast.makeText(
                         contextoChat,
-                        err.message ?: "No se pudo preparar el vídeo.",
-                        android.widget.Toast.LENGTH_SHORT
+                        "El vídeo debe durar entre 1 y 30 segundos.",
+                        android.widget.Toast.LENGTH_LONG
                     ).show()
                 }
+                return@launch
+            }
+            val tamano = com.renea.arete_social.gui.media.ComprimirVideo.obtenerTamanoBytes(contextoChat, uri)
+            if (tamano > ChatMediaLan.MAX_VIDEO_BYTES) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    videoPendienteComprimir = uri
+                }
+            } else {
+                enviarVideoDesdeUri(uri)
             }
         }
     }
@@ -933,6 +963,60 @@ fun ChatScreen(
                     confirmButton = {
                         TextButton(onClick = { videoVisor = null }) {
                             Text("Cerrar")
+                        }
+                    }
+                )
+            }
+
+            // Advertencia de compresión para vídeos > 25 MB
+            videoPendienteComprimir?.let { uriPesado ->
+                AlertDialog(
+                    onDismissRequest = { if (!comprimiendoVideo) videoPendienteComprimir = null },
+                    title = { Text("Vídeo pesado", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Text(
+                            if (comprimiendoVideo) "Comprimiendo vídeo para poder enviarlo..."
+                            else "Este vídeo pesa más de 25 MB, se comprimirá para poder enviarlo.",
+                            fontSize = 13.sp
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            enabled = !comprimiendoVideo,
+                            onClick = {
+                                comprimiendoVideo = true
+                                scopeMedia.launch {
+                                    runCatching {
+                                        com.renea.arete_social.gui.media.ComprimirVideo.comprimir(
+                                            context = contextoChat,
+                                            uri = uriPesado,
+                                            maxBytes = ChatMediaLan.MAX_VIDEO_BYTES
+                                        )
+                                    }.onSuccess { archivoComprimido ->
+                                        comprimiendoVideo = false
+                                        videoPendienteComprimir = null
+                                        enviarVideoDesdeUri(android.net.Uri.fromFile(archivoComprimido), archivoComprimido)
+                                    }.onFailure { err ->
+                                        comprimiendoVideo = false
+                                        videoPendienteComprimir = null
+                                        android.widget.Toast.makeText(
+                                            contextoChat,
+                                            err.message ?: "No se pudo enviar: el vídeo sigue siendo demasiado pesado.",
+                                            android.widget.Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(if (comprimiendoVideo) "Comprimiendo..." else "Comprimir y enviar")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            enabled = !comprimiendoVideo,
+                            onClick = { videoPendienteComprimir = null }
+                        ) {
+                            Text("Cancelar")
                         }
                     }
                 )

@@ -97,5 +97,6 @@ class CodecContenidoChatTest {
         assertEquals("Y2VrLXNlY3JldGE=", dec.cekBase64)
         assertFalse(dec.esVideo)
         assertEquals("📷 Foto", TextoMensaje.vistaPrevia(payload))
+        assertEquals(payload, TextoMensaje.textoBurbuja(payload, esPropio = true))
     }
 }

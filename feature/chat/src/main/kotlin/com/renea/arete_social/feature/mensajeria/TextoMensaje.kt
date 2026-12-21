@@ -93,14 +93,14 @@ object TextoMensaje {
         }
     }
 
-    /** Texto para la burbuja del chat. Mismo criterio que la vista previa, sin recortar. */
+    /** Texto para la burbuja del chat. Conserva tarjetas y multimedia para que BurbujaMensaje las renderice. */
     fun textoBurbuja(visible: String, esPropio: Boolean): String {
         traducirProtocolo(visible, esPropio)?.let { return it }
         if (parecePayloadCifrado(visible)) return CIFRADO_NO_DISPONIBLE
-        return when (val decodificado = CodecContenidoChat.decodificar(visible)) {
-            is ContenidoChat.ReferenciaEvento -> "📅 Evento: ${decodificado.titulo}"
-            is ContenidoChat.ReferenciaComunidad -> "🏛️ Comunidad: ${decodificado.nombre}"
-            is ContenidoChat.ReferenciaMultimedia -> if (decodificado.esVideo) "🎬 Vídeo compartido" else "📷 Foto compartida"
+        return when (CodecContenidoChat.decodificar(visible)) {
+            is ContenidoChat.ReferenciaEvento,
+            is ContenidoChat.ReferenciaComunidad,
+            is ContenidoChat.ReferenciaMultimedia -> visible
             is ContenidoChat.VozPtt -> "🎙️ Transmisión de voz (Walkie-Talkie)"
             is ContenidoChat.Desconocido -> "🧩 Contenido compatible con una versión más reciente"
             is ContenidoChat.Texto -> when {

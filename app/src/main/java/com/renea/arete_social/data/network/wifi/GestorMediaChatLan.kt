@@ -60,8 +60,8 @@ class GestorMediaChatLan(
         private const val SOBRECARGA_GCM_TRAMO = 28
         private const val CHUNK_CIPHER_BYTES = CHUNK_SIZE_BYTES + SOBRECARGA_GCM_TRAMO
         private const val MAX_FOTO_BYTES = 4 * 1024 * 1024L
-        const val MAX_VIDEO_BYTES = 25 * 1024 * 1024L
-        const val MAX_VIDEO_DURACION_MS = 30_000L
+        const val MAX_VIDEO_BYTES = ChatMediaLan.MAX_VIDEO_BYTES
+        const val MAX_VIDEO_DURACION_MS = ChatMediaLan.MAX_VIDEO_DURACION_MS
         private const val OFERTA_TTL_MS = 24 * 60 * 60_000L
         private val SOLO_LAN = setOf("wifi")
         private val SAFE_ID = Regex("^[a-zA-Z0-9_-]{1,64}$")
