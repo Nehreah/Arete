@@ -317,33 +317,32 @@ fun PantallaSecundariaHost(
                     }
                 }
             )
-            RadarScaffold(titulo = "Perfil", onAtras = onAtras) {
-                PerfilPublicoScreen(
-                    viewModel = vm,
-                    onAbrirChat = { chatId, nombre ->
-                        onAbrir(PantallaSecundaria.AbrirChat(chatId, "Chat: $nombre", esSala = false))
-                    },
-                    onIniciarVideollamada = { contactoId, nombre, foto ->
-                        // Antes este botón no hacía nada (lambda vacía): ahora inicia la llamada.
-                        contenedor.gestorLlamadas.iniciarLlamadaVideo(
-                            com.renea.arete_social.domain.model.ContactoLlamada(contactoId, nombre, foto)
-                        )
-                        onAbrir(PantallaSecundaria.LlamadaVideo(contactoId, nombre, foto))
-                    },
-                    onVisitarHabitacion = { usuarioId, nombre ->
-                        onAbrir(PantallaSecundaria.Habitacion(usuarioId, nombre))
-                    },
-                    // Ya no se usa la ubicación del perfil: la posición de la otra persona solo llega
-                    // si acepta la invitación (ver GestorEncuentros).
-                    onEncontrarnos = { usuarioId, nombre, _ ->
-                        com.renea.arete_social.feature.encuentros.GestorEncuentros.solicitarEncuentro(
-                            amigoId = usuarioId,
-                            amigoNombre = nombre
-                        )
-                        onIrAlMapa()
-                    }
-                )
-            }
+            PerfilPublicoScreen(
+                viewModel = vm,
+                onAtras = onAtras,
+                onAbrirChat = { chatId, nombre ->
+                    onAbrir(PantallaSecundaria.AbrirChat(chatId, "Chat: $nombre", esSala = false))
+                },
+                onIniciarVideollamada = { contactoId, nombre, foto ->
+                    // Antes este botón no hacía nada (lambda vacía): ahora inicia la llamada.
+                    contenedor.gestorLlamadas.iniciarLlamadaVideo(
+                        com.renea.arete_social.domain.model.ContactoLlamada(contactoId, nombre, foto)
+                    )
+                    onAbrir(PantallaSecundaria.LlamadaVideo(contactoId, nombre, foto))
+                },
+                onVisitarHabitacion = { usuarioId, nombre ->
+                    onAbrir(PantallaSecundaria.Habitacion(usuarioId, nombre))
+                },
+                // Ya no se usa la ubicación del perfil: la posición de la otra persona solo llega
+                // si acepta la invitación (ver GestorEncuentros).
+                onEncontrarnos = { usuarioId, nombre, _ ->
+                    com.renea.arete_social.feature.encuentros.GestorEncuentros.solicitarEncuentro(
+                        amigoId = usuarioId,
+                        amigoNombre = nombre
+                    )
+                    onIrAlMapa()
+                }
+            )
         }
 
         // Se resuelve a un chat real en MapaScreen.abrirPantalla; aquí nunca llega a apilarse.
