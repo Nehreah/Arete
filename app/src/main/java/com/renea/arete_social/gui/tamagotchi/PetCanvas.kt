@@ -70,7 +70,8 @@ fun PetCanvas(
     actionFrame: Int = 0,
     habitatAction: String? = null,
     habitatActionFrame: Int = 0,
-    idleGesture: MichiGesturePose? = null
+    idleGesture: MichiGesturePose? = null,
+    furPalette: MichiFurPalette = MichiFurPalette.VIOLET
 ) {
     // Visual transition only; never carry an outgoing pose across pets or activities.
     val rasterEnabled = (previewAdultPixelArt || habitatFacing != null) && pet.petType == PetType.GATO
@@ -100,7 +101,7 @@ fun PetCanvas(
     val outgoingSpriteId = (pendingStage ?: outgoingStage.value)?.takeIf { stableEvolution && it.siguiente() == pet.stage }?.let { before ->
         spriteMichiEnReposo(before, habitatFacing ?: HabitatFacing.SOUTH)
     }
-    val outgoingSprite = if (outgoingSpriteId != null) ImageBitmap.imageResource(outgoingSpriteId) else null
+    val outgoingSprite = if (outgoingSpriteId != null) MichiSpriteRecolor.apply(outgoingSpriteId, ImageBitmap.imageResource(outgoingSpriteId), furPalette) else null
     val spriteId = when (habitatFacing ?: HabitatFacing.SOUTH) {
         HabitatFacing.NORTH -> when (habitatWalkFrame) {
             0 -> R.drawable.michi_adult_walk_north_00
@@ -389,7 +390,8 @@ fun PetCanvas(
         !pet.isSick && habitatFacing != null && idleGesture != null) {
         michiGestureSprite(pet.stage, habitatFacing, mood, idleGesture)
     } else null
-    val adultSprite = if ((previewAdultPixelArt || habitatFacing != null) && pet.petType == PetType.GATO && pet.stage == PetStage.ADULTO && (!pet.isSleeping || interactionSpriteId != null) && pet.health > 0 && !pet.isCorrupted && (outgoingSpriteId != null || interactionSpriteId != null || habitatFacing != null || (!isBlinking && (mood == PetMood.NORMAL || moodSpriteId != null)))) ImageBitmap.imageResource(blinkId ?: gestureId ?: selectedAdultId) else null
+    val adultSpriteId = blinkId ?: gestureId ?: selectedAdultId
+    val adultSprite = if ((previewAdultPixelArt || habitatFacing != null) && pet.petType == PetType.GATO && pet.stage == PetStage.ADULTO && (!pet.isSleeping || interactionSpriteId != null) && pet.health > 0 && !pet.isCorrupted && (outgoingSpriteId != null || interactionSpriteId != null || habitatFacing != null || (!isBlinking && (mood == PetMood.NORMAL || moodSpriteId != null)))) MichiSpriteRecolor.apply(adultSpriteId, ImageBitmap.imageResource(adultSpriteId), furPalette) else null
     val evolutionSpriteId = if ((previewAdultPixelArt || habitatFacing != null) && pet.petType == PetType.GATO && pet.health > 0 && !pet.isCorrupted) when (pet.stage) {
         PetStage.BEBE -> when (selectedAdultId) {
             R.drawable.michi_adult_drink_east_00 -> R.drawable.michi_bebe_drink_east_00
@@ -799,7 +801,7 @@ fun PetCanvas(
         else -> null
     } else null
     val finalEvolutionId = if (pet.stage != PetStage.ADULTO) blinkId ?: gestureId ?: evolutionSpriteId else evolutionSpriteId
-    val evolutionSprite = if (finalEvolutionId != null) ImageBitmap.imageResource(finalEvolutionId) else null
+    val evolutionSprite = if (finalEvolutionId != null) MichiSpriteRecolor.apply(finalEvolutionId, ImageBitmap.imageResource(finalEvolutionId), furPalette) else null
     Canvas(modifier = modifier.fillMaxSize()) {
         val cx = size.width / 2f
         val baseCy = size.height / 2f
@@ -844,7 +846,7 @@ fun PetCanvas(
         if (evolutionSprite != null) {
             val side = (petSize * 3.4f).toInt().coerceAtLeast(1)
             val displayed = if (evolutionSample.outgoing) outgoingSprite ?: evolutionSprite else evolutionSprite
-            drawImage(displayed, alpha = evolutionSample.alpha, dstOffset = IntOffset((cx - side / 2f).toInt(), rasterTop(side).toInt()), dstSize = IntSize(side, side), filterQuality = FilterQuality.None)
+            drawImage(displayed, alpha = evolutionSample.alpha, dstOffset = IntOffset((cx - side / 2f).toInt(), rasterTop(side).toInt()), dstSize = IntSize(side, side), filterQuality = FilterQuality.Medium)
             return@Canvas
         }
 
@@ -857,7 +859,7 @@ fun PetCanvas(
                 else -> 0f
             } else 0f
             val displayed = if (evolutionSample.outgoing) outgoingSprite ?: adultSprite else adultSprite
-            drawImage(displayed, alpha = evolutionSample.alpha, dstOffset = IntOffset((cx - side / 2f).toInt(), (rasterTop(side) + gesture).toInt()), dstSize = IntSize(side, side), filterQuality = FilterQuality.None)
+            drawImage(displayed, alpha = evolutionSample.alpha, dstOffset = IntOffset((cx - side / 2f).toInt(), (rasterTop(side) + gesture).toInt()), dstSize = IntSize(side, side), filterQuality = FilterQuality.Medium)
             return@Canvas
         }
 

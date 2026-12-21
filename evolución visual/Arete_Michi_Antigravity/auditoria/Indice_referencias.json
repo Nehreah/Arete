@@ -1,0 +1,1965 @@
+{
+  "cantidad": 60,
+  "nota": "Familias fuente relacionadas son el universo para cotejo, NO una correspondencia 1:1 de las celdas de la imagen. Confirmar cada pose antes de transferir. Todos son candidatos sin validación nativa.",
+  "referencias": [
+    {
+      "id": "01",
+      "ruta": "referencias/identidad/01_adulto_frontal_piloto_pixel.png",
+      "archivo_generado": "exec-06349316-76f9-4cd5-af1f-b053e618f493.png",
+      "familia": "identidad",
+      "estado": "alternativa_o_prueba",
+      "uso": "Piloto previo pixelado, dos iris cian; superado por 04/05. No usar como final.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_adult_idle_south*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_adult_idle_south.png"
+      ],
+      "dimensiones": [
+        1254,
+        1254
+      ],
+      "pixeles_alfa_cero": 1074842,
+      "pixeles_alfa_parcial": 497624,
+      "pixeles_alfa_opaco": 50,
+      "sha256": "7a43960bd227b95e215c2de4649a2f1c99968349a1271617346047ecaf9d6d46",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "02",
+      "ruta": "referencias/identidad/02_adulto_frontal_suavizado_previo.png",
+      "archivo_generado": "exec-b83734cc-88e7-46f1-a15e-1d6cce9e8723.png",
+      "familia": "identidad",
+      "estado": "alternativa_o_prueba",
+      "uso": "Prueba suavizada anterior a heterocromía; usar 05 como base.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_adult_idle_south*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_adult_idle_south.png"
+      ],
+      "dimensiones": [
+        1199,
+        1312
+      ],
+      "pixeles_alfa_cero": 1111888,
+      "pixeles_alfa_parcial": 460635,
+      "pixeles_alfa_opaco": 565,
+      "sha256": "6b31a76867a1592261de723f7e61907ed94d1d1d08b7a8df0ec21bc9e9b38160",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "03",
+      "ruta": "referencias/identidad/03_paletas_previa.png",
+      "archivo_generado": "exec-5497471a-0010-4f23-a738-1af8e933a819.png",
+      "familia": "identidad",
+      "estado": "alternativa_o_prueba",
+      "uso": "Paletas antes de ojos fijos; sustituida por 04.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_adult_idle_south*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_adult_idle_south.png"
+      ],
+      "dimensiones": [
+        1536,
+        1024
+      ],
+      "pixeles_alfa_cero": 0,
+      "pixeles_alfa_parcial": 0,
+      "pixeles_alfa_opaco": 1572864,
+      "sha256": "670143c01f3570f85fa6eff7df7af32577b61f13259f31a2bef366e964fd4972",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "04",
+      "ruta": "referencias/identidad/04_paletas_ocho_heterocromia.png",
+      "archivo_generado": "exec-fa2fc411-d20b-484a-91df-1b1fbd17c800.png",
+      "familia": "identidad",
+      "estado": "guia_artistica",
+      "uso": "Ocho paletas; derecha anatómica azul, izquierda oro. Guía cromática principal, no tintar iris.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_adult_idle_south*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_adult_idle_south.png"
+      ],
+      "dimensiones": [
+        1536,
+        1024
+      ],
+      "pixeles_alfa_cero": 0,
+      "pixeles_alfa_parcial": 0,
+      "pixeles_alfa_opaco": 1572864,
+      "sha256": "d7918ef0e099f105acb657054dd95eb43466e3968cc97746f91b37fe4fe19fd0",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "05",
+      "ruta": "referencias/identidad/05_adulto_cuatro_direcciones.png",
+      "archivo_generado": "exec-05453fcb-5f91-4958-97a7-c9a1f6623d85.png",
+      "familia": "identidad",
+      "estado": "guia_artistica",
+      "uso": "Máster adulto, orden frontal/este/espalda/oeste; adaptar a máscaras originales.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_adult_idle_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_adult_idle_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_idle_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_idle_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_idle_west.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 967619,
+      "pixeles_alfa_parcial": 603172,
+      "pixeles_alfa_opaco": 1737,
+      "sha256": "5552b76d2476c02d74d05dbdb0af7c918479d58f30479301e8356dadf8ad874d",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "06",
+      "ruta": "referencias/adulto/06_parpadeo_frontal.png",
+      "archivo_generado": "exec-6614ff1b-82a5-4c3b-a720-67e1b1922450.png",
+      "familia": "adulto",
+      "estado": "guia_artistica",
+      "uso": "Pareja idle/blink; no abrir ojos en frame cerrado.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_adult_idle_south*.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_blink_south*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_adult_blink_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_idle_south.png"
+      ],
+      "dimensiones": [
+        1774,
+        887
+      ],
+      "pixeles_alfa_cero": 1097489,
+      "pixeles_alfa_parcial": 475202,
+      "pixeles_alfa_opaco": 847,
+      "sha256": "cce1c9b611d45aba3c5e13aa85bdfc24946fa961b958cc288e5343d02d0749b0",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "07",
+      "ruta": "referencias/adulto/07_marcha_este.png",
+      "archivo_generado": "exec-5ad4956b-86f4-421a-8dc0-3b15539f7277.png",
+      "familia": "adulto",
+      "estado": "guia_artistica",
+      "uso": "Cuatro fotogramas de marcha, validar pies y continuidad.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_adult_walk_east_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_adult_walk_east_00.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_walk_east_01.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_walk_east_02.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_walk_east_03.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1048919,
+      "pixeles_alfa_parcial": 522251,
+      "pixeles_alfa_opaco": 1358,
+      "sha256": "a0f5fd2bc88953dceb2ea7a6bf7fe2c3bf5413692089d465c3bce510b3710b13",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "08",
+      "ruta": "referencias/habitat/08_comedero_cuatro_estados.png",
+      "archivo_generado": "exec-9eb0a2a4-17a5-48a0-91a5-d7df48bd583e.png",
+      "familia": "habitat",
+      "estado": "guia_artistica",
+      "uso": "Bowl base, _1, _2, _3: conservar cantidades y vacío.",
+      "patrones_fuente": [
+        "app/src/main/assets/michi/habitats/props/bowl*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/assets/michi/habitats/props/bowl.png",
+        "app/src/main/assets/michi/habitats/props/bowl_1.png",
+        "app/src/main/assets/michi/habitats/props/bowl_2.png",
+        "app/src/main/assets/michi/habitats/props/bowl_3.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1040820,
+      "pixeles_alfa_parcial": 530524,
+      "pixeles_alfa_opaco": 1184,
+      "sha256": "352a1823d320311f29371470dfd8b5f104c623144970424aac5db2e651b8e668",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "09",
+      "ruta": "referencias/habitat/09_cama.png",
+      "archivo_generado": "exec-e328558e-a3fc-4238-bca2-7ceb435ca93e.png",
+      "familia": "habitat",
+      "estado": "guia_artistica",
+      "uso": "Mantener contacto de descanso y encuadre.",
+      "patrones_fuente": [
+        "app/src/main/assets/michi/habitats/props/bed*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/assets/michi/habitats/props/bed.png"
+      ],
+      "dimensiones": [
+        1341,
+        1173
+      ],
+      "pixeles_alfa_cero": 308761,
+      "pixeles_alfa_parcial": 1263139,
+      "pixeles_alfa_opaco": 1093,
+      "sha256": "73b980f2041c88fb670445ac05a2337901e3dd9000834253a7f84dc49913d5af",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "10",
+      "ruta": "referencias/identidad/10_cinco_etapas.png",
+      "archivo_generado": "exec-c2ecd867-b597-4ca0-9cc9-3ec74c0ec8c5.png",
+      "familia": "identidad",
+      "estado": "guia_artistica",
+      "uso": "Guía de proporciones y diferencias entre edades; no sustituir ni interpolar sprites automáticamente.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_huevo_idle_*.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_idle_south*.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_idle_south*.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_idle_south*.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_idle_south*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_adult_idle_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_idle_south.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_idle_south.png",
+        "app/src/main/res/drawable-nodpi/michi_huevo_idle_00.png",
+        "app/src/main/res/drawable-nodpi/michi_huevo_idle_01.png",
+        "app/src/main/res/drawable-nodpi/michi_huevo_idle_02.png",
+        "app/src/main/res/drawable-nodpi/michi_huevo_idle_03.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_idle_south.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1015605,
+      "pixeles_alfa_parcial": 555599,
+      "pixeles_alfa_opaco": 1324,
+      "sha256": "350be848ad464987f46d7ce7a29e43d077429b158afa1d02868d8a811ca0c376",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "11",
+      "ruta": "referencias/huevo/11_reposo_cuatro_estados.png",
+      "archivo_generado": "exec-fbcee187-8942-4a66-8392-54f162472043.png",
+      "familia": "huevo",
+      "estado": "guia_artistica",
+      "uso": "Conservar cuatro estados y brillo del huevo.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_huevo_idle_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_huevo_idle_00.png",
+        "app/src/main/res/drawable-nodpi/michi_huevo_idle_01.png",
+        "app/src/main/res/drawable-nodpi/michi_huevo_idle_02.png",
+        "app/src/main/res/drawable-nodpi/michi_huevo_idle_03.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 926907,
+      "pixeles_alfa_parcial": 642281,
+      "pixeles_alfa_opaco": 3340,
+      "sha256": "8a9b9dfe5b5b56bd068c946f50f86daa28998fc494c47b7cefaf7478a62d58d4",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "12",
+      "ruta": "referencias/huevo/12_eclosion_siete_estados.png",
+      "archivo_generado": "exec-e0530a30-3b22-46f4-8053-8a0e960af96f.png",
+      "familia": "huevo",
+      "estado": "requiere_correccion",
+      "uso": "Fade/contorno de eclosión necesita composición; primera y última pose deben coincidir exactamente con sus bases.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_huevo_hatch_*.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_idle_south*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_bebe_idle_south.png",
+        "app/src/main/res/drawable-nodpi/michi_huevo_hatch_00.png",
+        "app/src/main/res/drawable-nodpi/michi_huevo_hatch_01.png",
+        "app/src/main/res/drawable-nodpi/michi_huevo_hatch_02.png",
+        "app/src/main/res/drawable-nodpi/michi_huevo_hatch_03.png",
+        "app/src/main/res/drawable-nodpi/michi_huevo_hatch_04.png",
+        "app/src/main/res/drawable-nodpi/michi_huevo_hatch_05.png",
+        "app/src/main/res/drawable-nodpi/michi_huevo_hatch_06.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 862204,
+      "pixeles_alfa_parcial": 709584,
+      "pixeles_alfa_opaco": 740,
+      "sha256": "faf4fd770b75d45cdf5393eebc474e6281ef2886c65d5b4bdc29cb15da9b585d",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "13",
+      "ruta": "referencias/bebe/13_cuatro_direcciones.png",
+      "archivo_generado": "exec-26a3050d-b9e2-41a0-a590-f80d76140af9.png",
+      "familia": "bebe",
+      "estado": "requiere_correccion",
+      "uso": "Utilizar frontal y espalda; laterales con cola duplicada, sustituidos por 14.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_bebe_idle_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_bebe_idle_east.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_idle_north.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_idle_south.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_idle_west.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1229749,
+      "pixeles_alfa_parcial": 342582,
+      "pixeles_alfa_opaco": 197,
+      "sha256": "7e5a4efd5c02d2df7392914b3bc88bc8e0e4c6f90d4beff14237d5a8342b4c99",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "14",
+      "ruta": "referencias/bebe/14_perfiles_corregidos.png",
+      "archivo_generado": "exec-2717f38b-c3f1-47ff-b180-739c5ab44561.png",
+      "familia": "bebe",
+      "estado": "guia_artistica",
+      "uso": "Laterales corregidos; usar una sola cola, iris azul este/oro oeste.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_bebe_idle_east*.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_idle_west*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_bebe_idle_east.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_idle_west.png"
+      ],
+      "dimensiones": [
+        1983,
+        793
+      ],
+      "pixeles_alfa_cero": 1099160,
+      "pixeles_alfa_parcial": 473135,
+      "pixeles_alfa_opaco": 224,
+      "sha256": "0cf34a48f73666435ec173780b18ee5d14e16d57b5c562202d0884965a5a1a0f",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "15",
+      "ruta": "referencias/bebe/15_parpadeo.png",
+      "archivo_generado": "exec-06c23bbf-7b21-4c35-af84-a88b82dd0558.png",
+      "familia": "bebe",
+      "estado": "requiere_correccion",
+      "uso": "Fondo contaminado; igualar pose y máscara a referencia original.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_bebe_idle_south*.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_blink_south*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_bebe_blink_south.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_idle_south.png"
+      ],
+      "dimensiones": [
+        1774,
+        887
+      ],
+      "pixeles_alfa_cero": 479620,
+      "pixeles_alfa_parcial": 1093916,
+      "pixeles_alfa_opaco": 2,
+      "sha256": "b2b2a359c389b8441ce88a034d7d99ac18cae6f3ed135857fa24268dd799c393",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "16",
+      "ruta": "referencias/bebe/16_marcha_este.png",
+      "archivo_generado": "exec-21be3c20-45f6-4182-834a-6b04caf50e09.png",
+      "familia": "bebe",
+      "estado": "guia_artistica",
+      "uso": "Cuatro frames, derivar otras direcciones de sus originales.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_bebe_walk_east_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_bebe_walk_east_00.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_walk_east_01.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_walk_east_02.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_walk_east_03.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1284995,
+      "pixeles_alfa_parcial": 286397,
+      "pixeles_alfa_opaco": 1136,
+      "sha256": "f36d34be3c29d8fa4fac79c695618ce7389a6234276480578befae3522bd2e43",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "17",
+      "ruta": "referencias/bebe/17_reposo_dormir.png",
+      "archivo_generado": "exec-d6fc9c31-7c19-4804-ab9d-32403ccd1e3c.png",
+      "familia": "bebe",
+      "estado": "guia_artistica",
+      "uso": "Orden y equivalencias a verificar por frame; no introducir nuevos frames.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_bebe_rest_transition_*.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_sleep_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_bebe_rest_transition_1.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_rest_transition_2.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_rest_transition_3.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_sleep_00.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_sleep_01.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_sleep_02.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_sleep_03.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1206325,
+      "pixeles_alfa_parcial": 366006,
+      "pixeles_alfa_opaco": 197,
+      "sha256": "eb5688d37e0e4383966e21136c621b7eb5c2cf2cedefc6f5b0a84c5af89ad519",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "18",
+      "ruta": "referencias/bebe/18_comer_frontal.png",
+      "archivo_generado": "exec-ab3c025e-3720-4094-8ee6-c583c6a5b9e7.png",
+      "familia": "bebe",
+      "estado": "guia_artistica",
+      "uso": "Referencia frontal, reconstruir todos los otros destinos con originales.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_bebe_eat_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_bebe_eat_00.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_eat_01.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_eat_02.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_eat_03.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_eat_04.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_eat_05.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_eat_east_01.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_eat_east_02.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_eat_east_03.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_eat_north_01.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_eat_north_02.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_eat_north_03.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_eat_west_01.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_eat_west_02.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_eat_west_03.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1214630,
+      "pixeles_alfa_parcial": 357621,
+      "pixeles_alfa_opaco": 277,
+      "sha256": "88e8d3a0eaeb85adb87311ff173ecc43c33c4b1ae25f6ec41c215eac9370ae4b",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "19",
+      "ruta": "referencias/bebe/19_estados_emocionales.png",
+      "archivo_generado": "exec-18fc2f03-5a80-4c65-8279-4aad2c4afa21.png",
+      "familia": "bebe",
+      "estado": "guia_artistica",
+      "uso": "Color/expresiones según estados reales; revisar correspondencias, mantener heterocromía si visible.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_cansado_east.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_cansado_north.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_cansado_south.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_cansado_west.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_enfermo_east.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_enfermo_north.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_enfermo_south.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_enfermo_west.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_feliz_east.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_feliz_north.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_feliz_south.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_feliz_west.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_hambriento_east.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_hambriento_north.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_hambriento_south.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_hambriento_west.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_sucio_east.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_sucio_north.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_sucio_south.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_sucio_west.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_triste_east.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_triste_north.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_triste_south.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_mood_triste_west.png"
+      ],
+      "dimensiones": [
+        1536,
+        1024
+      ],
+      "pixeles_alfa_cero": 1147463,
+      "pixeles_alfa_parcial": 425401,
+      "pixeles_alfa_opaco": 0,
+      "sha256": "96a0cb4e9c6c44de7dbd85dae07e5d8227dea59c3d0ac510546ea6a539cc017b",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "20",
+      "ruta": "referencias/bebe/20_beber_este.png",
+      "archivo_generado": "exec-12a89ac0-1a29-42f8-a24d-f2deb5e517dc.png",
+      "familia": "bebe",
+      "estado": "guia_artistica",
+      "uso": "Seis estados, mantener contacto/pose.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_bebe_drink_east_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_bebe_drink_east_00.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_drink_east_01.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_drink_east_02.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_drink_east_03.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_drink_east_04.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_drink_east_05.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1207742,
+      "pixeles_alfa_parcial": 362828,
+      "pixeles_alfa_opaco": 1958,
+      "sha256": "5248d415d1edd40df16a43f02306593785e0c6c878f78720ee081f980604bcfa",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "21",
+      "ruta": "referencias/bebe/21_terminal_este.png",
+      "archivo_generado": "exec-b7cdc033-9b44-4e31-8d39-0a8740edfa15.png",
+      "familia": "bebe",
+      "estado": "guia_artistica",
+      "uso": "Cuatro estados, contacto con terminal.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_bebe_terminal_east_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_bebe_terminal_east_00.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_terminal_east_01.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_terminal_east_02.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_terminal_east_03.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1093173,
+      "pixeles_alfa_parcial": 478091,
+      "pixeles_alfa_opaco": 1264,
+      "sha256": "e803f635b2fdc1b8d93c892f05cc56ef17f3cf5ab58d6b034aa6f7fd879d5fc4",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "22",
+      "ruta": "referencias/bebe/22_rascar_este.png",
+      "archivo_generado": "exec-b18b9866-64a8-4a3d-bb39-d390ec73e26d.png",
+      "familia": "bebe",
+      "estado": "guia_artistica",
+      "uso": "Seis estados; comprobar regiones compartidas.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_bebe_scratch_east_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_bebe_scratch_east_00.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_scratch_east_01.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_scratch_east_02.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_scratch_east_03.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_scratch_east_04.png",
+        "app/src/main/res/drawable-nodpi/michi_bebe_scratch_east_05.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1302198,
+      "pixeles_alfa_parcial": 268684,
+      "pixeles_alfa_opaco": 1646,
+      "sha256": "7ca796675cd0e55c36d623068514724fe2f836ef9b683f56ae26dabef660c123",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "23",
+      "ruta": "referencias/nino/23_cuatro_direcciones.png",
+      "archivo_generado": "exec-51a5cb52-3481-4af8-932d-1072107dd24e.png",
+      "familia": "nino",
+      "estado": "guia_artistica",
+      "uso": "Guía frontal, laterales y espalda.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_nino_idle_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_nino_idle_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_idle_north.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_idle_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_idle_west.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1157646,
+      "pixeles_alfa_parcial": 414023,
+      "pixeles_alfa_opaco": 859,
+      "sha256": "7d68735f47e5a4f97763d0b48bcad225cf3b7b88cc9898e874f509e6410e106f",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "24",
+      "ruta": "referencias/nino/24_expresiones_frontales.png",
+      "archivo_generado": "exec-6deac286-0246-486d-9d48-f07ceb3a5aad.png",
+      "familia": "nino",
+      "estado": "guia_artistica",
+      "uso": "Expresiones representativas; cotejar nombres/orden con originales; no intercambio automático.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_*.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_drowsy_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_drowsy_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_drowsy_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_ear_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_ear_north.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_ear_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_ear_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_happy_ear_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_happy_ear_north.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_happy_ear_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_happy_ear_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_happy_tail_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_happy_tail_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_happy_tail_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_tail_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_tail_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_tail_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_tired_drowsy_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_tired_drowsy_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_tired_drowsy_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_cansado_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_cansado_north.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_cansado_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_cansado_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_enfermo_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_enfermo_north.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_enfermo_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_enfermo_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_feliz_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_feliz_north.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_feliz_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_feliz_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_hambriento_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_hambriento_north.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_hambriento_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_hambriento_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_sucio_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_sucio_north.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_sucio_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_sucio_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_triste_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_triste_north.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_triste_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_triste_west.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1087550,
+      "pixeles_alfa_parcial": 484387,
+      "pixeles_alfa_opaco": 591,
+      "sha256": "8390f1a8c1cd334a4334ca0eaeeca8878d4f1d8bc15197073dcd978d1627be87",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "25",
+      "ruta": "referencias/nino/25_marcha_este.png",
+      "archivo_generado": "exec-b6a521f5-f36d-4d01-b73c-c6e56340d0fe.png",
+      "familia": "nino",
+      "estado": "guia_artistica",
+      "uso": "Cuatro fotogramas.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_nino_walk_east_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_nino_walk_east_00.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_walk_east_01.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_walk_east_02.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_walk_east_03.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1121033,
+      "pixeles_alfa_parcial": 451175,
+      "pixeles_alfa_opaco": 320,
+      "sha256": "a7bee9dbb38566e986c5a950941d9e5f8446d90ae2842f00f2fc6293987f59bd",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "26",
+      "ruta": "referencias/nino/26_reposo_dormir.png",
+      "archivo_generado": "exec-ccf0b8e0-fb6c-4967-a5c9-446a2ed8d7ba.png",
+      "familia": "nino",
+      "estado": "guia_artistica",
+      "uso": "Referencias de transición y sueño, comprobar las bases.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_nino_rest_transition_*.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_sleep_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_nino_rest_transition_1.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_rest_transition_2.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_rest_transition_3.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_sleep_00.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_sleep_01.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_sleep_02.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_sleep_03.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1232051,
+      "pixeles_alfa_parcial": 339924,
+      "pixeles_alfa_opaco": 553,
+      "sha256": "325fa13fc7669457860aca9df223b46285a83b02968711256ab06cf572b70e4d",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "27",
+      "ruta": "referencias/nino/27_expresiones_y_parpadeo.png",
+      "archivo_generado": "exec-6fd061d7-6f1f-42c2-ba19-b8ed16448d53.png",
+      "familia": "nino",
+      "estado": "guia_artistica",
+      "uso": "Montaje expresivo frontal; validar estados y heterocromía antes de elegir cada pose.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_*.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_blink_*.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_nino_blink_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_blink_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_blink_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_drowsy_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_drowsy_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_drowsy_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_ear_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_ear_north.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_ear_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_ear_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_happy_ear_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_happy_ear_north.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_happy_ear_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_happy_ear_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_happy_tail_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_happy_tail_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_happy_tail_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_tail_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_tail_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_tail_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_tired_drowsy_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_tired_drowsy_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_gesture_tired_drowsy_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_cansado_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_cansado_north.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_cansado_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_cansado_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_enfermo_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_enfermo_north.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_enfermo_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_enfermo_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_feliz_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_feliz_north.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_feliz_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_feliz_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_hambriento_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_hambriento_north.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_hambriento_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_hambriento_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_sucio_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_sucio_north.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_sucio_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_sucio_west.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_triste_east.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_triste_north.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_triste_south.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_mood_triste_west.png"
+      ],
+      "dimensiones": [
+        1774,
+        887
+      ],
+      "pixeles_alfa_cero": 1101417,
+      "pixeles_alfa_parcial": 471587,
+      "pixeles_alfa_opaco": 534,
+      "sha256": "d1bbb323d33cc0e3368b37bcdd3c28331d43836843ac5c85444d0f20e99a1d08",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "28",
+      "ruta": "referencias/nino/28_beber_este.png",
+      "archivo_generado": "exec-6c8f27da-4dc6-4ef9-8927-ab9afa5a663c.png",
+      "familia": "nino",
+      "estado": "guia_artistica",
+      "uso": "Seis frames de referencia.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_nino_drink_east_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_nino_drink_east_00.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_drink_east_01.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_drink_east_02.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_drink_east_03.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_drink_east_04.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_drink_east_05.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1259428,
+      "pixeles_alfa_parcial": 311248,
+      "pixeles_alfa_opaco": 1852,
+      "sha256": "290e4cd3b7454ba38185e73620681e36268c7d64c19abeabd859c801c5081739",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "29",
+      "ruta": "referencias/nino/29_comer_frontal.png",
+      "archivo_generado": "exec-e6636c13-ed4f-471c-9956-dda718ec5f49.png",
+      "familia": "nino",
+      "estado": "guia_artistica",
+      "uso": "Derivar a partir de originales dirección/variantes.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_nino_eat_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_nino_eat_00.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_eat_01.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_eat_02.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_eat_03.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_eat_04.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_eat_05.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_eat_east_01.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_eat_east_02.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_eat_east_03.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_eat_north_01.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_eat_north_02.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_eat_north_03.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_eat_west_01.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_eat_west_02.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_eat_west_03.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 978214,
+      "pixeles_alfa_parcial": 593839,
+      "pixeles_alfa_opaco": 475,
+      "sha256": "3a4d4b5ebfd24f8be8b5274565a78fdec50c0fac2fd15a4b4f01d7e4a4c63fca",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "30",
+      "ruta": "referencias/nino/30_terminal_este.png",
+      "archivo_generado": "exec-b1c32bd5-947b-4be3-837b-c250bd0e1739.png",
+      "familia": "nino",
+      "estado": "guia_artistica",
+      "uso": "Cuatro frames.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_nino_terminal_east_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_nino_terminal_east_00.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_terminal_east_01.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_terminal_east_02.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_terminal_east_03.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1144855,
+      "pixeles_alfa_parcial": 426527,
+      "pixeles_alfa_opaco": 1146,
+      "sha256": "a076751e948886622a52ef386451edd11f74d4f2753009195feda48f47148638",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "31",
+      "ruta": "referencias/nino/31_rascar_este.png",
+      "archivo_generado": "exec-e2939c05-3484-4d82-860f-aa9fc7a9684e.png",
+      "familia": "nino",
+      "estado": "guia_artistica",
+      "uso": "Seis frames, respetar contacto.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_nino_scratch_east_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_nino_scratch_east_00.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_scratch_east_01.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_scratch_east_02.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_scratch_east_03.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_scratch_east_04.png",
+        "app/src/main/res/drawable-nodpi/michi_nino_scratch_east_05.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1195831,
+      "pixeles_alfa_parcial": 375795,
+      "pixeles_alfa_opaco": 902,
+      "sha256": "eaadf387288230d82148f11210a8c541e00170a92da16dc8b6871d3468c5b301",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "32",
+      "ruta": "referencias/adulto/32_comer_frontal.png",
+      "archivo_generado": "exec-4e107d66-76ef-4e00-bda2-1c4e7fe6a035.png",
+      "familia": "adulto",
+      "estado": "guia_artistica",
+      "uso": "Revisar orden de fotogramas y posturas equivalentes.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_adult_eat_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_adult_eat_00.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_eat_01.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_eat_02.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_eat_03.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_eat_04.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_eat_05.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_eat_east_01.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_eat_east_02.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_eat_east_03.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_eat_north_01.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_eat_north_02.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_eat_north_03.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_eat_west_01.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_eat_west_02.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_eat_west_03.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1024407,
+      "pixeles_alfa_parcial": 547883,
+      "pixeles_alfa_opaco": 238,
+      "sha256": "24935a47126b718c7ecc12bef48b03ff9e93224c8c69dd126d761f2e6e8346a1",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "33",
+      "ruta": "referencias/adulto/33_estados_emocionales.png",
+      "archivo_generado": "exec-8af6ef20-a6db-4093-a562-6912d8e49daf.png",
+      "familia": "adulto",
+      "estado": "guia_artistica",
+      "uso": "Seis expresiones de referencia; validar correspondencia original y color de ojos.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_cansado_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_cansado_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_cansado_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_cansado_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_enfermo_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_enfermo_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_enfermo_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_enfermo_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_feliz_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_feliz_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_feliz_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_feliz_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_hambriento_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_hambriento_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_hambriento_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_hambriento_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_sucio_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_sucio_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_sucio_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_sucio_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_triste_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_triste_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_triste_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_triste_west.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 700602,
+      "pixeles_alfa_parcial": 870247,
+      "pixeles_alfa_opaco": 1679,
+      "sha256": "863869bad31468c20e6cb2cd75bcf1b09e510c6412bddf32d4ad6459a8f9670f",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "34",
+      "ruta": "referencias/adulto/34_expresiones_alternativa.png",
+      "archivo_generado": "exec-aaaeda73-7ad3-46f1-86e1-12e75892c464.png",
+      "familia": "adulto",
+      "estado": "requiere_correccion",
+      "uso": "Fondo gris/material contaminado; usar como alternativa, no recorte directo.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_*.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_drowsy_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_drowsy_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_drowsy_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_ear_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_ear_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_ear_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_ear_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_happy_ear_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_happy_ear_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_happy_ear_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_happy_ear_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_happy_tail_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_happy_tail_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_happy_tail_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_tail_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_tail_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_tail_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_tired_drowsy_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_tired_drowsy_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_tired_drowsy_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_cansado_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_cansado_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_cansado_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_cansado_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_enfermo_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_enfermo_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_enfermo_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_enfermo_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_feliz_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_feliz_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_feliz_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_feliz_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_hambriento_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_hambriento_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_hambriento_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_hambriento_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_sucio_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_sucio_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_sucio_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_sucio_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_triste_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_triste_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_triste_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_triste_west.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 0,
+      "pixeles_alfa_parcial": 1572528,
+      "pixeles_alfa_opaco": 0,
+      "sha256": "47caa29a17b0d1f44cbf935a5da792bcac95b15f7af4772121d044ef19c92494",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "35",
+      "ruta": "referencias/adulto/35_reposo_dormir.png",
+      "archivo_generado": "exec-73aed623-51c6-47bb-9ba0-e15faedd29f1.png",
+      "familia": "adulto",
+      "estado": "guia_artistica",
+      "uso": "Transiciones y sueño; respetar base.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_adult_rest_transition_*.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_sleep_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_adult_rest_transition_1.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_rest_transition_2.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_rest_transition_3.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_sleep_00.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_sleep_01.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_sleep_02.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_sleep_03.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1207573,
+      "pixeles_alfa_parcial": 364309,
+      "pixeles_alfa_opaco": 646,
+      "sha256": "cbc83c0d0f7d83ae4702c740a63ab773771dd7d1d602f85652d7533aa09fe936",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "36",
+      "ruta": "referencias/adulto/36_beber_este.png",
+      "archivo_generado": "exec-32118dd8-4f27-4360-b613-b3217a8cc288.png",
+      "familia": "adulto",
+      "estado": "guia_artistica",
+      "uso": "Seis frames.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_adult_drink_east_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_adult_drink_east_00.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_drink_east_01.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_drink_east_02.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_drink_east_03.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_drink_east_04.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_drink_east_05.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1208877,
+      "pixeles_alfa_parcial": 361177,
+      "pixeles_alfa_opaco": 2474,
+      "sha256": "51cd89acc9c0343e1506e48c9d8269a6b03cef3988c81f3a4ae1d64ab1422a85",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "37",
+      "ruta": "referencias/adulto/37_gestos_expresiones.png",
+      "archivo_generado": "exec-ec43c424-cced-415e-a388-577b75e34174.png",
+      "familia": "adulto",
+      "estado": "guia_artistica",
+      "uso": "Cotejar gestos con pose base y región inferior; no sustituir expresiones independientes.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_*.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_drowsy_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_drowsy_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_drowsy_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_ear_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_ear_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_ear_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_ear_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_happy_ear_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_happy_ear_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_happy_ear_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_happy_ear_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_happy_tail_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_happy_tail_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_happy_tail_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_tail_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_tail_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_tail_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_tired_drowsy_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_tired_drowsy_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_gesture_tired_drowsy_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_cansado_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_cansado_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_cansado_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_cansado_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_enfermo_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_enfermo_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_enfermo_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_enfermo_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_feliz_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_feliz_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_feliz_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_feliz_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_hambriento_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_hambriento_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_hambriento_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_hambriento_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_sucio_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_sucio_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_sucio_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_sucio_west.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_triste_east.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_triste_north.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_triste_south.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_mood_triste_west.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 849608,
+      "pixeles_alfa_parcial": 720492,
+      "pixeles_alfa_opaco": 2428,
+      "sha256": "ad825a9bf4c8a6dfbfe0dc59ce0660a7173a50385ea0badf9975d043e4ffd58c",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "38",
+      "ruta": "referencias/adulto/38_rascar_este.png",
+      "archivo_generado": "exec-997f5458-ccac-4fff-8e70-7828e04b682c.png",
+      "familia": "adulto",
+      "estado": "guia_artistica",
+      "uso": "Seis poses; edición localizada de patas.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_adult_scratch_east_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_adult_scratch_east_00.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_scratch_east_01.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_scratch_east_02.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_scratch_east_03.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_scratch_east_04.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_scratch_east_05.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 254716,
+      "pixeles_alfa_parcial": 1316539,
+      "pixeles_alfa_opaco": 1273,
+      "sha256": "2799b1412cd099c4bb38feb9bfc2b7ae1455c621ac4017d8549adc37da1d08d1",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "39",
+      "ruta": "referencias/adulto/39_terminal_este.png",
+      "archivo_generado": "exec-8adb92e9-9deb-4536-86a0-f2208ac83d03.png",
+      "familia": "adulto",
+      "estado": "guia_artistica",
+      "uso": "Cuatro estados.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_adult_terminal_east_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_adult_terminal_east_00.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_terminal_east_01.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_terminal_east_02.png",
+        "app/src/main/res/drawable-nodpi/michi_adult_terminal_east_03.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1075508,
+      "pixeles_alfa_parcial": 494688,
+      "pixeles_alfa_opaco": 2332,
+      "sha256": "96cd960edf9033c50ed56ca2ab605350d52abf076ce529a7d03a1808b6347214",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "40",
+      "ruta": "referencias/anciano/40_cuatro_direcciones.png",
+      "archivo_generado": "exec-2e67072f-3f39-4523-8db2-185feee12384.png",
+      "familia": "anciano",
+      "estado": "guia_artistica",
+      "uso": "Mantener vestimenta y tecnología dorada de la edad.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_anciano_idle_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_anciano_idle_east.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_idle_north.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_idle_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_idle_west.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 908505,
+      "pixeles_alfa_parcial": 662273,
+      "pixeles_alfa_opaco": 1750,
+      "sha256": "6a3128b0ea6d6b30925d034777d8511fdbf0fa36cae9299c11ded4644ee8ab7f",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "41",
+      "ruta": "referencias/anciano/41_reposo_dormir.png",
+      "archivo_generado": "exec-98e93ecf-3f60-4ab3-82b6-50e2bb3899a2.png",
+      "familia": "anciano",
+      "estado": "guia_artistica",
+      "uso": "Transición y sueño, validar igualdad de pose.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_anciano_rest_transition_*.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_sleep_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_anciano_rest_transition_1.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_rest_transition_2.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_rest_transition_3.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_sleep_00.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_sleep_01.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_sleep_02.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_sleep_03.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1036221,
+      "pixeles_alfa_parcial": 535996,
+      "pixeles_alfa_opaco": 311,
+      "sha256": "d030ff2d576cd1936e96c749782a5ff0aea171b6e6a8b18020240314674a2322",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "42",
+      "ruta": "referencias/anciano/42_expresiones_parpadeo.png",
+      "archivo_generado": "exec-212f4961-6a3a-4103-95e3-9625626701be.png",
+      "familia": "anciano",
+      "estado": "requiere_correccion",
+      "uso": "Revisar heterocromía; enfermo corregido en 45, preservar los ojos cerrados.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_*.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_blink_*.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_anciano_blink_east.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_blink_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_blink_west.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_drowsy_east.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_drowsy_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_drowsy_west.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_ear_east.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_ear_north.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_ear_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_ear_west.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_happy_ear_east.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_happy_ear_north.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_happy_ear_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_happy_ear_west.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_happy_tail_east.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_happy_tail_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_happy_tail_west.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_tail_east.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_tail_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_tail_west.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_tired_drowsy_east.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_tired_drowsy_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_tired_drowsy_west.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_cansado_east.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_cansado_north.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_cansado_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_cansado_west.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_enfermo_east.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_enfermo_north.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_enfermo_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_enfermo_west.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_feliz_east.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_feliz_north.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_feliz_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_feliz_west.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_hambriento_east.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_hambriento_north.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_hambriento_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_hambriento_west.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_sucio_east.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_sucio_north.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_sucio_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_sucio_west.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_triste_east.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_triste_north.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_triste_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_triste_west.png"
+      ],
+      "dimensiones": [
+        1774,
+        887
+      ],
+      "pixeles_alfa_cero": 1053002,
+      "pixeles_alfa_parcial": 518294,
+      "pixeles_alfa_opaco": 2242,
+      "sha256": "a4c7b62d014715b231c7e8c76683661bd65233e0017641b197c581fdc3249e15",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "43",
+      "ruta": "referencias/anciano/43_comer_frontal.png",
+      "archivo_generado": "exec-be2e8439-41b8-4089-92dd-86c7a7c742e3.png",
+      "familia": "anciano",
+      "estado": "requiere_correccion",
+      "uso": "Fondo gris contaminado; requiere alfa y continuidad.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_anciano_eat_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_anciano_eat_00.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_eat_01.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_eat_02.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_eat_03.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_eat_04.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_eat_05.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_eat_east_01.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_eat_east_02.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_eat_east_03.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_eat_north_01.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_eat_north_02.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_eat_north_03.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_eat_west_01.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_eat_west_02.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_eat_west_03.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 0,
+      "pixeles_alfa_parcial": 1572527,
+      "pixeles_alfa_opaco": 1,
+      "sha256": "a7f8042eaf79ad864d8e81d8b83d2dbf143a6d9f5bdcc3d6c7e1079b1c374e82",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "44",
+      "ruta": "referencias/anciano/44_marcha_este.png",
+      "archivo_generado": "exec-3d948a33-f008-4be5-8d54-f89b7e62c335.png",
+      "familia": "anciano",
+      "estado": "guia_artistica",
+      "uso": "Cuatro frames.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_anciano_walk_east_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_anciano_walk_east_00.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_walk_east_01.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_walk_east_02.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_walk_east_03.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1012739,
+      "pixeles_alfa_parcial": 558909,
+      "pixeles_alfa_opaco": 880,
+      "sha256": "6ecc8db7c7e9f5c1eef130f6c71ca532dbf7eeb59b83db3bee000a5aa6665be9",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "45",
+      "ruta": "referencias/anciano/45_gestos_enfermo_corregido.png",
+      "archivo_generado": "exec-a0ed07ab-6dcb-4057-90b8-c8a14c873565.png",
+      "familia": "anciano",
+      "estado": "guia_artistica",
+      "uso": "Preferir esta referencia para enfermo con heterocromía corregida, verificar gesto por gesto.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_*.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_enfermo_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_drowsy_east.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_drowsy_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_drowsy_west.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_ear_east.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_ear_north.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_ear_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_ear_west.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_happy_ear_east.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_happy_ear_north.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_happy_ear_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_happy_ear_west.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_happy_tail_east.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_happy_tail_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_happy_tail_west.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_tail_east.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_tail_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_tail_west.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_tired_drowsy_east.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_tired_drowsy_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_gesture_tired_drowsy_west.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_enfermo_east.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_enfermo_north.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_enfermo_south.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_mood_enfermo_west.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 833722,
+      "pixeles_alfa_parcial": 738249,
+      "pixeles_alfa_opaco": 557,
+      "sha256": "00f31eb20d5dfff2094437ab6bef2f4a326987ff862ec099a7711bd88b30e128",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "46",
+      "ruta": "referencias/anciano/46_beber_este.png",
+      "archivo_generado": "exec-1b9808f3-e9a3-490e-85cf-16ccfbf92812.png",
+      "familia": "anciano",
+      "estado": "guia_artistica",
+      "uso": "Seis frames, mantener contacto.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_anciano_drink_east_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_anciano_drink_east_00.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_drink_east_01.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_drink_east_02.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_drink_east_03.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_drink_east_04.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_drink_east_05.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1196882,
+      "pixeles_alfa_parcial": 373748,
+      "pixeles_alfa_opaco": 1898,
+      "sha256": "71cfb92c5c5ef8fe4b472ebf1815d1533b966cfa4320896eb7e6fa780e6cb8b7",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "47",
+      "ruta": "referencias/anciano/47_rascar_este.png",
+      "archivo_generado": "exec-b6eb9d04-40d6-440b-96cc-7913fbd635cc.png",
+      "familia": "anciano",
+      "estado": "guia_artistica",
+      "uso": "Seis frames, edición localizada.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_anciano_scratch_east_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_anciano_scratch_east_00.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_scratch_east_01.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_scratch_east_02.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_scratch_east_03.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_scratch_east_04.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_scratch_east_05.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1184282,
+      "pixeles_alfa_parcial": 387111,
+      "pixeles_alfa_opaco": 1135,
+      "sha256": "2510837e807666f7e6d10353971966dde24659ec751a558251a0deeb6ec5a853",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "48",
+      "ruta": "referencias/anciano/48_terminal_este.png",
+      "archivo_generado": "exec-6ef47968-d52b-4898-89b7-03302fcda41e.png",
+      "familia": "anciano",
+      "estado": "guia_artistica",
+      "uso": "Cuatro estados.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/michi_anciano_terminal_east_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/michi_anciano_terminal_east_00.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_terminal_east_01.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_terminal_east_02.png",
+        "app/src/main/res/drawable-nodpi/michi_anciano_terminal_east_03.png"
+      ],
+      "dimensiones": [
+        2170,
+        725
+      ],
+      "pixeles_alfa_cero": 1046482,
+      "pixeles_alfa_parcial": 525591,
+      "pixeles_alfa_opaco": 1177,
+      "sha256": "5d2a0408774348bab56fe34da987b35ad6cf273a1494d3261c26f7c20d3c7359",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "49",
+      "ruta": "referencias/habitat/49_terminal_cuatro_estados.png",
+      "archivo_generado": "exec-b59034d9-ec5b-4992-ae5d-be989dbe204d.png",
+      "familia": "habitat",
+      "estado": "guia_artistica",
+      "uso": " conservar orden base/_1/_2/_3, icono y pantalla.",
+      "patrones_fuente": [
+        "app/src/main/assets/michi/habitats/props/terminal*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/assets/michi/habitats/props/terminal.png",
+        "app/src/main/assets/michi/habitats/props/terminal_1.png",
+        "app/src/main/assets/michi/habitats/props/terminal_2.png",
+        "app/src/main/assets/michi/habitats/props/terminal_3.png"
+      ],
+      "dimensiones": [
+        2170,
+        725
+      ],
+      "pixeles_alfa_cero": 703481,
+      "pixeles_alfa_parcial": 867998,
+      "pixeles_alfa_opaco": 1771,
+      "sha256": "a484d92960bc0a1b920faafd9ef2b920c1235168c086787232e13f16ebc7f689",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "50",
+      "ruta": "referencias/habitat/50_fuente_seis_estados.png",
+      "archivo_generado": "exec-a9018151-beb3-46db-9a8f-9f2dfbe4f054.png",
+      "familia": "habitat",
+      "estado": "requiere_correccion",
+      "uso": "Halos/fondo; no usar directamente; máster único 51 para reconstruir agua estable.",
+      "patrones_fuente": [
+        "app/src/main/assets/michi/habitats/props/fountain*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/assets/michi/habitats/props/fountain.png",
+        "app/src/main/assets/michi/habitats/props/fountain_1.png",
+        "app/src/main/assets/michi/habitats/props/fountain_2.png",
+        "app/src/main/assets/michi/habitats/props/fountain_3.png",
+        "app/src/main/assets/michi/habitats/props/fountain_4.png",
+        "app/src/main/assets/michi/habitats/props/fountain_5.png"
+      ],
+      "dimensiones": [
+        1536,
+        1024
+      ],
+      "pixeles_alfa_cero": 636332,
+      "pixeles_alfa_parcial": 936532,
+      "pixeles_alfa_opaco": 0,
+      "sha256": "c85b0d7943d02b6c69d7574fe7258c7c8f00c6993c5a1b45f7c7d276efdc124b",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "51",
+      "ruta": "referencias/habitat/51_fuente_master.png",
+      "archivo_generado": "exec-31c984ee-28ed-4c21-a1b5-6454d35612be.png",
+      "familia": "habitat",
+      "estado": "guia_artistica",
+      "uso": "Máster de fuente, derivar estados de agua desde originales.",
+      "patrones_fuente": [
+        "app/src/main/assets/michi/habitats/props/fountain*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/assets/michi/habitats/props/fountain.png",
+        "app/src/main/assets/michi/habitats/props/fountain_1.png",
+        "app/src/main/assets/michi/habitats/props/fountain_2.png",
+        "app/src/main/assets/michi/habitats/props/fountain_3.png",
+        "app/src/main/assets/michi/habitats/props/fountain_4.png",
+        "app/src/main/assets/michi/habitats/props/fountain_5.png"
+      ],
+      "dimensiones": [
+        1358,
+        1158
+      ],
+      "pixeles_alfa_cero": 581718,
+      "pixeles_alfa_parcial": 989805,
+      "pixeles_alfa_opaco": 1041,
+      "sha256": "6ad98bf58df664b05f459585f773cbfa155ecf3fd2bb137ed79ceb926ece3150",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "52",
+      "ruta": "referencias/habitat/52_rascador_medica_capsula_tunel.png",
+      "archivo_generado": "exec-dcb5f54f-bb94-4603-8a7c-328aa187c423.png",
+      "familia": "habitat",
+      "estado": "guia_artistica",
+      "uso": "Cuatro piezas orden original, no cambiar huellas.",
+      "patrones_fuente": [
+        "app/src/main/assets/michi/habitats/props/scratch*.png",
+        "app/src/main/assets/michi/habitats/props/medical_station*.png",
+        "app/src/main/assets/michi/habitats/props/recovery_pod*.png",
+        "app/src/main/assets/michi/habitats/props/snake_tunnel*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/assets/michi/habitats/props/medical_station.png",
+        "app/src/main/assets/michi/habitats/props/recovery_pod.png",
+        "app/src/main/assets/michi/habitats/props/scratch.png",
+        "app/src/main/assets/michi/habitats/props/snake_tunnel.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1018464,
+      "pixeles_alfa_parcial": 552341,
+      "pixeles_alfa_opaco": 1723,
+      "sha256": "0187d03913a73c2da51617e3e6315aab045fed85bd017f03809ccc9ce670ff1e",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "53",
+      "ruta": "referencias/habitat/53_muebles_tecnologicos.png",
+      "archivo_generado": "exec-527da212-8df8-49ac-99ea-a971120f45fc.png",
+      "familia": "habitat",
+      "estado": "requiere_correccion",
+      "uso": "6 piezas orden fila superior armario/escritorio/kiosco; inferior servidor/lámpara/holograma. Halos exteriores que eliminar.",
+      "patrones_fuente": [
+        "app/src/main/assets/michi/habitats/props/cabinet*.png",
+        "app/src/main/assets/michi/habitats/props/workstation*.png",
+        "app/src/main/assets/michi/habitats/props/kiosk_a*.png",
+        "app/src/main/assets/michi/habitats/props/server_a*.png",
+        "app/src/main/assets/michi/habitats/props/lamp*.png",
+        "app/src/main/assets/michi/habitats/props/hologram*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/assets/michi/habitats/props/cabinet.png",
+        "app/src/main/assets/michi/habitats/props/hologram.png",
+        "app/src/main/assets/michi/habitats/props/kiosk_a.png",
+        "app/src/main/assets/michi/habitats/props/lamp.png",
+        "app/src/main/assets/michi/habitats/props/server_a.png",
+        "app/src/main/assets/michi/habitats/props/workstation.png"
+      ],
+      "dimensiones": [
+        1536,
+        1024
+      ],
+      "pixeles_alfa_cero": 745098,
+      "pixeles_alfa_parcial": 827766,
+      "pixeles_alfa_opaco": 0,
+      "sha256": "aa82d2218c967ee1935ca3aee9a7130ba4939bccdc9b624ebed0bd58dccf75bd",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "54",
+      "ruta": "referencias/habitat/54_plantas_y_maceta.png",
+      "archivo_generado": "exec-fe3b7409-41cd-4b17-984f-0b0cce51b66c.png",
+      "familia": "habitat",
+      "estado": "guia_artistica",
+      "uso": "Tres plantas, orden morada/plantera/tropical; mantener siluetas.",
+      "patrones_fuente": [
+        "app/src/main/assets/michi/habitats/props/plant*.png",
+        "app/src/main/assets/michi/habitats/props/planter*.png",
+        "app/src/main/assets/michi/habitats/props/tropical*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/assets/michi/habitats/props/plant.png",
+        "app/src/main/assets/michi/habitats/props/planter.png",
+        "app/src/main/assets/michi/habitats/props/tropical.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 868811,
+      "pixeles_alfa_parcial": 702193,
+      "pixeles_alfa_opaco": 1524,
+      "sha256": "62fa363667d4fea65d9b3110f803962e2fa11115a29c0b32eab70922faa1a154",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "55",
+      "ruta": "referencias/habitat/55_comida_solar_seis_estados.png",
+      "archivo_generado": "exec-099ffaa1-8943-4a8c-838c-41b0489f11f1.png",
+      "familia": "habitat",
+      "estado": "requiere_correccion",
+      "uso": "Fondo/halos; base=_4, _3 vacío. Validar posición exacta.",
+      "patrones_fuente": [
+        "app/src/main/assets/michi/habitats/props/sun_food*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/assets/michi/habitats/props/sun_food.png",
+        "app/src/main/assets/michi/habitats/props/sun_food_1.png",
+        "app/src/main/assets/michi/habitats/props/sun_food_2.png",
+        "app/src/main/assets/michi/habitats/props/sun_food_3.png",
+        "app/src/main/assets/michi/habitats/props/sun_food_4.png",
+        "app/src/main/assets/michi/habitats/props/sun_food_5.png"
+      ],
+      "dimensiones": [
+        1536,
+        1024
+      ],
+      "pixeles_alfa_cero": 896120,
+      "pixeles_alfa_parcial": 676744,
+      "pixeles_alfa_opaco": 0,
+      "sha256": "61d88303aa865647d34e47c0da160a5cccb7765a8571ea0d1afb2ee00dd22757",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "56",
+      "ruta": "referencias/arquitectura/56_puerta_y_paredes.png",
+      "archivo_generado": "exec-8b52dc86-2c9e-4056-8da1-b1023f4c8677.png",
+      "familia": "arquitectura",
+      "estado": "guia_artistica",
+      "uso": "Puerta, consola, neón, conducto y ventilación en ese orden.",
+      "patrones_fuente": [
+        "app/src/main/assets/michi/habitats/architecture/door_closed.png",
+        "app/src/main/assets/michi/habitats/architecture/wall_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/assets/michi/habitats/architecture/door_closed.png",
+        "app/src/main/assets/michi/habitats/architecture/wall_console.png",
+        "app/src/main/assets/michi/habitats/architecture/wall_neon.png",
+        "app/src/main/assets/michi/habitats/architecture/wall_pipe.png",
+        "app/src/main/assets/michi/habitats/architecture/wall_vent.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 1089056,
+      "pixeles_alfa_parcial": 481201,
+      "pixeles_alfa_opaco": 2271,
+      "sha256": "5bc913ba069b3a563c0b59b6e6cb459a7c7677a71aa7c5e8422b23799da50b92",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "57",
+      "ruta": "referencias/arquitectura/57_esquinas_ventanas.png",
+      "archivo_generado": "exec-97955cb1-e8a0-45f9-988e-e10fd84498ab.png",
+      "familia": "arquitectura",
+      "estado": "requiere_correccion",
+      "uso": "Fila superior 4 esquinas en orden original, inferior 4 ventanas; limpiar borde, interior debe quedar transparente.",
+      "patrones_fuente": [
+        "app/src/main/assets/michi/habitats/architecture/corner_*.png",
+        "app/src/main/assets/michi/habitats/architecture/window_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/assets/michi/habitats/architecture/corner_inner_a.png",
+        "app/src/main/assets/michi/habitats/architecture/corner_inner_b.png",
+        "app/src/main/assets/michi/habitats/architecture/corner_outer_a.png",
+        "app/src/main/assets/michi/habitats/architecture/corner_outer_b.png",
+        "app/src/main/assets/michi/habitats/architecture/window_octagon.png",
+        "app/src/main/assets/michi/habitats/architecture/window_rect.png",
+        "app/src/main/assets/michi/habitats/architecture/window_round.png",
+        "app/src/main/assets/michi/habitats/architecture/window_square.png"
+      ],
+      "dimensiones": [
+        1900,
+        828
+      ],
+      "pixeles_alfa_cero": 907202,
+      "pixeles_alfa_parcial": 663463,
+      "pixeles_alfa_opaco": 2535,
+      "sha256": "b02df3a51f72569f5c2599ae278ebee13c1c0b98f74008d49e2e9e2cd9107b81",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "58",
+      "ruta": "referencias/arquitectura/58_atlas_terreno.png",
+      "archivo_generado": "exec-9a065a53-092b-474f-bd80-d77661bda38b.png",
+      "familia": "arquitectura",
+      "estado": "requiere_correccion",
+      "uso": "8×4 guía, 1774×887 no divisible por 8; alfa defectuoso y bordes no probados; reconstruir cuadrícula y celda final transparente.",
+      "patrones_fuente": [
+        "app/src/main/assets/michi/habitats/atlas.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/assets/michi/habitats/atlas.png"
+      ],
+      "dimensiones": [
+        1774,
+        887
+      ],
+      "pixeles_alfa_cero": 0,
+      "pixeles_alfa_parcial": 1573506,
+      "pixeles_alfa_opaco": 32,
+      "sha256": "fb32f9a3ef75330fa25112c9a715a8fefe335643862138536d194e51b5bb07a1",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "59",
+      "ruta": "referencias/minijuegos/59_snake_cabezas_insectos.png",
+      "archivo_generado": "exec-214104c1-1637-4f9a-8659-c36011904b25.png",
+      "familia": "minijuegos",
+      "estado": "requiere_correccion",
+      "uso": "Fila superior normal sur/este/norte/oeste, sur eating/dead; inferior ant/beetle/dragonfly/fly/ladybug/moth base. Limpiar halos; derivar estados faltantes y conectores a partir de originales.",
+      "patrones_fuente": [
+        "app/src/main/res/drawable-nodpi/miau_pixel_head_*.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_ant.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_ant_glitch.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_ant_pulse0.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_ant_pulse1.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_beetle.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_beetle_glitch.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_beetle_pulse0.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_beetle_pulse1.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_dragonfly.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_dragonfly_glitch.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_dragonfly_pulse0.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_dragonfly_pulse1.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_fly.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_fly_glitch.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_fly_pulse0.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_fly_pulse1.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_ladybug.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_ladybug_glitch.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_ladybug_pulse0.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_ladybug_pulse1.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_moth.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_moth_glitch.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_moth_pulse0.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_bug_moth_pulse1.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_head_e.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_head_e_dead.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_head_e_eating.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_head_n.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_head_s.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_head_s_dead.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_head_s_eating.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_head_w.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_head_w_dead.png",
+        "app/src/main/res/drawable-nodpi/miau_pixel_head_w_eating.png"
+      ],
+      "dimensiones": [
+        2172,
+        724
+      ],
+      "pixeles_alfa_cero": 902848,
+      "pixeles_alfa_parcial": 669115,
+      "pixeles_alfa_opaco": 565,
+      "sha256": "6543a7e8e5671bb44d211cb9b90e46e36487b3f2cf93ab0c7847b40680592c23",
+      "listo_para_reemplazo": false
+    },
+    {
+      "id": "60",
+      "ruta": "referencias/minijuegos/60_hangman_seis_retratos.png",
+      "archivo_generado": "exec-2d58a8f6-b261-47f6-9b20-3633627c9fc7.png",
+      "familia": "minijuegos",
+      "estado": "requiere_correccion",
+      "uso": "Orden normal/thinking/correct/error/defeat/victory. Fondo/halos a limpiar, respetar 32×32 y estados.",
+      "patrones_fuente": [
+        "app/src/main/assets/ahorcado/pixel/face_*.png"
+      ],
+      "rutas_fuente_relacionadas": [
+        "app/src/main/assets/ahorcado/pixel/face_correct.png",
+        "app/src/main/assets/ahorcado/pixel/face_defeat.png",
+        "app/src/main/assets/ahorcado/pixel/face_error.png",
+        "app/src/main/assets/ahorcado/pixel/face_normal.png",
+        "app/src/main/assets/ahorcado/pixel/face_thinking.png",
+        "app/src/main/assets/ahorcado/pixel/face_victory.png"
+      ],
+      "dimensiones": [
+        1536,
+        1024
+      ],
+      "pixeles_alfa_cero": 524063,
+      "pixeles_alfa_parcial": 1048801,
+      "pixeles_alfa_opaco": 0,
+      "sha256": "c06383240b09783825b69762a4ccce808b99dcc930cfe5f8011ea6b74fd5a2b1",
+      "listo_para_reemplazo": false
+    }
+  ]
+}

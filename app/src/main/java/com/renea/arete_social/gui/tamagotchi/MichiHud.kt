@@ -82,6 +82,7 @@ internal fun BoxScope.MichiHudOverlay(
     onRename: () -> Unit,
     onPublicStatus: () -> Unit,
     onOpenChat: () -> Unit,
+    onEditHabitat: () -> Unit = {},
     onMessages: () -> Unit,
     onOpenPersonality: () -> Unit,
     onOpenRoutine: () -> Unit,
@@ -237,6 +238,7 @@ internal fun BoxScope.MichiHudOverlay(
                     modifier = Modifier.heightIn(max = 260.dp)
                 ) {
                     MichiHudMenuItem(onDismiss = { onMenuExpandedChange(false) }, label = "Espacios", action = onSpaces)
+                    MichiHudMenuItem(onDismiss = { onMenuExpandedChange(false) }, label = "Editar hábitat", action = onEditHabitat)
                     MichiHudMenuItem(onDismiss = { onMenuExpandedChange(false) }, label = "Progreso · ${pet.experiencia} / $xpTarget XP", action = onProgress)
                     MichiHudMenuItem(onDismiss = { onMenuExpandedChange(false) }, label = "Renombrar", action = onRename)
                     MichiHudMenuItem(onDismiss = { onMenuExpandedChange(false) }, label = "Estado público", action = onPublicStatus)

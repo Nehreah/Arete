@@ -114,6 +114,14 @@ internal fun MichiImmersiveScene(
         }
     }
     val ambientMotion = MichiAmbientPolicy.running(ambientVisible, ambient.motion, ambientSample.systemMotion, ambientSample.batterySaver)
+    val colorStore = remember(appContext, pet.ownerId, pet.personajeId, pet.birthMillis) { MichiColorStore(appContext, pet) }
+    val colorRevision = MichiColorBus.revision.intValue
+    val furPalette = remember(colorStore, colorRevision) { colorStore.readOrAssign() }
+    val layoutStore = remember(appContext, pet.ownerId, pet.personajeId, pet.birthMillis) { HabitatLayoutStore(appContext, pet) }
+    var editHabitatMode by remember(pet.ownerId, pet.personajeId, pet.birthMillis) { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = editHabitatMode && foreground) {
+        editHabitatMode = false
+    }
     val available = foreground && windowReady && !externalOverlay && !memoryDialog && !chatDialog && !ambientDialog && !pet.isCorrupted && ui.activeAnimation == null && !snakeOpen && !hangmanOpen
     val awake = available && !pet.isSleeping
     var habitRevision by remember(personalityStore) { mutableIntStateOf(0) }
@@ -192,7 +200,7 @@ internal fun MichiImmersiveScene(
     Box(modifier.fillMaxSize().background(Color(0xFF21182F))) {
         PixelHabitatBackground(
             habitat = initialRoom,
-            sleeping = pet.isSleeping, canWake = available && !menu && !games && !personalityDialog && !routineDialog && !memoryDialog && !chatDialog && !ambientDialog,
+            sleeping = pet.isSleeping, canWake = available && !editHabitatMode && !menu && !games && !personalityDialog && !routineDialog && !memoryDialog && !chatDialog && !ambientDialog,
             createCareTicket = { kind, room -> HabitatCareTicket.create(pet, kind, room) },
             onCareConfirm = { ticket ->
                 val confirmed = vm.confirmHabitatCare(ticket)
@@ -208,14 +216,14 @@ internal fun MichiImmersiveScene(
                 if (confirmed) habitRevision++
                 confirmed
             },
-            modifier = Modifier.fillMaxSize(), night = night, movable = awake && !menu && !games && !personalityDialog && !routineDialog && !memoryDialog && !chatDialog && !ambientDialog,
+            modifier = Modifier.fillMaxSize(), night = night, movable = awake && !editHabitatMode && !menu && !games && !personalityDialog && !routineDialog && !memoryDialog && !chatDialog && !ambientDialog,
             animateEnvironment = ambientMotion,
             ambientMinute = ambientSample.minute, dynamicAmbientLight = ambient.dynamicLight,
             smoothAmbientLight = ambientMotion, ambientParticles = ambientMotion,
             audioSettings = ambient.audio, audioVisible = ambientVisible && !pet.isCorrupted, audioPetting = petting,
             snakeOpen = snakeOpen || !windowReady, onTunnelEnter = onTunnelEnter, onTerminalGame = onHangman,
             timedInteractions = true, careStage = pet.stage.name,
-            autonomyEnabled = awake && !menu && !games && !petting && !personalityDialog && !routineDialog && !memoryDialog && !chatDialog && !ambientDialog && personality.autonomy && visibleProposal == null,
+            autonomyEnabled = awake && !editHabitatMode && !menu && !games && !petting && !personalityDialog && !routineDialog && !memoryDialog && !chatDialog && !ambientDialog && personality.autonomy && visibleProposal == null,
             brainStyle = pet.brainStyle(), brainPreferences = if (personality.learning) personality.preferences else MichiPreferences(),
             brainRoutine = routine,
             brainHabits = if (habitsAllowed) habits else MichiHabitSummary(),
@@ -257,6 +265,23 @@ internal fun MichiImmersiveScene(
             specialFoodAvailable = pet.chispas > 0,
             fullRoomView = fullRoomView,
             terminalCleanAvailable = analyze,
+            currentFurPalette = furPalette,
+            onSelectFurPalette = { colorStore.write(it) },
+            rejectionReason = { id ->
+                MichiPropRejectionPolicy.reasonFor(
+                    propId = id,
+                    pet = pet,
+                    cooldownAlimentarSecs = ui.cooldownAlimentarSecs,
+                    cooldownJugarSecs = ui.cooldownJugarSecs,
+                    snakeOpen = snakeOpen,
+                    hangmanOpen = hangmanOpen
+                )
+            },
+            editMode = editHabitatMode,
+            onExitEditMode = { editHabitatMode = false },
+            customLayoutForRoom = { room -> layoutStore.read(room) },
+            onSaveLayout = { room, specs -> layoutStore.write(room, specs) },
+            onResetLayout = { room -> layoutStore.clear(room) },
             onPropAction = {}
         ) { facing, walk, action, frame ->
             PetView(pet = pet, mood = ui.mood, activeAnimation = ui.activeAnimation,
@@ -291,7 +316,7 @@ internal fun MichiImmersiveScene(
                 else -> ui.mood.label
             }
         }
-        MichiHudOverlay(
+        if (!editHabitatMode) MichiHudOverlay(
             pet = pet,
             status = status,
             free = free,
@@ -313,6 +338,7 @@ internal fun MichiImmersiveScene(
             onRename = onRename,
             onPublicStatus = onPublicStatus,
             onOpenChat = { chatDialog = true },
+            onEditHabitat = { editHabitatMode = true },
             onMessages = onMessages,
             onOpenPersonality = { personalityDialog = true },
             onOpenRoutine = { routineDialog = true },

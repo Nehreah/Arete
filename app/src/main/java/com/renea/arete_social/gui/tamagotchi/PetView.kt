@@ -188,7 +188,13 @@ fun PetView(
                 .background(Brush.radialGradient(listOf(aura.copy(alpha = 0.7f), Color.Transparent)))
         )
 
-        PetCanvas(
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val colorRevision = MichiColorBus.revision.intValue
+    val furPalette = remember(pet.ownerId, pet.personajeId, pet.birthMillis, colorRevision) {
+        MichiColorStore(context, pet).readOrAssign()
+    }
+
+    PetCanvas(
             pet = pet,
             animTime = animTime,
             isBlinking = parpadea,
@@ -198,6 +204,7 @@ fun PetView(
             activeAction = activeAnimation, actionFrame = actionFrame,
             habitatAction = habitatAction, habitatActionFrame = habitatActionFrame,
             idleGesture = if (gestureEnabled) idlePose else null,
+            furPalette = furPalette,
             modifier = Modifier
                 .fillMaxSize()
                 .offset { IntOffset(walkX.dp.roundToPx(), (bounce + if (fixedRasterAnchor) 0f else jump).dp.roundToPx()) }

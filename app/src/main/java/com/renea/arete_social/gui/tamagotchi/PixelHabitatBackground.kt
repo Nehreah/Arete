@@ -56,8 +56,12 @@ private data class ArchitecturePiece(val id: String, val image: ImageBitmap, val
 
 private data class HabitatPortal(val target: String, val doorX: Int, val entry: HabitatCell)
 
+private data class HabitatPropCatalogEntry(val id: String, val frames: List<ImageBitmap>, val light: Color?, val frameMs: Int, val pulseMs: Int, val footprintWidth: Int, val preferVertical: Boolean)
+
 private data class HabitatMap(val atlas: ImageBitmap, val tile: Int, val columns: Int,
-    val width: Int, val height: Int, val cells: IntArray, val collision: IntArray, val props: List<HabitatProp>, val dayTint: Color, val nightTint: Color, val architecture: List<ArchitecturePiece>, val portals: List<HabitatPortal>)
+    val width: Int, val height: Int, val cells: IntArray, val collision: IntArray, val baseCollision: IntArray, val architectureCollision: IntArray,
+    val props: List<HabitatProp>, val defaultProps: List<HabitatPropSpec>, val propCatalog: Map<String, HabitatPropCatalogEntry>,
+    val dayTint: Color, val nightTint: Color, val architecture: List<ArchitecturePiece>, val portals: List<HabitatPortal>)
 
 private fun parseTint(value: String): Color {
     require(value.matches(Regex("[0-9A-Fa-f]{6}")))
@@ -80,7 +84,13 @@ private class HabitatImages {
     }
 }
 
-private fun loadHabitat(context: Context, name: String, images: HabitatImages): HabitatMap {
+private fun loadHabitat(
+    context: Context,
+    name: String,
+    images: HabitatImages,
+    customProps: List<HabitatPropSpec>? = null,
+    singleElevator: Boolean = true
+): HabitatMap {
     val path = "michi/habitats/"
     val data = JSONObject(images.manifest(context))
     val map = data.getJSONObject("maps").getJSONObject(name)
@@ -99,7 +109,8 @@ private fun loadHabitat(context: Context, name: String, images: HabitatImages): 
         for (x in 0 until w) cells[y*w+x] = row.getInt(x).also { require(it in 0 until count) }
     }
     val bitmap = images.get(context, path + "atlas.png")
-    require(bitmap.width >= columns * tile && bitmap.height >= ((count + columns - 1) / columns) * tile)
+    val effectiveTile = (bitmap.width / columns).coerceAtLeast(tile)
+    require(bitmap.width >= columns * effectiveTile && bitmap.height >= ((count + columns - 1) / columns) * effectiveTile)
     val collision = IntArray(w*h)
     val mask = map.getJSONArray("collision")
     require(mask.length() == h)
@@ -108,9 +119,31 @@ private fun loadHabitat(context: Context, name: String, images: HabitatImages): 
         require(row.length() == w)
         for (x in 0 until w) collision[y*w+x] = row.getInt(x).also { require(it in 0..1) }
     }
-    val props = mutableListOf<HabitatProp>()
+    val baseCollision = collision.copyOf()
     val library = data.getJSONObject("propLibrary")
-    val decoded = mutableMapOf<String, List<ImageBitmap>>()
+    val propCatalog = mutableMapOf<String, HabitatPropCatalogEntry>()
+    val libKeys = library.keys()
+    while (libKeys.hasNext()) {
+        val id = libKeys.next()
+        val spec = library.getJSONObject(id)
+        val frameCount = spec.getInt("frames").also { require(it in 1..12) }
+        val frames = List(frameCount) { frame ->
+            val suffix = if (frame == 0) "" else "_$frame"
+            images.get(context, path + "props/" + id + suffix + ".png")
+        }
+        val light = spec.optString("light", "").takeIf { it.isNotEmpty() }?.let(::parseTint)
+        val footprintWidth = spec.optInt("footprintWidth", 2).coerceIn(1, 2)
+        propCatalog[id] = HabitatPropCatalogEntry(
+            id = id,
+            frames = frames,
+            light = light,
+            frameMs = spec.optInt("frameMs", 180).coerceIn(60, 2000),
+            pulseMs = spec.optInt("pulseMs", 0).coerceIn(0, 10000),
+            footprintWidth = footprintWidth,
+            preferVertical = spec.optBoolean("preferVertical", false)
+        )
+    }
+    val defaultProps = mutableListOf<HabitatPropSpec>()
     val objects = map.optJSONArray("props")
     if (objects != null) for (i in 0 until objects.length()) {
         val obj = objects.getJSONObject(i)
@@ -118,38 +151,54 @@ private fun loadHabitat(context: Context, name: String, images: HabitatImages): 
         require(id.matches(Regex("[a-z_]+")))
         val x = obj.getInt("x"); val y = obj.getInt("y")
         require(x in 0 until w && y in 0 until h)
-        val frames = decoded.getOrPut(id) {
-            List(library.getJSONObject(id).getInt("frames").also { require(it in 1..12) }) { frame ->
-            val suffix = if (frame == 0) "" else "_$frame"
-            images.get(context, path + "props/" + id + suffix + ".png")
-            }
-        }
-        val light = library.getJSONObject(id).optString("light", "").takeIf { it.isNotEmpty() }?.let(::parseTint)
-        val spec = library.getJSONObject(id)
-        val footprintWidth = spec.optInt("footprintWidth", 2).also { require(it in 1..2 && x + it <= w) }
-        props.add(HabitatProp(id, frames, x, y, light, spec.optInt("frameMs", 180).coerceIn(60, 2000), spec.optInt("pulseMs", 0).coerceIn(0, 10000), footprintWidth, spec.optBoolean("preferVertical", false)))
-        for (cx in x until x + footprintWidth) collision[y*w+cx] = 1
+        defaultProps.add(HabitatPropSpec(id, x, y))
+    }
+    val effectiveSpecs = customProps ?: defaultProps
+    val props = mutableListOf<HabitatProp>()
+    for (specItem in effectiveSpecs) {
+        val entry = propCatalog[specItem.id] ?: continue
+        if (specItem.x !in 0 until w || specItem.y !in 0 until h || specItem.x + entry.footprintWidth > w) continue
+        props.add(
+            HabitatProp(
+                id = entry.id,
+                frames = entry.frames,
+                x = specItem.x,
+                y = specItem.y,
+                light = entry.light,
+                frameMs = entry.frameMs,
+                pulseMs = entry.pulseMs,
+                footprintWidth = entry.footprintWidth,
+                preferVertical = entry.preferVertical
+            )
+        )
+        for (cx in specItem.x until specItem.x + entry.footprintWidth) collision[specItem.y * w + cx] = 1
     }
     val architecture = mutableListOf<ArchitecturePiece>()
+    val architectureCollision = IntArray(w * h)
     val allowed = data.getJSONArray("architectureLibrary")
     val ids = (0 until allowed.length()).map { allowed.getString(it) }.toSet()
     val architectureCache = mutableMapOf<String, ImageBitmap>()
     val pieces = map.optJSONArray("architecture")
     if (pieces != null) for (i in 0 until pieces.length()) {
         val piece = pieces.getJSONObject(i)
-        val id = piece.getString("id")
-        require(id in ids && id.matches(Regex("[a-z_]+")))
+        val rawId = piece.getString("id")
+        require(rawId in ids && rawId.matches(Regex("[a-z_]+")))
         val x = piece.getInt("x"); val y = piece.getInt("y")
         require(x >= 0 && x + 1 < w && y in 0 until h)
+        val id = if (singleElevator && rawId == "door_closed" && x != 8) "wall_neon" else rawId
         val image = architectureCache.getOrPut(id) {
             images.get(context, path + "architecture/" + id + ".png")
         }
         architecture.add(ArchitecturePiece(id, image, x, y))
         collision[y*w+x] = 1; collision[y*w+x+1] = 1
+        architectureCollision[y*w+x] = 1; architectureCollision[y*w+x+1] = 1
     }
     val lighting = map.optJSONObject("lighting")
     val links = map.getJSONArray("portals")
-    val portals = List(links.length()) { i ->
+    val portals = if (singleElevator) {
+        if (8 in 0 until w && 1 in 0 until h) collision[1 * w + 8] = 0
+        listOf(HabitatPortal(target = name, doorX = 8, entry = HabitatCell(8, 1)))
+    } else List(links.length()) { i ->
         val portal = links.getJSONObject(i)
         val target = portal.getString("target")
         require(data.getJSONObject("maps").has(target))
@@ -157,7 +206,7 @@ private fun loadHabitat(context: Context, name: String, images: HabitatImages): 
         require(entry.x in 0 until w && entry.y in 0 until h && collision[entry.y*w+entry.x] == 0)
         HabitatPortal(target, portal.getInt("doorX"), entry)
     }
-    return HabitatMap(bitmap, tile, columns, w, h, cells, collision, props,
+    return HabitatMap(bitmap, effectiveTile, columns, w, h, cells, collision, baseCollision, architectureCollision, props, defaultProps, propCatalog,
         parseTint(lighting?.optString("day", "FFFFFF") ?: "FFFFFF"),
         parseTint(lighting?.optString("night", "9298B9") ?: "9298B9"), architecture, portals)
 }
@@ -194,22 +243,33 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
     audioSettings: MichiAudioSettings = MichiAudioSettings(), audioVisible: Boolean = false, audioPetting: Boolean = false,
     fullRoomView: Boolean = false,
     terminalCleanAvailable: Boolean = true,
+    currentFurPalette: MichiFurPalette = MichiFurPalette.VIOLET,
+    onSelectFurPalette: ((MichiFurPalette) -> Unit)? = null,
+    rejectionReason: (String) -> String? = { null },
+    editMode: Boolean = false,
+    onExitEditMode: () -> Unit = {},
+    customLayoutForRoom: (String) -> List<HabitatPropSpec>? = { null },
+    onSaveLayout: (String, List<HabitatPropSpec>) -> Unit = { _, _ -> },
+    onResetLayout: (String) -> Unit = {},
     content: @Composable (HabitatFacing, Int?, String?, Int) -> Unit) {
     val context = LocalContext.current.applicationContext
     val images = remember(context) { HabitatImages() }
     val positions = remember(habitat) { mutableMapOf<String, HabitatCell>() }
     var previousHabitat by remember(habitat) { mutableStateOf<String?>(null) }
     var activeHabitat by remember(habitat) { mutableStateOf(habitat) }
+    val layoutRevision = HabitatLayoutBus.revision.intValue
     val transition = remember { Animatable(0f) }
     val doorOpening = remember { Animatable(0f) }
     var animatedDoorX by remember { mutableStateOf(-1) }
     var switching by remember { mutableStateOf(false) }
+    var elevatorSelectorOpen by remember { mutableStateOf(false) }
+    var pendingElevatorTarget by remember { mutableStateOf<String?>(null) }
     val prepared = remember { mutableMapOf<String, HabitatMap>() }
-    val map by produceState<HabitatMap?>(null, context, activeHabitat) {
+    val map by produceState<HabitatMap?>(null, context, activeHabitat, layoutRevision) {
         value = null
         val ready = prepared.remove(activeHabitat)
         value = ready ?: withContext(Dispatchers.IO) {
-            try { loadHabitat(context, activeHabitat, images) } catch (_: java.io.IOException) { null }
+            try { loadHabitat(context, activeHabitat, images, customProps = customLayoutForRoom(activeHabitat), singleElevator = timedInteractions) } catch (_: java.io.IOException) { null }
             catch (_: org.json.JSONException) { null }
             catch (_: IllegalArgumentException) { null }
             catch (_: IllegalStateException) { null }
@@ -239,7 +299,7 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
             nav.approachBed(spawn, savedBed.x, savedBed.y, savedBed.footprintWidth)?.lastOrNull() else null
     }
     val start = sleepStart ?: positions[activeHabitat]?.takeIf { nav.walkable(it) }
-        ?: m.portals.firstOrNull { it.target == previousHabitat }?.entry ?: spawn
+        ?: m.portals.firstOrNull { previousHabitat != null && (timedInteractions || it.target == previousHabitat) }?.entry ?: spawn
     var position by remember(m) { mutableStateOf<HabitatCell>(start) }
     var destination by remember(m) { mutableStateOf<HabitatCell>(start) }
     val progress = remember(m) { Animatable(0f) }
@@ -511,11 +571,101 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
         brainRevision++
     }
     LaunchedEffect(m, movable) { if (!movable) terminalChoice = null }
+    var colorPickerOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(m, movable) { if (!movable) colorPickerOpen = false }
+    LaunchedEffect(m, movable) { if (!movable) elevatorSelectorOpen = false }
+    LaunchedEffect(pendingElevatorTarget) {
+        val targetRoom = pendingElevatorTarget ?: return@LaunchedEffect
+        switching = true
+        try {
+            val loaded = withContext(Dispatchers.IO) {
+                loadHabitat(context, targetRoom, images, customProps = customLayoutForRoom(targetRoom))
+            }
+            animatedDoorX = 8
+            doorOpening.animateTo(1f, tween(180))
+            transition.animateTo(1f, tween(220))
+            prepared[targetRoom] = loaded
+            previousHabitat = activeHabitat
+            animatedDoorX = 8
+            activeHabitat = targetRoom
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            withContext(kotlinx.coroutines.NonCancellable) {
+                transition.snapTo(0f)
+                doorOpening.snapTo(0f)
+                animatedDoorX = -1
+                switching = false
+            }
+            throw cancelled
+        } catch (_: Exception) {
+            transition.snapTo(0f)
+            doorOpening.snapTo(0f)
+            animatedDoorX = -1
+            switching = false
+        } finally {
+            pendingElevatorTarget = null
+        }
+    }
+    if (elevatorSelectorOpen) {
+        AlertDialog(
+            onDismissRequest = { elevatorSelectorOpen = false },
+            title = { Text("Ascensor del Hábitat") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HabitatRoomCatalog.rooms.forEach { room ->
+                        val isCurrent = room.id == activeHabitat
+                        androidx.compose.material3.Surface(
+                            onClick = {
+                                elevatorSelectorOpen = false
+                                if (!isCurrent) {
+                                    pendingElevatorTarget = room.id
+                                }
+                            },
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                            color = if (isCurrent) Color(0xFF1F3B4D) else Color(0xFF141821),
+                            border = androidx.compose.foundation.BorderStroke(
+                                width = if (isCurrent) 2.dp else 1.dp,
+                                color = if (isCurrent) Color(0xFF00E5FF) else Color(0xFF2B3444)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                Text(
+                                    text = if (isCurrent) "${room.title} (Actual)" else room.title,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = room.subtitle,
+                                    color = Color(0xFFB5C4D6),
+                                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { elevatorSelectorOpen = false }) { Text("Cerrar") }
+            }
+        )
+    }
     terminalChoice?.let { terminal ->
         AlertDialog(
             onDismissRequest = { terminalChoice = null },
             title = { Text("Computador de Michi") },
-            text = { Text("Desinfectar automáticamente o desfragmentar jugando Hangman.") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Desinfectar automáticamente, desfragmentar jugando Hangman o cambiar el color de Michi.")
+                    if (onSelectFurPalette != null) {
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = {
+                                terminalChoice = null
+                                colorPickerOpen = true
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Cambiar color (${currentFurPalette.label})") }
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(
                     enabled = terminalCleanAvailable,
@@ -542,6 +692,55 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
                         if (movementAllowed && allowed("terminal")) openTerminalGame()
                     }) { Text(if (terminalCleanAvailable) "Hangman" else "Hangman (práctica)") }
                 }
+            }
+        )
+    }
+    if (colorPickerOpen && onSelectFurPalette != null) {
+        AlertDialog(
+            onDismissRequest = { colorPickerOpen = false },
+            title = { Text("Color de Michi") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MichiFurPalette.entries.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            pair.forEach { palette ->
+                                val selected = palette == currentFurPalette
+                                androidx.compose.material3.Surface(
+                                    onClick = {
+                                        onSelectFurPalette(palette)
+                                        colorPickerOpen = false
+                                    },
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                                    color = if (selected) Color(0xFF1F3B4D) else Color(0xFF141821),
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) Color(0xFF00E5FF) else Color(0xFF2B3444)
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .background(Color(palette.swatchHex), androidx.compose.foundation.shape.CircleShape)
+                                        )
+                                        Text(palette.label, color = Color.White, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { colorPickerOpen = false }) { Text("Cerrar") }
             }
         )
     }
@@ -654,9 +853,14 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
         autonomousWalking = false
         val portal = pendingPortal
         if (portal != null && position == destination) {
+            if (timedInteractions) {
+                pendingPortal = null
+                elevatorSelectorOpen = true
+                return@LaunchedEffect
+            }
             switching = true
             try {
-                val loaded = withContext(Dispatchers.IO) { loadHabitat(context, portal.target, images) }
+                val loaded = withContext(Dispatchers.IO) { loadHabitat(context, portal.target, images, customProps = customLayoutForRoom(portal.target), singleElevator = false) }
                 animatedDoorX = portal.doorX
                 doorOpening.animateTo(1f, tween(180))
                 transition.animateTo(1f, tween(220))
@@ -900,7 +1104,7 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
         val py = world.y - .5f
         val cameraCenter = if (timedInteractions) cameraAnchor else world
         val camera = when {
-            fullRoomView -> HabitatCamera.fitRoom(m.width, m.height)
+            fullRoomView || editMode -> HabitatCamera.fitRoom(m.width, m.height)
             timedInteractions && maxWidth.value > maxHeight.value && maxHeight.value > 0f ->
                 HabitatCamera.immersive(cameraCenter.x, cameraCenter.y, m.width, m.height, maxWidth.value, maxHeight.value)
             else -> HabitatCamera((cameraCenter.x-viewW/2).coerceIn(0f,m.width-viewW),
@@ -911,28 +1115,95 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
         val oy = (maxHeight.value-camera.height*scale)/2f-camera.y*scale
         val density = LocalDensity.current.density
         val tapTransform by rememberUpdatedState(HabitatTouchTransform(scale, ox, oy, density))
+        var draftSpecs by remember(m, editMode) {
+            mutableStateOf(m.props.map { HabitatPropSpec(it.id, it.x, it.y) })
+        }
+        val undoStack = remember(m, editMode) { mutableStateListOf<List<HabitatPropSpec>>() }
+        var selectedDraftIndex by remember(m, editMode) { mutableStateOf<Int?>(null) }
+        var addPropDialogOpen by remember(m, editMode) { mutableStateOf(false) }
+        var editorFeedback by remember(m, editMode) { mutableStateOf<String?>(null) }
+        val requiredFunctional = remember(m) {
+            m.defaultProps.map { it.id }.filter { it in HabitatLayoutPolicy.functionalIds }.toSet()
+        }
+        fun validateDraft(candidate: List<HabitatPropSpec>): HabitatValidationResult =
+            HabitatLayoutValidator.validate(
+                width = m.width,
+                height = m.height,
+                baseCollision = m.baseCollision,
+                architectureCollision = m.architectureCollision,
+                entryCell = HabitatCell(8, 1),
+                requiredFunctionalIds = requiredFunctional,
+                proposedProps = candidate,
+                footprintOf = { id -> m.propCatalog[id]?.footprintWidth ?: 2 },
+                preferVerticalOf = { id -> m.propCatalog[id]?.preferVertical ?: false },
+                defaultProps = m.defaultProps.toSet()
+            )
+        fun commitDraft(candidate: List<HabitatPropSpec>, selectIdx: Int? = selectedDraftIndex): Boolean {
+            val res = validateDraft(candidate)
+            if (!res.valid) {
+                editorFeedback = res.reason
+                return false
+            }
+            undoStack.add(draftSpecs)
+            draftSpecs = candidate
+            selectedDraftIndex = selectIdx
+            editorFeedback = null
+            return true
+        }
+        val latestEditMode by rememberUpdatedState(editMode)
         // Screen-space coordinates use the current camera and density, not the transform
         // captured at pointer-down. The floor owns a drag even if the finger crosses a prop.
-        Canvas(Modifier.matchParentSize().pointerInput(m, movable, timedInteractions, maxWidth, maxHeight, density) {
+        Canvas(Modifier.matchParentSize().pointerInput(m, movable, timedInteractions, editMode, maxWidth, maxHeight, density) {
             fun cell(tap: Offset) = tapTransform.cell(tap.x, tap.y, size.width, size.height)
+            fun portalAtScreen(tap: Offset): HabitatPortal? {
+                val (scale, ox, oy, density) = tapTransform
+                val tx = tap.x / density
+                val ty = tap.y / density
+                return m.portals.firstOrNull { portal ->
+                    val piece = m.architecture.firstOrNull { it.x == portal.doorX }
+                    val left = ox + portal.doorX * scale
+                    val right = ox + (portal.doorX + 2) * scale
+                    val widthDp = (right - left).coerceAtLeast(1f)
+                    val heightDp = if (piece != null) (widthDp * piece.image.height / piece.image.width).coerceAtLeast(1f) else scale * 2f
+                    val baseline = oy + ((piece?.y ?: 0) + 2) * scale
+                    val top = baseline - heightDp
+                    val hitW = maxOf(widthDp, 48f)
+                    val hitH = maxOf(heightDp, 48f)
+                    val hitLeft = left - (hitW - widthDp) / 2f
+                    val hitTop = top - (hitH - heightDp) / 2f
+                    tx in hitLeft..(hitLeft + hitW) && ty in hitTop..(hitTop + hitH)
+                }
+            }
             fun tapFloor(tap: Offset, startedDuringWake: Boolean = false) {
+                if (latestEditMode) {
+                    val target = cell(tap) ?: return
+                    val idx = selectedDraftIndex
+                    if (idx != null && idx in draftSpecs.indices) {
+                        val moved = draftSpecs.toMutableList()
+                        moved[idx] = moved[idx].copy(x = target.x, y = target.y)
+                        commitDraft(moved, idx)
+                    }
+                    return
+                }
                 if (startedDuringWake || wakeActive()) {
                     val target = cell(tap) ?: return
                     if (target.x in 0 until m.width && target.y in 0 until m.height) wakeFrom(if (timedInteractions) null else target)
                     return
                 }
                 if (!floorAvailable()) return
-                val target = cell(tap) ?: return
+                val target = cell(tap)
                 if (!timedInteractions) interruptApproach()
                 val origin = if (movementRunning) next else position
-                val door = m.portals.firstOrNull { target.y == 0 && target.x in it.doorX..it.doorX+1 }
+                val door = portalAtScreen(tap) ?: m.portals.firstOrNull {
+                    target != null && target.y == 0 && target.x in it.doorX..it.doorX+1
+                }
                 if (door != null && nav.route(origin, door.entry).isNotEmpty()) {
                     if (timedInteractions) interruptApproach()
                     pendingPortal = door
                     requestMovement(door.entry)
-                } else if (!timedInteractions && nav.route(origin, target).isNotEmpty()) requestMovement(target)
+                } else if (!timedInteractions && target != null && nav.route(origin, target).isNotEmpty()) requestMovement(target)
             }
-            if (!timedInteractions) {
+            if (editMode || !timedInteractions) {
                 detectTapGestures { tapFloor(it) }
             } else {
                 var joystick: InvisibleJoystick? = null
@@ -976,7 +1247,7 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
                 val id = m.cells[y*m.width+x]
                 drawImage(m.atlas, srcOffset = IntOffset(id%m.columns*m.tile,id/m.columns*m.tile),
                     srcSize = IntSize(m.tile,m.tile), dstOffset = IntOffset(left,top),
-                    dstSize = IntSize(right-left,bottom-top), filterQuality = FilterQuality.None,
+                    dstSize = IntSize(right-left,bottom-top), filterQuality = FilterQuality.Medium,
                     colorFilter = ColorFilter.tint(tint, BlendMode.Modulate))
             }
             for (piece in m.architecture) {
@@ -994,9 +1265,9 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
                             srcOffset = IntOffset(0, 0),
                             srcSize = IntSize((piece.image.width * (1f-doorOpening.value)).roundToInt().coerceIn(1, piece.image.width), piece.image.height),
                             dstOffset = IntOffset(left,top), dstSize = IntSize(remaining,height),
-                            filterQuality = FilterQuality.None, colorFilter = ColorFilter.tint(tint, BlendMode.Modulate))
+                            filterQuality = FilterQuality.Medium, colorFilter = ColorFilter.tint(tint, BlendMode.Modulate))
                     } else drawImage(piece.image, dstOffset = IntOffset(left,top), dstSize = IntSize(right-left,height),
-                        filterQuality = FilterQuality.None, colorFilter = ColorFilter.tint(tint, BlendMode.Modulate))
+                        filterQuality = FilterQuality.Medium, colorFilter = ColorFilter.tint(tint, BlendMode.Modulate))
             }
             // Contact shadows belong to the floor, not to the depth-sorted sprites.
             val unit = scale * density
@@ -1041,7 +1312,30 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
         val latestWakeActive by rememberUpdatedState(::wakeActive)
         val latestWakeInputAvailable by rememberUpdatedState(::wakeInputAvailable)
         val latestAllowed by rememberUpdatedState(allowed)
-        for (prop in m.props) {
+        val latestRejectionReason by rememberUpdatedState(rejectionReason)
+        var rejectedBubble by remember(m) { mutableStateOf<Triple<HabitatProp, String, Long>?>(null) }
+        LaunchedEffect(rejectedBubble?.third) {
+            if (rejectedBubble != null) {
+                kotlinx.coroutines.delay(2000L)
+                rejectedBubble = null
+            }
+        }
+        fun triggerRejection(prop: HabitatProp, reason: String?) {
+            if (reason.isNullOrBlank()) return
+            val now = System.currentTimeMillis()
+            val prev = rejectedBubble
+            if (prev != null && prev.first == prop && prev.second == reason && now - prev.third < 500L) return
+            rejectedBubble = Triple(prop, reason, now)
+        }
+        val renderedProps = if (editMode) {
+            draftSpecs.mapNotNull { spec ->
+                m.propCatalog[spec.id]?.let { entry ->
+                    HabitatProp(entry.id, entry.frames, spec.x, spec.y, entry.light, entry.frameMs, entry.pulseMs, entry.footprintWidth, entry.preferVertical)
+                }
+            }
+        } else m.props
+        for ((propIndex, prop) in renderedProps.withIndex()) {
+            val isSelectedInEdit = editMode && propIndex == selectedDraftIndex
             val width = scale * prop.footprintWidth
             val height = width * prop.image.height / prop.image.width
             val hitWidth = maxOf(width, 48f)
@@ -1055,9 +1349,19 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
                     .offset(x = hitLeft.dp, y = hitTop.dp)
                     .size(hitWidth.dp, hitHeight.dp)
                     .zIndex(prop.y + 1f)
-                    .pointerInput(m, prop, if (timedInteractions) true else movable, timedInteractions, density) {
+                    .then(
+                        if (isSelectedInEdit) {
+                            Modifier.background(Color(0x3300E5FF), RoundedCornerShape(6.dp))
+                        } else Modifier
+                    )
+                    .pointerInput(m, prop, propIndex, editMode, if (timedInteractions) true else movable, timedInteractions, density) {
                         var startedDuringWake = false
                         fun tapProp() {
+                            if (latestEditMode) {
+                                selectedDraftIndex = propIndex
+                                editorFeedback = null
+                                return
+                            }
                             if (startedDuringWake || latestWakeActive()) {
                                 wakeFrom()
                             } else if (latestFloorAvailable()) {
@@ -1071,11 +1375,16 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
                                         interruptApproach()
                                         pending = prop
                                         requestMovement(route.last())
+                                    } else if (timedInteractions) {
+                                        triggerRejection(prop, "No puedo llegar")
                                     }
+                                } else if (timedInteractions) {
+                                    triggerRejection(prop, latestRejectionReason(prop.id))
                                 }
                             }
                         }
-                        if (timedInteractions) detectHabitatGesture(
+                        if (editMode) detectTapGestures { tapProp() }
+                        else if (timedInteractions) detectHabitatGesture(
                             cancelled = { multiTouch },
                             onStart = {
                                 startedDuringWake = latestWakeActive()
@@ -1113,7 +1422,7 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
                 val swayY = if (facing == HabitatFacing.NORTH || facing == HabitatFacing.SOUTH) scratch.sway * size.height * .012f else 0f
                 drawImage(prop.frames[index], dstOffset = IntOffset(swayX.roundToInt(), swayY.roundToInt()),
                     dstSize = IntSize(size.width.roundToInt().coerceAtLeast(1),
-                    size.height.roundToInt().coerceAtLeast(1)), filterQuality = FilterQuality.None,
+                    size.height.roundToInt().coerceAtLeast(1)), filterQuality = FilterQuality.Medium,
                     colorFilter = ColorFilter.tint(if (prop.light != null) androidx.compose.ui.graphics.lerp(tint, Color.White, .25f) else tint, BlendMode.Modulate))
                 if (scratching && scratch.fibers > 0) {
                     val pixel = (size.width / 48f).coerceAtLeast(1f)
@@ -1279,6 +1588,161 @@ internal fun PixelHabitatBackground(habitat: String, modifier: Modifier = Modifi
                 drawImage(bed.image, srcOffset = IntOffset(0, cut), srcSize = IntSize(bed.image.width, bed.image.height-cut),
                     dstSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1)),
                     filterQuality = FilterQuality.None, colorFilter = ColorFilter.tint(tint, BlendMode.Modulate))
+            }
+        }
+        rejectedBubble?.let { (prop, text, _) ->
+            val propW = scale * prop.footprintWidth
+            val propH = propW * prop.image.height / prop.image.width
+            val centerX = ox + (prop.x + prop.footprintWidth / 2f) * scale
+            val topY = oy + (prop.y + 1f) * scale - propH
+            val bubbleW = 148f
+            val bx = (centerX - bubbleW / 2f).coerceIn(8f, (maxWidth.value - bubbleW - 8f).coerceAtLeast(8f))
+            val by = (topY - 34f).coerceAtLeast(8f)
+            Text(
+                text = text,
+                color = Color(0xFFF3E8FF),
+                style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+                maxLines = 2,
+                modifier = Modifier
+                    .offset(x = bx.dp, y = by.dp)
+                    .width(bubbleW.dp)
+                    .zIndex(905f)
+                    .background(Color(0xEE1A1228), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+        if (editMode) {
+            val selectedSpec = selectedDraftIndex?.let { draftSpecs.getOrNull(it) }
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 10.dp)
+                    .zIndex(950f)
+                    .background(Color(0xEE10141D), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = editorFeedback ?: if (selectedSpec != null) {
+                        "Seleccionado: ${HabitatLayoutPolicy.labelFor(selectedSpec.id)} · Toca el suelo para mover (${draftSpecs.size}/${HabitatLayoutPolicy.MAX_PROPS_PER_ROOM})"
+                    } else {
+                        "Editar hábitat · Toca un mueble para seleccionarlo (${draftSpecs.size}/${HabitatLayoutPolicy.MAX_PROPS_PER_ROOM})"
+                    },
+                    color = if (editorFeedback != null) Color(0xFFFFB4A9) else Color(0xFFE2E8F0),
+                    style = androidx.compose.material3.MaterialTheme.typography.labelSmall
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TextButton(onClick = { addPropDialogOpen = true }, modifier = Modifier.weight(1f)) {
+                        Text("Añadir", maxLines = 1)
+                    }
+                    TextButton(
+                        enabled = selectedDraftIndex != null,
+                        onClick = {
+                            val idx = selectedDraftIndex ?: return@TextButton
+                            if (idx in draftSpecs.indices) {
+                                val nextList = draftSpecs.toMutableList().apply { removeAt(idx) }
+                                if (commitDraft(nextList, null)) selectedDraftIndex = null
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Quitar", maxLines = 1) }
+                    TextButton(
+                        enabled = undoStack.isNotEmpty(),
+                        onClick = {
+                            if (undoStack.isNotEmpty()) {
+                                draftSpecs = undoStack.removeAt(undoStack.lastIndex)
+                                selectedDraftIndex = null
+                                editorFeedback = null
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Deshacer", maxLines = 1) }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    TextButton(
+                        onClick = {
+                            undoStack.add(draftSpecs)
+                            draftSpecs = m.defaultProps
+                            selectedDraftIndex = null
+                            editorFeedback = null
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Restaurar", maxLines = 1) }
+                    TextButton(
+                        onClick = { onExitEditMode() },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Cancelar", maxLines = 1) }
+                    TextButton(
+                        onClick = {
+                            val res = validateDraft(draftSpecs)
+                            if (draftSpecs == m.defaultProps) {
+                                onResetLayout(activeHabitat)
+                                onExitEditMode()
+                            } else if (res.valid) {
+                                onSaveLayout(activeHabitat, draftSpecs)
+                                onExitEditMode()
+                            } else {
+                                editorFeedback = res.reason
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Guardar", maxLines = 1) }
+                }
+            }
+            if (addPropDialogOpen) {
+                AlertDialog(
+                    onDismissRequest = { addPropDialogOpen = false },
+                    title = { Text("Añadir mueble") },
+                    text = {
+                        androidx.compose.foundation.lazy.LazyColumn(
+                            modifier = Modifier.heightIn(max = 320.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val itemsList = HabitatLayoutPolicy.labels.entries.toList()
+                            items(itemsList.size) { idx ->
+                                val (propId, propLabel) = itemsList[idx]
+                                androidx.compose.material3.Surface(
+                                    onClick = {
+                                        addPropDialogOpen = false
+                                        val fw = m.propCatalog[propId]?.footprintWidth ?: 2
+                                        var placed = false
+                                        outer@ for (cy in (m.height / 2 until m.height) + (1 until m.height / 2)) {
+                                            for (cx in 0..m.width - fw) {
+                                                val candidate = draftSpecs + HabitatPropSpec(propId, cx, cy)
+                                                if (validateDraft(candidate).valid) {
+                                                    commitDraft(candidate, candidate.lastIndex)
+                                                    placed = true
+                                                    break@outer
+                                                }
+                                            }
+                                        }
+                                        if (!placed) editorFeedback = "No hay espacio libre para $propLabel"
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xFF171D29),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = propLabel,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { addPropDialogOpen = false }) { Text("Cerrar") }
+                    }
+                )
             }
         }
         if (switching || transition.value > 0f) {

@@ -31,7 +31,7 @@ internal fun TunnelSprite(facing: HabitatFacing, pose: TunnelSpritePose, modifie
         val y = (size.height * .44f - side / 2f).roundToInt()
         for ((i, image) in listOf(tail, body, head).withIndex()) {
             drawImage(image, dstOffset = IntOffset(x + (i - 1) * dx * side, y + (i - 1) * dy * side),
-                dstSize = IntSize(side, side), alpha = pose.opacity, filterQuality = FilterQuality.None)
+                dstSize = IntSize(side, side), alpha = pose.opacity, filterQuality = FilterQuality.Medium)
         }
     }
 }
