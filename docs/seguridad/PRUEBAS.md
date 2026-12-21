@@ -48,7 +48,7 @@ Android termina el proceso de instrumentación al borrar los datos. La comprobac
 
 - La [matriz de campo](auditoria/PLAN_IMPLEMENTACION_AUDITORIA.md#matriz-de-validación-y-medición) registra el APK exacto, el medio activo, el estado de pantalla y los resultados con los dos Motorola. La primera muestra valida funcionalidad en esa pareja; para cerrar el p95 se necesitan las repeticiones definidas en la matriz.
 - Un resultado en emulador o con un transporte simulado no valida la radio, la conmutación celular ni las políticas de un relay real.
-- El control de distribución de Miau Snake está en la [lista de salida del juego](../guias/miau-snake/CHECKLIST_RELEASE.md). Ejecutar `phase7_check.py` con `--ci` habilita el chequeo estático de PR; para distribución se ejecuta además sin ese parámetro.
+- El control de distribución de Miau Snake está en la [lista de salida del juego](../guias/miau-snake/CHECKLIST_RELEASE.md). La verificación del APK en CI ejecuta `phase7_check.py . --ci`: la validación física pendiente se registra como aviso y debe completarse según la checklist antes de distribuir.
 
 ## Última verificación — 13 de diciembre de 2026
 
