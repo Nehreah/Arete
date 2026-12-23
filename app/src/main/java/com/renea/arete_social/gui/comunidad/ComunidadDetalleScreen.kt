@@ -103,6 +103,7 @@ fun ComunidadDetalleScreen(
     onVerPerfil: (String) -> Unit = {},
     onVerEventoEnMapa: (EventoComunidad) -> Unit = {},
     onCrearEventoComunitario: () -> Unit = {},
+    onCompartirEnChat: ((Comunidad) -> Unit)? = null,
     repositorioMurales: com.renea.arete_social.domain.repository.RepositorioMurales? = null,
     repositorioModeracion: com.renea.arete_social.domain.repository.RepositorioModeracion? = null,
     autorNombre: String = "Miembro"
@@ -227,6 +228,7 @@ fun ComunidadDetalleScreen(
                     onToggleLike = { id -> viewModel.toggleLike(id) },
                     onToggleAsistir = { id -> viewModel.toggleAsistir(id) },
                     onAbrirChat = onAbrirChat,
+                    onCompartirEnChat = onCompartirEnChat,
                     onAtras = onAtras,
                     onVerPerfil = onVerPerfil,
                     onVerEventoEnMapa = onVerEventoEnMapa,
@@ -300,6 +302,7 @@ private fun ComunidadDetalleContenido(
     onVerPerfil: (String) -> Unit,
     onVerEventoEnMapa: (EventoComunidad) -> Unit,
     onCrearEventoComunitario: () -> Unit,
+    onCompartirEnChat: ((Comunidad) -> Unit)? = null,
     onAprobarSolicitud: (String) -> Unit = {},
     onRechazarSolicitud: (String) -> Unit = {},
     onExpulsarMiembro: (String) -> Unit = {},
@@ -637,6 +640,28 @@ private fun ComunidadDetalleContenido(
                     )
                 }
 
+            }
+            if (onCompartirEnChat != null && chatDisponible) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                        .clickable { onCompartirEnChat(comunidad) }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "📤 COMPARTIR COMUNIDAD POR CHAT",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    )
+                }
             }
         }
 

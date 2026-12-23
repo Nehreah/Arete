@@ -21,6 +21,11 @@ internal data class HabitatCamera(val x: Float, val y: Float, val width: Float, 
             val h = viewHeight.coerceAtMost(mapHeight.toFloat())
             return HabitatCamera((target.x + .5f - w/2).coerceIn(0f,mapWidth-w), (target.y + .5f - h/2).coerceIn(0f,mapHeight-h), w,h)
         }
+        /** Muestra toda la sala completa centrada en el viewport sin recorte ni paneo parcial. */
+        fun fitRoom(mapWidth: Int, mapHeight: Int): HabitatCamera {
+            require(mapWidth > 0 && mapHeight > 0)
+            return HabitatCamera(0f, 0f, mapWidth.toFloat(), mapHeight.toFloat())
+        }
     }
 }
 internal class HabitatNavigation(private val width: Int, private val height: Int, collision: IntArray) {

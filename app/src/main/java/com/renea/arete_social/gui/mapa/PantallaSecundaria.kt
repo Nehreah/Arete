@@ -35,7 +35,7 @@ sealed interface PantallaSecundaria {
      */
     data class SeleccionarLugarEvento(val comunidadId: String? = null) : PantallaSecundaria
 
-    data class VerEvento(val eventoId: String) : PantallaSecundaria
+    data class VerEvento(val eventoId: String, val origenChatId: String? = null) : PantallaSecundaria
 
     data object CrearComunidadNueva : PantallaSecundaria
 

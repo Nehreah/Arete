@@ -55,6 +55,7 @@ class ComunidadDetalleViewModel(
     private var archivosObservados: List<ArchivoComunidad>? = null
 
     init {
+        sincronizacion?.anunciarMiembrosYPublicaciones(comunidadId)
         cargar()
         viewModelScope.launch {
             repositorioComunidades.observarArchivosComunidad(comunidadId).collect { archivos ->
@@ -107,11 +108,11 @@ class ComunidadDetalleViewModel(
     }
 
     fun recargar() {
+        sincronizacion?.anunciarMiembrosYPublicaciones(comunidadId)
         cargar()
     }
 
     private fun cargar() {
-        runCatching { sincronizacion?.anunciarMiembrosYPublicaciones(comunidadId) }
         viewModelScope.launch {
             val comunidad = runCatching { repositorioComunidades.obtenerComunidad(comunidadId) }.getOrNull()
             if (comunidad == null) {

@@ -24,6 +24,7 @@ class ComunidadesViewModel(
     val estado: StateFlow<ComunidadesUiState> = _estado.asStateFlow()
 
     init {
+        sincronizacion?.solicitarDescubrimientoComunidades()
         cargar()
         if (sincronizacion != null) {
             viewModelScope.launch {
@@ -35,6 +36,7 @@ class ComunidadesViewModel(
     /** Público a propósito: la pantalla lo llama al volver de crear una comunidad,
      * para que el listado se refresque sin salir y volver a entrar. */
     fun recargar() {
+        sincronizacion?.solicitarDescubrimientoComunidades()
         cargar()
     }
 

@@ -9,8 +9,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
@@ -107,13 +109,76 @@ fun Arete_SocialTheme(
     modoTema: ModoTema? = null,
     content: @Composable () -> Unit
 ) {
+    val context = LocalContext.current
+    AreteAccentPreference.cargarSiNecesario(context)
+
     val esOscuro = when {
         modoTema != null -> modoTema == ModoTema.OSCURO
         else -> darkTheme
     }
 
-    val colorScheme = if (esOscuro) AntiredDarkColorScheme else AntiredLightColorScheme
-    val radarColors = if (esOscuro) RadarNightColors else RadarDayColors
+    val accent = AreteAccentPreference.accent
+    val neonColors = remember(esOscuro, accent) { areteNeonPalette(accent, esOscuro) }
+
+    val colorScheme = remember(esOscuro, neonColors) {
+        if (esOscuro) {
+            darkColorScheme(
+                primary = neonColors.neonRedFill,
+                onPrimary = neonColors.textOnRed,
+                primaryContainer = neonColors.accentSoft,
+                onPrimaryContainer = neonColors.textPrimary,
+                secondary = neonColors.accent,
+                onSecondary = Color.White,
+                secondaryContainer = neonColors.accentSoft,
+                onSecondaryContainer = neonColors.textPrimary,
+                tertiary = neonColors.neonRed,
+                onTertiary = Color.White,
+                tertiaryContainer = neonColors.surfaceElevated,
+                onTertiaryContainer = neonColors.textPrimary,
+                background = neonColors.background,
+                onBackground = neonColors.textPrimary,
+                surface = neonColors.surfaceDeep,
+                onSurface = neonColors.textPrimary,
+                onSurfaceVariant = neonColors.textSecondary,
+                surfaceVariant = neonColors.surfaceElevated,
+                surfaceTint = neonColors.accent,
+                outline = neonColors.borderSubtle,
+                outlineVariant = neonColors.borderSubtle.copy(alpha = 0.65f),
+                inverseSurface = PixelUiTokens.LightSurface,
+                inverseOnSurface = PixelUiTokens.LightText,
+                inversePrimary = PixelUiTokens.LightPrimary,
+                errorContainer = Color(0xFF4A171B),
+                onErrorContainer = AntiredDarkError,
+                error = AntiredDarkError,
+                onError = Color(0xFF690005),
+            )
+        } else {
+            AntiredLightColorScheme
+        }
+    }
+
+    val radarColors = remember(esOscuro, neonColors) {
+        if (esOscuro) {
+            RadarColors(
+                fondo = neonColors.background,
+                panel = neonColors.surfaceDeep,
+                verde = neonColors.neonRed,
+                verdeBrillante = neonColors.accentBright,
+                verdeOscuro = neonColors.neonRedFill,
+                texto = neonColors.textPrimary,
+                muted = neonColors.textSecondary,
+                error = AntiredDarkError,
+                advertencia = AntiredAmbar,
+                successContainer = Color(0xFF173A27),
+                onSuccessContainer = Color(0xFF8BE0A7),
+                dangerContainer = Color(0xFF4A171B),
+                onDangerContainer = AntiredDarkError,
+                scrimSubtle = neonColors.accent.copy(alpha = 0.16f)
+            )
+        } else {
+            RadarDayColors
+        }
+    }
     val cicloDiaState = rememberCicloDia()
 
     val view = LocalView.current
@@ -129,6 +194,7 @@ fun Arete_SocialTheme(
     }
 
     androidx.compose.runtime.CompositionLocalProvider(
+        LocalAreteNeonColors provides neonColors,
         LocalRadarColors provides radarColors,
         LocalCicloDia provides cicloDiaState.value
     ) {

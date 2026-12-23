@@ -144,12 +144,13 @@ fun CasaScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // ── HUD Rápido de Estado de Michi ───────────────────────────────
+            val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(scheme.surface)
-                    .border(0.75.dp, scheme.outline.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                    .background(if (neon.isDark) neon.surfaceDeep else scheme.surface)
+                    .border(1.dp, neon.borderSubtle, RoundedCornerShape(14.dp))
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {

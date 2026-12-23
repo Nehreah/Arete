@@ -766,6 +766,17 @@ class MessageRouterMesh(
     internal fun canalesLocalesAutenticados(peerId: String): Set<String> =
         candidatosPara(peerId).filter { esRutaLocalAutenticada(it, peerId) }.map(::canalDePeer).toSet()
 
+    internal fun usuariosConectadosLocalmente(): List<String> =
+        peers.values.mapNotNull { peer ->
+            if (!peer.estaConectado()) return@mapNotNull null
+            when (canalDePeer(peer)) {
+                "wifi" -> peer.dispositivo.usuarioId
+                "ble" -> listOfNotNull(peer.dispositivo.id, peer.dispositivo.macAddress)
+                    .firstNotNullOfOrNull(::usuarioAutenticadoDe)
+                else -> null
+            }
+        }.distinct()
+
     private fun esRutaLocalAutenticada(peer: PeerConnection, peerId: String): Boolean =
         when (canalDePeer(peer)) {
             // El puente LAN solo registra el par después del reto mutuo del transporte.

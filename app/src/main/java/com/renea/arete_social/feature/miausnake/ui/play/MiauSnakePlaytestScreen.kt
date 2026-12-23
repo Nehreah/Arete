@@ -43,7 +43,8 @@ import com.renea.arete_social.feature.miausnake.ui.theme.GamePalette
  */
 @Composable
 fun MiauSnakePlaytestScreen(onExit: () -> Unit, modifier: Modifier = Modifier) {
-    val palette = remember { GamePalette.Olive }
+    val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
+    val palette = remember(neon) { GamePalette.fromNeon(neon) }
     var spec by remember { mutableStateOf(CellSpec.PX24) } // el plan manda probar 24 primero
     var map by remember { mutableStateOf(PlaytestMap.WRAP) }
     var settings by remember { mutableStateOf(PlaySettings(showDebug = true)) }

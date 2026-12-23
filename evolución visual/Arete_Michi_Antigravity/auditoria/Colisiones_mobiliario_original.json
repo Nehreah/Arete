@@ -1,0 +1,310 @@
+{
+  "nota": "Inspección de solo lectura de maps.json. Estas coincidencias requieren separar procedencia estática/ocupación antes de habilitar el editor. No son una whitelist aprobada.",
+  "habitaciones": {
+    "arcade": {
+      "muebles_con_solapamiento_mascara_base": [
+        {
+          "tipo": "terminal",
+          "posicion": [
+            4,
+            4
+          ],
+          "footprintWidth": 2,
+          "celdas_bloqueadas_ya_en_JSON": [
+            {
+              "x": 4,
+              "y": 4
+            }
+          ]
+        },
+        {
+          "tipo": "lamp",
+          "posicion": [
+            10,
+            8
+          ],
+          "footprintWidth": 1,
+          "celdas_bloqueadas_ya_en_JSON": [
+            {
+              "x": 10,
+              "y": 8
+            }
+          ]
+        },
+        {
+          "tipo": "plant",
+          "posicion": [
+            16,
+            4
+          ],
+          "footprintWidth": 1,
+          "celdas_bloqueadas_ya_en_JSON": [
+            {
+              "x": 16,
+              "y": 4
+            }
+          ]
+        }
+      ],
+      "portales": [
+        {
+          "target": "sanctuary",
+          "doorX": 8,
+          "x": 8,
+          "y": 1
+        },
+        {
+          "target": "studio",
+          "doorX": 12,
+          "x": 12,
+          "y": 1
+        }
+      ],
+      "nota": "No se ha establecido si el bit pertenece al mueble o a estructura. No liberarlo sin prueba."
+    },
+    "laboratory": {
+      "muebles_con_solapamiento_mascara_base": [
+        {
+          "tipo": "terminal",
+          "posicion": [
+            4,
+            4
+          ],
+          "footprintWidth": 2,
+          "celdas_bloqueadas_ya_en_JSON": [
+            {
+              "x": 4,
+              "y": 4
+            }
+          ]
+        },
+        {
+          "tipo": "cabinet",
+          "posicion": [
+            10,
+            8
+          ],
+          "footprintWidth": 2,
+          "celdas_bloqueadas_ya_en_JSON": [
+            {
+              "x": 10,
+              "y": 8
+            }
+          ]
+        },
+        {
+          "tipo": "lamp",
+          "posicion": [
+            16,
+            4
+          ],
+          "footprintWidth": 1,
+          "celdas_bloqueadas_ya_en_JSON": [
+            {
+              "x": 16,
+              "y": 4
+            }
+          ]
+        }
+      ],
+      "portales": [
+        {
+          "target": "studio",
+          "doorX": 8,
+          "x": 8,
+          "y": 1
+        },
+        {
+          "target": "lounge",
+          "doorX": 12,
+          "x": 12,
+          "y": 1
+        }
+      ],
+      "nota": "No se ha establecido si el bit pertenece al mueble o a estructura. No liberarlo sin prueba."
+    },
+    "lounge": {
+      "muebles_con_solapamiento_mascara_base": [
+        {
+          "tipo": "bed",
+          "posicion": [
+            4,
+            4
+          ],
+          "footprintWidth": 2,
+          "celdas_bloqueadas_ya_en_JSON": [
+            {
+              "x": 4,
+              "y": 4
+            }
+          ]
+        },
+        {
+          "tipo": "lamp",
+          "posicion": [
+            10,
+            8
+          ],
+          "footprintWidth": 1,
+          "celdas_bloqueadas_ya_en_JSON": [
+            {
+              "x": 10,
+              "y": 8
+            }
+          ]
+        },
+        {
+          "tipo": "plant",
+          "posicion": [
+            16,
+            4
+          ],
+          "footprintWidth": 1,
+          "celdas_bloqueadas_ya_en_JSON": [
+            {
+              "x": 16,
+              "y": 4
+            }
+          ]
+        }
+      ],
+      "portales": [
+        {
+          "target": "laboratory",
+          "doorX": 8,
+          "x": 8,
+          "y": 1
+        },
+        {
+          "target": "sanctuary",
+          "doorX": 12,
+          "x": 12,
+          "y": 1
+        }
+      ],
+      "nota": "No se ha establecido si el bit pertenece al mueble o a estructura. No liberarlo sin prueba."
+    },
+    "sanctuary": {
+      "muebles_con_solapamiento_mascara_base": [
+        {
+          "tipo": "scratch",
+          "posicion": [
+            4,
+            4
+          ],
+          "footprintWidth": 1,
+          "celdas_bloqueadas_ya_en_JSON": [
+            {
+              "x": 4,
+              "y": 4
+            }
+          ]
+        },
+        {
+          "tipo": "bed",
+          "posicion": [
+            10,
+            8
+          ],
+          "footprintWidth": 2,
+          "celdas_bloqueadas_ya_en_JSON": [
+            {
+              "x": 10,
+              "y": 8
+            }
+          ]
+        },
+        {
+          "tipo": "plant",
+          "posicion": [
+            16,
+            4
+          ],
+          "footprintWidth": 1,
+          "celdas_bloqueadas_ya_en_JSON": [
+            {
+              "x": 16,
+              "y": 4
+            }
+          ]
+        }
+      ],
+      "portales": [
+        {
+          "target": "lounge",
+          "doorX": 8,
+          "x": 8,
+          "y": 1
+        },
+        {
+          "target": "arcade",
+          "doorX": 12,
+          "x": 12,
+          "y": 1
+        }
+      ],
+      "nota": "No se ha establecido si el bit pertenece al mueble o a estructura. No liberarlo sin prueba."
+    },
+    "studio": {
+      "muebles_con_solapamiento_mascara_base": [
+        {
+          "tipo": "cabinet",
+          "posicion": [
+            4,
+            4
+          ],
+          "footprintWidth": 2,
+          "celdas_bloqueadas_ya_en_JSON": [
+            {
+              "x": 4,
+              "y": 4
+            }
+          ]
+        },
+        {
+          "tipo": "terminal",
+          "posicion": [
+            10,
+            8
+          ],
+          "footprintWidth": 2,
+          "celdas_bloqueadas_ya_en_JSON": [
+            {
+              "x": 10,
+              "y": 8
+            }
+          ]
+        },
+        {
+          "tipo": "plant",
+          "posicion": [
+            16,
+            4
+          ],
+          "footprintWidth": 1,
+          "celdas_bloqueadas_ya_en_JSON": [
+            {
+              "x": 16,
+              "y": 4
+            }
+          ]
+        }
+      ],
+      "portales": [
+        {
+          "target": "arcade",
+          "doorX": 8,
+          "x": 8,
+          "y": 1
+        },
+        {
+          "target": "laboratory",
+          "doorX": 12,
+          "x": 12,
+          "y": 1
+        }
+      ],
+      "nota": "No se ha establecido si el bit pertenece al mueble o a estructura. No liberarlo sin prueba."
+    }
+  }
+}

@@ -83,27 +83,27 @@ fun Teclado(
 
 @Composable
 private fun Tecla(letra: Char, estado: EstadoTecla, activa: Boolean, ancho: Dp, onClick: () -> Unit) {
-    val esquema = MaterialTheme.colorScheme
-    val forma = RoundedCornerShape(2.dp)
+    val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
+    val forma = RoundedCornerShape(8.dp)
     val sprite = pixelAsset(when (estado) {
         EstadoTecla.Acertada -> "key_correct"
         EstadoTecla.Fallada -> "key_error"
         EstadoTecla.Libre -> if (activa) "key_normal" else "key_disabled"
     })
     val fondo: Color = when (estado) {
-        EstadoTecla.Libre -> if (activa) esquema.surface else esquema.surface.copy(alpha = 0.5f)
-        EstadoTecla.Acertada -> esquema.primary.copy(alpha = 0.16f)
-        EstadoTecla.Fallada -> esquema.surfaceVariant.copy(alpha = 0.42f)
+        EstadoTecla.Libre -> if (activa) neon.surfaceElevated else neon.surfaceDeep.copy(alpha = 0.55f)
+        EstadoTecla.Acertada -> neon.success.copy(alpha = 0.18f)
+        EstadoTecla.Fallada -> neon.neonRedFill.copy(alpha = 0.16f)
     }
     val borde: Color = when (estado) {
-        EstadoTecla.Libre -> esquema.outline.copy(alpha = if (activa) 0.55f else 0.25f)
-        EstadoTecla.Acertada -> esquema.primary.copy(alpha = 0.7f)
-        EstadoTecla.Fallada -> esquema.outline.copy(alpha = 0.18f)
+        EstadoTecla.Libre -> if (activa) neon.borderSubtle else neon.borderSubtle.copy(alpha = 0.35f)
+        EstadoTecla.Acertada -> neon.success.copy(alpha = 0.75f)
+        EstadoTecla.Fallada -> neon.neonRed.copy(alpha = 0.45f)
     }
     val textoColor = when (estado) {
-        EstadoTecla.Libre -> if (activa) Color(0xFFF8F2FF) else Color(0xFFD1C8DC)
-        EstadoTecla.Acertada -> Color(0xFFE1FFF8)
-        EstadoTecla.Fallada -> Color(0xFFFFE2EC)
+        EstadoTecla.Libre -> if (activa) neon.textPrimary else neon.textSecondary.copy(alpha = 0.5f)
+        EstadoTecla.Acertada -> neon.success
+        EstadoTecla.Fallada -> neon.textSecondary.copy(alpha = 0.7f)
     }
     val descripcion = when (estado) {
         EstadoTecla.Libre -> "Letra $letra"

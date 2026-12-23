@@ -44,6 +44,15 @@ interface RepositorioEventos {
     suspend fun listarPorComunidad(comunidadId: String): List<Evento>
     suspend fun listarMisEventos(usuarioId: String): List<Evento> = emptyList()
 
+    /** Registra de forma idempotente un evento compartido en la lista de guardados del usuario, sin confirmar asistencia. */
+    suspend fun guardarEventoCompartido(usuarioId: String, eventoId: String, origenChatId: String? = null) {}
+
+    /** Quita un evento de la lista de guardados del usuario sin eliminar el evento ni cancelar asistencia. */
+    suspend fun quitarEventoGuardado(usuarioId: String, eventoId: String) {}
+
+    /** Lista los eventos guardados/compartidos accesibles para [usuarioId], aunque estén fuera del radio del mapa. */
+    suspend fun listarEventosGuardados(usuarioId: String): List<Evento> = emptyList()
+
     /** Flujo que emite los IDs de eventos eliminados para sincronización reactiva en mapa y descubrimientos. */
     val eventosEliminados: Flow<String> get() = kotlinx.coroutines.flow.emptyFlow()
 

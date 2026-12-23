@@ -54,16 +54,17 @@ internal fun AreteIllustratedEmptyState(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null
 ) {
-    RadarCard(modifier = modifier.pixelCorners(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))) {
+    val neon = LocalAreteNeonColors.current
+    RadarCard(modifier = modifier.pixelCorners(neon.accent.copy(alpha = 0.35f))) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             PixelArtImage(illustration, Modifier.size(104.dp), ContentScale.Fit)
-            Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
-            Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-            if (actionLabel != null && onAction != null) RadarButton(actionLabel, onAction)
+            Text(title, style = MaterialTheme.typography.titleLarge, color = neon.textPrimary, textAlign = TextAlign.Center)
+            Text(description, style = MaterialTheme.typography.bodyMedium, color = neon.textSecondary, textAlign = TextAlign.Center)
+            if (actionLabel != null && onAction != null) NeonPrimaryButton(actionLabel, onAction)
         }
     }
 }

@@ -3,6 +3,7 @@ package com.renea.arete_social.gui.mensajeria
 import com.renea.arete_social.gui.theme.pixelCorners
 import com.renea.arete_social.gui.theme.AreteIllustratedEmptyState
 import com.renea.arete_social.R
+import com.renea.arete_social.ChatMediaLan
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +54,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.renea.arete_social.domain.model.Comunidad
@@ -101,7 +106,8 @@ fun ChatScreen(
     onCrearSala: (() -> Unit)? = null,
     esVistaHub: Boolean = false,
     vistaSoloSalas: Boolean = false,
-    ocultarBarraSuperior: Boolean = false
+    ocultarBarraSuperior: Boolean = false,
+    gestorMediaChat: ChatMediaLan? = null
 ) {
     val estado by viewModel.estado.collectAsStateWithLifecycle()
     val alertaTofuPeerId by viewModel.alertaTofuPeerId.collectAsStateWithLifecycle()
@@ -117,6 +123,139 @@ fun ChatScreen(
     }
     var textoNuevo by rememberSaveable { mutableStateOf("") }
     var mostrarDialogoAdjuntar by remember { mutableStateOf(false) }
+    var fotoVisor by remember { mutableStateOf<com.renea.arete_social.feature.mensajeria.ContenidoChat.ReferenciaMultimedia?>(null) }
+    var videoVisor by remember { mutableStateOf<Pair<com.renea.arete_social.feature.mensajeria.ContenidoChat.ReferenciaMultimedia, String>?>(null) }
+    var confirmarExportarFoto by remember { mutableStateOf<com.renea.arete_social.feature.mensajeria.ContenidoChat.ReferenciaMultimedia?>(null) }
+    var videoPendienteComprimir by remember { mutableStateOf<android.net.Uri?>(null) }
+    var comprimiendoVideo by remember { mutableStateOf(false) }
+    val estadosMedia by (gestorMediaChat?.estados?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(emptyMap()) })
+    val contextoChat = androidx.compose.ui.platform.LocalContext.current
+    val scopeMedia = androidx.compose.runtime.rememberCoroutineScope()
+    val selectorFotoChat = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        val gestor = gestorMediaChat ?: return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
+        scopeMedia.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val jpegBytes = com.renea.arete_social.gui.media.ImportarImagen.jpeg(
+                    contexto = contextoChat,
+                    uri = uri,
+                    lado = 1600,
+                    maxBytes = 1024 * 1024
+                )
+                val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size, opts)
+                val actualEstado = estado as? ChatUiState.Listo
+                val destId = actualEstado?.interlocutor?.id
+                val remitente = actualEstado?.mensajes?.lastOrNull { it.esPropio }?.remitenteId
+                    ?: gestor.miUsuarioIdActual()
+                    ?: ""
+                val preparado = gestor.prepararFotoParaEnvio(
+                    chatId = chatId,
+                    remitenteId = remitente,
+                    destinatarioId = destId,
+                    jpegPlainBytes = jpegBytes,
+                    width = opts.outWidth.coerceAtLeast(1),
+                    height = opts.outHeight.coerceAtLeast(1)
+                )
+                val tarjeta = com.renea.arete_social.feature.mensajeria.CodecContenidoChat.codificarMedia(
+                    attachmentId = preparado.attachmentId,
+                    mime = preparado.mime,
+                    bytes = preparado.bytesPlain,
+                    sha256Plain = preparado.sha256Plain,
+                    sha256Cipher = preparado.sha256Cipher,
+                    width = preparado.width,
+                    height = preparado.height,
+                    cekBase64 = preparado.cekBase64
+                )
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    viewModel.enviar(tarjeta)
+                }
+            }.onFailure { err ->
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        contextoChat,
+                        err.message ?: "No se pudo preparar la foto.",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
+    fun enviarVideoDesdeUri(uri: android.net.Uri, archivoTemporal: java.io.File? = null) {
+        val gestor = gestorMediaChat ?: return
+        scopeMedia.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                runCatching {
+                    val actualEstado = estado as? ChatUiState.Listo
+                    val destId = actualEstado?.interlocutor?.id
+                    val remitente = actualEstado?.mensajes?.lastOrNull { it.esPropio }?.remitenteId
+                        ?: gestor.miUsuarioIdActual()
+                        ?: ""
+                    val preparado = gestor.prepararVideoParaEnvio(
+                        uri = uri,
+                        chatId = chatId,
+                        remitenteId = remitente,
+                        destinatarioId = destId
+                    )
+                    val tarjeta = com.renea.arete_social.feature.mensajeria.CodecContenidoChat.codificarMedia(
+                        attachmentId = preparado.attachmentId,
+                        mime = preparado.mime,
+                        bytes = preparado.bytesPlain,
+                        sha256Plain = preparado.sha256Plain,
+                        sha256Cipher = preparado.sha256Cipher,
+                        width = preparado.width,
+                        height = preparado.height,
+                        duracionMs = preparado.duracionMs,
+                        cekBase64 = preparado.cekBase64,
+                        esVideo = true
+                    )
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        viewModel.enviar(tarjeta)
+                    }
+                }.onFailure { err ->
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        android.widget.Toast.makeText(
+                            contextoChat,
+                            err.message ?: "No se pudo preparar el vídeo.",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            } finally {
+                archivoTemporal?.delete()
+            }
+        }
+    }
+
+    val selectorVideoChat = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null || gestorMediaChat == null) return@rememberLauncherForActivityResult
+        scopeMedia.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val duracionMs = com.renea.arete_social.gui.media.ComprimirVideo.obtenerDuracionMs(contextoChat, uri)
+            if (duracionMs !in 1L..ChatMediaLan.MAX_VIDEO_DURACION_MS) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        contextoChat,
+                        "El vídeo debe durar entre 1 y 30 segundos.",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+                return@launch
+            }
+            val tamano = com.renea.arete_social.gui.media.ComprimirVideo.obtenerTamanoBytes(contextoChat, uri)
+            if (tamano > ChatMediaLan.MAX_VIDEO_BYTES) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    videoPendienteComprimir = uri
+                }
+            } else {
+                enviarVideoDesdeUri(uri)
+            }
+        }
+    }
     val estadoLista = rememberLazyListState()
     var refrescando by remember { mutableStateOf(false) }
     if (estado !is ChatUiState.Cargando) refrescando = false
@@ -559,45 +698,6 @@ fun ChatScreen(
                         )
                     }
 
-                    // Barra de Canal de Voz / Estado PTT y Videollamada 1-a-1
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 3.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        // Estado de Voz
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (audioEstado.transmitiendoVoz) Color(0xFFD92332)
-                                        else if (audioEstado.chatAudioActivo) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (audioEstado.transmitiendoVoz) "🎙️ TRANSMITIENDO VOZ..."
-                                else if (audioEstado.hablantes.isNotEmpty()) "🔊 ${audioEstado.hablantes.first().nombre} HABLANDO"
-                                else if (audioEstado.chatAudioActivo) "🔊 CANAL DE VOZ ACTIVO (PTT)"
-                                else "🔇 AUDIO SILENCIADO",
-                                color = if (audioEstado.transmitiendoVoz) Color(0xFFD92332) else MaterialTheme.colorScheme.primary,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        // Botón de Videollamada 1-a-1 (si aplica)
-                    }
-
                     actual.errorEnvio?.let { mensajeError ->
                         Text(
                             text = mensajeError,
@@ -663,29 +763,6 @@ fun ChatScreen(
                         }
                     }
 
-                    if (actual.esE2ee) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer)
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                                .pixelCorners(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Text(
-                                text = "🔒 CANAL CIFRADO DE EXTREMO A EXTREMO (E2EE)",
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 1.sp
-                            )
-                        }
-                    }
-
                     LazyColumn(
                         state = estadoLista,
                         modifier = Modifier
@@ -700,13 +777,20 @@ fun ChatScreen(
                             // de una racha de la misma persona; los siguientes quedan alineados debajo.
                             val primeroDeRacha = indice == 0 ||
                                 mensajesVisibles[indice - 1].remitenteId != mensaje.remitenteId
+                            val refMedia = (com.renea.arete_social.feature.mensajeria.CodecContenidoChat.decodificar(mensaje.contenido)
+                                as? com.renea.arete_social.feature.mensajeria.ContenidoChat.ReferenciaMultimedia)
                             BurbujaMensaje(
                                 mensaje = mensaje,
                                 mostrarRemitente = primeroDeRacha,
                                 onVerPerfil = onVerPerfil,
                                 onVerComunidad = onVerComunidad,
                                 onVerEvento = onVerEvento,
-                                onEliminarMensaje = { mensajeAEliminar = it }
+                                onEliminarMensaje = { mensajeAEliminar = it },
+                                chatId = chatId,
+                                gestorMediaChat = gestorMediaChat,
+                                estadoMedia = refMedia?.let { estadosMedia[it.attachmentId] },
+                                onAbrirVisorFoto = { fotoVisor = it },
+                                onAbrirReproductorVideo = { ref, remitenteId -> videoVisor = ref to remitenteId }
                             )
                         }
                     }
@@ -734,16 +818,46 @@ fun ChatScreen(
                     listaComunidades = listaComunidades,
                     listaEventos = listaEventos,
                     onDescartar = { mostrarDialogoAdjuntar = false },
-                    onAdjuntarComunidad = { com ->
+                    onAdjuntarComunidad = { comunidad ->
                         mostrarDialogoAdjuntar = false
-                        val tarjeta = "[CARD_COMUNIDAD:${com.id}:${com.nombre}:${com.tipo}:${com.descripcion}]"
+                        val tarjeta = com.renea.arete_social.feature.mensajeria.CodecContenidoChat.codificarComunidad(
+                            comunidadId = comunidad.id,
+                            nombre = comunidad.nombre,
+                            tipo = comunidad.tipo,
+                            descripcion = comunidad.descripcion
+                        )
                         viewModel.enviar(tarjeta)
                     },
                     onAdjuntarEvento = { ev ->
                         mostrarDialogoAdjuntar = false
-                        val tarjeta = "[CARD_EVENTO:${ev.id}:${ev.nombre}:${ev.fecha}:${ev.descripcion}]"
+                        val tarjeta = com.renea.arete_social.feature.mensajeria.CodecContenidoChat.codificarEvento(
+                            eventoId = ev.id,
+                            titulo = ev.nombre,
+                            fechaMs = ev.fecha,
+                            descripcion = ev.descripcion
+                        )
                         viewModel.enviar(tarjeta)
-                    }
+                    },
+                    onAdjuntarFoto = if (gestorMediaChat != null && com.renea.arete_social.domain.model.FeatureFlags.CHAT_FOTOS) {
+                        {
+                            mostrarDialogoAdjuntar = false
+                            selectorFotoChat.launch(
+                                androidx.activity.result.PickVisualMediaRequest(
+                                    androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+                                )
+                            )
+                        }
+                    } else null,
+                    onAdjuntarVideo = if (gestorMediaChat != null && com.renea.arete_social.domain.model.FeatureFlags.CHAT_VIDEO_LAN) {
+                        {
+                            mostrarDialogoAdjuntar = false
+                            selectorVideoChat.launch(
+                                androidx.activity.result.PickVisualMediaRequest(
+                                    androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.VideoOnly
+                                )
+                            )
+                        }
+                    } else null
                 )
             }
 
@@ -759,6 +873,219 @@ fun ChatScreen(
                         mostrarDialogoReportar = false
                         viewModel.enviarReporteConversacion(motivo, descripcion)
                         if (bloquearTambien) viewModel.bloquearInterlocutor()
+                    }
+                )
+            }
+
+            // Diálogo: Visor de foto privada (descifrada en memoria, sin temporales públicos)
+            fotoVisor?.let { ref ->
+                val bmpVisor by produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = null, key1 = ref.attachmentId) {
+                    value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val bytes = gestorMediaChat?.leerFotoLocal(ref.attachmentId) ?: return@withContext null
+                        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                    }
+                }
+                AlertDialog(
+                    onDismissRequest = { fotoVisor = null },
+                    title = { Text("📷 Foto del chat", fontSize = 15.sp, fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val bmpActual = bmpVisor
+                            if (bmpActual != null) {
+                                androidx.compose.foundation.Image(
+                                    bitmap = bmpActual,
+                                    contentDescription = "Foto ampliada",
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                                    modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)
+                                )
+                            } else {
+                                Text("Cargando foto privada...", fontSize = 12.sp)
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { confirmarExportarFoto = ref }) {
+                            Text("Guardar en galería")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { fotoVisor = null }) {
+                            Text("Cerrar")
+                        }
+                    }
+                )
+            }
+
+            // Reproductor privado de vídeo (streaming desde almacenamiento cifrado, sin temporales en claro)
+            videoVisor?.let { (ref, remitenteId) ->
+                val cekB64 = ref.cekBase64
+                AlertDialog(
+                    onDismissRequest = { videoVisor = null },
+                    title = { Text("🎬 Vídeo del chat", fontSize = 15.sp, fontWeight = FontWeight.Bold) },
+                    text = {
+                        if (gestorMediaChat != null && !cekB64.isNullOrBlank()) {
+                            androidx.compose.ui.viewinterop.AndroidView(
+                                factory = { ctx ->
+                                    android.view.SurfaceView(ctx).apply {
+                                        val mp = android.media.MediaPlayer()
+                                        val ds = gestorMediaChat.abrirVideoDataSource(
+                                            attachmentId = ref.attachmentId,
+                                            chatId = chatId,
+                                            remitenteId = remitenteId,
+                                            cekBase64 = cekB64,
+                                            tamanoPlain = ref.bytes
+                                        )
+                                        if (ds != null) {
+                                            holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                                                override fun surfaceCreated(h: android.view.SurfaceHolder) {
+                                                    runCatching {
+                                                        mp.setDisplay(h)
+                                                        mp.setDataSource(ds)
+                                                        mp.prepareAsync()
+                                                        mp.setOnPreparedListener { it.start() }
+                                                    }
+                                                }
+                                                override fun surfaceChanged(h: android.view.SurfaceHolder, f: Int, w: Int, h2: Int) = Unit
+                                                override fun surfaceDestroyed(h: android.view.SurfaceHolder) {
+                                                    runCatching { mp.release() }
+                                                    runCatching { ds.close() }
+                                                }
+                                            })
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().height(240.dp)
+                            )
+                        } else {
+                            Text("Vídeo no disponible.", fontSize = 12.sp)
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { videoVisor = null }) {
+                            Text("Cerrar")
+                        }
+                    }
+                )
+            }
+
+            // Advertencia de compresión para vídeos > 25 MB
+            videoPendienteComprimir?.let { uriPesado ->
+                AlertDialog(
+                    onDismissRequest = { if (!comprimiendoVideo) videoPendienteComprimir = null },
+                    title = { Text("Vídeo pesado", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Text(
+                            if (comprimiendoVideo) "Comprimiendo vídeo para poder enviarlo..."
+                            else "Este vídeo pesa más de 25 MB, se comprimirá para poder enviarlo.",
+                            fontSize = 13.sp
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            enabled = !comprimiendoVideo,
+                            onClick = {
+                                comprimiendoVideo = true
+                                scopeMedia.launch {
+                                    runCatching {
+                                        com.renea.arete_social.gui.media.ComprimirVideo.comprimir(
+                                            context = contextoChat,
+                                            uri = uriPesado,
+                                            maxBytes = ChatMediaLan.MAX_VIDEO_BYTES
+                                        )
+                                    }.onSuccess { archivoComprimido ->
+                                        comprimiendoVideo = false
+                                        videoPendienteComprimir = null
+                                        enviarVideoDesdeUri(android.net.Uri.fromFile(archivoComprimido), archivoComprimido)
+                                    }.onFailure { err ->
+                                        comprimiendoVideo = false
+                                        videoPendienteComprimir = null
+                                        android.widget.Toast.makeText(
+                                            contextoChat,
+                                            err.message ?: "No se pudo enviar: el vídeo sigue siendo demasiado pesado.",
+                                            android.widget.Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(if (comprimiendoVideo) "Comprimiendo..." else "Comprimir y enviar")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            enabled = !comprimiendoVideo,
+                            onClick = { videoPendienteComprimir = null }
+                        ) {
+                            Text("Cancelar")
+                        }
+                    }
+                )
+            }
+
+            // Advertencia explícita antes de exportar fuera del almacenamiento privado
+            confirmarExportarFoto?.let { ref ->
+                AlertDialog(
+                    onDismissRequest = { confirmarExportarFoto = null },
+                    title = { Text("¿Exportar a la galería?") },
+                    text = {
+                        Text(
+                            "Esta foto dejará de estar protegida en el almacenamiento privado de Aréte y podrá ser visible para otras aplicaciones del dispositivo.",
+                            fontSize = 13.sp
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            confirmarExportarFoto = null
+                            scopeMedia.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                val ok = runCatching {
+                                    val bytes = gestorMediaChat?.leerFotoLocal(ref.attachmentId) ?: return@runCatching false
+                                    val valores = android.content.ContentValues().apply {
+                                        put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "Arete_${ref.attachmentId}.jpg")
+                                        put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                                    }
+                                    val uri = contextoChat.contentResolver.insert(
+                                        android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                                        valores
+                                    ) ?: return@runCatching false
+                                    contextoChat.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                                    true
+                                }.getOrDefault(false)
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                    android.widget.Toast.makeText(
+                                        contextoChat,
+                                        if (ok) "Foto guardada en galería" else "No se pudo exportar la foto",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        }) {
+                            Text("Exportar")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { confirmarExportarFoto = null }) {
+                            Text("Cancelar")
+                        }
+                    }
+                )
+            }
+
+            mensajeAEliminar?.let { mensaje ->
+                AlertDialog(
+                    onDismissRequest = { mensajeAEliminar = null },
+                    title = { Text("¿Eliminar mensaje?") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            mensajeAEliminar = null
+                            viewModel.eliminarMensaje(mensaje.id) {
+                                val adjunto = com.renea.arete_social.feature.mensajeria.CodecContenidoChat
+                                    .decodificar(mensaje.contenido) as? com.renea.arete_social.feature.mensajeria.ContenidoChat.ReferenciaMultimedia
+                                adjunto?.let { gestorMediaChat?.cancelarYLimpiar(it.attachmentId) }
+                            }
+                        }) { Text("Eliminar") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { mensajeAEliminar = null }) { Text("Cancelar") }
                     }
                 )
             }

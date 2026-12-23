@@ -74,6 +74,7 @@ fun EventoDetalleScreen(
     viewModel: EventoDetalleViewModel,
     onAbrirChat: (String) -> Unit,
     onVerEnMapa: ((Double, Double) -> Unit)? = null,
+    onCompartirEnChat: ((com.renea.arete_social.domain.model.Evento) -> Unit)? = null,
     onAtras: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -297,6 +298,14 @@ fun EventoDetalleScreen(
                         RadarOutlinedButton(
                             texto = "📍 Ver lugar en el mapa",
                             onClick = { onVerEnMapa(actual.evento.ubicacion.latitud, actual.evento.ubicacion.longitud) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    if (onCompartirEnChat != null && !actual.evento.cancelado) {
+                        RadarOutlinedButton(
+                            texto = "📤 Compartir por chat",
+                            onClick = { onCompartirEnChat(actual.evento) },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }

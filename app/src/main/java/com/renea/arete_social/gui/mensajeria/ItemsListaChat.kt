@@ -278,12 +278,23 @@ internal fun ItemChatActivo(
     onClickAvatar: (() -> Unit)? = null,
     onEliminar: (() -> Unit)? = null
 ) {
+    val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
+    val rowBg = if (neon.isDark) {
+        androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(neon.surfaceElevated, neon.surfaceDeep))
+    } else {
+        androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surface))
+    }
+    val rowBorder = if (neon.isDark) {
+        androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(neon.neonRed.copy(alpha = 0.55f), neon.borderSubtle, neon.borderSubtle))
+    } else {
+        androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(MaterialTheme.colorScheme.outlineVariant, MaterialTheme.colorScheme.outlineVariant))
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+            .background(rowBg)
+            .border(1.dp, rowBorder, RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -305,8 +316,8 @@ internal fun ItemChatActivo(
                         .size(13.dp)
                         .align(Alignment.BottomEnd)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
-                        .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
+                        .background(neon.success)
+                        .border(2.dp, neon.background, CircleShape)
                 )
             }
         }
@@ -382,12 +393,13 @@ internal fun ItemPersonaCercana(
 ) {
     val listo = dispositivo.usuarioId != null
 
+    val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+            .background(if (neon.isDark) neon.surfaceDeep else MaterialTheme.colorScheme.surface)
+            .border(1.dp, neon.borderSubtle, RoundedCornerShape(18.dp))
             .then(if (listo) Modifier.clickable(onClick = onChatClick) else Modifier)
             .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -516,12 +528,18 @@ internal fun ItemSalaChat(
     etiqueta: String? = null,
     destacada: Boolean = false
 ) {
+    val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
+    val salaBorde = if (destacada && neon.isDark) {
+        androidx.compose.ui.graphics.Brush.linearGradient(listOf(neon.neonRed.copy(alpha = 0.7f), neon.accent.copy(alpha = 0.7f)))
+    } else {
+        androidx.compose.ui.graphics.Brush.linearGradient(listOf(neon.borderSubtle, neon.borderSubtle))
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+            .background(if (neon.isDark) neon.surfaceDeep else MaterialTheme.colorScheme.surface)
+            .border(if (destacada) 1.5.dp else 1.dp, salaBorde, RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -596,12 +614,13 @@ internal fun ItemAmigoChat(
     onClickChat: () -> Unit,
     onClickPerfil: () -> Unit
 ) {
+    val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (neon.isDark) neon.surfaceDeep else MaterialTheme.colorScheme.surface)
+            .border(1.dp, neon.borderSubtle, RoundedCornerShape(16.dp))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween

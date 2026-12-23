@@ -167,20 +167,6 @@ class RepositorioComunidadesLocalFirst(
         }
         val mappedLocales = entidadesLocales.map { entityToDomain(it) }
 
-        // Sincronizar proactivamente con pares mesh conocidos
-        if (featureFlagP2p) {
-            runCatching {
-                val syncMgr = syncManagerProveedor?.invoke()
-                if (syncMgr != null) {
-                    if (entidadesLocales.isNotEmpty()) {
-                        syncMgr.anunciarTodasLasComunidades()
-                    } else {
-                        syncMgr.solicitarDescubrimientoComunidades()
-                    }
-                }
-            }
-        }
-
         // Intento remoto opcional con timeout corto
         val remotas = runCatching {
             remoteRepo?.let { withTimeoutOrNull(1000.milliseconds) { it.listarComunidades() } }

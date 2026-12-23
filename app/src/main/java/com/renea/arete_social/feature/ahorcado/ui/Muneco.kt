@@ -50,6 +50,7 @@ fun Muneco(
             tick.intValue = (tick.intValue + 1) % 120
         }
     }
+    val areteNeon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
     Canvas(modifier = modifier.aspectRatio(1f).semantics { contentDescription = descripcion }) {
         val n = size.width.toInt()
         if (n < 4) return@Canvas
@@ -107,12 +108,12 @@ fun Muneco(
         pixel(cat, 0, n*3/8, n/2, n/2)
         pixel(face, n/16, n/16, n/4, n/4)
         val status = when (fin) {
-            Fin.RESUELTO -> Color(0xFF7CE6C4)
-            Fin.SIN_INTENTOS, Fin.SIN_TIEMPO -> Color(0xFFFF91BA)
-            null -> Color(0xFFB9A2E8)
+            Fin.RESUELTO -> areteNeon.success
+            Fin.SIN_INTENTOS, Fin.SIN_TIEMPO -> areteNeon.neonRed
+            null -> areteNeon.accentBright
         }
         for (i in 0 until 6) {
-            drawRect(if (fin == Fin.RESUELTO) status else if (i < etapa.coerceIn(0,6)) Color(0xFFFF91BA) else status.copy(alpha = 0.55f),
+            drawRect(if (fin == Fin.RESUELTO) status else if (i < etapa.coerceIn(0,6)) areteNeon.neonRed else status.copy(alpha = 0.55f),
                 topLeft = Offset(n * (0.53f + i * 0.065f), n * 0.83f),
                 size = androidx.compose.ui.geometry.Size(n * 0.045f, n * 0.025f))
         }

@@ -55,6 +55,7 @@ class PortadaEventoTest {
         val entrada = MutableSharedFlow<PaqueteMesh>()
         every { db.eventDao() } returns dao
         every { router.todosLosPaquetesEntrantes() } returns entrada
+        every { router.peersLocalesConectados } returns kotlinx.coroutines.flow.MutableStateFlow(0)
         coEvery { router.enviarADestino("beto", any()) } returns true
         var evento = EventEntity("evento", "beto", "Evento", "", 123, privacy = "PUBLIC",
             version = 2, fotoHash = hash, firmaOrganizador = "EVT2:firma")

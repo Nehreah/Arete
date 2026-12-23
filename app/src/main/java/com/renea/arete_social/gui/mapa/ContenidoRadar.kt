@@ -150,7 +150,10 @@ fun ContenidoRadar(
                         almacen,
                         contenedor.fabricaChat.para(chatId, usuarioIdActual, usarAliasIdentidad = true)
                     )[ChatViewModel::class.java]
-                    vm.enviarSinAbrir("↩ Respuesta a tu estado «$estadoTexto»:\n${respuesta.trim()}")
+                    vm.enviarSinAbrir(
+                        "↩ Respuesta a tu estado «$estadoTexto»:\n${respuesta.trim()}",
+                        requiereChatDirecto = true
+                    )
                 } finally {
                     almacen.clear()
                 }
@@ -899,7 +902,16 @@ fun ContenidoRadar(
                             ) {
                                 estadoCamara.orientarAlNorte()
                             }
-                            estadoCamara.animar(PuntoMapa(loc.latitud, loc.longitud), duracionMs = 600L)
+                            val zoomObjetivo = if (estadoCamara.zoom < EstadoCamaraOsm.ZOOM_POR_DEFECTO - 1.5) {
+                                EstadoCamaraOsm.ZOOM_POR_DEFECTO
+                            } else {
+                                null
+                            }
+                            estadoCamara.animar(
+                                destino = PuntoMapa(loc.latitud, loc.longitud),
+                                zoom = zoomObjetivo,
+                                duracionMs = 600L
+                            )
                         }
                     }
                 },
@@ -1401,7 +1413,8 @@ private fun PanelChatGeneral(
                 audioChat = contenedor.gestorLlamadas,
                 onVolverAlMapa = onCerrar,
                 esVistaHub = false,
-                ocultarBarraSuperior = true
+                ocultarBarraSuperior = true,
+                gestorMediaChat = contenedor.gestorMediaChatLan
             )
 
             // Divisor minimalista entre el chat y el mapa cuando está ampliado a la mitad

@@ -52,8 +52,8 @@ def check_assets(root):
             if len(data) < 33 or data[:8] != b'\x89PNG\r\n\x1a\n' or data[8:16] != b'\x00\x00\x00\rIHDR':
                 raise ValueError('cabecera PNG inválida')
             width, height, depth, color = struct.unpack('>IIBB', data[16:26])
-            if path != TUNNEL and (width, height, depth, color) != (32, 32, 8, 6):
-                raise ValueError('sprite debe ser RGBA 32x32 de 8 bits')
+            if path != TUNNEL and (width, height, depth, color) != (64, 64, 8, 6):
+                raise ValueError('sprite debe ser RGBA 64x64 de 8 bits')
         except (OSError, ValueError) as exc:
             errors.append(path + ': ' + str(exc))
     return errors

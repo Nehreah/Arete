@@ -34,6 +34,16 @@ object FeatureFlags {
      * Ahorcado de Michi · cooperativo cercano por Bluetooth (BLE GATT) y Wi‑Fi local.
      */
     var AHORCADO_COOP: Boolean = true
+
+    /** Fase 1–2: Selector de emojis Unicode y tarjetas v2 en el chat. */
+    var CHAT_SELECTOR_EMOJI: Boolean = true
+    var CHAT_TARJETAS_V2: Boolean = true
+
+    /** Fase 5: Fotos privadas en chat (DMs E2EE y chats de comunidad/evento). */
+    var CHAT_FOTOS: Boolean = true
+
+    /** Fase 6: Vídeo por LAN bajo demanda (streaming cifrado por bloques). */
+    var CHAT_VIDEO_LAN: Boolean = true
 }
 
 /**
@@ -85,10 +95,13 @@ object ProtocoloCanalesMesh {
     /** Prefijo de transferencia de archivos de comunidad por Wi-Fi LAN. */
     const val CANAL_ARCHIVOS_LAN_PREFIX = "com-files-lan:"
     const val CANAL_FOTOS_MURO_LAN_PREFIX = "${CANAL_ARCHIVOS_LAN_PREFIX}foto:"
+    const val CANAL_CHAT_MEDIA_LAN_PREFIX = "chat-media-lan:"
     const val CANAL_FOTOS_BITACORA_LAN = "bitacora-fotos-lan"
 
     fun esCanalSoloLan(chatId: String): Boolean =
-        chatId == CANAL_FOTOS_BITACORA_LAN || chatId.startsWith(CANAL_ARCHIVOS_LAN_PREFIX)
+        chatId == CANAL_FOTOS_BITACORA_LAN ||
+            chatId.startsWith(CANAL_ARCHIVOS_LAN_PREFIX) ||
+            chatId.startsWith(CANAL_CHAT_MEDIA_LAN_PREFIX)
 
     /** Conjunto de canales de control P2P que no son mensajes de chat. */
     val CANALES_CONTROL_P2P = setOf(
@@ -116,6 +129,7 @@ object ProtocoloCanalesMesh {
     fun esCanalP2P(chatId: String): Boolean =
         chatId in CANALES_CONTROL_P2P ||
             chatId.startsWith(CANAL_COMMUNITY_SYNC_PREFIX) ||
-            chatId.startsWith(CANAL_ARCHIVOS_LAN_PREFIX)
+            chatId.startsWith(CANAL_ARCHIVOS_LAN_PREFIX) ||
+            chatId.startsWith(CANAL_CHAT_MEDIA_LAN_PREFIX)
 }
 

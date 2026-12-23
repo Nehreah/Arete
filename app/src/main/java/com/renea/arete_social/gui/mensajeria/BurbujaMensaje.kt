@@ -30,8 +30,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.renea.arete_social.EstadoMediaChat
+import com.renea.arete_social.ChatMediaLan
+import com.renea.arete_social.feature.mensajeria.CodecContenidoChat
+import com.renea.arete_social.feature.mensajeria.ContenidoChat
 import com.renea.arete_social.feature.mensajeria.MensajeUi
+import com.renea.arete_social.domain.util.formatearFechaConDiaDeSemanaLocal
 import com.renea.arete_social.gui.theme.AvatarUsuario
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -41,13 +55,32 @@ internal fun BurbujaMensaje(
     onVerPerfil: ((String) -> Unit)?,
     onVerComunidad: ((String) -> Unit)?,
     onVerEvento: ((String) -> Unit)?,
-    onEliminarMensaje: ((MensajeUi) -> Unit)? = null
+    onEliminarMensaje: ((MensajeUi) -> Unit)? = null,
+    chatId: String = "",
+    gestorMediaChat: ChatMediaLan? = null,
+    estadoMedia: EstadoMediaChat? = null,
+    onAbrirVisorFoto: ((ContenidoChat.ReferenciaMultimedia) -> Unit)? = null,
+    onAbrirReproductorVideo: ((ContenidoChat.ReferenciaMultimedia, String) -> Unit)? = null
 ) {
     val texto = mensaje.contenido
     val scheme = MaterialTheme.colorScheme
-    val bubbleColor = if (mensaje.esPropio) scheme.primary else scheme.surface
-    val bubbleText = if (mensaje.esPropio) scheme.onPrimary else scheme.onSurface
-    val metadataColor = if (mensaje.esPropio) scheme.onPrimary else scheme.onSurfaceVariant
+    val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
+    val bubbleColor = when {
+        mensaje.esPropio && neon.isDark -> neon.accentSoft
+        mensaje.esPropio -> scheme.primary
+        neon.isDark -> neon.surfaceDeep
+        else -> scheme.surface
+    }
+    val bubbleText = when {
+        mensaje.esPropio && neon.isDark -> neon.textPrimary
+        mensaje.esPropio -> scheme.onPrimary
+        else -> neon.textPrimary
+    }
+    val metadataColor = when {
+        mensaje.esPropio && neon.isDark -> neon.textSecondary
+        mensaje.esPropio -> scheme.onPrimary
+        else -> neon.textSecondary
+    }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -172,14 +205,8 @@ internal fun BurbujaMensaje(
             Spacer(modifier = Modifier.height(3.dp))
 
             // Renderizado de tarjetas interactivas o texto normal
-            when {
-                texto.startsWith("[CARD_COMUNIDAD:") -> {
-                    val partes = texto.removePrefix("[CARD_COMUNIDAD:").removeSuffix("]").split(":")
-                    val comId = partes.getOrNull(0) ?: ""
-                    val comNombre = partes.getOrNull(1) ?: "Comunidad"
-                    val comTipo = partes.getOrNull(2) ?: "Pública"
-                    val comDesc = partes.getOrNull(3) ?: ""
-
+            when (val contenido = CodecContenidoChat.decodificar(texto)) {
+                is ContenidoChat.ReferenciaComunidad -> {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -192,13 +219,13 @@ internal fun BurbujaMensaje(
                             Text("🏛️", fontSize = 16.sp)
                             Spacer(modifier = Modifier.width(6.dp))
                             Column {
-                                Text(comNombre, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                Text("Comunidad • $comTipo", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
+                                Text(contenido.nombre, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("Comunidad • ${contenido.tipo}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
                             }
                         }
-                        if (comDesc.isNotBlank()) {
+                        if (contenido.descripcion.isNotBlank()) {
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text(comDesc, color = MaterialTheme.colorScheme.onBackground, fontSize = 11.sp, maxLines = 2)
+                            Text(contenido.descripcion, color = MaterialTheme.colorScheme.onBackground, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         Box(
@@ -206,20 +233,18 @@ internal fun BurbujaMensaje(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(MaterialTheme.colorScheme.primary)
-                                .clickable { onVerComunidad?.invoke(comId) }
-                                .padding(vertical = 5.dp),
+                                .clickable { onVerComunidad?.invoke(contenido.comunidadId) }
+                                .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("🏛️ VER COMUNIDAD / UNIRME", color = scheme.onPrimary, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                            Text("🏛️ VER COMUNIDAD", color = scheme.onPrimary, fontSize = 10.sp, fontWeight = FontWeight.Black)
                         }
                     }
                 }
 
-                texto.startsWith("[CARD_EVENTO:") -> {
-                    val partes = texto.removePrefix("[CARD_EVENTO:").removeSuffix("]").split(":")
-                    val evId = partes.getOrNull(0) ?: ""
-                    val evNombre = partes.getOrNull(1) ?: "Evento"
-                    val evDesc = partes.getOrNull(3) ?: ""
+                is ContenidoChat.ReferenciaEvento -> {
+                    val subtituloEvento = contenido.fechaMs?.let { formatearFechaConDiaDeSemanaLocal(it) }
+                        ?: "Evento compartido"
 
                     Column(
                         modifier = Modifier
@@ -233,13 +258,13 @@ internal fun BurbujaMensaje(
                             Text("📅", fontSize = 16.sp)
                             Spacer(modifier = Modifier.width(6.dp))
                             Column {
-                                Text(evNombre, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                Text("Evento en tu zona", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
+                                Text(contenido.titulo, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text(subtituloEvento, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
                             }
                         }
-                        if (evDesc.isNotBlank()) {
+                        if (contenido.descripcion.isNotBlank()) {
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text(evDesc, color = MaterialTheme.colorScheme.onBackground, fontSize = 11.sp, maxLines = 2)
+                            Text(contenido.descripcion, color = MaterialTheme.colorScheme.onBackground, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         Box(
@@ -247,16 +272,133 @@ internal fun BurbujaMensaje(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(MaterialTheme.colorScheme.primary)
-                                .clickable { onVerEvento?.invoke(evId) }
-                                .padding(vertical = 5.dp),
+                                .clickable { onVerEvento?.invoke(contenido.eventoId) }
+                                .padding(vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("📅 VER EVENTO / ASISTIR", color = scheme.onPrimary, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                            Text("📅 VER EVENTO", color = scheme.onPrimary, fontSize = 10.sp, fontWeight = FontWeight.Black)
                         }
                     }
                 }
 
-                texto.startsWith("[VOZ_PTT:") -> {
+                is ContenidoChat.ReferenciaMultimedia -> {
+                    LaunchedEffect(contenido.attachmentId, gestorMediaChat) {
+                        if (!contenido.esVideo && gestorMediaChat != null && !gestorMediaChat.tieneFotoLocal(contenido.attachmentId)) {
+                            gestorMediaChat.solicitarDescarga(
+                                attachmentId = contenido.attachmentId,
+                                chatId = chatId,
+                                remitenteId = mensaje.remitenteId,
+                                cekBase64 = contenido.cekBase64,
+                                sha256Plain = contenido.sha256Plain,
+                                sha256Cipher = contenido.sha256Cipher,
+                                bytesPlain = contenido.bytes,
+                                esVideo = false
+                            )
+                        }
+                    }
+                    val fotoDisponible = estadoMedia == null || estadoMedia == EstadoMediaChat.Verificada
+                    val bitmapLocal by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+                        initialValue = null,
+                        key1 = contenido.attachmentId,
+                        key2 = fotoDisponible
+                    ) {
+                        value = if (!contenido.esVideo && gestorMediaChat != null && fotoDisponible) {
+                            withContext(Dispatchers.IO) {
+                                val bytes = gestorMediaChat.leerFotoLocal(contenido.attachmentId) ?: return@withContext null
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                            }
+                        } else {
+                            null
+                        }
+                    }
+                    val videoListo = contenido.esVideo && gestorMediaChat?.tieneVideoLocal(contenido.attachmentId) == true
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(scheme.surface)
+                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (bitmapLocal != null) {
+                            Image(
+                                bitmap = bitmapLocal!!,
+                                contentDescription = "Foto compartida en chat",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(170.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onAbrirVisorFoto?.invoke(contenido) }
+                            )
+                            Text("📷 Foto verificada · Toca para ampliar", color = metadataColor, fontSize = 10.sp)
+                        } else if (videoListo) {
+                            val durSeg = ((contenido.duracionMs ?: 0L) / 1000L).coerceAtLeast(1L)
+                            Text(
+                                "🎬 Vídeo verificado (${durSeg}s · ${contenido.bytes / 1024} KB)",
+                                color = bubbleText,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(MaterialTheme.colorScheme.primary)
+                                    .clickable { onAbrirReproductorVideo?.invoke(contenido, mensaje.remitenteId) }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Text("▶️ Reproducir vídeo", color = scheme.onPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            val etiquetaEstado = when (estadoMedia) {
+                                is EstadoMediaChat.Preparando -> "⏳ Preparando adjunto..."
+                                is EstadoMediaChat.Descargando -> "⬇️ Descargando (${(estadoMedia.progreso * 100).toInt()}%)"
+                                is EstadoMediaChat.PendienteLan -> "📶 Esperando conexión local (LAN)"
+                                is EstadoMediaChat.Error -> "⚠️ ${estadoMedia.mensaje}"
+                                is EstadoMediaChat.Cancelada -> "✖️ Transferencia cancelada"
+                                else -> if (contenido.esVideo) {
+                                    val durSeg = ((contenido.duracionMs ?: 0L) / 1000L).coerceAtLeast(1L)
+                                    "🎬 Vídeo (${durSeg}s · ${contenido.bytes / 1024} KB)"
+                                } else {
+                                    "📷 Foto (${contenido.bytes / 1024} KB)"
+                                }
+                            }
+                            Text(etiquetaEstado, color = bubbleText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            if (gestorMediaChat != null && (estadoMedia is EstadoMediaChat.PendienteLan ||
+                                    estadoMedia is EstadoMediaChat.Error || (contenido.esVideo && estadoMedia == null))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(MaterialTheme.colorScheme.primary)
+                                        .clickable {
+                                            gestorMediaChat.solicitarDescarga(
+                                                attachmentId = contenido.attachmentId,
+                                                chatId = chatId,
+                                                remitenteId = mensaje.remitenteId,
+                                                cekBase64 = contenido.cekBase64,
+                                                sha256Plain = contenido.sha256Plain,
+                                                sha256Cipher = contenido.sha256Cipher,
+                                                bytesPlain = contenido.bytes,
+                                                esVideo = contenido.esVideo
+                                            )
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        if (contenido.esVideo && estadoMedia == null) "⬇️ Descargar vídeo (LAN)" else "Reintentar descarga LAN",
+                                        color = scheme.onPrimary,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                is ContenidoChat.VozPtt -> {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -271,7 +413,15 @@ internal fun BurbujaMensaje(
                     }
                 }
 
-                else -> {
+                is ContenidoChat.Desconocido -> {
+                    Text(
+                        "🧩 Contenido compatible con una versión más reciente",
+                        color = bubbleText,
+                        fontSize = 13.sp
+                    )
+                }
+
+                is ContenidoChat.Texto -> {
                     Text(mensaje.contenido, color = bubbleText, fontSize = 14.sp)
                 }
             }

@@ -9,6 +9,7 @@
         <exclude domain="sharedpref" path="." />
         <exclude domain="file" path="crypto" />
         <exclude domain="file" path="media" />
+        <exclude domain="file" path="chat_media_privada" />
         <exclude domain="file" path="libreria_pdfs" />
         <exclude domain="database" path="antired_outbox.db" />
         <exclude domain="database" path="antired_outbox.db-wal" />
@@ -24,6 +25,7 @@
         <exclude domain="sharedpref" path="." />
         <exclude domain="file" path="crypto" />
         <exclude domain="file" path="media" />
+        <exclude domain="file" path="chat_media_privada" />
         <exclude domain="file" path="libreria_pdfs" />
         <exclude domain="database" path="antired_outbox.db" />
         <exclude domain="database" path="antired_outbox.db-wal" />

@@ -165,10 +165,11 @@ class ChatViewModel(
      * Espera a conocer al destinatario y su clave pública para respetar el E2EE, igual que [enviar].
      * Devuelve true si el mensaje se entregó o quedó en cola; false si no se pudo cifrar o enviar.
      */
-    suspend fun enviarSinAbrir(contenido: String): Boolean {
+    suspend fun enviarSinAbrir(contenido: String, requiereChatDirecto: Boolean = false): Boolean {
         val textoLimpio = contenido.trim()
         if (textoLimpio.isBlank()) return false
         jobInicial?.join()
+        if (requiereChatDirecto && identidad.destinatario == null) return false
         identidad.recuperarClaveParaRespuestaRapida()
         val preparada = envio.preparar(textoLimpio, identidad.destinatario, identidad.claveDestinatario)
         if (preparada !is EnvioDelChat.Preparacion.Lista) return false
@@ -286,7 +287,7 @@ class ChatViewModel(
     }
 
     /** Elimina un mensaje propio del chat (actualización optimista inmediata en UI y borrado en repositorio). */
-    fun eliminarMensaje(mensajeId: String) {
+    fun eliminarMensaje(mensajeId: String, onEliminado: () -> Unit = {}) {
         val actual = _estado.value
         if (actual !is ChatUiState.Listo) return
 
@@ -296,6 +297,7 @@ class ChatViewModel(
                 return@launch
             }
             historial.eliminarPropio(mensajeId)
+            onEliminado()
             actualizarMensajes()
         }
     }

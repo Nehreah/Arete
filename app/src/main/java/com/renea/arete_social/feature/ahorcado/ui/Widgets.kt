@@ -135,17 +135,25 @@ internal fun TarjetaAhorcado(
     destacada: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val esquema = MaterialTheme.colorScheme
+    val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
     val shape = RoundedCornerShape(18.dp)
-    val fondo = if (destacada) esquema.primaryContainer.copy(alpha = 0.22f) else esquema.surface
-    val borde = if (destacada) esquema.primary.copy(alpha = 0.65f) else esquema.outline.copy(alpha = 0.45f)
+    val fondo = if (neon.isDark) {
+        if (destacada) neon.surfaceElevated else neon.surfaceDeep
+    } else {
+        if (destacada) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surface
+    }
+    val borde = if (destacada) {
+        androidx.compose.ui.graphics.Brush.linearGradient(listOf(neon.neonRed, neon.accent))
+    } else {
+        androidx.compose.ui.graphics.Brush.linearGradient(listOf(neon.borderSubtle, neon.borderSubtle))
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(fondo)
             .border(if (destacada) 1.5.dp else 1.dp, borde, shape)
-            .pixelCorners(esquema.primary.copy(alpha = 0.26f))
+            .pixelCorners(neon.accent.copy(alpha = 0.26f))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         content = content
@@ -159,15 +167,15 @@ internal fun EtiquetaAhorcado(
     destacada: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val esquema = MaterialTheme.colorScheme
+    val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
     val shape = RoundedCornerShape(99.dp)
-    val bg = if (destacada) esquema.primary.copy(alpha = 0.14f) else esquema.surfaceVariant.copy(alpha = 0.7f)
-    val fg = if (destacada) esquema.primary else esquema.onSurfaceVariant
+    val bg = if (destacada) neon.accentSoft else neon.surfaceElevated
+    val fg = if (destacada) neon.textPrimary else neon.textSecondary
     Box(
         modifier
             .clip(shape)
             .background(bg)
-            .border(1.dp, if (destacada) esquema.primary.copy(alpha = 0.35f) else esquema.outline.copy(alpha = 0.3f), shape)
+            .border(1.dp, if (destacada) neon.neonRed.copy(alpha = 0.55f) else neon.borderSubtle, shape)
             .padding(horizontal = 10.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {

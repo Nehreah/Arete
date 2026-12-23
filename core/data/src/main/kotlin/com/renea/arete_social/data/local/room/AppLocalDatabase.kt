@@ -13,6 +13,7 @@ import com.renea.arete_social.data.local.room.dao.IdentityDao
 import com.renea.arete_social.data.local.room.dao.LedgerDao
 import com.renea.arete_social.data.local.room.dao.PeerProfileDao
 import com.renea.arete_social.data.local.room.dao.PeerSectionDao
+import com.renea.arete_social.data.local.room.dao.SavedEventDao
 import com.renea.arete_social.data.local.room.entity.CommunityEntity
 import com.renea.arete_social.data.local.room.entity.CommunityDeliveryEntity
 import com.renea.arete_social.data.local.room.entity.CommunityMemberEntity
@@ -28,6 +29,7 @@ import com.renea.arete_social.data.local.room.entity.PeerBitacoraEntity
 import com.renea.arete_social.data.local.room.entity.PeerGustosEntity
 import com.renea.arete_social.data.local.room.entity.PeerLibreriaEntity
 import com.renea.arete_social.data.local.room.entity.PeerProfileEntity
+import com.renea.arete_social.data.local.room.entity.SavedEventEntity
 
 /**
  * Base de datos Room local-first para el subsistema descentralizado de Aréte (Auditoría v3).
@@ -49,9 +51,10 @@ import com.renea.arete_social.data.local.room.entity.PeerProfileEntity
         PeerProfileEntity::class,
         PeerGustosEntity::class,
         PeerBitacoraEntity::class,
-        PeerLibreriaEntity::class
+        PeerLibreriaEntity::class,
+        SavedEventEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = true
 )
 abstract class AppLocalDatabase : RoomDatabase() {
@@ -64,6 +67,7 @@ abstract class AppLocalDatabase : RoomDatabase() {
     abstract fun eventRsvpDao(): EventRsvpDao
     abstract fun peerProfileDao(): PeerProfileDao
     abstract fun peerSectionDao(): PeerSectionDao
+    abstract fun savedEventDao(): SavedEventDao
 
     companion object {
         const val DB_NAME = "arete_local_p2p.db"
@@ -264,6 +268,23 @@ abstract class AppLocalDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `saved_event` (
+                        `usuario_id` TEXT NOT NULL,
+                        `evento_id` TEXT NOT NULL,
+                        `origen_chat_id` TEXT,
+                        `guardado_en` INTEGER NOT NULL,
+                        PRIMARY KEY(`usuario_id`, `evento_id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_saved_event_usuario_id_guardado_en` ON `saved_event` (`usuario_id`, `guardado_en`)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppLocalDatabase? = null
 
@@ -279,7 +300,7 @@ abstract class AppLocalDatabase : RoomDatabase() {
                     .addMigrations(
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
                         MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
-                        MIGRATION_11_12
+                        MIGRATION_11_12, MIGRATION_12_13
                     )
                     .build()
                     .also { INSTANCE = it }

@@ -41,23 +41,31 @@ fun SelectorPildoras(
     onSeleccion: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val neon = LocalAreteNeonColors.current
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(24.dp))
+            .background(if (neon.isDark) neon.surfaceDeep else MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, neon.borderSubtle, RoundedCornerShape(24.dp))
             .selectableGroup()
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         opciones.forEachIndexed { index, titulo ->
             val activa = seleccion == index
+            val tabMod = when {
+                activa && neon.isDark -> Modifier
+                    .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(neon.neonRedFill, neon.accent)))
+                    .border(1.dp, neon.neonRed.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
+                activa -> Modifier.background(MaterialTheme.colorScheme.primary)
+                else -> Modifier
+            }
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(if (activa) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent)
+                    .then(tabMod)
                     .heightIn(min = AreteDimens.touchMinimum)
                     .selectable(selected = activa, role = Role.Tab) { onSeleccion(index) }
                     .padding(vertical = 11.dp),
@@ -65,7 +73,7 @@ fun SelectorPildoras(
             ) {
                 Text(
                     text = titulo,
-                    color = if (activa) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (activa) neon.textOnRed else neon.textSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center
@@ -78,22 +86,23 @@ fun SelectorPildoras(
 /** Estado vacío con el mismo aspecto en todas las secciones sociales. */
 @Composable
 fun EstadoVacioSocial(icono: String, titulo: String, subtitulo: String, modifier: Modifier = Modifier) {
+    val neon = LocalAreteNeonColors.current
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f), RoundedCornerShape(20.dp))
-            .pixelCorners(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+            .background(neon.surfaceDeep)
+            .border(1.dp, rememberNeonBorderBrush(neon = neon, active = neon.isDark), RoundedCornerShape(20.dp))
+            .pixelCorners(neon.accent.copy(alpha = 0.35f))
             .padding(horizontal = 18.dp, vertical = 24.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(icono, fontSize = 30.sp)
             Spacer(Modifier.height(8.dp))
-            Text(titulo, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Text(titulo, color = neon.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Spacer(Modifier.height(4.dp))
-            Text(subtitulo, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
+            Text(subtitulo, color = neon.textSecondary, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
         }
     }
 }
@@ -108,21 +117,29 @@ fun BotonPildora(
     destacado: Boolean = true
 ) {
     val colores = MaterialTheme.colorScheme
-    val fondo = when {
-        !habilitado -> colores.surfaceVariant
+    val neon = LocalAreteNeonColors.current
+    val fondoBrush = when {
+        !habilitado -> androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(neon.surfaceElevated, neon.surfaceElevated))
+        destacado && neon.isDark -> androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(neon.neonRedFill, neon.accent))
+        destacado -> androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(colores.primary, colores.primary))
+        else -> androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(neon.surfaceDeep, neon.surfaceDeep))
+    }
+    val borde = when {
+        !habilitado -> neon.borderSubtle.copy(alpha = 0.45f)
+        destacado && neon.isDark -> neon.neonRed.copy(alpha = 0.7f)
         destacado -> colores.primary
-        else -> colores.surface
+        else -> neon.borderSubtle
     }
     val contenido = when {
-        !habilitado -> colores.onSurfaceVariant
-        destacado -> colores.onPrimary
-        else -> colores.primary
+        !habilitado -> neon.textSecondary.copy(alpha = 0.55f)
+        destacado -> neon.textOnRed
+        else -> neon.textPrimary
     }
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(22.dp))
-            .background(fondo)
-            .border(1.dp, if (destacado && habilitado) fondo else colores.outlineVariant, RoundedCornerShape(22.dp))
+            .background(fondoBrush)
+            .border(1.dp, borde, RoundedCornerShape(22.dp))
             .heightIn(min = AreteDimens.touchMinimum)
             .clickable(enabled = habilitado, role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),

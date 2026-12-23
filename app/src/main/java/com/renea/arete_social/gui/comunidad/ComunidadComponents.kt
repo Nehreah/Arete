@@ -181,10 +181,14 @@ fun HeroParcheIntegradoCard(
 ) {
     val cicloActual = LocalCicloDia.current
     val resId = AmbienteAssets.plazoletaComunidad(cicloActual)
+    val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
+    val heroShade = if (neon.isDark) neon.surfaceDeep else PixelUiTokens.HeaderShade
 
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.fillMaxWidth().heightIn(min = if (onAtras == null) 132.dp else 70.dp)
-            .clip(RoundedCornerShape(22.dp)).background(PixelUiTokens.HeaderShade)) {
+            .clip(RoundedCornerShape(22.dp))
+            .background(heroShade)
+            .border(1.dp, neon.borderSubtle, RoundedCornerShape(22.dp))) {
             if (!imagenCampusUrl.isNullOrBlank()) {
                 AsyncImage(model = imagenCampusUrl, contentDescription = null,
                     contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
@@ -196,9 +200,9 @@ fun HeroParcheIntegradoCard(
                 }
             }
             Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
-                0f to PixelUiTokens.HeaderShade.copy(alpha = .88f),
-                .65f to PixelUiTokens.HeaderShade.copy(alpha = .72f),
-                1f to PixelUiTokens.HeaderShade.copy(alpha = .12f)
+                0f to heroShade.copy(alpha = .90f),
+                .65f to heroShade.copy(alpha = .74f),
+                1f to heroShade.copy(alpha = .14f)
             )))
             Row(Modifier.align(Alignment.CenterStart).fillMaxWidth().padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -217,15 +221,22 @@ fun HeroParcheIntegradoCard(
                 }
             }
         }
-        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-            Row(Modifier.fillMaxWidth().selectableGroup().padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Surface(shape = RoundedCornerShape(20.dp), color = if (neon.isDark) neon.surfaceDeep else MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, neon.borderSubtle)) {
+            Row(Modifier.fillMaxWidth().selectableGroup().padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf("Comunidades", "Eventos", "Salas", "Murales").forEachIndexed { index, nombre ->
                     val activa = pestanaActiva == index
+                    val tabBg = when {
+                        activa && neon.isDark -> Modifier
+                            .background(Brush.horizontalGradient(listOf(neon.neonRedFill, neon.accent)))
+                            .border(1.dp, neon.neonRed.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+                        activa -> Modifier.background(MaterialTheme.colorScheme.primary)
+                        else -> Modifier
+                    }
                     Box(Modifier.weight(if (index == 0) 1.35f else 1f).heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(if (activa) MaterialTheme.colorScheme.primary else Color.Transparent)
+                        .then(tabBg)
                         .selectable(selected = activa, role = Role.Tab, onClick = { onPestanaSeleccionada(index) })
                         .padding(horizontal = 2.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
                         Text(nombre, color = if (activa) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,

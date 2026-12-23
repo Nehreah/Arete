@@ -142,7 +142,7 @@ fun SnakeCard(
             .clip(shape)
             .border(if (highlight) 1.5.dp else 1.dp, borderCol, shape)
             .background(palette.panel)
-            .then(if (palette === GamePalette.HighContrast) Modifier else Modifier.pixelCorners(borderCol.copy(alpha = 0.30f)))
+            .then(if (palette.background == Color.Black) Modifier else Modifier.pixelCorners(borderCol.copy(alpha = 0.30f)))
             .then(clickModifier)
             .padding(16.dp)
     ) {

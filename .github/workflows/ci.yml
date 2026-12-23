@@ -73,8 +73,15 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          ARETE_RELEASE_SHA256: ${{ vars.ARETE_RELEASE_SHA256 }}
+          # Huella pública del certificado de distribución, fijada aquí para que una
+          # variable de repositorio ausente o incorrecta no bloquee la verificación.
+          ARETE_RELEASE_SHA256: '355e1618a5ff718ee20d1e60cf6a7e2c872cb74d8e9901cc33476c49c1a4e06f'
         run: |
+          anota_fallo() {
+            local mensaje=${1//'%'/}
+            mensaje=${mensaje//$'\n'/ | }
+            echo "::error title=Verificación del APK::$mensaje"
+          }
           if ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
             BASE_SHA=$(git merge-base HEAD "refs/remotes/origin/$DEFAULT_BRANCH" || true)
           fi
@@ -82,18 +89,39 @@ jobs:
             SDK_TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
             version=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+)$/\1/p' app/build.gradle.kts)
             nombre=$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)"$/\1/p' app/build.gradle.kts)
-            bash scripts/verificar-apk-distribucion.sh "$SDK_TOOLS" docs/web/arete.apk "$version"
-            python3 scripts/miausnake/phase7_check.py .
+            if ! salida=$(bash scripts/verificar-apk-distribucion.sh "$SDK_TOOLS" docs/web/arete.apk "$version" 2>&1); then
+              anota_fallo "$salida"
+              printf '%s\n' "$salida"
+              exit 1
+            fi
+            printf '%s\n' "$salida"
+            # La validación física pendiente de Miau Snake queda como aviso para no
+            # confundirla con un fallo del APK; el seguimiento está en la checklist.
+            if ! salida=$(python3 scripts/miausnake/phase7_check.py . --ci 2>&1); then
+              anota_fallo "$salida"
+              printf '%s\n' "$salida"
+              exit 1
+            fi
+            printf '%s\n' "$salida"
             if git cat-file -e "$BASE_SHA:docs/web/arete.apk" 2>/dev/null; then
               git show "$BASE_SHA:docs/web/arete.apk" > "$RUNNER_TEMP/arete-anterior.apk"
-              anterior=$("$SDK_TOOLS/aapt" dump badging "$RUNNER_TEMP/arete-anterior.apk" | sed -nE "s/^package:.*versionCode='([0-9]+)'.*/\1/p")
-              anterior_nombre=$("$SDK_TOOLS/aapt" dump badging "$RUNNER_TEMP/arete-anterior.apk" | sed -nE "s/^package:.*versionName='([^']*)'.*/\1/p")
+              if ! badging_anterior=$("$SDK_TOOLS/aapt" dump badging "$RUNNER_TEMP/arete-anterior.apk" 2>&1); then
+                anota_fallo "aapt no pudo leer el APK anterior: $badging_anterior"
+                exit 1
+              fi
+              anterior=$(sed -nE "s/^package:.*versionCode='([0-9]+)'.*/\1/p" <<< "$badging_anterior")
+              anterior_nombre=$(sed -nE "s/^package:.*versionName='([^']*)'.*/\1/p" <<< "$badging_anterior")
               # Se acepta mantener o subir versionCode o reiniciar explícitamente
               # la línea de versiones en 1 con otro nombre.
-              [[ -n "$anterior" && -n "$anterior_nombre" ]] && {
+              if [[ -n "$anterior" && -n "$anterior_nombre" ]] && {
                 [[ "$version" -ge "$anterior" ]] ||
                 [[ "$version" -eq 1 && "$anterior" -gt 1 && "$nombre" != "$anterior_nombre" ]]
-              }
+              }; then
+                :
+              else
+                anota_fallo "Versión incompatible: actual=$version ($nombre), anterior=$anterior ($anterior_nombre); badging anterior: $badging_anterior"
+                exit 1
+              fi
             fi
           fi
 

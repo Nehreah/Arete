@@ -91,11 +91,11 @@ fun BrujulaTactico(
     ) {
         Box(
             modifier = Modifier
-                .size(42.dp)
-                .shadow(6.dp, CircleShape, spotColor = Color.Black.copy(alpha = 0.18f))
+                .size(48.dp)
+                .shadow(6.dp, CircleShape, spotColor = Color.Black.copy(alpha = 0.25f))
                 .clip(CircleShape)
                 .background(colorSuperficie)
-                .border(0.8.dp, colorBorde, CircleShape)
+                .border(1.dp, colorBorde, CircleShape)
                 .clickable { onClick() },
             contentAlignment = Alignment.Center
         ) {
@@ -177,7 +177,7 @@ private fun BotonZoomVectorial(
     val colorIcono = MaterialTheme.colorScheme.onSurface
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .clickable { onClick() }
             .semantics { contentDescription = descripcion },
@@ -218,19 +218,20 @@ private fun BotonBrujulaCentrar(
     siguiendoUsuario: Boolean,
     onClick: () -> Unit
 ) {
-    val colorPrimario = MaterialTheme.colorScheme.primary
-    val colorPivote = MaterialTheme.colorScheme.onSurface
-    val colorSecundario = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-    val colorFondo = if (siguiendoUsuario) colorPrimario.copy(alpha = 0.13f) else Color.Transparent
-    val colorAnillo = if (siguiendoUsuario) colorPrimario.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+    val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
+    val colorPrimario = if (neon.isDark) neon.neonRed else MaterialTheme.colorScheme.primary
+    val colorPivote = neon.textPrimary
+    val colorSecundario = neon.textSecondary.copy(alpha = 0.55f)
+    val colorFondo = if (siguiendoUsuario) colorPrimario.copy(alpha = 0.16f) else Color.Transparent
+    val colorAnillo = if (siguiendoUsuario) colorPrimario.copy(alpha = 0.85f) else neon.borderSubtle
 
     Box(
         modifier = Modifier
-            .size(38.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .background(colorFondo)
             .border(
-                width = if (siguiendoUsuario) 1.2.dp else 0.8.dp,
+                width = if (siguiendoUsuario) 1.5.dp else 1.dp,
                 color = colorAnillo,
                 shape = CircleShape
             )
@@ -277,14 +278,20 @@ fun BotonCrearEvento(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val colorFondo = MaterialTheme.colorScheme.primary
-    val colorContenido = MaterialTheme.colorScheme.onPrimary
+    val neon = com.renea.arete_social.gui.theme.LocalAreteNeonColors.current
+    val colorFondo = if (neon.isDark) neon.neonRedFill else MaterialTheme.colorScheme.primary
+    val colorContenido = neon.textOnRed
     Box(
         modifier = modifier
-            .size(42.dp)
-            .shadow(8.dp, CircleShape, spotColor = colorFondo.copy(alpha = 0.35f))
+            .size(48.dp)
+            .shadow(8.dp, CircleShape, spotColor = neon.neonRed.copy(alpha = 0.45f))
             .clip(CircleShape)
-            .background(colorFondo)
+            .background(
+                androidx.compose.ui.graphics.Brush.linearGradient(
+                    if (neon.isDark) listOf(neon.neonRedFill, neon.accent) else listOf(colorFondo, colorFondo)
+                )
+            )
+            .border(1.dp, neon.neonRed.copy(alpha = 0.7f), CircleShape)
             .clickable { onClick() }
             .semantics { contentDescription = "Agregar evento" },
         contentAlignment = Alignment.Center

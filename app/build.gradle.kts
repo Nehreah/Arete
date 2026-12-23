@@ -130,6 +130,11 @@ dependencies {
     // Miau Snake - Retos QR (ZXing offline 100% libre)
     implementation("com.google.zxing:core:3.5.3")
 
+    // Compresión ligera de vídeo en chat (> 25 MB) usando MediaCodec del sistema
+    implementation(libs.androidx.media3.transformer)
+    implementation(libs.androidx.media3.effect)
+    implementation(libs.androidx.media3.common)
+
     // Navegación entre pantallas con rutas tipadas (@Serializable)
     implementation(libs.androidx.navigation.compose)
 

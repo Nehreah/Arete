@@ -239,7 +239,7 @@ private fun MichiHatchPresentation(frame: Int, modifier: Modifier = Modifier) {
         Canvas(Modifier.size(224.dp).semantics { contentDescription = "Apertura de la cápsula del Michi" }) {
             val side = size.minDimension.toInt().coerceAtLeast(1)
             drawImage(sprite, dstOffset = IntOffset(((size.width - side) / 2).toInt(),
-                ((size.height - side) / 2).toInt()), dstSize = IntSize(side, side), filterQuality = FilterQuality.None)
+                ((size.height - side) / 2).toInt()), dstSize = IntSize(side, side), filterQuality = FilterQuality.Medium)
         }
         Text("El Michi está naciendo", style = MaterialTheme.typography.titleMedium)
     }

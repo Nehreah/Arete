@@ -50,11 +50,10 @@ import com.renea.arete_social.gui.libreria.LibreriaSoloLectura
 import com.renea.arete_social.gui.moderacion.DialogoConfirmarBloqueo
 import com.renea.arete_social.gui.moderacion.DialogoConfirmarDesbloqueo
 import com.renea.arete_social.gui.moderacion.DialogoReportar
-import com.renea.arete_social.gui.theme.BotonPildora
 import com.renea.arete_social.gui.theme.EstadoVacioSocial
 import com.renea.arete_social.gui.theme.RadarErrorScreen
-import com.renea.arete_social.gui.theme.RadarLoading
 import com.renea.arete_social.gui.theme.RadarLoadingScreen
+import com.renea.arete_social.gui.theme.RadarScaffold
 import kotlinx.coroutines.delay
 
 private const val TAB_PUB_BITACORA = 0
@@ -76,6 +75,7 @@ private const val TAB_PUB_LIBRERIA = 2
 fun PerfilPublicoScreen(
     viewModel: PerfilPublicoViewModel,
     modifier: Modifier = Modifier,
+    onAtras: (() -> Unit)? = null,
     onAbrirChat: (chatId: String, nombre: String) -> Unit = { _, _ -> },
     onIniciarVideollamada: (contactoId: String, nombre: String, foto: String?) -> Unit = { _, _, _ -> },
     onVisitarHabitacion: (usuarioId: String, nombre: String) -> Unit = { _, _ -> },
@@ -98,10 +98,28 @@ fun PerfilPublicoScreen(
     var mostrarDialogoBloquear by remember { mutableStateOf(false) }
     var mostrarDialogoDesbloquear by remember { mutableStateOf(false) }
 
+    RadarScaffold(
+        titulo = "Perfil",
+        onAtras = onAtras,
+        acciones = {
+            AccionesCabeceraPerfilPublico(
+                estado = estado,
+                onAgregar = viewModel::enviarSolicitudAmistad,
+                onCancelarSolicitud = viewModel::cancelarSolicitudAmistad,
+                onAceptar = viewModel::aceptarSolicitudAmistad,
+                onRechazar = viewModel::rechazarSolicitudAmistad,
+                onEliminarAmigo = { confirmarEliminarAmistad = true },
+                onBloquear = { mostrarDialogoBloquear = true },
+                onDesbloquear = { mostrarDialogoDesbloquear = true },
+                onReportar = { mostrarDialogoReportar = true }
+            )
+        },
+        modifier = modifier
+    ) {
     androidx.compose.material3.pulltorefresh.PullToRefreshBox(
         isRefreshing = refrescando,
         onRefresh = { refrescando = true; viewModel.cargarContenido() },
-        modifier = modifier
+        modifier = Modifier.fillMaxSize()
     ) {
         when (val actual = estado) {
             is PerfilPublicoUiState.Cargando -> RadarLoadingScreen()
@@ -131,7 +149,7 @@ fun PerfilPublicoScreen(
                 }
             }
 
-            Column(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 CabeceraPerfil(
                     usuario = usuario,
                     esAmigo = actual.esAmigo,
@@ -149,25 +167,15 @@ fun PerfilPublicoScreen(
                         .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    if (!actual.esPropio) {
-                        AccionesPerfil(
+                    if (!actual.esPropio && !actual.estaBloqueado) {
+                        BarraSocialCompactaPerfilPublico(
                             actual = actual,
-                            onAgregar = viewModel::enviarSolicitudAmistad,
-                            onCancelarSolicitud = viewModel::cancelarSolicitudAmistad,
-                            onAceptar = viewModel::aceptarSolicitudAmistad,
-                            onRechazar = viewModel::rechazarSolicitudAmistad,
-                            onEliminarAmigo = { confirmarEliminarAmistad = true },
+                            bluetoothEstado = bluetoothEstado,
                             onMensaje = { viewModel.abrirChatDirecto(onAbrirChat) },
                             onVideo = { onIniciarVideollamada(usuario.id, usuario.nombre, usuario.foto) },
-                            onCarta = {
-                                pestana = TAB_PUB_CARTAS
-                                if (actual.esAmigo && cartasEstado.disponible) redactando = true
-                            },
                             onMascota = { onVisitarHabitacion(usuario.id, usuario.nombre) },
                             onEncontrarnos = { onEncontrarnos(usuario.id, usuario.nombre, usuario.ubicacion) },
-                            onBloquear = { mostrarDialogoBloquear = true },
-                            onDesbloquear = { mostrarDialogoDesbloquear = true },
-                            onReportar = { mostrarDialogoReportar = true }
+                            onBluetooth = viewModel::buscarPorBluetooth
                         )
                     }
 
@@ -214,17 +222,35 @@ fun PerfilPublicoScreen(
                         return@Column
                     }
 
-                    // Sin internet: ver por Bluetooth el perfil de alguien cercano (solo texto).
+                    // Sin internet: avisos de copia por Bluetooth (el disparador está en la barra social).
                     if (!actual.esPropio) {
-                        BloqueBluetooth(
+                        AvisosBluetoothPerfil(
                             estado = bluetoothEstado,
-                            onBuscar = viewModel::buscarPorBluetooth,
                             onMensajeVisto = viewModel::consumirMensajeBluetooth
                         )
                     }
 
                     when (pestanaActiva) {
                         TAB_PUB_BITACORA -> {
+                            if (!actual.esPropio) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Bitácora",
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Esta semana",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
                             if (bitacora.isEmpty()) {
                                 AreteIllustratedEmptyState(
                                     illustration = R.drawable.ui_profile_note,
@@ -360,6 +386,7 @@ fun PerfilPublicoScreen(
                     }
                 )
             }
+            }
         }
     }
     }
@@ -488,118 +515,6 @@ private fun CabeceraPerfil(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Acciones sociales
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-private fun AccionesPerfil(
-    actual: PerfilPublicoUiState.Listo,
-    onAgregar: () -> Unit,
-    onCancelarSolicitud: () -> Unit,
-    onAceptar: () -> Unit,
-    onRechazar: () -> Unit,
-    onEliminarAmigo: () -> Unit,
-    onMensaje: () -> Unit,
-    onVideo: () -> Unit,
-    onCarta: () -> Unit,
-    onMascota: () -> Unit,
-    onEncontrarnos: () -> Unit,
-    onBloquear: () -> Unit,
-    onDesbloquear: () -> Unit,
-    onReportar: () -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (actual.estaBloqueado) {
-            BotonPildora(
-                texto = "🚫  Usuario bloqueado · Toca para desbloquear",
-                onClick = onDesbloquear,
-                destacado = false,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                BotonPildora("🚩 Reportar usuario", onClick = onReportar, destacado = false)
-            }
-            return@Column
-        }
-
-        // Fila principal: el estado de la amistad manda, con una acción clara por estado.
-        when {
-            actual.esAmigo -> BotonPildora(
-                texto = "✓  Amigos",
-                onClick = onEliminarAmigo,
-                destacado = false,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            actual.solicitudRecibida -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BotonPildora("Aceptar solicitud", onClick = onAceptar, modifier = Modifier.weight(1f))
-                BotonPildora("Rechazar", onClick = onRechazar, destacado = false, modifier = Modifier.weight(1f))
-            }
-
-            actual.solicitudEnviada -> {
-                if (actual.solicitudEntregada) {
-                    BotonPildora(
-                        texto = "✓  Solicitud entregada · Cancelar",
-                        onClick = onCancelarSolicitud,
-                        destacado = false,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                } else {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        BotonPildora(
-                            texto = "⏳  Enviando… (Reintentar)",
-                            onClick = onAgregar,
-                            destacado = true,
-                            modifier = Modifier.weight(1.3f)
-                        )
-                        BotonPildora(
-                            texto = "Cancelar",
-                            onClick = onCancelarSolicitud,
-                            destacado = false,
-                            modifier = Modifier.weight(0.7f)
-                        )
-                    }
-                }
-            }
-
-            else -> BotonPildora(
-                texto = "＋  Enviar solicitud de amistad",
-                onClick = onAgregar,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        if (actual.abriendoChat) {
-            RadarLoading(modifier = Modifier.fillMaxWidth().height(40.dp))
-        } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                BotonPildora("💬 Mensaje", onClick = onMensaje, destacado = false, modifier = Modifier.weight(1f))
-                // Sin amistad con un perfil privado no hay cartas: el servidor solo las permite entre amistades.
-                if (actual.contenidoVisible) {
-                    BotonPildora("✉ Carta", onClick = onCarta, destacado = false, modifier = Modifier.weight(1f))
-                }
-                BotonPildora("📹 Video", onClick = onVideo, destacado = false, modifier = Modifier.weight(1f))
-                BotonPildora("🐾", onClick = onMascota, destacado = false)
-            }
-        }
-
-        if (actual.esAmigo) {
-            BotonPildora(
-                texto = "📍  Encontrarnos en el mapa",
-                onClick = onEncontrarnos,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        // Opciones de moderación y seguridad comunitaria
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BotonPildora("🚫 Bloquear", onClick = onBloquear, destacado = false, modifier = Modifier.weight(1f))
-            BotonPildora("🚩 Reportar", onClick = onReportar, destacado = false, modifier = Modifier.weight(1f))
-        }
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // Perfil privado
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -622,18 +537,12 @@ private fun PerfilPrivadoBloqueado(nombre: String, solicitudEnviada: Boolean) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun BloqueBluetooth(
+private fun AvisosBluetoothPerfil(
     estado: BluetoothPerfilUiState,
-    onBuscar: () -> Unit,
     onMensajeVisto: () -> Unit
 ) {
+    if (estado.copiaRecibidaEn == null && estado.mensaje == null) return
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        BotonPildora(
-            if (estado.buscando) "📡 Buscando por Bluetooth…" else "📡 Ver por Bluetooth",
-            onClick = { if (!estado.buscando) onBuscar() },
-            destacado = false,
-            modifier = Modifier.fillMaxWidth()
-        )
         estado.copiaRecibidaEn?.let { recibidaEn ->
             Text(
                 text = "📶 Copia recibida por Bluetooth ${tiempoDesde(recibidaEn)}: solo texto. Las fotos y los PDF necesitan internet.",
