@@ -1,10 +1,10 @@
-# Aréte · Plan de implementación y auditoría técnica · Revisión 4
+# Aréte · Plan de implementación y auditoría técnica · Revisión 5
 
-**21 de diciembre de 2026 · Android · Alcance exclusivo de planificación**
+**22 de diciembre de 2026 · Android · Alcance exclusivo de planificación**
 
 Base examinada: `Arete-Desarrollo.zip`, SHA-256 `a7d02c097cc2964771db63aa49e557f96b9ab9a7ae5b051794b3c0842d2ffa70`. Referencias de líneas relativas a esta copia. Revisión estática dirigida de código, recursos, documentos y configuración. No se compiló, ejecutó ni modificó la aplicación. Las hipótesis, metas y pruebas siguientes quedan pendientes de ejecución. Ninguna cifra de ahorro constituye un resultado medido en teléfonos.
 
-## Criterio rector de la revisión 4
+## Criterio rector de la revisión 5
 
 Conservar el diseño más sencillo que resuelva el comportamiento requerido, proteja los datos y permita cambiarlo con seguridad. La evidencia de mejora puede ser una prueba que antes requería un teléfono, una regla que ahora se modifica en un único sitio o una reducción de consumo medida. Evitar cambios cuyo único beneficio sea aumentar la cantidad de patrones aplicados.
 
@@ -20,7 +20,7 @@ La primera entrega debe permitir actualizar conservando los datos, elegir la con
 | 1 | Plataforma. Pruebas de comportamiento, controles de calidad, aislamiento de cuenta y política de conexión | Arranque sin salidas remotas prematuras y migraciones sin pérdida |
 | 2 | Datos y sincronización. Comunidades, eventos, Cartas, Cercanos, invitaciones y cambio de radio de Snake | Reproducción previa y prueba posterior de cada corrección, con dos y tres equipos según el caso |
 | 3 | Arquitectura. Separar responsabilidades, extraer módulos y retirar duplicados por lotes | Grafo validado, revisión SOLID por lote, pruebas por módulo, recursos y contratos compatibles |
-| 4 | Rendimiento. Ajustar batería, memoria, almacenamiento y comunicaciones | Comparación repetible contra fase 0 y contra la versión previa a cada ajuste |
+| 4 | Rendimiento. Incorporar tres perfiles de batería, Ahorro máximo por defecto y margen de cinco minutos. Ajustar memoria, almacenamiento y comunicaciones | Comparación repetible contra fase 0 y contra la versión previa a cada ajuste |
 | 5 | Producto. Grupos temporales, chat y ubicación voluntaria | Privacidad, caducidad, particiones de red y consumo validados en tres teléfonos |
 | 6 | Diseño. Compactar el hábitat y renovar el selector de mundos | Pruebas visuales, accesibilidad, progreso y partidas intactos |
 | 7 | QA, seguridad y distribución. Auditoría independiente y candidato firmado | Matriz completa sobre el mismo binario y decisión de publicación registrada |
@@ -223,6 +223,49 @@ Extraer textos visibles a recursos por módulo, español base e inglés verifica
 
 ## 7. Fase 4 · Batería, memoria y comunicaciones
 
+### Configuración → Batería y conectividad
+
+Añadir un selector de opción única en DialogoAjustesPerfil.kt junto a Ahorro de datos móviles y Mensajes por Internet. Mostrar una descripción debajo de cada opción, indicar la seleccionada con texto y control accesible, guardar al elegir y aplicar sin reiniciar. Si la escritura falla, conservar la última selección válida e informar del fallo.
+
+| Perfil | Texto visible en Configuración | Comportamiento previsto |
+|---|---|---|
+| **Ahorro máximo · Predeterminado** | «Al salir de Aréte, mantendremos tus conexiones durante 5 minutos. Después solo usaremos Wi-Fi. Sin Wi-Fi, los mensajes pueden esperar hasta que vuelvas.» | Tras el margen, detener búsqueda y anuncios BLE, conexiones Bluetooth de Aréte y uso de datos móviles. Conservar LAN por Wi-Fi y, si está permitido, relay por Wi-Fi con consultas reducidas |
+| Equilibrado | «Aréte reduce la actividad cuando no la estás usando y busca dispositivos cercanos de forma intermitente.» | Reducir progresivamente descubrimiento y consultas, agrupar tráfico diferible y permitir mensajes por las rutas autorizadas. Reservar los envíos multimedia automáticos para Wi-Fi |
+| Máxima conectividad | «Mantén disponibles las conexiones autorizadas para recibir mensajes e invitaciones con menor demora. Puede consumir más batería.» | Mantener disponibles BLE, LAN y relay permitidos dentro de las restricciones de Android. Evitar trabajo duplicado y detener animaciones ocultas incluso en este perfil |
+
+**Valor inicial.** Elegir Ahorro máximo en instalaciones nuevas y al actualizar desde una versión sin perfil. Guardar la preferencia por instalación, conservarla al cambiar de cuenta, reiniciar o actualizar y restablecer el valor inicial al reinstalar o borrar datos. Informar del valor predeterminado con un aviso breve y acceso a Configuración en la primera actualización. Evitar un segundo diálogo obligatorio.
+
+**Prioridad de las preferencias.** La pregunta inicial de internet o solo local permanece independiente. El perfil solo restringe las rutas autorizadas. Mantener los controles existentes de relay, permisos, bloqueo, ubicación y solo texto en datos móviles. En Solo local, después del margen puede funcionar la LAN sin acceso a internet. En Internet y red local, el relay requiere habilitación y salida real por Wi-Fi. Con elección pendiente, seguir bloqueando tráfico externo. Ningún perfil enciende radios del teléfono ni cambia ajustes de otras apps.
+
+### Ahorro máximo · Transición de cinco minutos
+
+| Momento | Decisión |
+|---|---|
+| Aréte visible | Conectividad habitual según permisos y preferencias. No exigir Wi-Fi |
+| La última pantalla deja de ser visible, incluido bloqueo de pantalla | Registrar una sola salida y fijar un plazo de 300 segundos. Conservar las rutas autorizadas sin activar canales que estaban apagados. Pausar animaciones y radar visual de inmediato |
+| Del segundo 0 hasta antes del 300 | Permitir mensajes, invitaciones y reconexiones autorizadas. Un paquete recibido, una notificación, un cambio de radio o un servicio activo no reinician el margen |
+| Desde el segundo 300 | Aplicar solo Wi-Fi para actividad ordinaria. Detener búsquedas, anuncios, conexiones y reintentos incompatibles. Sin Wi-Fi, esperar un cambio de red o el regreso de la persona sin sondear continuamente |
+| Vuelve el Wi-Fi con la aplicación oculta | Reanudar únicamente las rutas Wi-Fi permitidas. Revalidar vigencia, identidad y permisos antes de reenviar. No abrir otro margen |
+| Aréte vuelve a estar visible | Cancelar el vencimiento anterior y recuperar rutas autorizadas sin duplicar trabajos. La siguiente salida real inicia cinco minutos nuevos |
+| Se revoca un permiso, se cierra sesión o se deshabilita internet | Aplicar la restricción inmediatamente, incluso durante el margen. Un cierre forzado no debe provocar un reinicio artificial del servicio |
+
+**Ejemplo.** Si se minimiza a las 14:00 y se vuelve a las 14:04, el corte previsto para las 14:05 se cancela. Si se sale otra vez a las 14:06, el paso a solo Wi-Fi corresponde a las 14:11. Si solo se recibió una notificación a las 14:04 y la app siguió oculta, se mantiene el corte original de las 14:05.
+
+**Excepción propuesta para sesiones en curso.** Si al vencer el plazo ya existe una llamada, partida multijugador o transferencia explícita iniciada por la persona, intentar continuar por Wi-Fi sin interrupción. Si no es viable, conservar exclusivamente la conexión necesaria hasta que termine, se cancele o falle la sesión. Mostrar esta excepción en la descripción ampliada del perfil y ofrecer finalizar la actividad. No iniciar otras sesiones por esa vía ni mantener el descubrimiento general. Al terminar, aplicar solo Wi-Fi inmediatamente si el margen venció. Una cola pendiente, una invitación sin aceptar o una sincronización automática no conceden excepción. Para trabajos reanudables, guardar el avance y diferirlos. El consentimiento y la revocación siempre prevalecen.
+
+**Ubicación y privacidad.** Los cinco minutos se aplican a la conectividad. La ubicación de grupos se detiene al perder visibilidad. Para el resto, respetar la pausa configurada en GestorAutoPausaUbicacion y aplicar en Ahorro máximo el límite más restrictivo entre la preferencia existente y cinco minutos. Nunca reactivar GPS por recibir mensajes. En reposo, suspender el radar y liberar los recursos que ya no tengan consumidores.
+
+### Integración mínima y pruebas V13
+
+- Centralizar la decisión de rutas en una función comprobable que reciba perfil, visibilidad, tiempo transcurrido, autorizaciones, redes y sesiones activas. Reutilizar el ciclo de vida del proceso observado por GestorAutoPausaUbicacion. Rotar, navegar entre pantallas o mantener una ventana visible no cuenta como salir. Evitar un temporizador por pantalla o transporte.
+- Usar tiempo monotónico que incluya suspensión y una sola tarea cancelable. Validar el plazo al despertar y antes de cada operación, incluso si una tarea anterior llega tarde. Al recrear el proceso en segundo plano, recuperar únicamente el tiempo restante verificable del mismo arranque. Si no se puede demostrar que hay margen, aplicar solo Wi-Fi. No impedir la suspensión ni pedir alarmas exactas para este fin. Los cinco minutos son una ventana de autorización, no una garantía de ejecución si Android suspende o mata el proceso.
+- En CicloTransportesMesh separar la pausa del relay de la de LAN. En InternetMeshBridge comprobar la red efectiva de cada envío y reconexión, incluidas conexiones existentes y cambios automáticos a datos móviles. Evitar que una ruta predeterminada celular sustituya al Wi-Fi perdido. Cubrir también mapas, imágenes y trabajos diferidos. Revisar MeshForegroundService para detenerlo cuando ya no tenga trabajo justificado y que su aviso refleje los canales reales.
+- Probar con reloj controlado a 0, 299, 300 y 301 segundos. Reabrir justo antes y después del corte, alternar perfiles, rotar y repetir diez salidas. Verificar un único vencimiento válido y ausencia de recursos duplicados. Ensayar suspensión, muerte del proceso, reinicio, pérdida de Wi-Fi con datos activos y Wi-Fi local sin internet.
+- Cruzar los tres perfiles con Solo local e Internet y red local, con relay habilitado y deshabilitado. Registrar tráfico de la aplicación por interfaz y actividad BLE. Desde el vencimiento exigir cero tráfico móvil ordinario y cero descubrimiento BLE de Aréte. Probar por separado cada excepción y su liberación. Medir cuándo se recuperan mensajes tras volver, sin duplicados ni entrega de invitaciones vencidas.
+- Comparar en los mismos teléfonos el comportamiento anterior y cada perfil durante ocho horas, con y sin Wi-Fi. Separar los cinco minutos iniciales del reposo restante e incluir una serie de salidas breves. Comparar en laboratorio el margen de cinco minutos con el corte inmediato para cuantificar su coste, sin añadir un cuarto perfil. Registrar consumo, disponibilidad, demora y sesiones interrumpidas.
+
+### Medición y optimización por estado
+
 **Primero medir.** `InternetMeshBridge.kt:184–186,505–521` utiliza esperas de 8 s por Wi-Fi y 12 s por datos, interrumpibles por señal. `ProximityManagerBle.kt:90,806,951` ya pasa de baja latencia a equilibrado tras 30 s y contiene una comprobación cada 5 s. `ContenedorApp.kt:385–386` espera canales locales en intervalos de 250 ms en una ruta concreta. Estos intervalos orientan la medición. No demuestran consumo sostenido ni justifican alargar todos los tiempos.
 
 | Estado | Intervención a ensayar | Protección funcional |
@@ -240,7 +283,7 @@ Extraer textos visibles a recursos por módulo, español base e inglés verifica
 
 1. En cada modelo ejecutar al menos tres pares alternados de referencia y candidato con condiciones equivalentes. Reposo de 8 h, Cercanos de 30 min, 100 mensajes por transporte, llamada de 15 min, partida de 15 min, sincronización de fotos y ubicación de grupo durante 30 min. Separar local de internet y comparar las funciones nuevas activadas y desactivadas.
 2. Usar Batterystats, trazas Perfetto y medidor de energía disponible. Registrar consumo por hora y por tarea, tiempo CPU, activaciones, radio, GPS, memoria PSS, bytes por entrega, reintentos, errores, duración de fotograma y latencias p50/p95. Comparar medianas por modelo y dispersión. Repetir si la diferencia cabe en el ruido. No basar el dictamen solo en el porcentaje de batería.
-3. **Metas iniciales sujetas a la línea base.** Reducir al menos 25 % el consumo de reposo atribuible a Aréte y 15 % el del recorrido mixto existente. No aceptar más de 5 % de deterioro en latencia p95 de chat y descubrimiento, ni regresión perceptible en llamadas, jugabilidad o llegada de invitaciones. Exigir cero pérdidas silenciosas y cero duplicados visibles en la serie controlada con enlace disponible. Si baja el consumo a costa de funcionalidad, revertir el ajuste.
+3. **Metas iniciales sujetas a la línea base.** Reducir al menos 25 % el consumo de reposo atribuible a Aréte y 15 % el del recorrido mixto existente. En Ahorro máximo explorar un ahorro del 50–70 % en reposo como hipótesis experimental, sin prometer ese resultado. Al comparar rutas habilitadas equivalentes, no aceptar más de 5 % de deterioro en latencia p95 de chat y descubrimiento, ni regresión perceptible en llamadas, jugabilidad o llegada de invitaciones. Exigir cero pérdidas silenciosas y cero duplicados visibles en la serie controlada con enlace disponible. Registrar por separado la espera prevista sin una ruta permitida. Si se degradan funciones que deberían seguir disponibles, revertir el ajuste.
 4. Registrar por separado las limitaciones del sistema en reposo. No forzar exenciones generales de batería. Ejecutar tareas diferibles con planificación del sistema y reservar servicios visibles para funciones activas justificadas.
 
 ## 8. Fase 5 · Grupos temporales
@@ -312,7 +355,7 @@ Ejecutar contra el APK firmado y optimizado exacto. Reutilizar la matriz de `doc
 | V8 | Servidor activo y baja remota de Bitácora | El documento indica que falta repositorio remoto en la composición. Verificarlo y conectar el adaptador en laboratorio antes de probar. Registrar bloqueo si falta servidor. Local permanece funcional |
 | V9 | Claridad de errores en Cartas, Cercanos, mensajes e invitaciones | Probar permiso, desconexión y almacenamiento por separado. La causa y la acción mostradas corresponden al fallo real |
 
-Añadir V10 actualización y elección por instalación, V11 avatar y liderazgo, V12 eventos, V13 batería y recursos, V14 grupos y privacidad, V15 hábitat y veinte mapas. Usar los criterios de las secciones anteriores. Los controles de radio se ensayan con equipos físicos. Los simuladores sirven para tiempo, estado, migraciones y fallos deterministas.
+Añadir V10 actualización y elección por instalación, V11 avatar y liderazgo, V12 eventos, V13 batería, recursos, tres perfiles y transición a solo Wi-Fi a los 300 segundos, V14 grupos y privacidad, V15 hábitat y veinte mapas. Usar los criterios de las secciones anteriores. Los controles de radio se ensayan con equipos físicos. Los simuladores sirven para tiempo, estado, migraciones y fallos deterministas.
 
 ### Trazabilidad del documento PENDIENTES_POR_OPTIMIZAR.md
 
